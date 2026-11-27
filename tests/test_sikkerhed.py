@@ -527,6 +527,14 @@ async def main():
     for eksport, sol, nedreguler in ((6000, 5000, False), (6000, 6001, True), (1, 0, False), (1, 500, True)):
         sæt('input_number.wattlas_maks_eksport_w', str(eksport))
         assert (basis('maximum_power_to_grid'), basis('compute_curtailment', prognose={'pv': [0, sol, 0]})) == (eksport, nedreguler)
+    # under 15 %: brugerens reserve er bunden (ned til 5 %), og et batteri på 10 % er en gyldig måling – ikke en grund til at låse sig ude
+    sæt('input_number.wattlas_reserve', '10'); sæt('input_number.wattlas_slut_soc', '10')
+    assert basis('battery_minimum_state_of_charge', 12) == .1 and basis('battery_minimum_state_of_charge', 3) == .05, 'bund: max(5, min(reserve, SOC))'
+    frisk = [b for blok in ov['template'] for b in blok.get('binary_sensor', []) if b['unique_id'] == 'emhass_ui_data_frisk'][0]['state']
+    assert '0 <= states(\'sensor.emhass_m_battery_soc\')' in frisk and '15 <=' not in frisk, 'SOC under 15 % er en gyldig måling'
+    styr = yaml.safe_load((REPO / 'packages/wattlas/wattlas_styring.yaml').read_text(encoding='utf-8'))
+    assert styr['input_number']['wattlas_reserve']['min'] == 5
+    sæt('input_number.wattlas_reserve', '15'); sæt('input_number.wattlas_slut_soc', '30')
     print('Planens grænser (SOC, salg): OK')
 
     # planens længde: med kvarterpriser dækker den sidste pris et kvarter, ikke en hel time

@@ -72,7 +72,7 @@ automation:
       - trigger: homeassistant
         event: start
       - trigger: state
-        entity_id: [input_boolean.wattlas_varmtvand, sensor.wattlas_prisniveau, binary_sensor.emhass_ui_data_frisk,
+        entity_id: [input_boolean.wattlas_varmtvand, sensor.wattlas_prisniveau, binary_sensor.emhass_ui_datafejl,
                     input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
     conditions:
       - condition: template
@@ -107,10 +107,16 @@ automation:
           ekstra: "{{ states('input_number.wattlas_varmtvand_ekstra') | float(0) }}"
           graense: "{{ states('input_number.wattlas_import_graense_w') | float(0) }}"
           net: "{{ states('sensor.emhass_m_grid_out_total_power') | float(0) }}"
-          # stop med det samme: slået fra, Wattlas styrer ikke (hovedafbryder/skygge), gamle målinger, importloftet
+          fase_plads: >-
+            {% set g = states('input_number.wattlas_fase_graense_a') | float(0) %}
+            {% set ns = namespace(ok=true) %}
+            {% for i in range(1, 4) %}{% if g > 0 and states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > g * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.ok = false %}{% endif %}{% endfor %}
+            {{ ns.ok }}
+          # stop med det samme: slået fra, Wattlas styrer ikke (hovedafbryder/skygge), datafejl, importloftet, en fase over fasegrænsen
           maa: >-
-            {{ is_state('input_boolean.wattlas_varmtvand', 'on') and (boost or ekstra > 0 and maks is not none) and is_state('binary_sensor.emhass_ui_data_frisk', 'on')
-               and is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') and (graense <= 0 or net < graense) }}
+            {{ is_state('input_boolean.wattlas_varmtvand', 'on') and (boost or ekstra > 0 and maks is not none) and not is_state('binary_sensor.emhass_ui_datafejl', 'on')
+               and is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') and (graense <= 0 or net < graense)
+               and fase_plads }}
           # billig time eller soloverskud – og et hævet mål/en boost holdes mindst 30 min (beholderens eget forbrug æder overskuddet)
           oensket: "{{ maa and (is_state('sensor.wattlas_prisniveau', 'billig') or net < -1500 or (gemt > 0 and siden < 1800) or (tx.foer != '' and siden_b < 1800)) }}"
           hoej: "{{ [nu + ekstra, maks] | min if maks is not none and nu is not none else none }}"
@@ -149,9 +155,13 @@ automation:
                   - action: "{{ dom ~ '.select_option' }}"
                     target: {entity_id: "{{ ent }}"}
                     data: "{{ {'option': tx.foer} }}"
+              - wait_template: "{{ not (states(ent) == 'on' if kontakt else valgliste and states(ent) == tx.valg) }}"
+                timeout: "{{ vent_s | default(120) }}"  # vent_s kun i testen
+              - condition: template  # ikke slukket/sat tilbage: "før" står, så næste kørsel (højst 5 min) prøver igen
+                value_template: "{{ wait.completed }}"
               - action: input_datetime.set_datetime
                 target: {entity_id: input_datetime.wattlas_varmtvand_boost_slut}
-                data: {timestamp: "{{ as_timestamp(now()) }}"}
+                data: {timestamp: "{{ as_timestamp(now()) - (10200 if valgliste and paa else 0) }}"}
               - action: input_text.set_value
                 target: {entity_id: input_text.wattlas_varmtvand_foer}
                 data: {value: ""}
@@ -167,7 +177,7 @@ automation:
                 data: {value: ""}
           # hæv: brugerens mål gemmes først (aldrig et hævet mål – gemt er 0, når intet er hævet). Mindst 10 min efter sidste
           # tilbagesætning, så en beholder, der først viser det nye mål ved næste aflæsning, ikke får det hævede gemt som brugerens
-          - conditions: "{{ not boost and oensket and gemt == 0 and nu < maks - 0.4 and siden > 600 }}"
+          - conditions: "{{ not boost and oensket and gemt == 0 and nu > 0 and nu < maks - 0.4 and siden > 600 }}"
             sequence:
               - action: input_number.set_value
                 target: {entity_id: input_number.wattlas_varmtvand_brugerens}
@@ -201,6 +211,8 @@ automation:
                 data: "{{ {'temperature': gemt} if vh else {'value': gemt} }}"
               - wait_template: "{{ ((state_attr(ent, 'temperature') if vh else states(ent)) | float(nu) - gemt) | abs <= 0.4 }}"
                 timeout: "{{ vent_s | default(120) }}"  # vent_s kun i testen
+              - condition: template
+                value_template: "{{ wait.completed }}"
               - action: input_number.set_value
                 target: {entity_id: input_number.wattlas_varmtvand_brugerens}
                 data: {value: 0}

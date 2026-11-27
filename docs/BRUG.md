@@ -71,12 +71,12 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 | Indstilling | Betydning | Tommelfingerregel |
 |---|---|---|
 | **Højeste batteriniveau** | så højt lader planen fra nettet. Solen kan stadig fylde batteriet, og den ugentlige fuldladning går til 100 % | 100 % |
-| **Reserve** | laveste batteriniveau i planen | 15–20 % til daglig; hæv den om vinteren eller ved stormvarsel |
+| **Reserve** | laveste batteriniveau i planen | 15–20 % til daglig; hæv den om vinteren eller ved stormvarsel. Kan sættes ned til 5 %: hvor lavt dit batteri må gå, ved din installatør eller batteriets datablad – lavere giver mere slid |
 | **Batteri ved planens slutning** | hvor meget der skal være tilbage, når planens horisont slutter | 20–30 %, så planen ikke tømmer batteriet lige før en dyr morgen |
 | **Maks. køb fra elnettet** | højeste import, planen må bruge (kW) | under din sikringsgrænse; kan ikke sættes over `wattlas_maks_netimport_w`. **0 = ingen ekstra grænse** (standard) |
 | **Batterislid** | hvad en afladet kWh koster i slid | batteriets pris / (kapacitet × cykler). Højere = færre små runder |
 | **Ugentlig fuldladning** | lader til 100 % mindst én gang om ugen | lad den være slået til; LiFePO4-celler skal balanceres |
-| **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med 15 % reserve |
+| **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med din reserve |
 | **Skygge (vis kun)** | Wattlas planlægger og regulerer som normalt, men skriver intet til inverteren | til et nyt anlæg, en eksperimentel styrekanal eller ved siden af den styring, du bruger i dag. Slå både styringen og skyggen til |
 
 **Skygge:** øverst på siden står så *Wattlas i skygge* og fx *Ville lade fra nettet med ca. 40 A*. Den fulde liste over,
@@ -127,9 +127,9 @@ Wattlas kontakten, vælger dit **boost-valg** eller trykker på knappen.
 - Wattlas ved ikke, hvad pumpen gør under boosten (fx om en elpatron hjælper til). Har du allerede en automation, der starter
   den samme boost, så brug kun én af dem.
 
-### Fleksibel forbruger
-Lad EMHASS vælge de bedste timer til et apparat, der bare skal køre et vist antal timer pr. døgn: varmtvandsbeholder,
-pool, affugter eller elbil.
+### Fleksible forbrugere (op til tre)
+Lad planen vælge de bedste timer til et apparat, der bare skal køre et vist antal timer pr. døgn: varmtvandsbeholder,
+pool eller affugter. Forbruger 2 vises, når forbruger 1 har en kontakt, og forbruger 3, når forbruger 2 har.
 
 | Felt | Betydning |
 |---|---|
@@ -149,6 +149,15 @@ slukket, så sørg for, at apparatet har sin egen termostat eller sikring.
 batteriets netladning, viger den først. Er hovedsikringen alligevel overskredet i et minut, eller fasegrænsen eller importloftet i 10
 minutter, slukkes forbrugeren, og der går mindst 10 minutter, før den tændes igen. (Er hovedsikringen ikke sat, er det 1 minut over fasegrænsen eller loftet.) Det er et værn oven på apparatets egen sikring, ikke i stedet for den: Wattlas ser
 målingerne hvert 30. sekund, og går Home Assistant ned, bliver kontakten stående.
+
+**Flere forbrugere – nummeret er prioriteten.** Planen lægger dem alle sammen med batteriet. Fasevagten er fælles: en forbruger,
+der lige er tændt, regnes med, til målingerne viser den, og de tændes på skift (højst én ad gangen). Venter forbruger 1 på plads,
+starter 2 og 3 ikke imens. Er der for lidt plads, slukkes det højeste nummer først (har en lavere ikke slukket efter 10 minutter, slukkes de højere alligevel);
+over hovedsikringen – eller fasegrænsen, hvis hovedsikringen ikke er sat – slukkes alle efter 1 minut.
+Kan planen ikke regnes med dem, regnes den først uden forbrugerne og derefter også uden elbilen – appen viser *ok (uden forbruger)*.
+
+**Elbil-laderen er ikke en fleksibel forbruger.** Den styres for sig (fanen Elbil) og har sin egen fasevagt. I *Klar til tid* er bilen
+allerede med i planen sammen med batteriet og forbrugerne, så den skal ikke også sættes op her.
 
 **Elbilen må ikke tømme husbatteriet:** vælg laderens effekt (W eller kW) under Indstillinger → Enheder og tjenester → Wattlas → Konfigurer →
 *Elbil-lader*. Mens bilen lader (over 500 W, og husets måling viser mindst halvdelen), aflader batteriet ikke; det må gerne lades. *Brug
@@ -193,7 +202,7 @@ der – vindstødene i vejrudsigten fanger den så tit alligevel.
 
 Godt at vide om stormen: kan planen ikke regnes med stormen (fx for lidt plads under importloftet), regnes den med "hold niveauet" og ellers uden storm,
 og du får en besked – reguleringen lader stadig op til 80 % før stormen. En manuel tilsidesættelse vinder altid. Går Wattlas selv i selvforbrug
-(nødvejen, når noget er galt), bruger inverteren sin egen reserve på 15 %.
+(nødvejen, når noget er galt), holder inverteren din reserve (under stormvarsel mindst 80 %).
 
 Til egne automationer: `binary_sensor.wattlas_ferie`, `binary_sensor.wattlas_storm`, `sensor.wattlas_prisniveau` (billig, normal eller dyr – samme
 tredjedele som prisstriben) og `binary_sensor.wattlas_problem` (tændt, når en alarm under *Overvågning* er tændt).

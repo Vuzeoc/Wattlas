@@ -70,17 +70,17 @@ def tilfoej_packages(tekst: str) -> str | None:
     if len(top) > 1 or linjer[top[0]].split("#")[0].strip() != "homeassistant:":
         return None  # flere nøgler eller fx "homeassistant: !include ..." – lad brugeren gøre det
     i = top[0]
-    indryk = "  "
+    indryk = None
     for l in linjer[i + 1:]:
         if not l.strip() or l.lstrip().startswith("#"):
             continue
         m = re.match(r"([ \t]+)\S", l)
         if not m:
-            break  # næste top-nøgle: blokken er tom
-        if l.strip().startswith("packages:"):
-            return None  # packages i en anden form end !include_dir_named
-        indryk = m.group(1)
-        break
+            break  # næste top-nøgle: blokkens slutning
+        indryk = indryk or m.group(1)
+        if m.group(1) == indryk and l.strip().startswith("packages:"):
+            return None  # packages i en anden form end !include_dir_named (også længere nede i blokken)
+    indryk = indryk or "  "
     linjer.insert(i + 1, indryk + PACKAGES_LINJE)
     return nl.join(linjer)
 
@@ -158,15 +158,14 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
     pkg = cfg / pkg_rel
     backup = _ny_backup(cfg)
     flyttet: list = []
-    nye = [pkg / "wattlas", pkg / "wattlas_kanal", cfg / "www" / "wattlas", cfg / "wattlas"]
+    nye = [pkg / "wattlas", pkg / "wattlas_kanal", cfg / "wattlas"]  # www/wattlas (kort fra før 0.9.0) flyttes først efter genstarten: ryd_www
     # gammel_conf kun, når configuration.yaml rettes: ellers ville en tilbagerulning skrive en ældre udgave oven i brugerens egne ændringer
     kvit = {"conf": str(conf), "gammel_conf": gammel_conf if ny_conf is not None else None, "nye": [str(p) for p in nye], "flyttet": flyttet, "backup": str(backup)}
     try:
-        for p, navn in zip(nye, ["packages_wattlas", "packages_wattlas_kanal", "www_wattlas", "wattlas"]):
+        for p, navn in zip(nye, ["packages_wattlas", "packages_wattlas_kanal", "wattlas"]):
             _flyt(p, backup, navn, flyttet)
         shutil.copytree(PAYLOAD / "packages" / "wattlas", pkg / "wattlas")
         shutil.copytree(PAYLOAD / "styrekanaler" / mappe, pkg / "wattlas_kanal")
-        shutil.copytree(PAYLOAD / "www", cfg / "www" / "wattlas")
         shutil.copytree(PAYLOAD / "dashboards", cfg / "wattlas" / "dashboards")
 
         erstat = {std: prefix, **ekstra}
@@ -211,8 +210,8 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
             "    wattlas-energi:\n      mode: yaml\n      title: Wattlas\n      icon: mdi:solar-power-variant\n"
             "      show_in_sidebar: true\n      filename: wattlas/dashboards/wattlas.yaml\n"
             "    wattlas-styring:\n      mode: yaml\n      title: Wattlas Styring\n      icon: mdi:tune-variant\n"
-            "      show_in_sidebar: true\n      filename: wattlas/dashboards/wattlas_styring.yaml\n"
-            f"frontend:\n  extra_module_url:\n    - /local/wattlas/energi-app-card.js?v={version}\n", encoding="utf-8")
+            "      show_in_sidebar: true\n      filename: wattlas/dashboards/wattlas_styring.yaml\n", encoding="utf-8")
+        # kortene leveres af integrationen selv (__init__._kort). En kopi fra en ældre version i www/wattlas flyttes efter genstarten (ryd_www)
         if ny_conf is not None:
             shutil.copy2(conf, cfg / f"configuration.yaml.wattlas_{time.strftime('%Y%m%d-%H%M%S')}")
             conf.write_text(ny_conf, encoding="utf-8", newline="")
@@ -256,6 +255,16 @@ def skjul_token(backup: str) -> None:
         ny = re.sub(r'(Auth-Token: )"[^"\n]*"', r'\1"__SONNEN_TOKEN__"', t)
         if ny != t:
             f.write_text(ny, encoding="utf-8")
+
+
+def ryd_www(config_dir: str) -> str | None:
+    """Kortene fra før 0.9.0 lå i www/wattlas. Efter genstarten (den nye version leverer dem selv) flyttes kopien til en backup-mappe."""
+    cfg = Path(config_dir)
+    if not (cfg / "www" / "wattlas").exists():
+        return None
+    backup, flyttet = _ny_backup(cfg), []
+    _flyt(cfg / "www" / "wattlas", backup, "www_wattlas", flyttet)
+    return str(backup)
 
 
 def afinstaller(config_dir: str) -> str | None:

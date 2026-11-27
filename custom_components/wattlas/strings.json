@@ -74,6 +74,7 @@
           "priser": "Spotpriser (tom = Energi Data Service; eller Nordpool)",
           "priser_uden_moms": "Nordpools priser er uden moms",
           "vejr": "Vejr",
+          "workday": "Workday-sensor (hverdage og fridage; tom = binary_sensor.workday_sensor)",
           "udetemperatur": "Udetemperatur (valgfri – ellers bruges vejrets)"
         }
       },
@@ -173,6 +174,7 @@
       "noegle": "Nøglen skal være mindst 8 tegn uden linjeskift.",
       "prognose_format": "Sensoren har ikke en prognose (Helios: datetime og watts; Solcast: detailedForecast).",
       "priser_format": "Sensoren har ikke priser fra Energi Data Service eller Nordpool (raw_today).",
+      "workday": "Vælg en Workday-sensor (binary_sensor fra integrationen Workday).",
       "priser_tillaeg": "Nordpool lægger ekstra omkostninger på prisen. Fjern *additional costs* i Nordpools indstillinger – Wattlas lægger selv tarifferne på.",
       "prognose_kvarter": "Prognosen skal have en værdi pr. 15 minutter (se SOLPROGNOSE.md).",
       "over_nul": "Skal være større end 0.",
@@ -351,6 +353,7 @@
           "priser": "Spotpriser (tom = Energi Data Service; eller Nordpool)",
           "priser_uden_moms": "Nordpools priser er uden moms",
           "vejr": "Vejr",
+          "workday": "Workday-sensor (hverdage og fridage; tom = binary_sensor.workday_sensor)",
           "udetemperatur": "Udetemperatur (valgfri – ellers bruges vejrets)"
         }
       },
@@ -523,6 +526,7 @@
       }
     },
     "error": {
+      "workday": "Vælg en Workday-sensor (binary_sensor fra integrationen Workday).",
       "adresse": "Adressen skal starte med http:// eller https://",
       "noegle": "Nøglen skal være mindst 8 tegn uden linjeskift.",
       "prognose_format": "Sensoren har ikke en prognose (Helios: datetime og watts; Solcast: detailedForecast).",

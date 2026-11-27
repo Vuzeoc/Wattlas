@@ -50,6 +50,11 @@ def _tal(s) -> float | None:
     return v if isfinite(v) else None
 
 
+def kun_strom(d: dict) -> bool:
+    """Laderen stoppes kun med 0 A (OCPP, Easee, et tal uden kontakt): giver Wattlas den strømmen tilbage, kan den starte igen uden fasevagt."""
+    return d.get("slags") in ("ocpp", "easee") or d.get("slags") == "entiteter" and not (d.get("til_fra") or d.get("stop"))
+
+
 class Entiteter:
     """Lader med almindelige entiteter: kontakt, knapper eller valg til start/stop, og evt. et tal til strømmen."""
 
@@ -57,6 +62,8 @@ class Entiteter:
         self.hass, self.d, self.egen = hass, d, None  # egen = brugerens egen strøm, før Wattlas ændrede den
 
     async def _kald(self, domain: str, service: str, data: dict) -> None:
+        if isinstance(e := data.get("entity_id"), str) and ((st := self.hass.states.get(e)) is None or st.state == "unavailable"):
+            raise HomeAssistantError(f"{e} er ikke tilgængelig")  # HA springer den over uden fejl: kaldet ville tælle som udført (en knap står på "unknown")
         await asyncio.wait_for(self.hass.services.async_call(domain, service, data, blocking=True), KALD_S)
 
     async def _kontakt(self, til: bool) -> None:
@@ -299,7 +306,10 @@ class Styring:
             self.tilstand = tilstand
         effekt, tilsluttet = self._effekt(), self._tilsluttet()
         antal = 3 if int(self.d.get("faser") or 3) == 3 else 1
-        egen = max(0.0, self._v("sensor.wattlas_elbil_effekt", 0.0))  # 0, når laderen sidder uden for husets måling
+        egen_v = self._v("sensor.wattlas_elbil_effekt")  # None: målingen mangler (så tælles "uden for målingen" ikke)
+        egen = max(0.0, egen_v or 0.0)  # 0, når laderen sidder uden for husets måling
+        if effekt is not None:
+            egen = min(egen, effekt)  # en hængende værdi (fx OCPP efter ladningen) må ikke give plads
         # højst det, Wattlas har bedt om: en gammel måling fra før en sænkning ville ellers give plads, der ikke findes
         rum, over, volt = self._plads(egen if self.sendt is None else min(egen, self.sendt * antal * MAAL_V), antal)
         timer, klar, ny_periode = self._timer()
@@ -333,7 +343,7 @@ class Styring:
         if effekt is None or not self.hass.states.is_state("binary_sensor.wattlas_konfigureret", "on"):
             ind.plads_a = None  # ingen måling af laderen, eller Wattlas er ikke klar: ingen start, og stop efter to minutter
         ordre, grund = logik.beslut(ind, self.husk)
-        ordre, grund = self._undtagelser(nu, ordre, grund, effekt, egen, tilsluttet)
+        ordre, grund = self._undtagelser(nu, ordre, grund, effekt, egen_v, tilsluttet)
         skygge = self.hass.states.is_state("input_boolean.wattlas_skygge", "on")
         await self._udfoer(nu, None if skygge else ordre, effekt, antal, volt)  # skygge: laderen slippes (som "fra") og vises kun
         await self._reserve(0 if skygge or ordre is None or grund in ("bilen tager ikke imod", "effekten mangler", "hviler", "over grænsen") else logik._oensket(ind), ordre or 0)
@@ -346,7 +356,7 @@ class Styring:
         if ordre is None:
             self.udenfor = self.tom = self.pause = None
             return ordre, grund
-        if effekt is not None and effekt > 1000 and egen <= 0:
+        if effekt is not None and effekt > 1000 and egen is not None and egen <= 0:
             self.udenfor = nu if self.udenfor is None else self.udenfor
             if nu - self.udenfor >= UDENFOR_S:  # faserne passes ikke: strømmen ses ikke i husets måling
                 self._problem("lader_udenfor")
@@ -355,6 +365,8 @@ class Styring:
                 return 0, "uden for målingen"
         else:
             self.udenfor = None
+            if effekt is not None and effekt > 1000 and egen:  # laderen ses igen i husets måling
+                ir.async_delete_issue(self.hass, DOMAIN, "lader_udenfor")
         if tilsluttet is False:
             self.pause = None
         self.uden_effekt = (self.uden_effekt or nu) if effekt is None else None
@@ -413,7 +425,7 @@ class Styring:
     async def _proev(self, kald) -> bool:
         try:
             await asyncio.wait_for(kald, 3 * KALD_S)
-        except (HomeAssistantError, TimeoutError, KeyError, ValueError, TypeError) as e:
+        except Exception as e:  # noqa: BLE001 – fx integrationens egen fejlklasse eller et sky-udfald: tælles, så brugeren får besked
             self.fejl += 1
             _LOGGER.warning("Wattlas: laderen tog ikke imod (%s: %s)", type(e).__name__, str(e)[:200])
             if self.fejl >= 3:
@@ -462,14 +474,14 @@ class Styring:
     async def luk(self, _ev=None, fjern: bool = False) -> None:
         """Home Assistant lukker, eller Wattlas fjernes: en bil må ikke lade uden fasevagt. Når HA lukker, når det ikke altid frem (OCPP lukker
         forbindelsen først – set i test-VM'en). Laderens egen maksstrøm er bagstopper."""
-        kun_strom = self.d["slags"] == "ocpp" or self.d["slags"] == "entiteter" and not (self.d.get("til_fra") or self.d.get("stop"))
+        stille = self.sendt == 0 and (w := self._effekt()) is not None and w < logik.TOMGANG_W  # stoppet og bekræftet før luk
         self.lukket = True
         async with self.laas:
             if self.sendt or self.husk.sat or self.skylder_stop:  # også et trin, der blev afbrudt midt i en start, og et stop, der mangler
                 await self._proev(self.lader.stop())
             # HA lukker eller Wattlas genindlæses: en lader, der kun stoppes med 0 A, ville starte på brugerens strøm uden fasevagt. Kun når
             # Wattlas fjernes, gives den tilbage – ellers overtager den næste styring den stoppede lader (aktiver)
-            slip = self.sendt is not None and (fjern or not kun_strom)
+            slip = self.sendt is not None and (fjern or not kun_strom(self.d) and stille)
             self.efterladt = self.sendt is not None and not slip
             if slip:
                 await self._proev(self.lader.slip())

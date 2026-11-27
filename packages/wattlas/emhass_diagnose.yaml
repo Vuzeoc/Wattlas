@@ -28,8 +28,8 @@ script:
           {% if v is none or not 210<=v<=250 %}{% set ns.reasons=ns.reasons+['L'~i~': spænding uden for 210–250 V'] %}{% endif %}
           {% endfor %}
           {% set raw=states(p~'battery_soc')|float(none) %}{% set helper=states('sensor.emhass_m_battery_soc')|float(none) %}
-          {% if raw is none or not 15<=raw<=100 %}{% set ns.reasons=ns.reasons+['Original SOC uden for 15–100 %'] %}{% endif %}
-          {% if helper is none or not 15<=helper<=100 %}{% set ns.reasons=ns.reasons+['SOC-hjælper uden for 15–100 %'] %}{% endif %}
+          {% if raw is none or not 0<=raw<=100 %}{% set ns.reasons=ns.reasons+['Original SOC uden for 0–100 %'] %}{% endif %}
+          {% if helper is none or not 0<=helper<=100 %}{% set ns.reasons=ns.reasons+['SOC-hjælper uden for 0–100 %'] %}{% endif %}
           {% if raw is not none and helper is not none and (raw-helper)|abs>=0.1 %}{% set ns.reasons=ns.reasons+['SOC original/hjælper afviger: '~raw~' / '~helper] %}{% endif %}
           {% set v=states(p~'battery_voltage')|float(none) %}
           {% if v is none or not 45<=v<=58 %}{% set ns.reasons=ns.reasons+['Batterispænding uden for 45–58 V: '~v] %}{% endif %}

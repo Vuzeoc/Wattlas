@@ -6,6 +6,10 @@ input_text:
   wattlas_pris_entitet:
     name: Wattlas · spotpris-kilde
     max: 255
+  # Workday-sensoren, brugeren har valgt (tom = binary_sensor.workday_sensor). Wattlas omdøber ikke andres entiteter
+  wattlas_workday_entitet:
+    name: Wattlas · Workday-sensor
+    max: 255
   # Solcasts dagssensorer (i dag, i morgen, dag 3), kommasepareret
   wattlas_solcast_entiteter:
     name: Wattlas · Solcast-sensorer
@@ -23,6 +27,18 @@ input_number:
     icon: mdi:weather-partly-cloudy
 
 template:
+  - binary_sensor:
+      # arbejdsdag (Workday) fra den sensor, brugeren har valgt – reglerne for hverdage/fridage læser kun denne
+      - name: Wattlas arbejdsdag
+        unique_id: wattlas_arbejdsdag
+        default_entity_id: binary_sensor.wattlas_arbejdsdag
+        icon: mdi:briefcase-outline
+        availability: >-
+          {% set e = states('input_text.wattlas_workday_entitet') %}{% set e = e if e is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}
+          {{ states(e) in ['on', 'off'] }}
+        state: >-
+          {% set e = states('input_text.wattlas_workday_entitet') %}{% set e = e if e is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}
+          {{ is_state(e, 'on') }}
   - sensor:
       - name: Wattlas spotpris
         unique_id: wattlas_spotpris

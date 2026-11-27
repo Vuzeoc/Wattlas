@@ -13,7 +13,7 @@ homeassistant:
 input_number:
   solcelle_sparet_bogfoert:
     name: Solceller · sparet i alt (bogført)
-    min: 0
+    min: -1000000
     max: 1000000
     step: 0.01
     mode: box
@@ -204,6 +204,8 @@ automation:
         at: "00:05:00"
       - trigger: homeassistant
         event: start
+      - trigger: time_pattern
+        minutes: 5
     variables:
       y: "{{ (state_attr('sensor.emhass_besparelse_regnskab', 'regnskab') or {}).get('yesterday') or {} }}"
     conditions:

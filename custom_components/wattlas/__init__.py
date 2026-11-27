@@ -13,6 +13,8 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
@@ -22,7 +24,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 
 from . import emhass, installer, lader, tariffer, vagt
-from .config_flow import VERSION, laeg_paa_plads, priser_fejl
+from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
 from .const import DOMAIN, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
 
@@ -79,7 +81,7 @@ def _ryd_efterladte(hass: HomeAssistant, tekst: str, kendt: str) -> list[str]:
 def _ro() -> float:
     """Sekunder siden en af integrationens filer sidst blev ændret."""
     try:
-        return time.time() - max(f.stat().st_mtime for f in HER.rglob("*") if f.is_file() and "__pycache__" not in f.parts)
+        return time.time() - max(max(s.st_mtime, s.st_ctime) for f in HER.rglob("*") if f.is_file() and "__pycache__" not in f.parts and (s := f.stat()))
     except OSError:  # en fil forsvandt undervejs: der skrives stadig
         return 0.0
 
@@ -129,9 +131,26 @@ def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.config_entries.async_update_entry(entry, data=ny)
 
 
+KORT_STI = "/wattlas_static"          # app-kortene leveres fra integrationens egen mappe (payload/www) – ikke kopieret til /config/www
+KORT_URL = f"{DOMAIN}_kort_url"        # hass.data: den indlæste adresse (fjernes igen ved unload, så en genindlæsning ikke dobbelt-indlæser)
+KORT_STIER = f"{DOMAIN}_kort_stier"    # hass.data: stien er registreret (kan kun ske én gang pr. HA-kørsel)
+
+
+async def _kort(hass: HomeAssistant) -> None:
+    """Kortene (energi-app-card + emhass-plan-card, som den henter selv) fra integrationens mappe, indlæst som modul i frontenden."""
+    if not hass.data.get(KORT_STIER) and getattr(hass, "http", None) is not None:
+        await hass.http.async_register_static_paths([StaticPathConfig(KORT_STI, str(HER / "payload" / "www"), cache_headers=False)])
+        hass.data[KORT_STIER] = True
+    url = f"{KORT_STI}/energi-app-card.js?v={VERSION}"  # versionen i adressen: en opdatering henter det nye kort
+    if hass.data.get(KORT_URL) != url and "frontend" in hass.config.components:  # (frontenden findes altid i en rigtig HA, ikke i testene)
+        add_extra_js_url(hass, url)
+        hass.data[KORT_URL] = url
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
+    await _kort(hass)
     d = entry.data
     # ny version fra markedspladsen: læg de nye filer på plads. Kun når koden, der kører, er den på disken – er der hentet en
     # endnu nyere, som først indlæses ved genstart, er dens filer allerede lagt på plads (eller bliver det efter genstarten).
@@ -151,7 +170,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                                   translation_placeholders={"version": VERSION, "fejl": str(e)[:300]})
 
     async def overfoer(_hass: HomeAssistant) -> None:
-        """Sætter indstillingerne fra opsætningen i hjælperne – hver indstilling én gang, og kun hvis den står tom (0/tekst mangler)."""
+        """Sætter indstillingerne fra opsætningen i hjælperne – hver indstilling én gang, og kun hvis den står tom (0/tekst mangler).
+        Efter en ny opsætning ("ny") vinder det, brugeren lige har tastet, også over en gammel værdi (fjern + tilføj)."""
         _overtag_emhass(hass, entry)  # hjælperne kan være kommet til, efter integrationen blev indlæst
         s = hass.states.get("binary_sensor.wattlas_konfigureret")
         if s is None or s.state in ("unavailable", "unknown"):
@@ -159,6 +179,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if hass.data.get(GENSTART):
             return  # sensoren kommer fra de gamle pakker i hukommelsen (opdatering, eller fjernet og tilføjet uden genstart)
         ir.async_delete_issue(hass, DOMAIN, "genstart")
+        if b := await hass.async_add_executor_job(installer.ryd_www, hass.config.config_dir):
+            _LOGGER.info("Wattlas: kortene fra en ældre version (www/wattlas) er flyttet til %s – de leveres nu af integrationen", b)
         tekst = await hass.async_add_executor_job(installer.installeret_tekst, hass.config.config_dir)
         kendt = await hass.async_add_executor_job(installer.kendt_tekst)
         if ryddet := _ryd_efterladte(hass, tekst, kendt):
@@ -172,33 +194,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         else:
             ir.async_create_issue(hass, DOMAIN, "noegle_mangler", is_fixable=False, is_persistent=False,
                                   severity=ir.IssueSeverity.ERROR, translation_key="noegle_mangler")
-        if priser_fejl(hass):
+        if priser_fejl(hass, pris_entitet(entry.data)):
             ir.async_create_issue(hass, DOMAIN, "priser_dobbelt", is_fixable=False, is_persistent=False,
                                   severity=ir.IssueSeverity.WARNING, translation_key="priser_dobbelt")
         else:
             ir.async_delete_issue(hass, DOMAIN, "priser_dobbelt")
         d = entry.data  # frisk: opdateringen ovenfor kan have skrevet en ny version
-        foer = d.get("overfoert")
+        foer, ny = d.get("overfoert"), bool(d.get("ny"))
         sat = set(foer) if isinstance(foer, list) else set()  # navne, der er overført – så et 0, brugeren selv sætter, får lov at stå
         for k, v in {**STANDARD, **(d.get("tal") or {})}.items():  # en ny standardværdi i en senere version når også ældre opsætninger
             s = hass.states.get(f"input_number.wattlas_{k}")
             if k in sat or s is None:
                 continue
-            if v is not None and _tal(s.state) == 0:
+            if v is not None and (_tal(s.state) == 0 or ny and k in (d.get("tal") or {}) and _tal(s.state) != _tal(str(v))):
                 await hass.services.async_call("input_number", "set_value", {"entity_id": s.entity_id, "value": v}, blocking=True)
             sat.add(k)
         for k, h in TEKST.items():
             s = hass.states.get(f"input_text.wattlas_{h}")
             if k in sat or s is None:
                 continue
-            if d.get(k) and s.state in ("", "unknown", "unavailable"):
+            if d.get(k) and (s.state in ("", "unknown", "unavailable") or ny and s.state != d[k]):
                 await hass.services.async_call("input_text", "set_value", {"entity_id": s.entity_id, "value": d[k]}, blocking=True)
             sat.add(k)
         if "fuld_opladning" not in sat and hass.states.get(FULD) is not None:  # ugentlig fuldladning: til fra start, derefter huskes brugerens valg
             await hass.services.async_call("input_boolean", "turn_on", {"entity_id": FULD}, blocking=True)
             sat.add("fuld_opladning")
-        if sorted(sat) != foer:
-            hass.config_entries.async_update_entry(entry, data={**entry.data, "overfoert": sorted(sat)})
+        if sorted(sat) != foer or ny:
+            hass.config_entries.async_update_entry(entry, data={**{k: v for k, v in entry.data.items() if k != "ny"}, "overfoert": sorted(sat)})
 
     entry.async_on_unload(async_at_started(hass, overfoer))
 
@@ -229,6 +251,19 @@ def _tal(v: str) -> float:
         return float(v)
     except ValueError:
         return 0.0
+
+
+async def _forbrugere_fra(hass: HomeAssistant) -> None:
+    """De fleksible forbrugere, Wattlas styrer, slukkes: deres automationer forsvinder ved genstarten, og en tændt kontakt blev ellers stående."""
+    for i in range(1, 4):
+        ent = s.state if (s := hass.states.get(f"input_text.wattlas_forbruger{i}_entitet")) else ""
+        if not (hass.states.is_state(f"input_boolean.wattlas_forbruger{i}_aktiv", "on") and hass.states.is_state(ent, "on")
+                and re.fullmatch(r"(switch|light|input_boolean)\.[a-z0-9_]+", ent)):
+            continue
+        try:
+            await hass.services.async_call("homeassistant", "turn_off", {"entity_id": ent}, blocking=True)
+        except Exception as e:  # noqa: BLE001 – fjernelsen skal gennemføres alligevel
+            _LOGGER.warning("Wattlas: kunne ikke slukke den fleksible forbruger %s: %s", ent, e)
 
 
 async def _varmtvand_tilbage(hass: HomeAssistant) -> None:
@@ -279,6 +314,8 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if url := hass.data.pop(KORT_URL, None):
+        remove_extra_js_url(hass, url)
     await lader.afslut(hass)
     hass.services.async_remove(DOMAIN, "emhass")
     return True
@@ -295,6 +332,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
             await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
     selvforbrug = not hass.states.is_state("input_boolean.emhass_har_overtaget", "on")
+    await _forbrugere_fra(hass)
     await _varmtvand_tilbage(hass)
     await lader.slip_ved_fjernelse(hass, entry)
     backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)

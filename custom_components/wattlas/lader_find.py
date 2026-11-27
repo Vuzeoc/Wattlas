@@ -5,11 +5,10 @@ import asyncio
 import re
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .lader import Styring
+from .lader import Styring, kun_strom
 
 # platform → navn. Kun ladere, der kan mere end at blive læst
 MAERKER = {"easee": "Easee", "zaptec": "Zaptec", "goecharger_api2": "go-e", "wallbox": "Wallbox", "ocpp": "OCPP", "garo_wallbox": "Garo", "chargeamps": "Charge Amps",
@@ -152,32 +151,35 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
                 return False
             await sov(3)
         return False
-    ampere = lambda w: w / (antal * volt)  # noqa: E731
+    faser = {antal, 1}  # en enfaset bil på en trefaset lader trækker det hele på én fase (som antal_e i driften)
+    passer = lambda w, lo, hi: any(lo <= w / (k * volt) <= hi for k in faser)  # noqa: E731
     r = {"start": False, "strom": False, "stop": False}
     try:
         await s.lader.lad(PROEV_A, True)
-        r["start"] = await vent(lambda w: ampere(w) > 2, VENT_S)
+        r["start"] = await vent(lambda w: passer(w, 2, 1e9) and w > 2 * volt, VENT_S)
         if not r["start"] and s._effekt() is None:
             r["fejl"] = "effekt_ingen"
         if r["start"] and kan(hass, d)[1]:
             await sov(20)  # bilen når op i strøm
-            if await vent(lambda w: 4 <= ampere(w) <= PROEV_A + 1.5, VENT_S):
+            if await vent(lambda w: passer(w, 4, PROEV_A + 1.5), VENT_S):
                 await s.lader.lad(PROEV_OP_A, False)
-                r["strom"] = await vent(lambda w: PROEV_OP_A - 1.5 <= ampere(w) <= PROEV_OP_A + 1.5, VENT_S)
-    except (HomeAssistantError, TimeoutError, KeyError, ValueError, TypeError) as e:
+                r["strom"] = await vent(lambda w: passer(w, PROEV_OP_A - 1.5, PROEV_OP_A + 1.5), VENT_S)
+    except Exception as e:  # noqa: BLE001 – enhver fejl fra laderens integration er et svar, ikke et nedbrud (stoppet nedenfor skal altid nås)
         r["fejl"] = f"{type(e).__name__}: {str(e)[:120]}"
     finally:
         for _ in range(3):
             try:
                 await asyncio.wait_for(s.lader.stop(), 30)
-            except (HomeAssistantError, TimeoutError, KeyError, ValueError, TypeError):
+            except Exception:  # noqa: BLE001 – prøv igen (højst tre gange)
                 pass
             if await vent(lambda w: w < 300, STOP_S):
                 r["stop"] = r["start"]  # et stop tæller kun, hvis den først ladede
-                if d.get("til_fra") or d.get("stop") or d.get("slags") == "easee":
-                    try:  # brugerens egen strøm tilbage (en lader, der kun stoppes med 0 A, bliver på 0 A)
+                # brugerens egen strøm tilbage – men en lader, der kun stoppes med 0 A (OCPP, Easee), bliver på 0 A: der er ingen styring
+                # endnu, der kan stoppe den igen. Den står stoppet, til brugeren vælger en tilstand (så overtager styringen) eller sætter stikket i igen
+                if not kun_strom(d):
+                    try:
                         await asyncio.wait_for(s.lader.slip(), 30)
-                    except (HomeAssistantError, TimeoutError, KeyError, ValueError, TypeError):
+                    except Exception:  # noqa: BLE001
                         pass
                 break
     return r

@@ -27,7 +27,7 @@ input_number:
     unit_of_measurement: W
   emhass_plan_soc:
     name: EMHASS plan SOC
-    min: 15
+    min: 0
     max: 100
     step: 0.01
     unit_of_measurement: '%'
@@ -52,9 +52,9 @@ script:
         discharge_limit: '{{ states(''sensor.emhass_ui_plan_afladegraense_w'')|float(0) }}'
     - if:
       - condition: template
-        value_template: '{{ not (15 <= soc <= 100) }}'
+        value_template: '{{ not (0 <= soc <= 100) }}'
       then:
-      - stop: SOC mangler eller er uden for 15–100 procent.
+      - stop: SOC mangler eller er uden for 0–100 procent.
         error: true
     - if:
       - condition: template
@@ -227,7 +227,7 @@ script:
               {%- if fer -%}{%- set ns.ferie = ns.ferie + 1 -%}{%- endif -%}
               {%- set ns.liste = ns.liste + [[150, (((h.a + h.u) | min if fer else base) + adj) | round(0)] | max] -%}
             {%- else -%}
-              {%- set ns.fejl = ns.fejl + 1 -%}{%- set nu = states('sensor.emhass_m_load_w_totalpower') -%}{%- set nu = [0, nu | float - states('sensor.wattlas_elbil_effekt') | float(0)] | max if is_number(nu) else nu -%}{%- set fer = vaek or ff <= ts < ft -%}{%- if fer -%}{%- set ns.ferie = ns.ferie + 1 -%}{%- endif -%}{%- set ns.liste = ns.liste + [[150, ((h.a + h.u) | min) if fer and (h.a + h.u) | count > 0 else ((h.v | sum) / (h.v | count)) if h.v | count > 0 else (nu | float if is_number(nu) else 500)] | max | round(0)] -%}
+              {%- set ns.fejl = ns.fejl + 1 -%}{%- set nu = states('sensor.emhass_m_load_w_totalpower') -%}{%- set nu = [0, nu | float - states('sensor.wattlas_elbil_effekt') | float(0) - states('sensor.wattlas_forbrugere_effekt') | float(0)] | max if is_number(nu) else nu -%}{%- set fer = vaek or ff <= ts < ft -%}{%- if fer -%}{%- set ns.ferie = ns.ferie + 1 -%}{%- endif -%}{%- set ns.liste = ns.liste + [[150, ((h.a + h.u) | min) if fer and (h.a + h.u) | count > 0 else ((h.v | sum) / (h.v | count)) if h.v | count > 0 else (nu | float if is_number(nu) else 500)] | max | round(0)] -%}
             {%- endif -%}
           {%- endfor -%}
           {{ dict(ok=(ns.liste | count == prognose.intervaller | int), liste=ns.liste, fejl=ns.fejl,
@@ -246,11 +246,11 @@ script:
           prod_price_forecast: '{{ prognose.salg }}'
           soc_init: '{{ soc / 100 }}'
           # Wattlas-indstillinger (wattlas_styring.yaml). Reserve højst nuværende SOC, ellers kan EMHASS ikke løse opgaven.
-          battery_minimum_state_of_charge: "{{ ([15, [states('input_number.wattlas_reserve') | float(15), soc | float(15)] | min] | max) / 100 }}"
+          battery_minimum_state_of_charge: "{{ ([5, [states('input_number.wattlas_reserve') | float(15), soc | float(15)] | min] | max) / 100 }}"
           battery_maximum_state_of_charge: "{{ ([maks_soc, soc | float(0)] | max) / 100 }}"
           maximum_power_to_grid: "{{ (states('input_number.wattlas_maks_eksport_w')|float(0)) | int }}"
           compute_curtailment: "{{ prognose.pv | max > states('input_number.wattlas_maks_eksport_w')|float(0) }}"
-          soc_final: "{{ ([[states('input_number.wattlas_slut_soc') | float(30), maks_soc] | min, [15, [states('input_number.wattlas_reserve') | float(15), soc | float(15)] | min] | max] | max) / 100 }}"
+          soc_final: "{{ ([[states('input_number.wattlas_slut_soc') | float(30), maks_soc] | min, [5, [states('input_number.wattlas_reserve') | float(15), soc | float(15)] | min] | max] | max) / 100 }}"
           battery_nominal_energy_capacity: "{{ (states('input_number.wattlas_batteri_kwh')|float(0) * 1000) | int }}"
           battery_charge_power_max: '{{ charge_limit|int }}'
           battery_discharge_power_max: '{{ discharge_limit|int }}'
@@ -271,13 +271,20 @@ script:
         hh: "{{ hvadhvis if hvadhvis is defined and hvadhvis is mapping else none }}"
     - variables:
         fb_ekstra: >-
-          {% set med = is_state('input_boolean.wattlas_forbruger1_aktiv', 'on') if hh is none else hh.get('forbruger', is_state('input_boolean.wattlas_forbruger1_aktiv', 'on')) %}
-          {% set P = states('input_number.wattlas_forbruger1_effekt') | float(0) %}
-          {% set rest = ([0, states('input_number.wattlas_forbruger1_timer') | float(0) - states('input_number.wattlas_forbruger1_koert') | float(0)] | max * 2) | round(0) / 2 %}
-          {% set dl = today_at(states('input_datetime.wattlas_forbruger1_faerdig')) %}{% if dl <= now() %}{% set dl = dl + timedelta(days=1) %}{% endif %}
-          {% set slut = [1, [((as_timestamp(dl) - as_timestamp(now())) / 1800) | int, prognose.intervaller | int] | min] | max %}
-          {% set rest = [rest, slut / 2] | min %}
-          {% set ns = namespace(l=[[P, rest, slut, 'p_deferrable0', 'Wattlas fleksibel forbruger']] if med and P >= 100 and rest > 0 else []) %}
+          {# de fleksible forbrugere (wattlas_forbruger*.yaml) i prioritetsorden; timerne klippes til fristen #}
+          {% set ns = namespace(l=[]) %}
+          {% for i in range(1, 4) %}
+            {% set f = 'wattlas_forbruger' ~ i %}
+            {% set aktiv = is_state('input_boolean.' ~ f ~ '_aktiv', 'on') %}
+            {% set med = aktiv if hh is none else hh.get('forbruger', aktiv) and (aktiv or i == 1) %}
+            {% set P = states('input_number.' ~ f ~ '_effekt') | float(0) %}
+            {% set rest = ([0, states('input_number.' ~ f ~ '_timer') | float(0) - states('input_number.' ~ f ~ '_koert') | float(0)] | max * 2) | round(0) / 2 %}
+            {% if med and P >= 100 and rest > 0 %}
+              {% set dl = today_at(states('input_datetime.' ~ f ~ '_faerdig')) %}{% if dl <= now() %}{% set dl = dl + timedelta(days=1) %}{% endif %}
+              {% set slut = [1, [((as_timestamp(dl) - as_timestamp(now())) / 1800) | int, prognose.intervaller | int] | min] | max %}
+              {% set ns.l = ns.l + [[P, [rest, slut / 2] | min, slut, 'p_deferrable0' if i == 1 else f ~ '_plan', 'Wattlas fleksibel forbruger' ~ ('' if i == 1 else ' ' ~ i)]] %}
+            {% endif %}
+          {% endfor %}
           {# elbilen, når den skal være klar til et klokkeslæt (wattlas_lader.yaml). Effekten holdes under det, importloftet har plads til oven på husets
              højeste forbrug: en last, der ikke kan nås, gør hele planen uløselig. Timerne klippes af samme grund til vinduet #}
           {% set ev = states['sensor.wattlas_lader'] %}
@@ -299,7 +306,7 @@ script:
              custom_deferrable_forecast_id=cid.v) }}{% else %}{{ {} }}{% endif %}
         hh_ekstra: >-
           {% if hh is none %}{{ {} }}{% else %}
-          {% set r = [15, [hh.get('reserve', 15) | float(15), soc | float(15)] | min] | max %}
+          {% set r = [5, [hh.get('reserve', 15) | float(15), soc | float(15)] | min] | max %}
           {% set ka = states('input_number.wattlas_batteri_kwh') | float(0) %}
           {% set kn = hh.get('batteri_kwh', ka) | float(ka) %}
           {% set f = ka / kn if kn >= 1 and ka > 0 else 1 %}
@@ -315,7 +322,7 @@ script:
         storm_ekstra: >-
           {% set s = states.binary_sensor.wattlas_storm %}
           {% if hh is none and s is not none and s.state == 'on' %}
-          {% set r = [15, [[states('input_number.wattlas_reserve') | float(15), 80] | max, maks_soc | float(100), soc | float(15)] | min] | max %}
+          {% set r = [5, [[states('input_number.wattlas_reserve') | float(15), 80] | max, maks_soc | float(100), soc | float(15)] | min] | max %}
           {% set kap = states('input_number.wattlas_batteri_kwh') | float(0) * 1000 %}
           {% set fart = [charge_limit | float(0), beregning_basis.maximum_power_from_grid | float(0) - (hus.liste | map('float', 0) | max if hus.ok else 3000)] | min %}
           {% set naa = soc | float(0) + ([0, fart] | max * 0.95 * (prognose.intervaller | int) / 2 / kap * 100 if kap > 0 else 0) - 5 %}
@@ -342,20 +349,38 @@ script:
             {% set b = dict(beregning_basis, load_forecast_method='list', load_power_forecast=hus.liste) if hus.ok else beregning_basis %}
             {% set c = dict(dict(b, **fb_ekstra), **storm_ekstra) %}{{ dict(c, **hh_ekstra) }}
         response_variable: emhass_svar
+    - repeat:
+        while:
+          - condition: template
+            value_template: '{{ emhass_svar.status | int != 200 and fb_ekstra | count > 0 and repeat.index <= 4 }}'
+        sequence:
+          - variables:
+              fb_ekstra: >-
+                {% set ids = fb_ekstra.custom_deferrable_forecast_id | map(attribute='entity_id') | list %}
+                {% set n = ids | count %}
+                {% set r = n - 2 if n > 1 and ids[-1] == 'sensor.' ~ 'wattlas_lader_plan' else n - 1 %}
+                {% if n > 1 %}{% set ns = namespace(d=dict(number_of_deferrable_loads=n - 1)) %}
+                {% for k, v in fb_ekstra.items() if k != 'number_of_deferrable_loads' %}{% set ns.d = dict(ns.d, **{k: v[:r] + v[r + 1:]}) %}{% endfor %}{{ ns.d }}
+                {% else %}{{ {} }}{% endif %}
+              fb_udeladt: true
+          - action: wattlas.emhass
+            data:
+              handling: naive-mpc-optim
+              data: >-
+                {% set b = dict(beregning_basis, load_forecast_method='list', load_power_forecast=hus.liste) if hus.ok else beregning_basis %}
+                {% set c = dict(dict(b, **fb_ekstra), **storm_ekstra) %}{{ dict(c, **hh_ekstra) }}
+            response_variable: emhass_svar
     - if:
       - condition: template
-        value_template: '{{ emhass_svar.status | int != 200 and fb_ekstra | count > 0 }}'
+        value_template: '{{ fb_udeladt and hh is none and emhass_svar.status | int == 200 }}'
       then:
-      - variables:
-          fb_ekstra: '{{ {} }}'
-          fb_udeladt: true
-      - action: wattlas.emhass
+      - action: persistent_notification.create
         data:
-          handling: naive-mpc-optim
-          data: >-
-            {% set b = dict(beregning_basis, load_forecast_method='list', load_power_forecast=hus.liste) if hus.ok else beregning_basis %}
-            {% set c = dict(b, **storm_ekstra) %}{{ dict(c, **hh_ekstra) }}
-        response_variable: emhass_svar
+          notification_id: wattlas_forbruger_udeladt
+          title: Wattlas – fleksible forbrugere
+          message: >-
+            Planen kunne ikke regnes med alle fleksible forbrugere (fx for lidt plads under importloftet, eller for få timer til fristen).
+            {{ 'Planen er regnet uden dem.' if fb_ekstra | count == 0 else 'Den laveste prioritet er taget ud.' }}
     - if:
       - condition: template
         value_template: '{{ emhass_svar.status | int != 200 and storm_ekstra | count > 0 }}'
@@ -443,7 +468,7 @@ script:
              and is_number(states('sensor.soc_batt_forecast'))
              and is_number(states('sensor.p_grid_forecast'))
              and -charge_limit <= states('sensor.p_batt_forecast') | float(99999) <= discharge_limit
-             and 15 <= states('sensor.soc_batt_forecast') | float(-1) <= 100
+             and 5 <= states('sensor.soc_batt_forecast') | float(-1) <= 100
              and -(states('input_number.wattlas_maks_eksport_w')|float(0)) <= states('sensor.p_grid_forecast') | float(99999) <= states('input_number.wattlas_maks_netimport_w')|float(0)
              and (as_timestamp(now()) // 1800) * 1800 == start_ts | float }}
     - if:
@@ -475,7 +500,7 @@ script:
             {% set ts=b[i][0]|float(0) %}
             {% if not (ts==start+i*1800 and ts==g[i][0]|float(-1) and ts==s[i][0]|float(-1)
               and is_number(b[i][1]) and is_number(g[i][1]) and is_number(s[i][1])
-              and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=b[i][1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=g[i][1]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 15<=s[i][1]|float<=100) %}
+              and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=b[i][1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=g[i][1]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 5<=s[i][1]|float<=100) %}
              {% set ns.ok=false %}
             {% else %}{% set ns.rows=ns.rows+[[ts|int,b[i][1]|float,g[i][1]|float,s[i][1]|float]] %}{% endif %}
            {% else %}{% set ns.ok=false %}{% endif %}
@@ -627,9 +652,11 @@ script:
       continue_on_timeout: false
     - variables:
         # brugerens reserve (og stormens 80 %) gælder også i fejlsituationen
-        min_soc: "{{ [[15, states('input_number.wattlas_reserve') | float(15), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('input_boolean.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
+        min_soc: "{{ [[5, states('input_number.wattlas_reserve') | float(15), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('input_boolean.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
         # den målte grænse – eller, når batterispændingen er ukendt, planens (fast spænding). 0 W må aldrig skrives (se nedenfor)
-        aflad_w: "{{ (states('sensor.emhass_ui_afladegraense_w') | float(0)) or (states('sensor.emhass_ui_plan_afladegraense_w') | float(0)) }}"
+        aflad_w: >-
+          {% set x = (states('sensor.emhass_ui_afladegraense_w') | float(0)) or (states('sensor.emhass_ui_plan_afladegraense_w') | float(0)) %}
+          {{ ((x / 500) | round(0, 'floor') * 500) if x >= 500 else ((x / 100) | round(0, 'floor') * 100) }}
     - repeat:
         count: 6
         sequence:
@@ -674,7 +701,7 @@ script:
           {% if state_attr('sensor.emhass_gemt_plan','schema')==1 and 0<=age<7200 %}
            {% for r in rows %}
             {% if r|count==4 and r[0]|float(-1)==slot and is_number(r[1]) and is_number(r[2]) and is_number(r[3])
-              and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=r[1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=r[2]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 15<=r[3]|float<=100 %}
+              and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=r[1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=r[2]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 5<=r[3]|float<=100 %}
              {% set ns.rows=ns.rows+[r] %}
             {% endif %}
            {% endfor %}
@@ -691,7 +718,7 @@ script:
         p_net: '{{ selected.row[2] if selected.valid else 0 }}'
         maal: '{{ selected.row[3] if selected.valid else 15 }}'
         drift_ok: '{{ is_state(''binary_sensor.wattlas_konfigureret'',''on'') and selected.valid and is_state(''binary_sensor.emhass_ui_data_frisk'',''on'') and is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-          and 15<=soc<=100 }}'
+          and 0<=soc<=100 }}'
     # Har batteriet ikke stået fuldt i 1 time i 7 dage: lad op om natten og hvil 1 time i toppen (emhass_fuldladning.yaml)
     - variables:
         fuld_kraevet: >-
@@ -756,7 +783,7 @@ script:
         maal: >-
           {% if ts == 'lad' %}{{ ts_soc if soc < ts_soc else maal }}
           {% elif ts == 'gem' %}{{ [100, [maal | float(15), (soc / 5) | round(0, 'ceil') * 5] | max] | min }}
-          {% elif ts == 'brug' %}{{ [15, states('input_number.wattlas_reserve') | float(15)] | max }}
+          {% elif ts == 'brug' %}{{ [5, states('input_number.wattlas_reserve') | float(15)] | max }}
           {% else %}{{ maal }}{% endif %}
     # elbilen lader: ingen afladning, ladning er stadig tilladt (wattlas_elbil.yaml)
     - variables:
@@ -810,8 +837,11 @@ script:
           {% set surplus=[0,pv-load]|max %}
           {% set existing=[0,-b/0.95-surplus]|max if is_state('switch.wattlas_netladning','on') else 0 %}
           {% set desired=[0,-p_batt-surplus]|max %}
-          {% set rs=states.input_number.wattlas_forbruger1_reserve %}
-          {% set reserve=rs.state|float(0) if rs is not none and (now()-rs.last_changed).total_seconds()<300 and is_state(states('input_text.wattlas_forbruger1_entitet'),'off') else 0 %}
+          {% set fr=namespace(v=0) %}
+          {% for i in range(1,4) %}{% set rs=states['input_number.wattlas_forbruger'~i~'_reserve'] %}
+            {% if fr.v==0 and rs is not none and (now()-rs.last_changed).total_seconds()<300 and is_state(states('input_text.wattlas_forbruger'~i~'_entitet'),'off') %}{% set fr.v=rs.state|float(0) %}{% endif %}
+          {% endfor %}
+          {% set reserve=fr.v %}
           {% set rl=states.input_number.wattlas_lader_reserve %}
           {% set reserve=reserve+(rl.state|float(0) if rl is not none and (now()-rl.last_changed).total_seconds()<300 else 0) %}
           {% set vb=states('sensor.emhass_m_battery_voltage')|float(0) %}
@@ -849,7 +879,7 @@ script:
       - action: script.emhass_skriv_tal
         data:
           entitet: number.wattlas_program_{{ periode }}_soc
-          vaerdi: '{{ [100, [15, (maal / 5) | round(0,''ceil'') * 5] | max] | min }}'
+          vaerdi: '{{ [100, [5, (maal / 5) | round(0,''ceil'') * 5] | max] | min }}'
       - if:
         - condition: template
           value_template: "{{ is_state('input_boolean.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
@@ -874,6 +904,12 @@ script:
             - action: switch.turn_off
               target:
                 entity_id: switch.emhass_netladning_p{{ repeat.index }}
+      - if:
+        - condition: template
+          value_template: "{{ not (states('number.wattlas_netladestroem') | float(9999) <= ladeamp | float(0) + 0.5) }}"
+        then:
+        - action: script.emhass_netopladning_fra
+        - stop: Ladestrømmen blev ikke sat – netladningen slås ikke til (prøves igen næste runde).
       - condition: state
         entity_id: input_boolean.emhass_styring_aktiv
         state: 'on'
@@ -887,7 +923,7 @@ script:
       - action: script.emhass_skriv_tal
         data:
           entitet: number.wattlas_program_{{ periode }}_soc
-          vaerdi: '{{ 100 if soc >= 99 and p_batt <= 150 else [100, [15, (maal / 5) | round(0,''floor'') * 5] | max] | min }}'
+          vaerdi: '{{ 100 if soc >= 99 and p_batt <= 150 else [100, [5, (maal / 5) | round(0,''floor'') * 5] | max] | min }}'
       - action: script.emhass_skriv_tal
         data:
           entitet: number.wattlas_program_{{ periode }}_power
@@ -896,7 +932,7 @@ script:
             {% set g=p_net %}
             {# hele 500 W, så Deyes tidsplan ikke skrives om for hver lille ændring #}
             {% set cap=((states('sensor.emhass_ui_afladegraense_w')|float(0)) / 500) | round(0,'floor') * 500 %}
-            {% set kap=[100, [15, (maal / 5) | round(0,'floor') * 5] | max] | min %}
+            {% set kap=[100, [5, (maal / 5) | round(0,'floor') * 5] | max] | min %}
             {% if b>150 and g is not none and g|abs<=50 %}
               {{ cap }}
             {% elif kap >= 100 or soc <= kap or (soc >= 99 and b <= 150) %}
@@ -949,6 +985,26 @@ script:
         entity_id: input_boolean.emhass_opstart_klar
     - action: script.emhass_netopladning_fra
       continue_on_error: true
+    - wait_template: "{{ has_value('switch.wattlas_netladning') }}"
+      timeout: 00:03:00
+      continue_on_timeout: true
+    - action: script.emhass_netopladning_fra
+      continue_on_error: true
+    - if:
+      - condition: template
+        value_template: "{{ is_state('input_boolean.wattlas_skygge', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      then:
+      - action: script.emhass_selvforbrug
+        continue_on_error: true
+      - if:
+        - condition: template
+          value_template: "{% set ns = namespace(ok=is_state('switch.wattlas_netladning','off')) %}{% for i in range(1,7) %}{% if not is_state('switch.emhass_netladning_p' ~ i,'off') %}{% set ns.ok=false %}{% endif %}{% endfor %}{{ ns.ok }}"
+        then:
+        - action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.emhass_har_overtaget
+        else:
+        - stop: Skygge – inverteren er ikke givet tilbage endnu; Wattlas skriver ikke videre (prøves igen).
     - wait_template: |-
         {% set ns=namespace(ok=is_state('binary_sensor.emhass_ui_data_frisk','on') and is_state('binary_sensor.wattlas_konfigureret','on')) %}
         {% for i in range(1,7) %}

@@ -20,14 +20,14 @@ input_number:
     icon: mdi:battery-arrow-up
   wattlas_reserve:
     name: Wattlas · reserve (laveste batteriniveau)
-    min: 15
+    min: 5
     max: 80
     step: 5
     unit_of_measurement: "%"
     icon: mdi:battery-lock
   wattlas_slut_soc:
     name: Wattlas · batteriniveau ved planens slutning
-    min: 15
+    min: 5
     max: 100
     step: 5
     unit_of_measurement: "%"
@@ -117,8 +117,8 @@ template:
           {% for r in (state_attr('sensor.wattlas_regler', 'regler') or []) %}
             {% if ns.t == 'ingen' and r is mapping and r.get('aktiv') and r.get('type') in ['lad', 'ingen_netladning', 'gem', 'brug', 'solsalg_stop'] %}
               {% set d = r.get('dage', 'alle') %}
-              {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.workday_sensor', 'on'))
-                 or (d == 'fridage' and is_state('binary_sensor.workday_sensor', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
+              {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.wattlas_arbejdsdag', 'on'))
+                 or (d == 'fridage' and is_state('binary_sensor.wattlas_arbejdsdag', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
               {% set fra = r.get('fra', '00:00') | string %}{% set til = r.get('til', '00:00') | string %}
               {% set tid_ok = (fra <= nu < til) if fra < til else (nu >= fra or nu < til) %}
               {% if dag_ok and tid_ok %}{% set ns.t = r.type %}{% set ns.soc = [20, [100, r.get('soc', 80) | int(80)] | min] | max %}{% set ns.navn = r.get('navn', '') | string %}{% endif %}
@@ -130,8 +130,8 @@ template:
             {% for r in (state_attr('sensor.wattlas_regler', 'regler') or []) %}
             {% if ns.t == 'ingen' and r is mapping and r.get('aktiv') and r.get('type') in ['lad', 'ingen_netladning', 'gem', 'brug', 'solsalg_stop'] %}
             {% set d = r.get('dage', 'alle') %}
-            {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.workday_sensor', 'on'))
-            or (d == 'fridage' and is_state('binary_sensor.workday_sensor', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
+            {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.wattlas_arbejdsdag', 'on'))
+            or (d == 'fridage' and is_state('binary_sensor.wattlas_arbejdsdag', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
             {% set fra = r.get('fra', '00:00') | string %}{% set til = r.get('til', '00:00') | string %}
             {% set tid_ok = (fra <= nu < til) if fra < til else (nu >= fra or nu < til) %}
             {% if dag_ok and tid_ok %}{% set ns.t = r.type %}{% set ns.soc = [20, [100, r.get('soc', 80) | int(80)] | min] | max %}{% set ns.navn = r.get('navn', '') | string %}{% endif %}
@@ -142,8 +142,8 @@ template:
             {% for r in (state_attr('sensor.wattlas_regler', 'regler') or []) %}
             {% if ns.t == 'ingen' and r is mapping and r.get('aktiv') and r.get('type') in ['lad', 'ingen_netladning', 'gem', 'brug', 'solsalg_stop'] %}
             {% set d = r.get('dage', 'alle') %}
-            {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.workday_sensor', 'on'))
-            or (d == 'fridage' and is_state('binary_sensor.workday_sensor', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
+            {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.wattlas_arbejdsdag', 'on'))
+            or (d == 'fridage' and is_state('binary_sensor.wattlas_arbejdsdag', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
             {% set fra = r.get('fra', '00:00') | string %}{% set til = r.get('til', '00:00') | string %}
             {% set tid_ok = (fra <= nu < til) if fra < til else (nu >= fra or nu < til) %}
             {% if dag_ok and tid_ok %}{% set ns.t = r.type %}{% set ns.soc = [20, [100, r.get('soc', 80) | int(80)] | min] | max %}{% set ns.navn = r.get('navn', '') | string %}{% endif %}
@@ -175,8 +175,8 @@ script:
       sensor.hh_* – den rigtige plan og styringen ændres ikke. Kører gennem samme script som den rigtige plan (mode single).
     mode: single
     fields:
-      reserve: {default: 15, selector: {number: {min: 15, max: 80}}}
-      slut_soc: {default: 30, selector: {number: {min: 15, max: 100}}}
+      reserve: {default: 15, selector: {number: {min: 5, max: 80}}}
+      slut_soc: {default: 30, selector: {number: {min: 5, max: 100}}}
       max_net_kw: {default: 11, selector: {number: {min: 6, max: 11, step: 0.5}}}
       slid: {default: 0.25, selector: {number: {min: 0, max: 1, step: 0.01}}}
       forbruger:
@@ -302,6 +302,15 @@ automation:
     triggers:
       - trigger: time
         at: input_datetime.wattlas_forbruger1_faerdig
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: /5
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set f = today_at(states('input_datetime.wattlas_forbruger1_faerdig')) %}{% set f = f if f <= now() else f - timedelta(days=1) %}
+          {{ this.attributes.last_triggered is none or this.attributes.last_triggered < f }}
     actions:
       - action: input_number.set_value
         target: {entity_id: input_number.wattlas_forbruger1_koert}

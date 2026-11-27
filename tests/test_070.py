@@ -84,7 +84,7 @@ async def main():
     # EMHASS' lastsensorer findes kun, mens lasten er i planen: står navnet helt i en skabelon, melder Spook "ukendt entitet" (skal deles: 'sensor.' ~ '…')
     import re
     for f in (REPO / 'packages/wattlas').glob('*.yaml'):
-        fund = re.findall(r"sensor\.(?:p_deferrable\d|wattlas_lader_plan)\b", '\n'.join(x.split('#')[0] for x in f.read_text(encoding='utf-8').splitlines()))
+        fund = re.findall(r"sensor\.(?:p_deferrable\d|wattlas_lader_plan|wattlas_forbruger\d_plan)\b", '\n'.join(x.split('#')[0] for x in f.read_text(encoding='utf-8').splitlines()))
         assert not fund, (f.name, fund)
     print('Spook: ingen hele lastnavne i skabeloner: OK')
     print('OK – 0.7.0')
@@ -242,10 +242,12 @@ async def varmtvand_test():
     # ekstra grader ændres undervejs: stadig Wattlas' eget mål, så det sættes tilbage
     await k('input_number', 'set_value', entity_id='input_number.wattlas_varmtvand_ekstra', value=5); await koer()
     assert temp() == 65 and gemt() == 58, 'ekstra ændret: ikke brugerens'
-    # gamle målinger og hovedafbryderen stopper straks (også under de 30 min)
+    # en datafejl (målingerne mangler i 2 min) og hovedafbryderen stopper straks (også under de 30 min) – et kort blink i målingerne gør ikke
     S('binary_sensor.emhass_ui_data_frisk', 'off'); await koer()
-    assert temp() == 58 and gemt() == 0, 'gamle målinger: tilbage'
-    S('binary_sensor.emhass_ui_data_frisk', 'on'); aeld(); await koer(); assert temp() == 63, 'hævet igen (5 grader)'
+    assert temp() == 65 and gemt() == 58, 'kort blink: ingen ændring'
+    S('binary_sensor.emhass_ui_datafejl', 'on'); await koer()
+    assert temp() == 58 and gemt() == 0, 'datafejl: tilbage'
+    S('binary_sensor.emhass_ui_datafejl', 'off'); S('binary_sensor.emhass_ui_data_frisk', 'on'); aeld(); await koer(); assert temp() == 63, 'hævet igen (5 grader)'
     S('input_boolean.emhass_styring_aktiv', 'off'); await koer(); assert temp() == 58 and gemt() == 0, 'hovedafbryder: tilbage'
     S('input_boolean.emhass_styring_aktiv', 'on'); aeld(); await koer(); assert temp() == 63, 'igen'
     aeld(); await koer(); assert temp() == 63 and gemt() == 58, ('stadig billigt efter en halv time: det hævede gemmes aldrig som brugerens', temp(), gemt())
@@ -264,7 +266,9 @@ async def varmtvand_test():
     await koer(); poll(); await koer()
     assert temp() == 60 and gemt() == 55, ('langsom: vist', temp(), gemt())
     S('sensor.wattlas_prisniveau', 'normal'); aeld(); await koer()
-    assert gemt() == 0 and temp() == 60, 'langsom: sat tilbage, ikke vist endnu'
+    assert gemt() == 55 and temp() == 60, 'langsom: sat tilbage, ikke vist endnu – brugerens mål huskes, til det ses'
+    poll(); await koer()
+    assert gemt() == 0 and temp() == 55, ('langsom: vist – nu glemt', gemt(), temp())
     S('sensor.wattlas_prisniveau', 'billig'); await koer(); assert gemt() == 0, 'det gamle hævede mål gemmes ikke som brugerens'
     poll(); aeld(); await koer(); poll()
     assert temp() == 60 and gemt() == 55, ('igen fra brugerens', temp(), gemt())
@@ -291,6 +295,10 @@ async def varmtvand_test():
     S('number.vv_maal', '75.0', {'max': 100, 'min': 30})
     await _varmtvand_tilbage(hass); await hass.async_block_till_done()
     assert float(hass.states.get('number.vv_maal').state) == 70 and gemt() == 0, 'fjernet'
+    # et mål på 0 (fx et tillæg) hæves aldrig: 0 betyder "intet hævet", så det kunne aldrig sættes tilbage
+    S('number.vv_tillaeg', '0', {'max': 10, 'min': 0}); await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='number.vv_tillaeg')
+    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand'); S('sensor.wattlas_prisniveau', 'billig'); aeld(); await koer()
+    assert hass.states.get('number.vv_tillaeg').state == '0' and gemt() == 0, ('mål på 0: hæves ikke', hass.states.get('number.vv_tillaeg'))
     await hass.async_stop()
     print('Varmt vand på billig strøm: OK')
 
@@ -321,8 +329,12 @@ async def boost_test():
         if not langsom[0]:
             S(eid(call), 'on')
 
+    doev = [False]  # en kontakt, der misser beskeden (HA får ingen fejl)
+
     async def sluk(call):
-        kald.append(('off', eid(call))); S(eid(call), 'off')
+        kald.append(('off', eid(call)))
+        if not doev[0]:
+            S(eid(call), 'off')
 
     async def tryk(call):
         kald.append(('tryk', eid(call)))
@@ -393,6 +405,20 @@ async def boost_test():
     await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on' and foer() == 'off', 'kontakt tændt'
     S('sensor.wattlas_prisniveau', 'normal'); aeld(); await koer()
     assert hass.states.get('switch.elpatron').state == 'off' and foer() == '', 'kontakt slukket'
+    # en kontakt, der ikke slukker: "før" står, og der slukkes igen næste gang (før: glemt – elpatronen kørte videre i de dyre timer)
+    S('sensor.wattlas_prisniveau', 'billig'); await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on'
+    doev[0] = True; S('sensor.wattlas_prisniveau', 'normal'); aeld(); await koer()
+    assert hass.states.get('switch.elpatron').state == 'on' and foer() == 'off', ('ikke slukket: husket', foer())
+    n = len(kald); await koer(); assert ('off', 'switch.elpatron') in kald[n:], 'slukkes igen'
+    doev[0] = False; await koer()
+    assert hass.states.get('switch.elpatron').state == 'off' and foer() == '', 'slukket'
+    # en fase over fasegrænsen: boosten startes ikke, og en, der kører, stoppes (som importloftet)
+    S('input_number.wattlas_fase_graense_a', '20'); S('sensor.emhass_m_grid_current_v_l1', '230')
+    S('sensor.wattlas_prisniveau', 'billig'); await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on'
+    S('sensor.emhass_m_external_ct_w_l1', '5000'); await koer()
+    assert hass.states.get('switch.elpatron').state == 'off' and foer() == '', 'fase over grænsen: stoppet'
+    await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'off', 'fase over grænsen: startes ikke'
+    S('sensor.emhass_m_external_ct_w_l1', '500')
     # en kontakt, der selv slukker (tanken er varm): én opvarmning, så 3 timers pause – ikke en ny hvert 15. min
     S('sensor.wattlas_prisniveau', 'billig'); await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on'
     S('switch.elpatron', 'off'); aeld(); await koer(); assert foer() == '', 'kontakt slukket af sig selv: færdig'

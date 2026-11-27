@@ -114,12 +114,13 @@ async def main():
     hass.states.async_set('binary_sensor.wattlas_konfigureret', 'off')
     hass.states.async_set('input_number.wattlas_batteri_kwh', '0.0')
     hass.states.async_set('input_number.wattlas_slid', '0.0')
-    hass.states.async_set('input_number.wattlas_fase_graense_a', '18.0')  # allerede sat af brugeren – må ikke overskrives
+    hass.states.async_set('input_number.wattlas_fase_graense_a', '18.0')  # en gammel værdi (fjern + tilføj): den nye opsætning (16) vinder
     hass.states.async_set('input_boolean.emhass_fuld_opladning', 'off')
     entry = await genindlaes(hass, genstart=True)
     assert ('input_number', 'set_value', 'input_number.wattlas_batteri_kwh', 20) in kald
     assert ('input_number', 'set_value', 'input_number.wattlas_slid', 0.25) in kald
-    assert not any(k[2] == 'input_number.wattlas_fase_graense_a' for k in kald)
+    assert ('input_number', 'set_value', 'input_number.wattlas_fase_graense_a', 16) in kald, 'ny opsætning: det tastede vinder over en gammel værdi'
+    assert 'ny' not in entry.data, 'kun første overførsel'
     assert not any('wattlas_emhass_' in str(k[2]) or 'hemmelig123' in str(k[3]) for k in kald), 'nøgle og adresse må ikke sættes som tilstand'
     assert ('input_boolean', 'turn_on', 'input_boolean.emhass_fuld_opladning', None) in kald
     assert issue(hass, 'genstart') is None
@@ -198,6 +199,19 @@ async def main():
     assert e.data['hjerne'] == 'emhass' and e.data['emhass_noegle'] == 'hemmelig123', e.data
     await let.async_stop(force=True)
     print('A let hjerne i opsætningen og skift i Konfigurer: OK')
+    # Workday under et andet navn: Wattlas bruger den og omdøber den IKKE (brugerens egne automationer bruger navnet)
+    wd, _ = await ny_hass('default_config:\n')
+    wd.states.async_remove('binary_sensor.workday_sensor')
+    from homeassistant.helpers import entity_registry as er_wd
+    reg = er_wd.async_get(wd)
+    reg.async_get_or_create('binary_sensor', 'workday', 'wd-dk', suggested_object_id='workday_sensor_dk')
+    wd.states.async_set('binary_sensor.workday_sensor_dk', 'on')
+    await opsaet(wd, 'deye', 'sensor.min_inverter_pv_power')
+    e = wd.config_entries.async_entries('wattlas')[0]
+    assert e.data.get('workday') == 'binary_sensor.workday_sensor_dk', e.data
+    assert reg.async_get('binary_sensor.workday_sensor_dk') is not None and reg.async_get('binary_sensor.workday_sensor') is None, 'Workday blev omdøbt'
+    await wd.async_stop(force=True)
+    print('A Workday under andet navn: bruges, omdøbes ikke: OK')
     await hass.async_stop(force=True)
 
     # B: Deye + ekstra AC-koblet inverter → opdatering → opdatering der fejler
@@ -704,6 +718,12 @@ async def main():
     assert data()['emhass_noegle'] == 'nyeste-noegle', 'en nøgle fra Konfigurer mellem de to genstarter skal overleve'
     assert ('input_text', 'set_value', 'input_text.wattlas_emhass_noegle', 'nyeste-noegle') in kald
     hass.states.async_remove('input_text.wattlas_emhass_noegle')
+    # højvolt (A følger W): Konfigurer → Elnet skriver ikke A-grænserne fra opsætningens gamle W (W kan være sænket under Hjælpere)
+    hass.config_entries.async_update_entry(entry, data={**data(), 'kanal': 'huawei', 'tal': {**(data().get('tal') or {}), 'maks_netladeeffekt_w': 6000}})
+    kald.clear()
+    r = await om.async_init(entry.entry_id); r = await om.async_configure(r['flow_id'], {'next_step_id': 'elnet'})
+    r = await om.async_configure(r['flow_id'], {'sikring_a': 18, 'fase_graense_a': 18, 'import_graense_w': 11000, 'maks_netimport_w': 11000, 'maks_eksport_w': 9000})
+    assert r['type'] == 'create_entry' and not [k for k in kald if k[2] == 'input_number.wattlas_maks_netladestroem_a'], kald
     print('K Konfigurer: OK')
     await hass.async_stop(force=True)
 
@@ -829,9 +849,11 @@ async def main():
     assert r == {'a': 2, 'load_forecast_method': 'list', 'load_power_forecast': [1, 2], 'b': 1, 's': 1}, ('stormen vinder over basis', r)
     # genforsøg med stormen som "hold niveauet" (samme skabelon), så uden storm (målet kunne ikke nås), men med forbrugeren
     assert Template(trin[1]['data'], hass).async_render(v) == Template(trin[0]['data'], hass).async_render(v)
-    # genforsøget uden den fleksible forbruger/elbil (EMHASS svarer 400, når opgaven ikke kan løses) beholder stormen
+    # genforsøget uden forbrugerne (EMHASS svarer 400, når opgaven ikke kan løses) beholder stormen og de laster, der er tilbage
+    # (elbilen alene, eller ingen – fb_ekstra skæres til før kaldet; se test_forbrugere)
     r = Template(trin[2]['data'], hass).async_render({**v, 'hh_ekstra': {'c': 2}})
-    assert r == {'a': 2, 'load_forecast_method': 'list', 'load_power_forecast': [1, 2], 's': 1, 'c': 2}, r
+    assert r == {'a': 2, 'load_forecast_method': 'list', 'load_power_forecast': [1, 2], 'b': 1, 's': 1, 'c': 2}, r
+    assert Template(trin[2]['data'], hass).async_render({**v, 'fb_ekstra': {}})['s'] == 1
     # først til sidst uden storm
     r = Template(trin[3]['data'], hass).async_render(v)
     assert r == {'a': True, 'load_forecast_method': 'list', 'load_power_forecast': [1, 2], 'b': 1}, r
@@ -893,15 +915,16 @@ async def main():
     shutil.copytree(her, original, ignore=shutil.ignore_patterns('__pycache__'))
     overblik, installeret = her / 'payload/packages/wattlas/emhass_overblik.yaml', cfg / 'packages/wattlas/emhass_overblik.yaml'
 
-    def hentet(version, tillaeg, alder_s):
-        """Som når Markedspladsen har lagt en ny version i mappen for alder_s sekunder siden."""
+    def hentet(version, tillaeg, alder_s, bevaret=False):
+        """Som når Markedspladsen har lagt en ny version i mappen for alder_s sekunder siden (Wattlas' ur flyttes frem: ctime kan ikke
+        sættes tilbage). bevaret: en kopi, der bevarer ændringstiden (Samba, cp -p, unzip) – gammel mtime, men skrevet lige nu."""
         m = json.loads((original / 'manifest.json').read_text(encoding='utf-8'))
         (her / 'manifest.json').write_text(json.dumps({**m, 'version': version}), encoding='utf-8')
         overblik.write_text((original / 'payload/packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8') + tillaeg, encoding='utf-8')
-        t = time.time() - alder_s
         for f in her.rglob('*'):
             if f.is_file():
-                os.utime(f, (t, t))
+                os.utime(f, (time.time() - (1000 if bevaret else 0),) * 2)
+        W.time = types.SimpleNamespace(time=lambda: time.time() + (0 if bevaret else alder_s))
 
     def backups():
         return len(list(cfg.glob('wattlas_backup_*')))
@@ -912,11 +935,16 @@ async def main():
         hentet('9.9.9', '\n# ny-9.9.9\n', 0)
         await W._forbered_opdatering(hass, entry)
         assert entry.data['version'] == W.VERSION and 'ny-9.9.9' not in installeret.read_text(encoding='utf-8'), 'en halvt hentet version må ikke lægges på plads'
+        # 1b) en kopi, der bevarer ændringstiden (gammel mtime), mens den skrives: der ventes stadig (ctime – på Linux, som Home Assistant kører på)
+        if sys.platform != 'win32':
+            hentet('9.9.9', '\n# ny-9.9.9\n', 0, bevaret=True)
+            await W._forbered_opdatering(hass, entry)
+            assert entry.data['version'] == W.VERSION and 'ny-9.9.9' not in installeret.read_text(encoding='utf-8'), 'bevarede tidsstempler: ikke lagt på plads halvt'
         # 2) filerne har ligget stille: den nye version lægges på plads nu, og der bedes om én genstart
         hentet('9.9.9', '\n# ny-9.9.9\n', 100)
         await W._forbered_opdatering(hass, entry)
         assert entry.data['version'] == '9.9.9' and 'ny-9.9.9' in installeret.read_text(encoding='utf-8'), entry.data['version']
-        assert '?v=9.9.9' in (cfg / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8')
+        assert '(9.9.9)' in (cfg / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8')
         assert issue(hass, 'genstart') is not None and hass.data.get(GENSTART), 'brugeren skal bedes om (én) genstart, også efter "Genindlæs"'
         # 3) efter genstarten kører den nye kode: filerne passer allerede, så der installeres ikke igen og bedes ikke om genstart
         n = backups()
@@ -975,6 +1003,30 @@ async def main():
         print('U én genstart ved opdatering: OK')
     finally:
         shutil.copytree(original, her, dirs_exist_ok=True)
+        W.time = time
+    await hass.async_stop(force=True)
+
+    # kortene: én statisk sti og én modul-adresse pr. HA-kørsel (ingen dobbelt indlæsning ved genindlæsning), og adressen fjernes ved unload
+    hass, cfg = await ny_hass('default_config:\n')
+    stier, urls = [], []
+
+    async def registrer(p):
+        stier.extend(p)
+    hass.http = types.SimpleNamespace(async_register_static_paths=registrer)
+    ægte_add, ægte_rm = W.add_extra_js_url, W.remove_extra_js_url
+    W.add_extra_js_url, W.remove_extra_js_url = (lambda h, u: urls.append(u)), (lambda h, u: urls.remove(u))
+    hass.config.components.add('frontend')
+    try:
+        await W._kort(hass); await W._kort(hass)
+        assert len(stier) == 1 and stier[0].url_path == '/wattlas_static' and pathlib.Path(stier[0].path).joinpath('energi-app-card.js').is_file(), stier
+        assert urls == [f'/wattlas_static/energi-app-card.js?v={W.VERSION}'], urls
+        await W.async_unload_entry(hass, types.SimpleNamespace(entry_id='x'))
+        assert urls == [], 'fjernet ved unload'
+        await W._kort(hass)
+        assert len(stier) == 1 and len(urls) == 1, 'genindlæst: stien registreres ikke igen, adressen én gang'
+    finally:
+        W.add_extra_js_url, W.remove_extra_js_url = ægte_add, ægte_rm
+    print('Kortene fra integrationens mappe: OK')
     await hass.async_stop(force=True)
 
     # F: opdateret uden genstart (koden på disken er nyere end den version, HA læste ved start) → opsætningen beder om genstart

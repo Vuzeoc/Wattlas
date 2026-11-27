@@ -109,6 +109,35 @@ def rent():
         L.optimer(bestil(battery_charge_power_max=0, battery_discharge_power_max=0, soc_init=s, soc_final=s), 0)
         p = L.optimer(bestil(soc_init=s, battery_minimum_state_of_charge=s, soc_final=s), 0)
         assert all(x >= -1 for x in p['p_batt']) and min(p['soc']) >= s * 100 - 1e-6, (s, min(p['p_batt']), min(p['soc']))
+    # 11e) "hold niveauet" helt oppe (reserve = højeste = SOC): start-niveauet må ligge over det øverste gittertrin (før: Infeasible)
+    for kwh, w, s in ((10000, 5400, 0.5), (15000, 5400, 0.5), (20000, 5400, 0.8), (20000, 9000, 0.6), (5000, 2250, 0.7)):
+        L.optimer(bestil(battery_nominal_energy_capacity=kwh, battery_charge_power_max=w, soc_init=s, battery_minimum_state_of_charge=s,
+                         battery_maximum_state_of_charge=s, soc_final=s), 0)
+    for s in (0.91, 0.92, 0.96, 0.97):  # hvad-hvis uden batteri, når solen har fyldt det over højeste niveau
+        L.optimer(bestil(battery_charge_power_max=0, battery_discharge_power_max=0, soc_init=s, battery_maximum_state_of_charge=s, soc_final=s), 0)
+    # 11f) importloftet gælder også husets eget forbrug: en aftenspids over loftet dækkes af batteriet – og kan det ikke, er det en PlanFejl
+    hus = [1000] * N; hus[36:42] = [9500] * 6
+    d = bestil(load_power_forecast=hus, maximum_power_from_grid=9000)
+    p = L.optimer(d, 0)
+    assert max(p['p_grid']) <= 9000 + 1, max(p['p_grid'])
+    try:
+        L.optimer(bestil(load_power_forecast=hus, maximum_power_from_grid=9000, battery_discharge_power_max=0), 0)
+        raise AssertionError('et hus over loftet uden batteri skal give PlanFejl')
+    except L.PlanFejl as e:
+        assert 'importloftet' in str(e)
+    # 11g) to laster, hvor den første i rækkefølgen ville tage den andens eneste timer: den anden rækkefølge prøves, før der gives op
+    pris = [3.0] * N; pris[4:8] = [0.5] * 4
+    d = bestil(load_cost_forecast=pris, maximum_power_from_grid=11000, number_of_deferrable_loads=2, nominal_power_of_deferrable_loads=[3000, 9000],
+               operating_hours_of_each_deferrable_load=[2, 7.5], start_timesteps_of_each_deferrable_load=[0, 0], end_timesteps_of_each_deferrable_load=[34, 18])
+    p = L.optimer(d, 0)
+    assert sum(1 for x in p['laster'][1] if x) == 15 and sum(1 for x in p['laster'][0] if x) == 4 and max(p['p_grid']) <= 11000 + 1, p['laster']
+    # 11h) en last, solen næsten dækker: merudgiften midt på dagen (kun det, solen ikke dækker) slår en billigere nat
+    pv = [0] * N; pv[20:28] = [3500] * 8
+    d = bestil(pv_power_forecast=pv, load_cost_forecast=[2.0] * N, prod_price_forecast=[0.2] * N, battery_charge_power_max=0, battery_discharge_power_max=0,
+               soc_final=0.5, number_of_deferrable_loads=1, nominal_power_of_deferrable_loads=[3000], operating_hours_of_each_deferrable_load=[2])
+    d['load_cost_forecast'] = [1.2] * 12 + [2.0] * 36
+    p = L.optimer(d, 0)
+    assert all(p['laster'][0][i] for i in range(20, 24)) or sum(1 for i in range(20, 28) if p['laster'][0][i]) == 4, p['laster'][0]
     # 12) tiden: 96 halvtimer (to døgn med kvarterpriser regnet om), stort batteri – også på en lille maskine skal det være hurtigt
     d = dict(bestil(), prediction_horizon=96, battery_nominal_energy_capacity=30000, battery_charge_power_max=9000, battery_discharge_power_max=20000,
              **{k: (bestil()[k] * 2) for k in ('pv_power_forecast', 'load_power_forecast', 'prod_price_forecast')},
@@ -173,9 +202,8 @@ async def ha():
     assert (await kald('publish-data', dict(publish_prefix='hh_', number_of_deferrable_loads=0)))['status'] == 200
     hh = hass.states.get('sensor.hh_p_batt_forecast')
     assert 'hh_p_batt_forecast' in hh.attributes['battery_scheduled_power'][0] and hass.states.get('sensor.p_batt_forecast').last_updated == gl
-    # ny installation uden forbrugsprognose: husets forbrug nu, uden en kørende fleksibel forbruger (den planlægges for sig)
-    S('sensor.emhass_m_load_w_totalpower', '4000'); S('switch.vand', 'on'); S('input_boolean.wattlas_forbruger1_aktiv', 'on')
-    S('input_text.wattlas_forbruger1_entitet', 'switch.vand'); S('input_number.wattlas_forbruger1_effekt', '3000')
+    # ny installation uden forbrugsprognose: husets forbrug nu, uden de kørende fleksible forbrugere (de planlægges for sig)
+    S('sensor.emhass_m_load_w_totalpower', '4000'); S('sensor.wattlas_forbrugere_effekt', '3000')
     assert (await kald('naive-mpc-optim', dict(d, load_forecast_method='naive', load_power_forecast=None, number_of_deferrable_loads=0)))['status'] == 200
     assert (await kald('publish-data', dict(publish_prefix='hh_')))['status'] == 200
     assert float(hass.states.get('sensor.hh_p_load_forecast').state) == 1000, hass.states.get('sensor.hh_p_load_forecast')

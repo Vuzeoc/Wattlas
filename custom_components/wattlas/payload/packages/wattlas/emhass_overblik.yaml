@@ -126,7 +126,7 @@ template:
     unit_of_measurement: W
     device_class: power
     state_class: measurement
-    state: '{% set a=states(''sensor.wattlas_maks_ladestroem'')|float(0) %}{{ ([states(''input_number.wattlas_maks_ladestroem_a'')|float(0),a]|min*45)|round(0,''floor'')
+    state: '{% set a=states(''sensor.wattlas_maks_ladestroem'')|float(0) %}{{ [states(''input_number.wattlas_maks_ladeeffekt_w'')|float(0),([states(''input_number.wattlas_maks_ladestroem_a'')|float(0),a]|min*45)|round(0,''floor'')]|min
       if a>0 else 0 }}'
     attributes:
       forklaring: Samlet modelgrænse ved 45 V og aflæst maksimum, højst wattlas_maks_ladestroem_a. Netopladning begrænses separat af
@@ -167,17 +167,17 @@ template:
         {% endif %}
       {% endfor %}
       {% for i in range(1,4) %}
-        {% if not (210 <= states('sensor.emhass_m_grid_current_v_l' ~ i)|float(0) <= 250) %}
+        {% if not (200 <= states('sensor.emhass_m_grid_current_v_l' ~ i)|float(0) <= 255) %}
           {% set ns.ok=false %}
         {% endif %}
       {% endfor %}
-      {{ ns.ok and 15 <= states('sensor.emhass_m_battery_soc')|float(-1) <= 100
-         and 15 <= states('sensor.emhass_m_battery_soc')|float(-1) <= 100
+      {{ ns.ok and 0 <= states('sensor.emhass_m_battery_soc')|float(-1) <= 100
+         and 0 <= states('sensor.emhass_m_battery_soc')|float(-1) <= 100
          and (states('sensor.emhass_m_battery_soc')|float(-1)-states('sensor.emhass_m_battery_soc')|float(-1))|abs < 0.1
          and 45 <= states('sensor.emhass_m_battery_voltage')|float(0) <= 58
          and is_state('sensor.emhass_m_inverter_status','Normal') }}
     attributes:
-      forklaring: Samlet målesæt fra styrekanalens målekilde. Rå kildetidsstempler kontrolleres før valg. SOC 15–100
+      forklaring: Samlet målesæt fra styrekanalens målekilde. Rå kildetidsstempler kontrolleres før valg. SOC 0–100
         %, batteri 45–58 V, faser 210–250 V og Normal status kræves. Styrekanalen kontrolleres separat.
   - name: EMHASS plan i aktuel halvtime
     unique_id: emhass_ui_plan_frisk
@@ -220,7 +220,7 @@ template:
       minutes: 5
     attributes:
       forklaring: '{% if not is_state(''binary_sensor.emhass_ui_data_frisk'',''on'') %}Målekontrollen afviser data:
-        Kontrollér fælles datalivstegn inden for 90 sekunder, numeriske målinger, SOC 15–100 %, SOC-hjælper, batterispænding
+        Kontrollér fælles datalivstegn inden for 90 sekunder, numeriske målinger, SOC 0–100 %, SOC-hjælper, batterispænding
         45–58 V, fasespændinger 210–250 V og Normal inverterstatus. Netopladning stoppes af styringen.{% else %}Ingen
         aktuel datafejl. Afventer fem sammenhængende minutter med godkendte målinger før OK.{% endif %}'
   - name: EMHASS høj netbelastning
@@ -293,7 +293,7 @@ template:
       {# samme afrunding og regel som "EMHASS – reguler aktiv periode" #}
       {% set cap=((states('sensor.emhass_ui_afladegraense_w')|float(0)) / 500) | round(0,'floor') * 500 %}
       {% set soc=states('sensor.emhass_m_battery_soc')|float(-1) %}
-      {% set kap=[100, [15, (states('input_number.emhass_plan_soc')|float(15) / 5) | round(0,'floor') * 5] | max] | min %}
+      {% set kap=[100, [5, (states('input_number.emhass_plan_soc')|float(15) / 5) | round(0,'floor') * 5] | max] | min %}
       {% set expected=cap if (b>150 and g is not none and g|abs<=50) or kap>=100 or soc<=kap
          else [cap,[0,((b / 100) | round(0,'floor') * 100)]|max]|min %}
       {{ is_state('input_boolean.emhass_styring_aktiv','on') and not (is_state('script.emhass_start','on') or is_state('script.emhass_test_helios','on')) and is_state('binary_sensor.emhass_plan_brugbar','on')

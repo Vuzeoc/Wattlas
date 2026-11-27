@@ -56,11 +56,9 @@ async def _let(hass: HomeAssistant, handling: str, data: dict) -> dict:
     if handling == "naive-mpc-optim":
         trin = float(data.get("optimization_time_step") or 30) * 60
         start = (dt_util.utcnow().timestamp() // trin) * trin  # som EMHASS (method_ts_round: first): begyndelsen af det igangværende trin
-        # ny installation uden forbrugshistorik: husets forbrug nu – uden elbilen og en kørende fleksibel forbruger (de planlægges for sig)
-        fb = hass.states.get(str(getattr(hass.states.get("input_text.wattlas_forbruger1_entitet"), "state", "")))
-        fb_w = (_tal(hass, "input_number.wattlas_forbruger1_effekt") or 0.0) if fb is not None and fb.state == "on" \
-            and hass.states.is_state("input_boolean.wattlas_forbruger1_aktiv", "on") else 0.0
-        last = max(300.0, (_tal(hass, "sensor.emhass_m_load_w_totalpower") or 1000.0) - (_tal(hass, "sensor.wattlas_elbil_effekt") or 0.0) - fb_w)
+        # ny installation uden forbrugshistorik: husets forbrug nu – uden elbilen og de kørende fleksible forbrugere (de planlægges for sig)
+        last = max(300.0, (_tal(hass, "sensor.emhass_m_load_w_totalpower") or 1000.0) - (_tal(hass, "sensor.wattlas_elbil_effekt") or 0.0)
+                   - (_tal(hass, "sensor.wattlas_forbrugere_effekt") or 0.0))
         try:
             plan = await hass.async_add_executor_job(lethjerne.optimer, dict(data), start, last)  # aldrig i event-loopen
         except lethjerne.PlanFejl as e:

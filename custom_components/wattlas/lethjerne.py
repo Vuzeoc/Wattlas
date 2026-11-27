@@ -7,6 +7,7 @@ Planen er et forslag – reguleringen, grænserne og kontrollen af planen i Watt
 Målt mod EMHASS 0.19 på samme prognoser (12 novemberdøgn, analyse_25-11/hjerne.py): 152,8 mod 152,4 kr./døgn."""
 from __future__ import annotations
 
+import itertools
 import math
 
 GITTER = 80        # SOC-trin: flere = mere præcist og langsommere (tiden vokser ca. med kvadratet)
@@ -40,8 +41,7 @@ def _laster(d: dict, n: int, h: float, last: list[float], pv: list[float], koeb:
     eller salgsprisen, når solens overskud dækker lasten (så bruges sol, der ellers blev solgt). Kun trin med plads under importloftet: ellers
     ville planen overskride loftet og blive afvist af Wattlas' kontrol (så hellere en fejl, så Wattlas prøver igen uden lasten)."""
     antal = int(d.get("number_of_deferrable_loads") or 0)
-    plan = []
-    rest = [p - l for p, l in zip(pv, last)]  # soloverskud, der er tilbage (negativ: det, nettet skal levere)
+    spec = []
     for k in range(antal):
         try:
             p = float(d["nominal_power_of_deferrable_loads"][k])
@@ -50,21 +50,35 @@ def _laster(d: dict, n: int, h: float, last: list[float], pv: list[float], koeb:
             til = int((d.get("end_timesteps_of_each_deferrable_load") or [n] * antal)[k] or n)
         except (KeyError, IndexError, TypeError, ValueError):
             raise PlanFejl(f"fleksibel last {k} er ikke beskrevet helt") from None
-        til = min(n, til if til > 0 else n)
-        trin = math.ceil(timer / h - 1e-9)
-        if p <= 0 or trin <= 0:
-            plan.append([0.0] * n)
-            continue
-        mulige = [i for i in range(max(0, fra), til) if p - rest[i] <= imp + 1e-6]  # med lasten: nettet leverer højst importloftet
-        if trin > len(mulige):
-            raise PlanFejl(f"fleksibel last {k}: {timer} timer kan ikke nås inden for vinduet og under importloftet")
-        pris = {i: (salg[i] if rest[i] >= p else koeb[i]) for i in mulige}
-        valgt = set(sorted(mulige, key=lambda i: (pris[i], i))[:trin])
-        rk = [p if i in valgt else 0.0 for i in range(n)]
-        for i in valgt:
-            rest[i] -= p
-        plan.append(rk)
-    return plan
+        spec.append((p, timer, max(0, fra), min(n, til if til > 0 else n), math.ceil(timer / h - 1e-9)))
+
+    def laeg(orden: tuple[int, ...]) -> list[list[float]]:
+        plan = [[0.0] * n for _ in range(antal)]
+        rest = [p - l for p, l in zip(pv, last)]  # soloverskud, der er tilbage (negativ: det, nettet skal levere)
+        for k in orden:
+            p, timer, fra, til, trin = spec[k]
+            if p <= 0 or trin <= 0:
+                continue
+            mulige = [i for i in range(fra, til) if p - rest[i] <= imp + 1e-6]  # med lasten: nettet leverer højst importloftet
+            if trin > len(mulige):
+                raise PlanFejl(f"fleksibel last {k}: {timer} timer kan ikke nås inden for vinduet og under importloftet")
+            # merudgiften: den del, solens overskud dækker, koster salgsprisen (sol, der ellers blev solgt), resten købsprisen
+            pris = {i: (min(p, max(0.0, rest[i])) * salg[i] + (p - min(p, max(0.0, rest[i]))) * koeb[i]) for i in mulige}
+            for i in sorted(mulige, key=lambda i: (pris[i], i))[:trin]:
+                plan[k][i] = p
+                rest[i] -= p
+        return plan
+
+    # rækkefølgen er prioriteten (den første får de billigste trin). Kan den ikke lade sig gøre, prøves de andre (højst 4 laster = 24 forsøg)
+    fejl = None
+    for orden in itertools.islice(itertools.permutations(range(antal)), 24):
+        try:
+            return laeg(orden)
+        except PlanFejl as e:
+            fejl = fejl or e
+    if fejl:
+        raise fejl
+    return []
 
 
 def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
@@ -118,18 +132,21 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
     # afrundingen kræve en unødig netladning eller gøre opgaven uløselig. Den rigtige SOC holdes over minimum i fremregningen
     if smin <= s0 + 1e-9:
         lo = min(lo, s_start)
+    if s0 <= smax + 1e-9:
+        hi = max(hi, s_start)
     if sslut <= s0 + 1e-9:
         s_slut = min(s_slut, max(s_start, lo))
     op, ned = int(lad_wh / G + 1e-9), int(aflad_wh / G + 1e-9)
 
-    def flyt(i: int, e_wh: float) -> tuple[float, float, float] | None:
-        """Ét trin med e_wh ind i (+) eller ud af (-) batteriet: (net W, batteri W (+ = afladning), pris) – eller None, hvis det ikke må."""
+    def flyt(i: int, e_wh: float, loes: bool = False) -> tuple[float, float, float] | None:
+        """Ét trin med e_wh ind i (+) eller ud af (-) batteriet: (net W, batteri W (+ = afladning), pris) – eller None, hvis det ikke må.
+        loes: kun fremregningens nødudvej – importloftet tjekkes ikke (Wattlas' kontrol af planen afviser den så)"""
         b = e_wh / eta_c if e_wh > 0 else e_wh * eta_d          # Wh på AC-siden ind i batteriet
         nl = netto[i]
         if e_wh < 0 and ingen_eksport_fra_batteri and -b > max(0.0, nl) * h + G * eta_d:  # højst ét gittertrin over husets behov
             return None
         g = nl + b / h                                          # W fra nettet
-        if e_wh > 0 and g > max(imp, nl):
+        if g > imp + 1e-6 and not loes:  # importloftet gælder også husets eget forbrug: så må batteriet dække resten
             return None
         if g < -eks or (g < 0 and salg[i] < 0):                 # mere sol end der må/kan betale sig at sælge: resten skæres fra
             g = 0.0 if salg[i] < 0 and nl + b / h < 0 else max(g, -eks)
@@ -154,7 +171,7 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         valg.append(A)
     valg.reverse()
     if V[s_start] == INF:
-        raise PlanFejl("Infeasible: slut-niveauet kan ikke nås med de grænser, der er sat")
+        raise PlanFejl("Infeasible: slut-niveauet eller importloftet (også for husets eget forbrug) kan ikke holdes med de grænser, der er sat")
 
     # frem igen med de rigtige (ikke afrundede) tal: afladning klippes til husets behov, så batteriet aldrig sælger, og SOC holdes i grænserne
     e = s0 * kap
@@ -168,7 +185,7 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         e_wh = min(max(e_wh, min(0.0, smin * kap - e)), max(0.0, smax * kap - e))
         r = flyt(i, e_wh)
         if r is None:  # fx netladning, der nu ville gå over importloftet: intet
-            e_wh, r = 0.0, flyt(i, 0.0)
+            e_wh, r = 0.0, flyt(i, 0.0, loes=True)
         e += e_wh
         g, pb, pris = r
         total += pris

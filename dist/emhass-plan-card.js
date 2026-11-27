@@ -124,7 +124,7 @@
       tjek.push([billig, 'Netopladningen ligger i de billigste timer', billigTxt]);
       const solSalg = S.filter(s => s.salg && (s.soc || 0) < 97 && s.akt !== 'sollad');
       tjek.push([solSalg.length === 0, 'Solstrøm sælges først, når batteriet er fuldt', solSalg.length ? `${solSalg.length} halvtimer sælger, mens batteriet ikke lader` : 'intet salg før batteriet er fuldt']);
-      tjek.push([(alder ?? 99) < 12 && status === 'Optimal', 'Planen er frisk og matematisk optimal', `${status || '?'} · ${nf(alder, 0)} min gammel · ${mode || ''}`]);
+      tjek.push([(alder ?? 99) < 12 && status === 'Optimal', 'Planen er frisk og matematisk optimal', `${esc(status || '?')} · ${nf(alder, 0)} min gammel · ${esc(mode || '')}`]);
       const okN = tjek.filter(x => x[0]).length;
 
       // ---- grafer

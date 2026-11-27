@@ -11,6 +11,10 @@ assert I.tilfoej_packages('homeassistant:\n  name: Hjem\n  unit_system: metric\n
 assert I.tilfoej_packages('homeassistant:\n    name: Hjem\n') == 'homeassistant:\n    packages: !include_dir_named packages\n    name: Hjem\n'
 assert I.tilfoej_packages('homeassistant: !include ha.yaml\n') is None
 assert I.tilfoej_packages('homeassistant:\n  packages: !include pk.yaml\n') is None
+# packages længere nede i blokken (ikke første barn): ingen dobbelt nøgle – brugeren retter selv; en dybere nøgle ved navn packages tæller ikke
+assert I.tilfoej_packages('homeassistant:\n  name: Hjem\n  packages: !include pk.yaml\n') is None
+assert I.tilfoej_packages('homeassistant:\n  name: Hjem\n  customize: !include c.yaml\n  packages:\n    a: !include a.yaml\n') is None
+assert I.tilfoej_packages('homeassistant:\n  customize:\n    sensor.x:\n      packages: 1\n') is not None
 crlf = I.tilfoej_packages('homeassistant:\r\n  name: Hjem\r\n')
 assert crlf == 'homeassistant:\r\n  packages: !include_dir_named packages\r\n  name: Hjem\r\n', repr(crlf)
 assert I.tilfoej_packages('homeassistant:\nhttp:\n') == 'homeassistant:\n  packages: !include_dir_named packages\nhttp:\n'
@@ -27,9 +31,11 @@ for n in ('20200101-000001', '20200101-000002', '20200101-000003', '20200101-000
 k = I.installer(str(d), 'deye', 'min_inverter', None, 't1')
 assert I.packages_mappe(str(d)) == 'packages'
 for p in ['packages/wattlas/emhass_forbindelse.yaml', 'packages/wattlas/wattlas_frontend.yaml', 'packages/wattlas_kanal/wattlas_kanal_deye.yaml',
-          'www/wattlas/energi-app-card.js', 'wattlas/dashboards/wattlas.yaml']:
+          'wattlas/dashboards/wattlas.yaml']:
     assert (d / p).exists(), p
 assert list(d.glob('configuration.yaml.wattlas_*')), 'kopi af configuration.yaml mangler'
+# kortene leveres af integrationen selv (Home Assistants anbefaling): intet i /config/www og ingen extra_module_url i YAML
+assert not (d / 'www/wattlas').exists() and 'extra_module_url' not in (d / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8')
 # kun de 3 nyeste backups beholdes; en mappe uden Wattlas' tidsstempel røres aldrig
 assert not (d / 'wattlas_backup_20200101-000001').exists() and (d / 'wattlas_backup_20200101-000002').exists()
 assert (d / 'wattlas_backup_mine_egne').exists()
@@ -170,7 +176,7 @@ k1 =I.installer(str(pl), 'deye', 'min_inverter', None, 'a1'); k2 = I.installer(s
 k3 = I.installer(str(pl), 'deye', 'min_inverter', None, 'a3')
 assert k2['backup'] != k3['backup'], (k2['backup'], k3['backup'])  # k1 havde intet at flytte, så den lavede ingen mappe
 I.rul_tilbage(k3)
-assert '?v=a2' in (pl / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8'), 'tilbagerulningen lagde ikke den forrige version tilbage'
+assert '(a2)' in (pl / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8'), 'tilbagerulningen lagde ikke den forrige version tilbage'
 shutil.rmtree(pl, ignore_errors=True)
 # inverter 2 gemt med hovedinverterens GEN-måling som "prefix" (0.7.2 og ældre): Teknik må ikke lede efter entiteter, der ikke findes
 I.installer(str(d), 'deye', 'mit_deye', {'navn': 'X', 'ac': False, 'effekt': 'sensor.mit_deye_microinverter_power', 'relae': '', 'prefix': 'mit_deye_microinverter'}, 't4')
@@ -187,6 +193,13 @@ kv = I.opdater(str(d), {'kanal': 'deye', 'prefix': 'min_inverter'}, 't5')
 (d / 'configuration.yaml').write_text((d / 'configuration.yaml').read_text(encoding='utf-8') + '# brugerens rettelse\n', encoding='utf-8')
 I.skjul_token(kv["backup"]); I.rul_tilbage(kv)
 assert '# brugerens rettelse' in (d / 'configuration.yaml').read_text(encoding='utf-8'), 'tilbagerulningen overskrev configuration.yaml'
+# en kopi af kortene fra en ældre version (www/wattlas) bliver ved opdateringen (den kørende version henter sit kort dér, til den genstarter)
+# og flyttes til backup efter genstarten
+(d / 'www/wattlas').mkdir(parents=True, exist_ok=True); (d / 'www/wattlas/energi-app-card.js').write_text('// gammel', encoding='utf-8')
+I.opdater(str(d), {'kanal': 'deye', 'prefix': 'min_inverter'}, 't6')
+assert (d / 'www/wattlas/energi-app-card.js').exists(), 'kortet forsvandt før genstarten'
+b = I.ryd_www(str(d))
+assert b and not (d / 'www/wattlas').exists() and (pathlib.Path(b) / 'www_wattlas/energi-app-card.js').exists() and I.ryd_www(str(d)) is None
 # afinstallation flytter til backup
 b = I.afinstaller(str(d))
 assert b and not (d / 'packages/wattlas').exists() and (pathlib.Path(b) / 'packages_wattlas').exists()

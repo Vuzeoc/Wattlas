@@ -39,6 +39,15 @@ async def main():
     r = Template("{{ (state_attr('sensor.wattlas_spotpris', 'raw_today') or []) | map(attribute='hour') | map('as_timestamp') | select('number') | list | count }}", hass).async_render()
     assert r == 96, r
     print('Energi Data Service gennem Wattlas-prisen: OK')
+    # --- Workday: den valgte sensor (tom = binary_sensor.workday_sensor) – intet omdøbes ---
+    S('binary_sensor.workday_sensor', 'on'); await hass.async_block_till_done()
+    assert v('binary_sensor.wattlas_arbejdsdag').state == 'on'
+    S('binary_sensor.workday_sensor_dk', 'off'); await tekst('input_text.wattlas_workday_entitet', 'binary_sensor.workday_sensor_dk')
+    assert v('binary_sensor.wattlas_arbejdsdag').state == 'off', 'den valgte sensor'
+    S('binary_sensor.workday_sensor_dk', 'unavailable'); await hass.async_block_till_done()
+    assert v('binary_sensor.wattlas_arbejdsdag').state == 'unavailable', 'ingen gætteri, når den valgte ikke svarer'
+    await tekst('input_text.wattlas_workday_entitet', 'sensor.forkert'); assert v('binary_sensor.wattlas_arbejdsdag').state == 'on', 'ugyldig: standarden'
+    print('Workday gennem Wattlas-arbejdsdag: OK')
 
     # --- Nordpool: øre/MWh, uden moms; faktoren laves af opsætningen ---
     for attr, moms, fakt in (({'unit': 'kWh', 'price_in_cents': False}, False, '1'), ({'unit': 'kWh', 'price_in_cents': True}, False, '0.01'),

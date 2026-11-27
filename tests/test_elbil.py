@@ -132,18 +132,19 @@ async def main():
     # --- husprognosen uden elbilen ---
     sql = next(q['query'] for q in load_yaml(str(PK / 'emhass_husprognose.yaml'))['sql'] if q['unique_id'] == 'emhass_husforbrug_historik')
 
-    def prognose(hus, bil=None, sql=sql):
+    def prognose(hus, bil=None, sql=sql, fb=None):
         c = sqlite3.connect(':memory:')
         c.execute('CREATE TABLE statistics_meta (id INTEGER PRIMARY KEY, statistic_id TEXT)')
         c.execute('CREATE TABLE statistics_short_term (metadata_id INTEGER, start_ts REAL, mean REAL)')
         t0 = (int(time.time()) // 1800 - 4) * 1800
-        for n, (navn, rk) in enumerate((('sensor.emhass_m_load_w_totalpower', hus), ('sensor.andet', [9000] * 6), *([('sensor.wattlas_elbil_effekt', bil)] if bil is not None else []))):
+        for n, (navn, rk) in enumerate((('sensor.emhass_m_load_w_totalpower', hus), ('sensor.andet', [9000] * 6), *([('sensor.wattlas_elbil_effekt', bil)] if bil is not None else []),
+                                     *([('sensor.wattlas_forbrugere_effekt', fb)] if fb is not None else []))):
             c.execute('INSERT INTO statistics_meta VALUES (?, ?)', (n + 1, navn))
             c.executemany('INSERT INTO statistics_short_term VALUES (?, ?, ?)', [(n + 1, t0 + 300 * k, x) for k, x in enumerate(rk)])
         return c.execute(sql).fetchone()
     import json
     tal = lambda *a, **k: [r[1] for r in json.loads(prognose(*a, **k)[1])]  # noqa: E731
-    gammel = sql.replace("ROUND(AVG(MAX(st.mean - COALESCE(ev.mean, 0), MIN(st.mean, 0))))", "ROUND(AVG(st.mean))")
+    gammel = sql.replace("ROUND(AVG(MAX(st.mean - COALESCE(ev.mean, 0) - COALESCE(fb.mean, 0), MIN(st.mean, 0))))", "ROUND(AVG(st.mean))")
     gammel = gammel[:gammel.index('LEFT JOIN')] + gammel[gammel.index("WHERE sm.statistic_id"):]
     assert gammel != sql
     for hus in ([500, 700, 900, 1100, 1300, 1500, 300], [-100, 500, 0, 0, 0, 0], [400, None, 600, None, 500, 500]):
@@ -153,7 +154,12 @@ async def main():
     assert tal([8000] * 3 + [1000] * 3, [7000] * 3 + [0] * 3) == [1000]
     assert tal([8000] * 6, [7000] * 3) == [4500], 'kun perioder med en måling trækkes fra'
     assert tal([5000] * 6, [9000] * 6) == [0], 'aldrig negativt'
-    print('Husprognosen uden elbilen: OK')
+    # de fleksible forbrugere trækkes fra på samme måde (ellers regnede planen med dem to gange)
+    assert tal([5000] * 6, fb=[3000] * 6) == [2000]
+    assert tal([8000] * 6, [4000] * 6, fb=[3000] * 6) == [1000]
+    assert tal([2000] * 6, [1000] * 6, fb=[3000] * 6) == [0], 'aldrig negativt'
+    assert prognose([500] * 6, fb=[None] * 6) == prognose([500] * 6, sql=gammel)
+    print('Husprognosen uden elbilen og forbrugerne: OK')
     await hass.async_stop(force=True)
 
     # --- Konfigurer → Elbil-lader ---

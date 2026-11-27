@@ -70,7 +70,7 @@ async def main():
     fys = {}
 
     def verden():
-        w = fys['a'] * 690 if fys['til'] else 0
+        w = fys['a'] * (230 if fys.get('f1') else 690) if fys['til'] else 0  # f1: bilen lader kun på én fase
         S('sensor.v2c_charge_power', w, W)
         for i in (1, 2, 3):
             S(f'sensor.emhass_m_external_ct_w_l{i}', fys['hus'] + w / 3); S(f'sensor.emhass_m_grid_current_v_l{i}', 230)
@@ -96,11 +96,15 @@ async def main():
         await asyncio.sleep(0)
 
     async def proev(**k):
-        fys.update({'a': 16, 'til': False, 'lyd_a': True, 'lyd_start': True, 'lyd_stop': True, 'hus': 300, **k}); S('number.v2c_intensity', 16, A)
+        fys.update({'a': 16, 'til': False, 'lyd_a': True, 'lyd_start': True, 'lyd_stop': True, 'hus': 300, 'f1': False, **k}); S('number.v2c_intensity', 16, A)
         S('binary_sensor.v2c_connected', 'on', {'device_class': 'plug'}); verden()
         return await F.proev(hass, {**d[v2c], 'faser': 3}, sov)
     assert await proev() == {'start': True, 'strom': True, 'stop': True} and not fys['til'], fys
     assert fys['a'] == 16, ('prøven giver brugerens strøm tilbage', fys)
+    assert await proev(f1=True) == {'start': True, 'strom': True, 'stop': True}, 'enfaset bil på trefaset lader: målingen passer på én fase'
+    # 6: kun en lader, der stoppes med en kontakt eller knap, får strømmen tilbage efter prøven – OCPP og Easee bliver på 0 A
+    assert not F.kun_strom({'slags': 'entiteter', 'til_fra': 'switch.x', 'strom': 'number.x'}) and F.kun_strom({'slags': 'entiteter', 'strom': 'number.x'})
+    assert F.kun_strom({'slags': 'ocpp', 'til_fra': 'switch.charge_control'}) and F.kun_strom({'slags': 'easee'})
     assert await proev(lyd_a=False) == {'start': True, 'strom': False, 'stop': True} and not fys['til']
     assert (await proev(lyd_stop=False))['stop'] is False
     assert await proev(lyd_start=False) == {'start': False, 'strom': False, 'stop': False}
@@ -168,7 +172,8 @@ async def main():
             r = await o.async_step_lader_resultat({})
         assert r['type'] == ('create_entry' if gemt else 'abort'), (svar, r)
         k = entry.data.get('lader')
-        assert (k is None) if not gemt else (k['proevet'] and k['maks_a'] == 15 and (k.get('strom') is None) == (gemt == 'kun til/fra')), (svar, k)
+        # kun tænd/sluk: pladsen kræves til det, laderens eget tal står på (16 A), ikke kun til brugerens Højeste strøm (15 A)
+        assert (k is None) if not gemt else (k['proevet'] and k['maks_a'] == (16 if gemt == 'kun til/fra' else 15) and (k.get('strom') is None) == (gemt == 'kun til/fra')), (svar, k)
         assert (M.NOEGLE in hass.data) == bool(gemt)
     F.proev = ægte
     o = flow(); await o.async_step_lader({'lader': v2c}); await o.async_step_lader_ok({'faser': '1', 'maks_a': 10, 'ret': False}); r = await o.async_step_lader_proev({'proev': False})
@@ -192,6 +197,9 @@ async def main():
     assert r['errors'] == {'til_fra': 'lader_valg'}
     r = await o.async_step_lader_roller({'effekt': 'sensor.v2c_charge_power', 'til_fra': 'select.goe_frc'})
     assert r['step_id'] == 'lader_ok' and o._lader['til_valg'] == '2' and r['description_placeholders']['strom'] == '–'
+    o = flow(); o._lader = {**d[ocp], 'til_fra': 'switch.ocp_charge_control'}
+    r = await o.async_step_lader_roller({'effekt': 'sensor.ocp_power_active_import'})
+    assert r['step_id'] == 'lader_ok' and o._lader.get('til_fra') == 'switch.ocp_charge_control' and o._lader['devid'] == 'ocp', ('OCPP: Ret beholder start-kontakten', o._lader)
     r = await flow().async_step_lader({'lader': 'ingen'})
     assert r['type'] == 'create_entry' and 'lader' not in entry.data and M.NOEGLE not in hass.data
     # elbil-trinnet: med en valgt lader er målingen laderens, og der er intet at vælge (kontakten ligger på fanen Elbil)

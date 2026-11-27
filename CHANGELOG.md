@@ -2,6 +2,51 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 0.9.0
+- **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er
+  tændt, men ikke ses i målingerne endnu (lige tændt, eller en termostat, der holder pause), tænder dem på skift og lader de lavere vente,
+  mens en højere venter på plads eller lige har fået sin plan. Er der for lidt plads, slukkes det højeste nummer først (en lavere, der bliver
+  stående, holder de højere tændt i højst 10 minutter); over hovedsikringen – eller fasegrænsen, hvis den ikke er sat – slukkes alle efter
+  1 minut. Forbruger 2 og 3 er slået fra, til du vælger en kontakt. Kan planen ikke regnes med dem, tages de ud én ad gangen (laveste
+  prioritet først, elbilen sidst), og du får en besked
+- **Rettet: en fleksibel forbruger blev talt med to gange i planen.** Husprognosen trak elbilen fra historikken, men ikke forbrugeren, så
+  planen regnede med den både i husets forbrug og som planlagt last. Nu trækkes de kørende forbrugere fra (ny sensor
+  `sensor.wattlas_forbrugere_effekt`; en forbruger tælles kun, når husets måling viser mindst dens effekt). Historikken fra før opdateringen
+  har ikke tallet, så det retter sig først helt efter ca. 10 dage
+- **Wattlas omdøber ikke længere andres entiteter.** Findes Workday eller Energi Data Service under et andet navn, vælger opsætningen
+  den og bruger den, i stedet for at omdøbe den (det kunne ødelægge dine egne automationer). Workday kan vælges under *Forbindelser*.
+  Vagten mod dobbelte tariffer ser nu på den prissensor, du har valgt
+- **App-kortene leveres af integrationen selv** (fra dens egen mappe, indlæst automatisk) i stedet for at blive kopieret til `/config/www/wattlas`.
+  En kopi fra en ældre version flyttes til backup-mappen efter genstarten. Er app'en tom efter opdateringen, så genindlæs siden (Ctrl+F5)
+- **Sikrere visning:** tilstande fra andre entiteter vises nu altid som tekst i app'en og plan-kortet (ingen HTML)
+- **Dokumenteret:** elbilen i *Klar til tid* er allerede med i planen; laderen har sin egen fasevagt og er ikke en fleksibel forbruger
+- **Reserven kan sættes ned til 5 %** (før 15 %). Hvor lavt dit batteri må gå, ved din installatør eller batteriets datablad. Et batteri under
+  15 % låser ikke længere Wattlas ude: før gik styringen i selvforbrug og kunne ikke lade batteriet op igen, så længe der ikke var sol
+
+### Rettet efter en gennemgang af hele 0.8.0
+- **Fleksibel forbruger:** en enfaset forbruger, der er større end fasegrænsen, tændes ikke længere (den blev regnet som trefaset og kunne
+  overbelaste sin fase – appen siger nu, hvad man skal rette). En genstart over færdig-tidspunktet gav et døgn uden kørsel; nu startes den nye
+  periode alligevel. Fjernes Wattlas, slukkes de forbrugere, Wattlas styrer
+- **Elbil-lader:** prøven giver ikke en OCPP- eller Easee-lader sin strøm tilbage efter stoppet (den kunne lade videre uden fasevagt), og en enfaset
+  bil på en trefaset lader består nu prøven. Lukker Home Assistant, får en lader, der ikke har bekræftet stoppet, ikke sin strøm tilbage. En gammel
+  effektmåling efter en genstart giver ikke plads, der ikke findes. Et kort måleudfald giver ikke længere "uden for målingen" og en halv times pause.
+  Fejl af enhver slags fra laderens integration og en utilgængelig kontakt tælles som fejl (med besked), ikke som udført. *Ret, hvad Wattlas fandt*
+  beholder OCPP's start-kontakt, og en lader, der kun kan tændes og slukkes, kræver plads til den strøm, den faktisk trækker
+- **Den lette hjerne:** importloftet gælder også husets eget forbrug (batteriet dækker en spids over loftet – ellers en tydelig fejl), "hold niveauet"
+  helt oppe giver ikke længere *Infeasible*, to laster prøves i den anden rækkefølge, før der gives op, og en last, solen næsten dækker, prissættes
+  efter det, den faktisk koster
+- **Planen og reguleringen:** planens ladegrænse er højst *maks. ladeeffekt* (før kunne en plan inden for bestillingen blive afvist). Netladningen
+  tændes kun, når ladestrømmen faktisk står på det skrevne. Selvforbrug skriver afladegrænsen i hele 500 W (før næsten hver halve minut). En
+  netspænding lidt over 250 V er en gyldig måling (netladning kræver stadig 210–250 V). Efter en genstart venter Wattlas på inverterens kontakter og
+  stopper netladningen igen, og er skyggen slået til, mens "har overtaget" hænger, gives inverteren tilbage først
+- **Varmt vand:** stop og tilbagesætning tælles først som udført, når beholderen viser det (ellers prøves igen). Boosten tændes ikke og stoppes, når en
+  fase er over fasegrænsen. Et kort blink i målingerne afbryder ikke længere en boost, og et mål på 0 (fx et tillæg) hæves aldrig
+- **Opsætning:** sættes Wattlas op igen (fx ved et inverterskift), vinder de nye tal over hjælpernes gamle. `packages:` længere nede under
+  `homeassistant:` giver ikke en dobbelt nøgle. Højvolt: Konfigurer → Elnet/Priser skriver ikke længere A-grænserne fra gamle W-tal. En opdatering,
+  der kopieres med bevarede tidsstempler (Samba, unzip), lægges ikke på plads halvt
+- **App og regnskab:** reglerne følger sensoren, når intet er ændret lokalt (en anden telefons ændringer blev ellers skrevet over), højst 8 regler.
+  Gårsdagens besparelse bogføres også, hvis midnatskørslen blev misset, og en negativ saldo afvises ikke
+
 ## 0.8.0
 - **Ny: Wattlas' lette hjerne – Wattlas uden EMHASS-app'en.** Ved opsætningen (og senere under *Konfigurer → Hjerne*) vælger du, hvad
   der laver planen: *EMHASS* som før, eller Wattlas' egen lille optimering. Den kræver ingen app og bruger under 0,1 MB hukommelse og ca.

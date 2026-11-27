@@ -32,7 +32,7 @@ async def main():
         e = e[0] if isinstance(e, list) else e
         kald.append((call.domain, call.service, e, call.data.get('value', call.data.get('option'))))
         if fysik['fejl']:
-            raise HomeAssistantError('nej')
+            raise (RuntimeError if fysik['fejl'] == 'anden' else HomeAssistantError)('nej')  # 'anden': integrationens egen fejlklasse
         if call.domain == 'number':
             if fysik['adlyd_a']:
                 fysik['a'] = call.data['value']
@@ -68,7 +68,7 @@ async def main():
         S('sensor.lader_w', round(w), {'unit_of_measurement': 'W'})
         S('sensor.lader_status', 'charging' if w else 'connected' if fysik['bil'] else 'disconnected')
         m = w if fysik['maal'] else 0
-        S('sensor.wattlas_elbil_effekt', m)
+        S('sensor.wattlas_elbil_effekt', 'unavailable' if fysik.get('udfald') else fysik.get('haeng') or m)
         for i in (1, 2, 3):
             S(f'sensor.emhass_m_external_ct_w_l{i}', m / 3 + fysik['hus'])
             S(f'sensor.emhass_m_grid_current_v_l{i}', 230)
@@ -107,6 +107,9 @@ async def main():
     async def ny(**konf):
         fysik.update(a=16, f=3, til=False, adlyd=True, adlyd_a=True, fejl=False, bil=True, hus=500, maal=True, omvendt=False)
         S('number.lader_a', 16)
+        for k, st in (('til_fra', 'off'), ('start', 'unknown'), ('stop', 'unknown')):  # laderens entiteter findes (en knap står på "unknown")
+            if (e := {**KONF, **konf}.get(k)) and hass.states.get(e) is None:
+                S(e, '1' if e.startswith('select.') else st)
         await til('fra')
         await M.aktiver(hass, types.SimpleNamespace(data={'lader': {**KONF, **konf}}))
         ur[0] += 1000
@@ -540,6 +543,38 @@ async def main():
     await M.aktiver(hass, types.SimpleNamespace(data={'lader': {**KONF}, 'kanal': 'sonnen'})); ur[0] += 1000
     assert (await trin()).attributes['hold_kan'] is False, 'Sonnen kan ikke holde batteriet: kontakten skjules'
     print('Egen strøm tilbage, luk og afslut: OK')
+
+    # ---- audit af 0.8.0 ----
+    # 12) elbil-effekten mangler i 90 s (inverterens målinger): det er "målinger mangler", ikke "uden for målingen" med en halv times pause
+    await ny(); await til('lad_nu'); await trin(3)
+    assert fysik['til']
+    fysik['udfald'] = True; await trin(9); fysik['udfald'] = False; await trin(2)
+    assert fysik['til'] and not problem('lader_udenfor'), ('kort måleudfald', fysik, kald[-3:])
+    # 9) en hængende elbil-effekt (fx OCPP efter ladningen) giver ikke plads, der ikke findes – heller ikke efter en genstart (sendt = None)
+    await ny(); fysik.update(haeng=11040, hus=4600); await til('lad_nu'); await trin(2)
+    assert not fysik['til'], ('hængende effekt: start over fasegrænsen', kald)
+    fysik.update(haeng=0, hus=500)
+    # 10) en fejl, der ikke er HomeAssistantError: tælles, brugeren får besked, og afslut() kaster ikke
+    await ny(); await til('lad_nu'); await trin(3)
+    fysik['fejl'] = 'anden'; await trin(4, hus=4000)
+    assert hass.data[M.NOEGLE].fejl >= 3 and problem('lader_svarer_ikke'), hass.data[M.NOEGLE].fejl
+    await M.afslut(hass)
+    fysik['fejl'] = False
+    # 13) en utilgængelig kontakt: stoppet tæller ikke som udført (HA springer den over uden fejl) – det prøves igen, og brugeren får besked
+    await ny(); await til('lad_nu'); await trin(3)
+    S('switch.lader', 'unavailable'); await til('stop'); await trin(3)
+    assert hass.data[M.NOEGLE].fejl >= 3 and problem('lader_svarer_ikke') and fysik['til'], hass.data[M.NOEGLE].fejl
+    S('switch.lader', 'on'); await trin(2)
+    assert not fysik['til'], 'stoppet kommer igennem, når kontakten er tilbage'
+    # 8) HA lukker, mens en lader med kontakt kører, og kontakten ikke adlyder: strømmen bliver på laveste – ikke brugerens egne 10 A
+    await ny(); S('number.lader_a', 10); await til('lad_nu'); await trin(3)
+    fysik['adlyd'] = False; n = len(kald)
+    await hass.data[M.NOEGLE].luk(object())
+    tal = [k[3] for k in kald[n:] if k[0] == 'number']
+    assert tal and tal[-1] < 10 and fysik['til'], ('luk: strømmen tilbage uden bekræftet stop', kald[n:])
+    fysik['adlyd'] = True
+    await ny()
+    print('Audit: udfald, hængende effekt, ukendte fejl, utilgængelig kontakt og luk: OK')
     await hass.async_stop(force=True)
 
 

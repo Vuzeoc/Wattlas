@@ -80,9 +80,11 @@ async def main():
     await forfra(); hus((500, 2000, 500)); await tal('faser', 3)
     assert await kør() == ('on', 3000)
     await tal('faser', 1)
-    # … og mere, end én fase kan bære (6000 W > 20 A × 230 V), regnes som trefaset – ellers kunne den aldrig starte
+    # … men en enfaset last, der er større end én fase kan bære (6000 W > 20 A × 230 V), tændes aldrig (før: regnet som trefaset – 26 A på én fase)
     await forfra(); await tal('effekt', 6000)
-    assert await kør() == ('on', 6000)
+    assert await kør() == ('off', 0)
+    await tal('faser', 3); assert await kør() == ('on', 6000), 'trefaset: 2000 W pr. fase'
+    await tal('faser', 1)
     await tal('effekt', 3000)
     # 4) netladningen fylder fasen: pladsen holdes fri, og kernens ladebudget falder med præcis det
     await forfra(); hus((4000, 3000, 3000), batteri=-7600, lader=True)

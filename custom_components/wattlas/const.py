@@ -25,7 +25,7 @@ TRIN = {
                "solcelle_slid", "slid", "kulde_w_pr_grad"],
 }
 # opsætningens tekstfelter → input_text.wattlas_<navn>
-TEKST = {"solprognose": "solprognose_entitet", "vejr": "vejr_entitet", "udetemperatur": "udetemperatur_entitet", "pris": "pris_entitet", "solcast": "solcast_entiteter"}
+TEKST = {"solprognose": "solprognose_entitet", "vejr": "vejr_entitet", "udetemperatur": "udetemperatur_entitet", "pris": "pris_entitet", "solcast": "solcast_entiteter", "workday": "workday_entitet"}
 # til og med 0.4.1 lå EMHASS' adresse og nøgle i hjælpere: nøglen kunne læses, og adressen (hvor nøglen sendes hen) rettes, af alle
 GAMLE = {"emhass_adresse": "input_text.wattlas_emhass_adresse", "emhass_noegle": "input_text.wattlas_emhass_noegle"}
 GYLDIG = {"emhass_adresse": re.compile(r"https?://.+"), "emhass_noegle": re.compile(r"(?!unavailable$).{8,}")}

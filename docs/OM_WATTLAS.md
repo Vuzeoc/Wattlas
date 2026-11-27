@@ -79,15 +79,15 @@ pool og hvidevarer.
 
 **Indbygget i alpha:**
 
-- **Fleksibel forbruger.** Vælg en kontakt, en effekt og hvor mange timer den skal køre inden et tidspunkt. Så lægger
-  planen den i de bedste timer. God til varmtvandsbeholder, elbil eller pool.
+- **Op til tre fleksible forbrugere.** Vælg en kontakt, en effekt og hvor mange timer den skal køre inden et tidspunkt. Så lægger
+  planen den i de bedste timer, og en fælles fasevagt tænder dem i prioritetsorden. God til varmtvandsbeholder, pool eller affugter.
 - **Wattlas' tal er almindelige sensorer.** Elprisen lige nu, hvad strømmen i batteriet har kostet, batteriniveau,
   soloverskud og planens næste skridt kan bruges i dine egne automationer.
 - **Eksempler** til at komme i gang ligger i mappen [`eksempler/`](../eksempler).
 
 **Ikke indbygget endnu:** færdige opsætninger til bestemte varmepumper, termostater og ladestandere. Dem bygger du i dag
-som almindelige automationer oven på Wattlas' tal, sådan som eksemplet nedenfor viser. Flere fleksible forbrugere og
-færdige koblinger står højt på ønskelisten.
+som almindelige automationer oven på Wattlas' tal, sådan som eksemplet nedenfor viser. Færdige koblinger står højt på
+ønskelisten.
 
 ## Eksempel: udviklerens eget hus
 

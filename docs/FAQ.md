@@ -46,7 +46,7 @@ Ikke i alpha. Spændingsvinduet 45–58 V er bygget ind som sikkerhedsgrænse.
 Traces på `script.emhass_reguler` viser hver regulering.
 
 **Kan Wattlas styre min varmepumpe, mine radiatorer eller min ladestander?**
-Kun med tænd/sluk: der er én *fleksibel forbruger* (en kontakt, fx en lader eller varmtvand, som planen lægger i de bedste
+Kun med tænd/sluk: der er op til tre *fleksible forbrugere* (en kontakt, fx varmtvand eller pool, som planen lægger i de bedste
 timer), og Wattlas' priser, plan og soloverskud er almindelige sensorer, du kan bruge i dine egne automationer.
 [OM_WATTLAS.md](OM_WATTLAS.md) viser, hvordan udviklerens eget hus gør. Færdige koblinger står højt på ønskelisten –
 skriv gerne, hvad du har.

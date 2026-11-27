@@ -62,6 +62,11 @@ def _database(hass) -> str | None:
         return None
 
 
+def pris_entitet(d) -> str:
+    """Den prissensor, opsætningen bruger (uden Nordpool-faktoren), ellers Energi Data Service."""
+    return (d.get("pris") or "").split("|")[0] or "sensor.energi_data_service"
+
+
 def priser_fejl(hass, entity_id: str = "sensor.energi_data_service") -> bool:
     """Energi Data Service giver noget andet end ren spotpris i kr./kWh: så ville Wattlas lægge tarifferne på to gange og regne forkert salgspris."""
     s = hass.states.get(entity_id)
@@ -165,7 +170,11 @@ def _kilde_filter(hass, slags: str, valgt: str | None = None) -> dict:
 def _kilder(hass, ui: dict) -> dict[str, str]:
     """Priser og solprognose fra andre kilder (Nordpool, Solcast) oversættes til det, resten af Wattlas læser. Retter ui; giver fejlene."""
     fejl: dict[str, str] = {}
+    if (w := ui.get("workday")) and not (w.startswith("binary_sensor.") and hass.states.get(w) is not None):
+        fejl["workday"] = "workday"
     ui["pris"] = ""
+    if not ui.get("priser") and hass.states.get("sensor.energi_data_service") is None:
+        ui["priser"] = _platform_entitet(hass, "sensor", "energi_data_service")
     if p := ui.get("priser"):
         s = hass.states.get(p)
         r = (s.attributes.get("raw_today") or [None])[0] if s else None
@@ -582,7 +591,6 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
         if fri is not None and fri < 3:
             adv.append(f"⚠️ Der er kun {fri:.1f} GB fri plads. EMHASS-app'en og Home Assistants historik skal have plads – ryd op først.")
         info = info_let if let else []
-        self.d["omdoeb"] = {}
         for ønsket, platform, navn, link, hjælp in [
                 ("sensor.energi_data_service", "energidataservice", "Energi Data Service", None, "Indstillinger → Markedsplads → søg *Energi Data Service* (eller *Nordpool*) → Installér, genstart og tilføj den med priser inkl. moms."),
                 ("binary_sensor.workday_sensor", "workday", "Workday", LINK["workday"], "vælg Danmark.")]:
@@ -592,13 +600,12 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
                 info.append(f"ℹ️ Priserne kommer fra **Nordpool** (`{np}`). Vælg den i næste trin.")
                 continue
             fundet = _platform_entitet(hass, ønsket.split(".")[0], platform)
-            if fundet:  # findes under et andet navn (fx binary_sensor.workday_sensor_dk) – Wattlas giver den det navn, pakkerne bruger
-                self.d["omdoeb"][fundet] = ønsket
-                info.append(f"ℹ️ **{navn}** findes som `{fundet}` – Wattlas omdøber den til `{ønsket}`. "
-                            "Bruger dine egne automationer det gamle navn, så ret dem bagefter.")
+            if fundet:  # findes under et andet navn (fx binary_sensor.workday_sensor_dk): Wattlas bruger den – omdøber den ikke
+                self.d["workday" if platform == "workday" else "priser"] = fundet
+                info.append(f"ℹ️ **{navn}** findes som `{fundet}` – Wattlas bruger den (vælges i næste trin).")
             else:
                 blok.append(f"❌ **{navn}** mangler – " + (f"[tilføj den]({link}), {hjælp}" if link else hjælp))
-        if priser_fejl(hass):
+        if priser_fejl(hass, self.d.get("priser") or "sensor.energi_data_service"):
             blok.append("❌ **Energi Data Service** skal give ren spotpris pr. kWh: slå *tariffer* og *vis i øre* fra, og vælg *kWh*, i dens indstillinger. Wattlas lægger selv tarifferne på.")
         alle = await hass.async_add_executor_job(installer.entiteter_i_kanal, self.d["kanal"], self.d["prefix"], self.d.get("ekstra"))
         mangler = [e for e in alle if hass.states.get(e) is None and not e.endswith("_microinverter_power")] if self.d["kanal"] not in EGNE else []
@@ -653,6 +660,8 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
                 sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "pris", self.d.get("priser")))),
             vol.Required("priser_uden_moms", default=False): sel.BooleanSelector(),
             vol.Required("vejr"): sel.EntitySelector(sel.EntitySelectorConfig(domain="weather")),
+            vol.Optional("workday", description={"suggested_value": self.d.get("workday")}): sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="binary_sensor", integration="workday")),
             vol.Optional("udetemperatur"): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
         }))
 
@@ -692,15 +701,11 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
     # 5 – installér, tjek konfigurationen, rul tilbage ved fejl
     async def async_step_installer(self, user_input=None) -> ConfigFlowResult:
         hass = self.hass
-        omdoeb = self.d.pop("omdoeb", None) or {}
         if fejl := await _laeg_filer(hass, self.d):
             return self.async_abort(reason="install_fejl", description_placeholders={"fejl": fejl})
-        reg = er.async_get(hass)
-        for gammel, ny in omdoeb.items():
-            if reg.async_get(gammel) and not reg.async_get(ny):
-                reg.async_update_entity(gammel, new_entity_id=ny)
         data = dict(self.d)
         data["version"] = VERSION
+        data["ny"] = True  # opsætningens tal og tekster skrives i hjælperne, også over gamle værdier (fjernes efter overførslen)
         return self.async_create_entry(title="Wattlas", data=data)
 
 
@@ -812,6 +817,8 @@ class WattlasOptionsFlow(OptionsFlow):
                 sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "pris", (nu.get("pris") or "").split("|")[0] or None))),
             vol.Required("priser_uden_moms", default=moms): sel.BooleanSelector(),
             vol.Required("vejr", **d("vejr")): sel.EntitySelector(sel.EntitySelectorConfig(domain="weather")),
+            vol.Optional("workday", description={"suggested_value": nu.get("workday") or None}): sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="binary_sensor", integration="workday")),
             vol.Optional("udetemperatur", **d("udetemperatur")): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
         }))
 
@@ -823,7 +830,7 @@ class WattlasOptionsFlow(OptionsFlow):
             fejl = _tal_fejl(felter, user_input)
             if not fejl:
                 tal = _med_a(kanal, {**(self.config_entry.data.get("tal") or {}), **{k: v for k, v in user_input.items() if v is not None}})
-                for k in set(felter) | (set(A_FRA_W) if kanal in HOEJVOLT else set()):
+                for k in set(felter) | ({a for a, w in A_FRA_W.items() if w in felter} if kanal in HOEJVOLT else set()):
                     if tal.get(k) is not None:
                         await self.hass.services.async_call("input_number", "set_value",
                                                             {"entity_id": f"input_number.wattlas_{k}", "value": tal[k]}, blocking=True)
@@ -938,7 +945,8 @@ class WattlasOptionsFlow(OptionsFlow):
     async def async_step_lader_roller(self, user_input=None) -> ConfigFlowResult:
         d, fejl = self._lader, {}
         if user_input is not None:
-            ny = {**{k: v for k, v in d.items() if k not in ("effekt", "status", "til_fra", "strom", "start", "stop", "omvendt", "til_valg", "fra_valg")}, **user_input}
+            vist = ("effekt", "status") + (("til_fra", "strom", "start", "stop", "omvendt", "til_valg", "fra_valg") if d.get("slags") == "entiteter" else ())
+            ny = {**{k: v for k, v in d.items() if k not in vist}, **user_input}
             if _elbil_fejl(self.hass, ny["effekt"], self.config_entry.data):
                 fejl["effekt"] = "elbil_sensor"
             elif not lader_find.kan(self.hass, ny)[0]:
@@ -1000,7 +1008,11 @@ class WattlasOptionsFlow(OptionsFlow):
             if lader_find.kan(self.hass, d)[1] and not r["strom"]:  # strømmen kunne ikke bekræftes: kun tænd/sluk
                 if d["slags"] != "entiteter" or not (d.get("til_fra") or d.get("start")):
                     return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst})
-                d.pop("strom", None)
+                nu = getattr(self.hass.states.get(d.pop("strom", None) or ""), "state", None)
+                try:
+                    d["maks_a"] = max(int(d.get("maks_a") or 16), int(float(nu)))
+                except (TypeError, ValueError):
+                    pass
             return await self._gem_lader(d)
         return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst})
 
