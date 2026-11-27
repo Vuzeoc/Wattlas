@@ -219,7 +219,8 @@ async def main():
     await opsaet(hass, 'deye', 'sensor.min_inverter_pv_power',
                  {'inverter2_navn': 'SMA', 'inverter2_tilslutning': 'ac', 'inverter2_effekt': 'sensor.sma_power'})
     assert "states('sensor.sma_power')" in (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
-    assert 'inverter2_prefix: sma_' in (cfg / 'wattlas/dashboards/wattlas_styring.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import installer as INST
+    assert INST.kort_config(hass.config_entries.async_entries('wattlas')[0].data)['wattlas-styring']['inverter2_prefix'] == 'sma_'
     print('B ekstra AC-inverter: OK')
     fang_kald(hass)
     hass.states.async_set('binary_sensor.wattlas_konfigureret', 'on')
@@ -641,9 +642,10 @@ async def main():
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'deye', 'sensor.min_inverter_pv_power',
                  {'inverter2_navn': 'Streng', 'inverter2_tilslutning': 'gen', 'inverter2_effekt': 'sensor.min_inverter_microinverter_power'})
-    styr = cfg / 'wattlas/dashboards/wattlas_styring.yaml'
+    from custom_components.wattlas import installer as INST
+    styr = lambda: INST.kort_config(hass.config_entries.async_entries('wattlas')[0].data)['wattlas-styring']  # noqa: E731
     entry = hass.config_entries.async_entries('wattlas')[0]
-    assert entry.data['inverter2']['prefix'] == '' and '\n        inverter2_prefix:' not in styr.read_text(encoding='utf-8'), entry.data['inverter2']
+    assert entry.data['inverter2']['prefix'] == '' and 'inverter2_prefix' not in styr(), entry.data['inverter2']
     om = hass.config_entries.options
     hass.data.pop(GENSTART, None); ir.async_delete_issue(hass, 'wattlas', 'genstart')
     r = await om.async_init(entry.entry_id)
@@ -652,8 +654,7 @@ async def main():
     r = await om.async_configure(r['flow_id'], {'inverter2_navn': 'Streng', 'inverter2_tilslutning': 'gen', 'inverter2_effekt': 'sensor.min_inverter_microinverter_power',
                                                 'inverter2_egen': 'sensor.streng_output_ac_power', 'inverter2_relae': 'switch.streng_relae'})
     assert r['type'] == 'create_entry', r
-    tekst = styr.read_text(encoding='utf-8')
-    assert 'inverter2_prefix: streng_' in tekst and 'inverter2_relae: switch.streng_relae' in tekst, tekst
+    assert styr()['inverter2_prefix'] == 'streng_' and styr()['inverter2_relae'] == 'switch.streng_relae', styr()
     assert hass.config_entries.async_entries('wattlas')[0].data['inverter2']['prefix'] == 'streng' and issue(hass, 'genstart') is not None
     r = await om.async_init(entry.entry_id)  # næste gang er den egne sensor udfyldt, så den ikke tabes, når fx kun navnet rettes
     r = await om.async_configure(r['flow_id'], {'next_step_id': 'inverter2'})
@@ -944,7 +945,6 @@ async def main():
         hentet('9.9.9', '\n# ny-9.9.9\n', 100)
         await W._forbered_opdatering(hass, entry)
         assert entry.data['version'] == '9.9.9' and 'ny-9.9.9' in installeret.read_text(encoding='utf-8'), entry.data['version']
-        assert '(9.9.9)' in (cfg / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8')
         assert issue(hass, 'genstart') is not None and hass.data.get(GENSTART), 'brugeren skal bedes om (én) genstart, også efter "Genindlæs"'
         # 3) efter genstarten kører den nye kode: filerne passer allerede, så der installeres ikke igen og bedes ikke om genstart
         n = backups()
@@ -1024,6 +1024,27 @@ async def main():
         assert urls == [], 'fjernet ved unload'
         await W._kort(hass)
         assert len(stier) == 1 and len(urls) == 1, 'genindlæst: stien registreres ikke igen, adressen én gang'
+        # sidepanelerne: integrationens egne (ingen dashboards i YAML), med kortets opsætning fra opsætningen; fjernes ved unload
+        paneler, fjernet = {}, []
+
+        async def registrer_panel(h, **k):
+            assert k['frontend_url_path'] not in paneler, 'et panel registreret to gange'
+            paneler[k['frontend_url_path']] = k
+        ægte_pc, ægte_fe = W.panel_custom, W.frontend
+        W.panel_custom = types.SimpleNamespace(async_register_panel=registrer_panel)
+        W.frontend = types.SimpleNamespace(async_remove_panel=lambda h, sti, warn_if_unknown=True: (fjernet.append(sti), paneler.pop(sti, None)))
+        try:
+            await W._paneler(hass, {'kanal': 'deye', 'prefix': 'mit_deye'})
+            assert set(paneler) == {'wattlas-energi', 'wattlas-styring'}, paneler
+            p = paneler['wattlas-styring']
+            assert p['webcomponent_name'] == 'wattlas-panel' and p['module_url'] == f'/wattlas_static/wattlas-panel.js?v={W.VERSION}', p
+            assert p['config']['kort']['inverter_prefix'] == 'mit_deye_' and 'styring' in p['config']['kort']['tabs'], p
+            assert pathlib.Path(stier[0].path).joinpath('wattlas-panel.js').is_file(), 'panelets fil skal ligge i integrationens mappe'
+            await W._paneler(hass, {'kanal': 'deye', 'prefix': 'mit_deye'})  # genindlæst: de gamle fjernes først, så de ikke kolliderer
+            await W.async_unload_entry(hass, types.SimpleNamespace(entry_id='x'))
+            assert paneler == {}, 'fjernet ved unload'
+        finally:
+            W.panel_custom, W.frontend = ægte_pc, ægte_fe
     finally:
         W.add_extra_js_url, W.remove_extra_js_url = ægte_add, ægte_rm
     print('Kortene fra integrationens mappe: OK')

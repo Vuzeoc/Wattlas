@@ -30,12 +30,13 @@ for n in ('20200101-000001', '20200101-000002', '20200101-000003', '20200101-000
     (d / f'wattlas_backup_{n}').mkdir()
 k = I.installer(str(d), 'deye', 'min_inverter', None, 't1')
 assert I.packages_mappe(str(d)) == 'packages'
-for p in ['packages/wattlas/emhass_forbindelse.yaml', 'packages/wattlas/wattlas_frontend.yaml', 'packages/wattlas_kanal/wattlas_kanal_deye.yaml',
-          'wattlas/dashboards/wattlas.yaml']:
+for p in ['packages/wattlas/emhass_forbindelse.yaml', 'packages/wattlas_kanal/wattlas_kanal_deye.yaml']:
     assert (d / p).exists(), p
+# dashboards og lovelace er integrationens egne sidepaneler (__init__._paneler): ingen dashboards eller frontend-YAML i /config
+assert not (d / 'packages/wattlas/wattlas_frontend.yaml').exists() and not (d / 'wattlas/dashboards').exists()
 assert list(d.glob('configuration.yaml.wattlas_*')), 'kopi af configuration.yaml mangler'
 # kortene leveres af integrationen selv (Home Assistants anbefaling): intet i /config/www og ingen extra_module_url i YAML
-assert not (d / 'www/wattlas').exists() and 'extra_module_url' not in (d / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8')
+assert not (d / 'www/wattlas').exists()
 # kun de 3 nyeste backups beholdes; en mappe uden Wattlas' tidsstempel røres aldrig
 assert not (d / 'wattlas_backup_20200101-000001').exists() and (d / 'wattlas_backup_20200101-000002').exists()
 assert (d / 'wattlas_backup_mine_egne').exists()
@@ -43,7 +44,11 @@ assert (d / 'wattlas_backup_mine_egne').exists()
 k2 = I.installer(str(d), 'deye', 'mit_deye', {'navn': 'SMA', 'ac': True, 'effekt': 'sensor.sma_power', 'relae': '', 'prefix': 'sma'}, 't2')
 kanal = (d / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
 assert 'min_inverter_' not in kanal and "states('sensor.sma_power')" in kanal
-assert 'inverter2_prefix: sma_' in (d / 'wattlas/dashboards/wattlas_styring.yaml').read_text(encoding='utf-8')
+inv2 = {'navn': 'SMA', 'ac': True, 'effekt': 'sensor.sma_power', 'relae': '', 'prefix': 'sma'}
+kc = I.kort_config({'kanal': 'deye', 'prefix': 'mit_deye', 'inverter2': inv2})
+assert kc['wattlas-styring']['inverter_prefix'] == 'mit_deye_' and kc['wattlas-styring']['inverter2_prefix'] == 'sma_' and kc['wattlas-styring']['inverter2_navn'] == 'SMA'
+assert kc['wattlas-energi']['pv_anlaeg'] == [{'navn': 'Hybrid', 'entitet': 'sensor.mit_deye_pv_power'}, {'navn': 'SMA', 'entitet': 'sensor.sma_power'}]
+assert 'inverter_prefix' not in I.kort_config({'kanal': 'deye', 'prefix': 'min_inverter'})['wattlas-styring'], 'standardnavnet: intet prefix'
 assert pathlib.Path(k2['backup'], 'packages_wattlas').exists(), 'den nye backup må ikke ryddes væk'
 assert I.anden_styring(str(d), 'packages') is None, 'egen installation må ikke tælle som anden styring'
 # en løs kopi uden for packages indlæses ikke af HA og må ikke blokere
@@ -172,15 +177,17 @@ assert 'Ab-12_x.y~z+/=' not in i_backup(I.afinstaller(str(pl))), 'tokenet blev l
 shutil.rmtree(pl, ignore_errors=True)
 # to installationer i samme sekund får hver sin backup-mappe (ellers lægger en tilbagerulning de forkerte filer tilbage)
 pl = ny('default_config:\n')
-k1 =I.installer(str(pl), 'deye', 'min_inverter', None, 'a1'); k2 = I.installer(str(pl), 'deye', 'min_inverter', None, 'a2')
-k3 = I.installer(str(pl), 'deye', 'min_inverter', None, 'a3')
+k1 =I.installer(str(pl), 'deye', 'inv_a1', None, 'a1'); k2 = I.installer(str(pl), 'deye', 'inv_a2', None, 'a2')
+k3 = I.installer(str(pl), 'deye', 'inv_a3', None, 'a3')
 assert k2['backup'] != k3['backup'], (k2['backup'], k3['backup'])  # k1 havde intet at flytte, så den lavede ingen mappe
 I.rul_tilbage(k3)
-assert '(a2)' in (pl / 'packages/wattlas/wattlas_frontend.yaml').read_text(encoding='utf-8'), 'tilbagerulningen lagde ikke den forrige version tilbage'
+kanal = (pl / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
+assert 'inv_a2_' in kanal and 'inv_a3_' not in kanal, 'tilbagerulningen lagde ikke den forrige version tilbage'
 shutil.rmtree(pl, ignore_errors=True)
 # inverter 2 gemt med hovedinverterens GEN-måling som "prefix" (0.7.2 og ældre): Teknik må ikke lede efter entiteter, der ikke findes
 I.installer(str(d), 'deye', 'mit_deye', {'navn': 'X', 'ac': False, 'effekt': 'sensor.mit_deye_microinverter_power', 'relae': '', 'prefix': 'mit_deye_microinverter'}, 't4')
-assert '\n        inverter2_prefix:' not in (d / 'wattlas/dashboards/wattlas_styring.yaml').read_text(encoding='utf-8'), 'hovedinverterens måling blev brugt som inverter 2'
+assert 'inverter2_prefix' not in I.kort_config({'kanal': 'deye', 'prefix': 'mit_deye', 'inverter2': {'navn': 'X', 'ac': False, 'effekt': 'sensor.mit_deye_microinverter_power',
+                                                 'relae': '', 'prefix': 'mit_deye_microinverter'}})['wattlas-styring'], 'hovedinverterens måling blev brugt som inverter 2'
 # en BOM foran "homeassistant:" må ikke give en blok mere nederst
 assert I.tilfoej_packages('\ufeffhomeassistant:\n  name: Hjem\n') == 'homeassistant:\n  packages: !include_dir_named packages\n  name: Hjem\n'
 # absolut sti til packages (fx "/config/packages") er den samme mappe, ikke config/config/packages

@@ -13,6 +13,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
+from homeassistant.components import frontend, panel_custom
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
@@ -136,6 +137,23 @@ KORT_URL = f"{DOMAIN}_kort_url"        # hass.data: den indlæste adresse (fjern
 KORT_STIER = f"{DOMAIN}_kort_stier"    # hass.data: stien er registreret (kan kun ske én gang pr. HA-kørsel)
 
 
+PANELER = {"wattlas-energi": ("Wattlas", "mdi:solar-power-variant"), "wattlas-styring": ("Wattlas Styring", "mdi:tune-variant")}
+
+
+async def _paneler(hass: HomeAssistant, d: dict) -> None:
+    """Wattlas' to sidepaneler (integrationens egne – ingen dashboards i brugerens YAML). Genindlæses opsætningen, registreres de igen."""
+    if "frontend" not in hass.config.components:  # (frontenden findes altid i en rigtig HA, ikke i alle testene)
+        return
+    for sti, kort in installer.kort_config(d).items():
+        titel, ikon = PANELER[sti]
+        frontend.async_remove_panel(hass, sti, warn_if_unknown=False)
+        try:
+            await panel_custom.async_register_panel(hass, frontend_url_path=sti, webcomponent_name="wattlas-panel", sidebar_title=titel, sidebar_icon=ikon,
+                                                    module_url=f"{KORT_STI}/wattlas-panel.js?v={VERSION}", config={"kort": kort})
+        except ValueError as e:  # fx et dashboard fra en ældre version med samme adresse, til HA er genstartet
+            _LOGGER.warning("Wattlas: panelet %s kunne ikke oprettes endnu (%s) – det kommer efter næste genstart", sti, e)
+
+
 async def _kort(hass: HomeAssistant) -> None:
     """Kortene (energi-app-card + emhass-plan-card, som den henter selv) fra integrationens mappe, indlæst som modul i frontenden."""
     if not hass.data.get(KORT_STIER) and getattr(hass, "http", None) is not None:
@@ -151,6 +169,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
     await _kort(hass)
+    await _paneler(hass, entry.data)
     d = entry.data
     # ny version fra markedspladsen: læg de nye filer på plads. Kun når koden, der kører, er den på disken – er der hentet en
     # endnu nyere, som først indlæses ved genstart, er dens filer allerede lagt på plads (eller bliver det efter genstarten).
@@ -316,6 +335,9 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if url := hass.data.pop(KORT_URL, None):
         remove_extra_js_url(hass, url)
+    if "frontend" in hass.config.components:
+        for sti in PANELER:
+            frontend.async_remove_panel(hass, sti, warn_if_unknown=False)
     await lader.afslut(hass)
     hass.services.async_remove(DOMAIN, "emhass")
     return True

@@ -2,6 +2,10 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 0.10.0 (under arbejde – Wattlas uden YAML i din config)
+- **Sidepanelerne *Wattlas* og *Wattlas Styring* er integrationens egne** (som HACS' eget panel) i stedet for dashboards i YAML.
+  De ser ud som før. Har du selv rettet i Wattlas' dashboards, så kopiér dine ændringer, før du opdaterer: de gamle filer flyttes til backup
+
 ## 0.9.0
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er
   tændt, men ikke ses i målingerne endnu (lige tændt, eller en termostat, der holder pause), tænder dem på skift og lader de lavere vente,

@@ -166,7 +166,6 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
             _flyt(p, backup, navn, flyttet)
         shutil.copytree(PAYLOAD / "packages" / "wattlas", pkg / "wattlas")
         shutil.copytree(PAYLOAD / "styrekanaler" / mappe, pkg / "wattlas_kanal")
-        shutil.copytree(PAYLOAD / "dashboards", cfg / "wattlas" / "dashboards")
 
         erstat = {std: prefix, **ekstra}
         if any(plads != ny for plads, ny in erstat.items()):
@@ -179,38 +178,13 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
             for f in (pkg / "wattlas_kanal").glob("*.yaml"):
                 t = f.read_text(encoding="utf-8").replace("__SONNEN_HOST__", sonnen["host"]).replace("__SONNEN_TOKEN__", sonnen["token"])
                 f.write_text(t, encoding="utf-8")
-        ds = cfg / "wattlas" / "dashboards"
-        styr = (ds / "wattlas_styring.yaml").read_text(encoding="utf-8")
-        energi = (ds / "wattlas.yaml").read_text(encoding="utf-8")
-        if kanal in ("deye", "deye_parallel") and prefix != std:
-            styr = re.sub(r"(?m)^        # inverter_prefix: .*$", f"        inverter_prefix: {prefix}_", styr)
-        if inv2:
-            effekt = inv2.get("effekt") or f"sensor.{prefix}_microinverter_power"
-            navn = inv2.get("navn") or "Inverter 2"
-            if inv2.get("prefix") and not inv2["prefix"].startswith(f"{prefix}_"):  # en af hovedinverterens sensorer (0.7.2 og ældre): Teknik fandt intet
-                styr = re.sub(r"(?m)^        # inverter2_prefix: .*$", f"        inverter2_prefix: {inv2['prefix']}_", styr)
-            styr = re.sub(r"(?m)^        # inverter2_navn: .*$", f'        inverter2_navn: "{navn}"', styr)
-            if inv2.get("relae"):
-                styr = re.sub(r"(?m)^        # inverter2_relae: .*$", f"        inverter2_relae: {inv2['relae']}", styr)
-            energi = re.sub(r"(?m)^        # pv_anlaeg: .*$",
-                            f'        pv_anlaeg: [{{navn: Hybrid, entitet: sensor.{prefix}_pv_power}}, {{navn: "{navn}", entitet: {effekt}}}]', energi)
-            if inv2.get("ac") and inv2.get("effekt"):
-                f = pkg / "wattlas_kanal" / "wattlas_kanal_deye.yaml"
-                t = f.read_text(encoding="utf-8")
-                gl = f"states('sensor.{prefix}_microinverter_power') | float(0)] | max) | round(0)"
-                if gl not in t:
-                    raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
-                f.write_text(t.replace(gl, gl[:-len(") | round(0)")] + f" + [0, states('{inv2['effekt']}') | float(0)] | max) | round(0)"), encoding="utf-8")
-        (ds / "wattlas_styring.yaml").write_text(styr, encoding="utf-8")
-        (ds / "wattlas.yaml").write_text(energi, encoding="utf-8")
-
-        (pkg / "wattlas" / "wattlas_frontend.yaml").write_text(
-            f"# Lavet af Wattlas-integrationen ({version}). Dashboards i YAML-tilstand.\n"
-            "lovelace:\n  dashboards:\n"
-            "    wattlas-energi:\n      mode: yaml\n      title: Wattlas\n      icon: mdi:solar-power-variant\n"
-            "      show_in_sidebar: true\n      filename: wattlas/dashboards/wattlas.yaml\n"
-            "    wattlas-styring:\n      mode: yaml\n      title: Wattlas Styring\n      icon: mdi:tune-variant\n"
-            "      show_in_sidebar: true\n      filename: wattlas/dashboards/wattlas_styring.yaml\n", encoding="utf-8")
+        if inv2 and inv2.get("ac") and inv2.get("effekt"):  # inverter 2 AC-koblet: dens effekt lægges til solproduktionen i styrekanalen
+            f = pkg / "wattlas_kanal" / "wattlas_kanal_deye.yaml"
+            t = f.read_text(encoding="utf-8")
+            gl = f"states('sensor.{prefix}_microinverter_power') | float(0)] | max) | round(0)"
+            if gl not in t:
+                raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
+            f.write_text(t.replace(gl, gl[:-len(") | round(0)")] + f" + [0, states('{inv2['effekt']}') | float(0)] | max) | round(0)"), encoding="utf-8")
         # kortene leveres af integrationen selv (__init__._kort). En kopi fra en ældre version i www/wattlas flyttes efter genstarten (ryd_www)
         if ny_conf is not None:
             shutil.copy2(conf, cfg / f"configuration.yaml.wattlas_{time.strftime('%Y%m%d-%H%M%S')}")
@@ -255,6 +229,26 @@ def skjul_token(backup: str) -> None:
         ny = re.sub(r'(Auth-Token: )"[^"\n]*"', r'\1"__SONNEN_TOKEN__"', t)
         if ny != t:
             f.write_text(ny, encoding="utf-8")
+
+
+def kort_config(d: dict) -> dict[str, dict]:
+    """App-kortets opsætning i de to paneler, ud fra opsætningen (før: skrevet ind i YAML-dashboards af installeren)."""
+    kanal, prefix = d.get("kanal"), d.get("prefix") or ""
+    energi = {"tabs": ["live", "okonomi", "historik", "elpris", "sol"], "link": {"navn": "Styring", "url": "/wattlas-styring#styring"}}
+    styr = {"undertitel": "Styring", "tabs": ["styring", "regler", "plan", "overvaagning", "teknik"], "link": {"navn": "Energi", "url": "/wattlas-energi#live"}}
+    std = KANALER[kanal][1] if kanal in KANALER else None
+    if kanal in ("deye", "deye_parallel") and prefix and prefix != std:
+        styr["inverter_prefix"] = f"{prefix}_"
+    if inv2 := d.get("inverter2"):
+        navn = inv2.get("navn") or "Inverter 2"
+        if inv2.get("prefix") and not inv2["prefix"].startswith(f"{prefix}_"):  # en af hovedinverterens sensorer (0.7.2 og ældre): Teknik fandt intet
+            styr["inverter2_prefix"] = f"{inv2['prefix']}_"
+        styr["inverter2_navn"] = navn
+        if inv2.get("relae"):
+            styr["inverter2_relae"] = inv2["relae"]
+        energi["pv_anlaeg"] = [{"navn": "Hybrid", "entitet": f"sensor.{prefix}_pv_power"},
+                               {"navn": navn, "entitet": inv2.get("effekt") or f"sensor.{prefix}_microinverter_power"}]
+    return {"wattlas-energi": energi, "wattlas-styring": styr}
 
 
 def ryd_www(config_dir: str) -> str | None:
