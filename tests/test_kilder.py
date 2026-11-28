@@ -9,6 +9,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
+import indstillinger  # noqa: E402
 
 
 async def main():
@@ -16,14 +17,15 @@ async def main():
     from custom_components.wattlas import config_flow as CF
     hass.states.async_remove('sensor.wattlas_spotpris')  # test_flows hjælper sætter en falsk; her er det den rigtige
     f = load_yaml(str(REPO / 'packages/wattlas/wattlas_kilder.yaml'))
+    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_text', 'input_number', 'template'):
-        assert await async_setup_component(hass, dom, {dom: f[dom]}), dom
+        assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom
     await hass.async_block_till_done()
     S = hass.states.async_set
     v = lambda e: hass.states.get(e)  # noqa: E731
 
     async def tekst(e, x):
-        await hass.services.async_call('input_text', 'set_value', {'entity_id': e, 'value': x}, blocking=True)
+        await hass.services.async_call(e.split('.')[0], 'set_value', {'entity_id': e, 'value': x}, blocking=True)
         await hass.async_block_till_done()
     nul = dt_util.start_of_local_day()
     kvarter = lambda dag, fn: [fn(nul + timedelta(days=dag, minutes=15 * i), i) for i in range(96)]  # noqa: E731
@@ -42,11 +44,11 @@ async def main():
     # --- Workday: den valgte sensor (tom = binary_sensor.workday_sensor) – intet omdøbes ---
     S('binary_sensor.workday_sensor', 'on'); await hass.async_block_till_done()
     assert v('binary_sensor.wattlas_arbejdsdag').state == 'on'
-    S('binary_sensor.workday_sensor_dk', 'off'); await tekst('input_text.wattlas_workday_entitet', 'binary_sensor.workday_sensor_dk')
+    S('binary_sensor.workday_sensor_dk', 'off'); await tekst('text.wattlas_workday_entitet', 'binary_sensor.workday_sensor_dk')
     assert v('binary_sensor.wattlas_arbejdsdag').state == 'off', 'den valgte sensor'
     S('binary_sensor.workday_sensor_dk', 'unavailable'); await hass.async_block_till_done()
     assert v('binary_sensor.wattlas_arbejdsdag').state == 'unavailable', 'ingen gætteri, når den valgte ikke svarer'
-    await tekst('input_text.wattlas_workday_entitet', 'sensor.forkert'); assert v('binary_sensor.wattlas_arbejdsdag').state == 'on', 'ugyldig: standarden'
+    await tekst('text.wattlas_workday_entitet', 'sensor.forkert'); assert v('binary_sensor.wattlas_arbejdsdag').state == 'on', 'ugyldig: standarden'
     print('Workday gennem Wattlas-arbejdsdag: OK')
 
     # --- Nordpool: øre/MWh, uden moms; faktoren laves af opsætningen ---
@@ -57,7 +59,7 @@ async def main():
         CF._kilder(hass, ui)
         assert ui['pris'] == f'sensor.nordpool_kwh_dk1|{fakt}', (attr, moms, ui)
         assert CF._faktor_med_moms(ui['pris']) == moms, ('fluebenet huskes', ui['pris'])
-        await tekst('input_text.wattlas_pris_entitet', ui['pris'])
+        await tekst('text.wattlas_pris_entitet', ui['pris'])
         s = v('sensor.wattlas_spotpris')
         assert abs(float(s.state) - 100 * float(fakt)) < 1e-6 and abs(s.attributes['raw_today'][0]['price'] - 100 * float(fakt)) < 1e-6 and s.attributes['raw_tomorrow'] == [], (attr, s)
     S('sensor.nordpool_kwh_dk1', '1', {'unit': 'kWh', 'additional_costs_current_hour': 0.85, 'raw_today': kvarter(0, lambda t, i: {'start': t, 'end': t, 'value': 1.0})})
@@ -78,11 +80,11 @@ async def main():
     ui = {'priser': None, 'solprognose': 'sensor.helios'}
     CF._kilder(hass, ui)
     assert ui['pris'] == '', 'tom = Energi Data Service'
-    await tekst('input_text.wattlas_pris_entitet', 'sensor.findes_ikke|1')
+    await tekst('text.wattlas_pris_entitet', 'sensor.findes_ikke|1')
     assert v('sensor.wattlas_spotpris').state == 'unavailable', 'kilden mangler: ingen pris, ikke 0 kr.'
-    await tekst('input_text.wattlas_pris_entitet', 'sensor.nordpool_kwh_dk1|x')
+    await tekst('text.wattlas_pris_entitet', 'sensor.nordpool_kwh_dk1|x')
     assert v('sensor.wattlas_spotpris').state == 'unavailable'
-    await tekst('input_text.wattlas_pris_entitet', '')
+    await tekst('text.wattlas_pris_entitet', '')
     assert v('sensor.wattlas_spotpris').state == '1.23'
     print('Nordpool (kr., øre, MWh, uden moms) og forkerte kilder: OK')
 
@@ -99,7 +101,7 @@ async def main():
     ui = {'solprognose': navne['total_kwh_forecast_tomorrow']}  # valgt i morgen: i dag kommer alligevel først
     assert CF._kilder(hass, ui) == {} and ui['solprognose'] == CF.SOLCAST
     assert ui['solcast'] == ','.join(navne[k] for k in ('total_kwh_forecast_today', 'total_kwh_forecast_tomorrow', 'total_kwh_forecast_d3')), ui
-    await tekst('input_text.wattlas_solcast_entiteter', ui['solcast'])
+    await tekst('text.wattlas_solcast_entiteter', ui['solcast'])
     s = v(CF.SOLCAST)
     fc = s.attributes['forecast']
     assert len(fc) == 3 * 96 and fc[0]['watts'] == 0 and fc[2]['watts'] == fc[3]['watts'] == 100 and fc[46]['watts'] == 2300, fc[:4]
@@ -107,12 +109,12 @@ async def main():
     assert all((b - a).total_seconds() == 900 for a, b in zip(t, t[1:])), 'kvarterer i træk, uden huller og dubletter'
     assert CF._prognose_fejl(hass, CF.SOLCAST) is None, 'Wattlas godtager den som Helios'
     # forsigtig solprognose: halvvejs mod Solcasts 10 %-bud (her 0); 0 % = præcis som før
-    assert v('input_number.wattlas_sol_forsigtig').state == '0.0', 'starter på 0'
-    await hass.services.async_call('input_number', 'set_value', {'entity_id': 'input_number.wattlas_sol_forsigtig', 'value': 50}, blocking=True)
+    assert v('number.wattlas_sol_forsigtig').state == '0.0', 'starter på 0'
+    await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_sol_forsigtig', 'value': 50}, blocking=True)
     await hass.async_block_till_done()
     f2 = v(CF.SOLCAST).attributes['forecast']
     assert f2[46]['watts'] == 1150 and f2[2]['watts'] == 50 and len(f2) == len(fc), f2[44:48]
-    await hass.services.async_call('input_number', 'set_value', {'entity_id': 'input_number.wattlas_sol_forsigtig', 'value': 0}, blocking=True)
+    await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_sol_forsigtig', 'value': 0}, blocking=True)
     await hass.async_block_till_done()
     assert v(CF.SOLCAST).attributes['forecast'] == fc, 'tilbage til Solcasts eget bud'
     ui = {'solprognose': CF.SOLCAST}
@@ -127,7 +129,7 @@ async def main():
     assert v(CF.SOLCAST).state == 'unavailable'
     ui = {'solprognose': CF.SOLCAST}
     assert CF._kilder(hass, ui) == {} and ui['solcast'].startswith(navne['total_kwh_forecast_today']), ('Solcast nede et øjeblik må ikke blokere Konfigurer, og dagene beholdes', ui)
-    await tekst('input_text.wattlas_solcast_entiteter', '')
+    await tekst('text.wattlas_solcast_entiteter', '')
     assert CF._kilder(hass, {'solprognose': CF.SOLCAST}) == {'solprognose': 'prognose_format'}, 'Wattlas egen sensor uden dage'
     S('sensor.solcast_forkert', '1', {'detailedForecast': [{'period_start': nul + timedelta(hours=i), 'pv_estimate': 1} for i in range(8)]})
     assert CF._kilder(hass, {'solprognose': 'sensor.solcast_forkert'}) == {'solprognose': 'prognose_format'}, 'timetal er ikke Solcasts halve timer'

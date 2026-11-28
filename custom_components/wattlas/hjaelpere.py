@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # integrationens domæne → det gamle hjælper-domæne (værdien flyttes derfra én gang)
-GAMMEL = {"number": "input_number", "switch": "input_boolean", "text": "input_text", "time": "input_datetime"}
+GAMMEL = {"number": "input_number", "switch": "input_boolean", "text": "input_text", "time": "input_datetime", "select": "input_select"}
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,8 @@ class Hjaelper:
     step: float = 1
     mode: str = "slider"  # number: slider/box (som input_number)
     enhed: str | None = None
+    initial: bool | None = None  # switch: altid denne værdi ved start (som `initial:` på input_boolean) – gemmes ikke
+    valg: tuple[str, ...] = ()   # select: valgmulighederne (den første er standard)
 
     @property
     def entity_id(self) -> str:
@@ -45,4 +47,57 @@ def _forbruger(n: int) -> tuple[Hjaelper, ...]:
     )
 
 
-HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3)
+def _s(noegle, navn, ikon=None, initial=None):
+    return Hjaelper("switch", noegle, navn, ikon, initial=initial)
+
+
+def _n(noegle, navn, mn, mx, step, enhed=None, ikon=None, mode="box"):
+    return Hjaelper("number", noegle, navn, ikon, mn, mx, step, mode, enhed)
+
+
+def _t(noegle, navn, ikon=None, mx=255):
+    return Hjaelper("text", noegle, navn, ikon, max=mx)
+
+
+# visning, beskeder, ferie/storm, varmt vand, elbil og lader, kilder (læses ikke af startspærrens tal)
+ANDRE: tuple[Hjaelper, ...] = (
+    _s("emhass_fuld_opladning", "EMHASS fuld opladning hver 7. dag", "mdi:battery-charging-100"),
+    _s("emhass_ui_push", "EMHASS telefonbeskeder", "mdi:cellphone-message", initial=True),
+    _s("emhass_ui_recovery", "EMHASS besked når fejl er væk", initial=True),
+    _s("wattlas_avanceret", "Wattlas · avanceret visning", "mdi:tune-vertical"),
+    _s("wattlas_elbil_hold", "Wattlas · hold batteriet, mens elbilen lader", "mdi:car-electric"),
+    _s("wattlas_ferie", "Wattlas · ferie", "mdi:palm-tree"),
+    _s("wattlas_ingen_hjemme", "Wattlas · standby, når alle har været væk et døgn", "mdi:home-export-outline"),
+    _s("wattlas_lader_tur", "Wattlas · elbil 100 % til næste tur", "mdi:road-variant"),
+    _s("wattlas_storm", "Wattlas · stormvarsel", "mdi:weather-windy"),
+    _s("wattlas_varmtvand", "Wattlas · varmt vand på billig strøm", "mdi:water-boiler"),
+    _n("solcelle_investering", "Solceller · samlet investering", 0, 1000000, 1, "kr.", "mdi:cash-multiple"),
+    _n("wattlas_kulde_w_pr_grad", "Wattlas · ekstra husforbrug pr. grad koldere (valgfri)", 0, 500, 5, "W"),
+    _n("wattlas_lader_kwh", "Wattlas · elbil-lader energi pr. opladning", 1, 150, 1, "kWh", "mdi:battery-charging-medium"),
+    _n("wattlas_lader_maal", "Wattlas · elbil lad til", 50, 100, 5, "%", "mdi:battery-charging-high"),
+    _n("wattlas_lader_maks_a", "Wattlas · elbil-lader højeste strøm", 6, 32, 1, "A", "mdi:current-ac"),
+    _n("wattlas_lader_sol_maal", "Wattlas · elbil sol op til", 50, 100, 5, "%", "mdi:solar-power"),
+    _n("wattlas_lader_tilskud_w", "Wattlas · elbil solladning tilskud", 0, 22000, 100, "W", "mdi:transmission-tower-import"),
+    _n("wattlas_sol_forsigtig", "Wattlas · forsigtig solprognose", 0, 100, 10, "%", "mdi:weather-partly-cloudy", "slider"),
+    _n("wattlas_varmtvand_ekstra", "Wattlas · varmt vand ekstra grader", 0, 10, 1, "°C", "mdi:thermometer-plus", "slider"),
+    _t("wattlas_elbil_entitet", "Wattlas · elbil-laderens effekt (entity_id)"),
+    _t("wattlas_varmtvand_entitet", "Wattlas · varmtvandsbeholder", "mdi:water-boiler"),
+    _t("wattlas_varmtvand_boost", "Wattlas · varmt vand boost-valg", "mdi:water-boiler-alert"),
+    _t("wattlas_pris_entitet", "Wattlas · spotpris-kilde"),
+    _t("wattlas_solcast_entiteter", "Wattlas · Solcast-sensorer"),
+    _t("wattlas_solprognose_entitet", "Wattlas · solprognose-sensor (med attribut forecast)"),
+    _t("wattlas_udetemperatur_entitet", "Wattlas · udetemperatur-sensor (valgfri – ellers vejr-entitetens temperatur)"),
+    _t("wattlas_vejr_entitet", "Wattlas · vejr-entitet (weather.…)"),
+    _t("wattlas_workday_entitet", "Wattlas · Workday-sensor"),
+    _t("wattlas_besked_handling", "Wattlas · send også beskeder til (notify.mobile_app_… eller script.…)"),
+    Hjaelper("time", "wattlas_lader_klar", "Wattlas · elbil-lader klar kl.", "mdi:clock-end"),
+    Hjaelper("select", "wattlas_lader_tilstand", "Wattlas · elbil-lader", "mdi:ev-station", valg=("fra", "stop", "lad_nu", "klar", "sol")),
+)
+
+HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE
+_NYT = {h.gammel: h.entity_id for h in HJAELPERE}
+
+
+def nyt(gammelt: str) -> str:
+    """Det gamle hjælpernavn → Wattlas' egen entitet, hvis den er flyttet (ellers uændret)."""
+    return _NYT.get(gammelt, gammelt)

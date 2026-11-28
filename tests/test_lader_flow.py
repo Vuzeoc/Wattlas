@@ -10,6 +10,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
+import indstillinger  # noqa: E402
 
 
 def lader(hass, platform, entiteter, navn='Min lader'):
@@ -62,10 +63,11 @@ async def main():
     # --- prøven: en lader, der adlyder – og fire, der ikke gør ---
     f = load_yaml(str(REPO / 'packages/wattlas/wattlas_lader.yaml'))
     g = load_yaml(str(REPO / 'packages/wattlas/wattlas_elbil.yaml'))
+    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_select', 'input_number', 'input_datetime', 'template'):
-        assert await async_setup_component(hass, dom, {dom: f[dom]}), dom
+        assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom
     for dom in ('input_text', 'input_boolean'):
-        assert await async_setup_component(hass, dom, {dom: g[dom]}), dom
+        assert await async_setup_component(hass, dom, {dom: g.get(dom) or {}}), dom
     await hass.async_block_till_done()
     fys = {}
 
@@ -87,7 +89,7 @@ async def main():
                 fys['til'] = til
         verden()
     for dom, t in (('number', 'set_value'), ('homeassistant', 'turn_on'), ('homeassistant', 'turn_off')):
-        hass.services.async_register(dom, t, tj)
+        hass.services.async_register(dom, t, indstillinger.omslut(hass, tj))
     S('input_number.wattlas_fase_graense_a', 23); S('input_number.wattlas_sikring_a', 25); S('input_number.wattlas_import_graense_w', 30000)
     S('binary_sensor.emhass_ui_data_frisk', 'on')
 
@@ -149,7 +151,7 @@ async def main():
     r = await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False, 'bil_soc': 'sensor.bil_battery_level', 'bil_kwh': 60})
     assert r['step_id'] == 'lader_proev' and o._lader['bil_kwh'] == 60 and o._lader['bil_stik'] == 'binary_sensor.bil_plugged_in'
     r = await o.async_step_lader_proev({'proev': False})
-    assert entry.data['lader']['bil_km'] == 'sensor.bil_range' and hass.states.get('input_number.wattlas_lader_maal').state == '80.0'
+    assert entry.data['lader']['bil_km'] == 'sensor.bil_range' and hass.states.get('number.wattlas_lader_maal').state == '80.0'
     o = flow(); await o.async_step_lader({'lader': v2c})
     await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False})
     assert 'bil_soc' not in o._lader, 'ryddet igen'
@@ -178,8 +180,8 @@ async def main():
     F.proev = ægte
     o = flow(); await o.async_step_lader({'lader': v2c}); await o.async_step_lader_ok({'faser': '1', 'maks_a': 10, 'ret': False}); r = await o.async_step_lader_proev({'proev': False})
     assert r['type'] == 'create_entry' and entry.data['lader']['proevet'] is False and entry.data['lader']['faser'] == 1
-    assert hass.states.get('input_number.wattlas_lader_maks_a').state == '10.0' and hass.states.get('input_text.wattlas_elbil_entitet').state == 'sensor.v2c_charge_power'
-    assert hass.states.get('input_select.wattlas_lader_tilstand').state == 'fra', 'styres ikke, før brugeren vælger det'
+    assert hass.states.get('number.wattlas_lader_maks_a').state == '10.0' and hass.states.get('text.wattlas_elbil_entitet').state == 'sensor.v2c_charge_power'
+    assert hass.states.get('select.wattlas_lader_tilstand').state == 'fra', 'styres ikke, før brugeren vælger det'
     # ikke på listen: selv vælge, og fejlene
     o = flow(); r = await o.async_step_lader({'lader': 'anden'})
     assert r['step_id'] == 'lader_enhed' and list(r['data_schema'].schema) == ['enhed'], 'enheden vælges i sit eget trin'
@@ -206,7 +208,7 @@ async def main():
     o = flow(); await o.async_step_lader({'lader': v2c}); await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False}); await o.async_step_lader_proev({'proev': False})
     r = await flow().async_step_elbil()
     assert r['type'] == 'abort' and r['reason'] == 'lader_styret', r
-    assert hass.states.get('input_text.wattlas_elbil_entitet').state == 'sensor.v2c_charge_power'
+    assert hass.states.get('text.wattlas_elbil_entitet').state == 'sensor.v2c_charge_power'
     print('Opsætningen (på listen, ikke på listen, prøve, uden prøve, fjern): OK')
 
     # --- planens anden last ---
@@ -231,7 +233,7 @@ async def main():
     ev = {'tilsluttet': True, 'rest_kwh': 20, 'p_maks_w': 11040, 'klar': om}
     S('sensor.wattlas_lader', 'venter', ev)
     assert last() == {}, 'kun i tilstanden klar'
-    S('input_select.wattlas_lader_tilstand', 'klar')
+    S('select.wattlas_lader_tilstand', 'klar')
     x = last()
     assert x['number_of_deferrable_loads'] == 1 and x['nominal_power_of_deferrable_loads'] == [8500], x  # 11 kW loft − husets højeste 2,5 kW
     assert x['operating_hours_of_each_deferrable_load'] == [2.5] and 15 <= x['end_timesteps_of_each_deferrable_load'][0] <= 16 and x['custom_deferrable_forecast_id'][0]['entity_id'] == 'sensor.wattlas_lader_plan', x
@@ -246,7 +248,7 @@ async def main():
     x = last()
     assert x['number_of_deferrable_loads'] == 2 and x['nominal_power_of_deferrable_loads'] == [2000, 8500] and [c['entity_id'] for c in x['custom_deferrable_forecast_id']] == ['sensor.p_deferrable0', 'sensor.wattlas_lader_plan']
     assert all(len(v) == 2 for v in x.values() if isinstance(v, list)), x
-    S('input_select.wattlas_lader_tilstand', 'fra')
+    S('select.wattlas_lader_tilstand', 'fra')
     x = last()
     assert x['number_of_deferrable_loads'] == 1 and x['nominal_power_of_deferrable_loads'] == [2000], 'forbrugeren alene er som før'
     print('Planens laster (ingen, bil, begge, klippet, uden plads): OK')

@@ -31,8 +31,8 @@ SVAR_S = 8           # bilens reaktionstid
 UDENFOR_S = 60       # så længe må laderen trække, uden at husets måling viser det
 LANGSOM_S = 900      # sky-ladere hæves højst hvert kvarter (sænkes altid straks)
 PLAN_S = 720         # planens højeste alder
-TUR = "input_boolean.wattlas_lader_tur"  # "100 % til næste tur"
-TILSKUD, TILSKUD_MAKS_W = "input_number.wattlas_lader_tilskud_w", 22000.0  # Solladning: så meget må komme fra net/batteri (hjælperens max)
+TUR = "switch.wattlas_lader_tur"  # "100 % til næste tur"
+TILSKUD, TILSKUD_MAKS_W = "number.wattlas_lader_tilskud_w", 22000.0  # Solladning: så meget må komme fra net/batteri (hjælperens max)
 PROBLEMER = ("lader_stopper_ikke", "lader_over_graense", "lader_udenfor", "lader_svarer_ikke")
 FRI = {"disconnected", "not_connected", "no_ev_connected", "unplugged", "available", "idle", "charger_free", "a_not_connected", "free", "ready", "locked", "a", "1"}  # Wallbox: Ready/Locked uden bil ("Locked, car connected" med)
 MAAL_V = 230.0
@@ -264,14 +264,14 @@ class Styring:
         if self.soc[0] != v:
             self.soc = (v, ladet)
         # "100 % til næste tur" løfter målet, til bilen kobles fra. Solen må lade op til sin egen grænse, dog aldrig under målet
-        maal = 100.0 if self.hass.states.is_state(TUR, "on") else self._v("input_number.wattlas_lader_maal", 80.0)
-        sol = max(maal, self._v("input_number.wattlas_lader_sol_maal", 100.0))
+        maal = 100.0 if self.hass.states.is_state(TUR, "on") else self._v("number.wattlas_lader_maal", 80.0)
+        sol = max(maal, self._v("number.wattlas_lader_sol_maal", 100.0))
         kwh, siden = float(d["bil_kwh"]), ladet - self.soc[1]
         return v, logik.bil_rest(v, maal, kwh, siden), logik.bil_rest(v, sol, kwh, siden)
 
     def _timer(self) -> tuple[float, str, bool]:
         """Timer til "klar kl.", klokkeslættet, og om fristen lige er passeret (så begynder en ny periode)."""
-        s = self.hass.states.get("input_datetime.wattlas_lader_klar")
+        s = self.hass.states.get("time.wattlas_lader_klar")
         t = dt_util.parse_time(s.state) if s else None
         if t is None:
             return 24.0, "", False
@@ -300,7 +300,7 @@ class Styring:
 
     async def _trin(self) -> None:
         nu = monotonic()
-        tilstand = getattr(self.hass.states.get("input_select.wattlas_lader_tilstand"), "state", "fra")
+        tilstand = getattr(self.hass.states.get("select.wattlas_lader_tilstand"), "state", "fra")
         if tilstand != self.tilstand:
             self.pause = self.tom = None
             self.tilstand = tilstand
@@ -315,20 +315,20 @@ class Styring:
         timer, klar, ny_periode = self._timer()
         ladet = await self._tael(nu, effekt, tilsluttet, ny_periode)
         graense = int(self.d.get("maks_a") or 32)
-        maks = min(int(self._v("input_number.wattlas_lader_maks_a", 0)), graense)  # aldrig over opsætningens (laderens) grænse
-        if self._v("input_number.wattlas_lader_maks_a", 0) > graense:  # appens + når op til hjælperens 32: vis den grænse, der gælder
-            await self.hass.services.async_call("input_number", "set_value", {"entity_id": "input_number.wattlas_lader_maks_a", "value": graense}, blocking=True)
+        maks = min(int(self._v("number.wattlas_lader_maks_a", 0)), graense)  # aldrig over opsætningens (laderens) grænse
+        if self._v("number.wattlas_lader_maks_a", 0) > graense:  # appens + når op til hjælperens 32: vis den grænse, der gælder
+            await self.hass.services.async_call("number", "set_value", {"entity_id": "number.wattlas_lader_maks_a", "value": graense}, blocking=True)
         mini = max(6, int(self.d.get("min_a") or 6))
         fast = self.d["slags"] == "entiteter" and not self.d.get("strom")
         if fast:  # kan ikke skrues ned: den trækker sin egen strøm, fuld eller ingenting
             mini = maks = int(self.d.get("maks_a") or maks)
-        kwh = self._v("input_number.wattlas_lader_kwh", 0.0)
+        kwh = self._v("number.wattlas_lader_kwh", 0.0)
         soc, rest, rest_sol = self._bil(tilsluttet, ladet)
         rest = max(0.0, kwh - ladet) if rest is None else rest
         # "100 % til næste tur" slår fra af sig selv: bilen er kørt (laderen eller bilens eget stik siger det), eller den er fuld
         stik_ud = bool(self.d.get("bil_stik")) and self.hass.states.is_state(self.d["bil_stik"], "off")
         if self.hass.states.is_state(TUR, "on") and (tilsluttet is False or stik_ud or (soc is not None and soc >= 99)):
-            await self.hass.services.async_call("input_boolean", "turn_off", {"entity_id": TUR})
+            await self.hass.services.async_call("switch", "turn_off", {"entity_id": TUR})
         # lader bilen kun på én fase (mange biler), regnes tiden ud fra det målte, ikke fra opsætningens faser
         antal_e = 1 if antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
         faerdig, noed = logik.noedvendig(rest, maks, antal_e, volt, timer) if maks > 0 else (False, False)

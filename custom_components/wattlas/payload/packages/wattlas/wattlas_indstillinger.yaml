@@ -77,13 +77,6 @@ input_number:
     step: 5
     unit_of_measurement: "%"
     icon: mdi:battery-high
-  wattlas_kulde_w_pr_grad:
-    name: Wattlas · ekstra husforbrug pr. grad koldere (valgfri)
-    min: 0
-    max: 500
-    step: 5
-    mode: box
-    unit_of_measurement: W
   wattlas_import_graense_w:
     name: Wattlas · maks. samlet import fra nettet (netladning)
     min: 0
@@ -171,22 +164,10 @@ input_number:
     icon: mdi:battery-sync
 
 input_text:
-  wattlas_solprognose_entitet:
-    name: Wattlas · solprognose-sensor (med attribut forecast)
-    max: 255
-  wattlas_vejr_entitet:
-    name: Wattlas · vejr-entitet (weather.…)
-    max: 255
-  wattlas_udetemperatur_entitet:
-    name: Wattlas · udetemperatur-sensor (valgfri – ellers vejr-entitetens temperatur)
-    max: 255
   # sættes af integrationen, når nettarifferne er hentet fra Energinet (Konfigurer → Netselskab); tom = du taster selv
   wattlas_tarif_hentet:
     name: Wattlas · nettariffer hentet
     max: 40
-  wattlas_besked_handling:
-    name: Wattlas · send også beskeder til (notify.mobile_app_… eller script.…)
-    max: 255
 
 template:
   - sensor:
@@ -199,11 +180,11 @@ template:
         device_class: temperature
         state_class: measurement
         availability: >-
-          {{ is_number(states(states('input_text.wattlas_udetemperatur_entitet')))
-             or is_number(state_attr(states('input_text.wattlas_vejr_entitet'), 'temperature')) }}
+          {{ is_number(states(states('text.wattlas_udetemperatur_entitet')))
+             or is_number(state_attr(states('text.wattlas_vejr_entitet'), 'temperature')) }}
         state: >-
-          {% set s = states(states('input_text.wattlas_udetemperatur_entitet')) %}
-          {{ s | float if is_number(s) else state_attr(states('input_text.wattlas_vejr_entitet'), 'temperature') | float }}
+          {% set s = states(states('text.wattlas_udetemperatur_entitet')) %}
+          {{ s | float if is_number(s) else state_attr(states('text.wattlas_vejr_entitet'), 'temperature') | float }}
   - binary_sensor:
       # Startspærre: alt der skriver til inverteren eller kalder EMHASS kræver, at denne er tændt
       - name: Wattlas konfigureret
@@ -216,10 +197,10 @@ template:
                       'maks_eksport_w','nettarif_lav','nettarif_hoej','nettarif_spids','elafgift'] %}
           {% set ns = namespace(m=[]) %}
           {% for k in tal %}{% if not (states('input_number.wattlas_' ~ k) | float(0) > 0) %}{% set ns.m = ns.m + ['input_number.wattlas_' ~ k] %}{% endif %}{% endfor %}
-          {% if state_attr(states('input_text.wattlas_solprognose_entitet'), 'forecast') is none %}{% set ns.m = ns.m + ['input_text.wattlas_solprognose_entitet'] %}{% endif %}
-          {% if not states('input_text.wattlas_vejr_entitet').startswith('weather.') %}{% set ns.m = ns.m + ['input_text.wattlas_vejr_entitet'] %}{% endif %}
+          {% if state_attr(states('text.wattlas_solprognose_entitet'), 'forecast') is none %}{% set ns.m = ns.m + ['text.wattlas_solprognose_entitet'] %}{% endif %}
+          {% if not states('text.wattlas_vejr_entitet').startswith('weather.') %}{% set ns.m = ns.m + ['text.wattlas_vejr_entitet'] %}{% endif %}
           {% if not has_value('sensor.wattlas_spotpris') %}{% set ns.m = ns.m + ['sensor.wattlas_spotpris (spotpriser fra Energi Data Service eller Nordpool)'] %}{% endif %}
-          {% set wd = states('input_text.wattlas_workday_entitet') %}{% set wd = wd if wd is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}{% if states[wd] is none %}{% set ns.m = ns.m + [wd ~ ' (integrationen Workday)'] %}{% endif %}
+          {% set wd = states('text.wattlas_workday_entitet') %}{% set wd = wd if wd is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}{% if states[wd] is none %}{% set ns.m = ns.m + [wd ~ ' (integrationen Workday)'] %}{% endif %}
           {{ ns.m | count == 0 }}
         attributes:
           mangler: >-
@@ -228,15 +209,15 @@ template:
                           'maks_eksport_w','nettarif_lav','nettarif_hoej','nettarif_spids','elafgift'] %}
             {% set ns = namespace(m=[]) %}
             {% for k in tal %}{% if not (states('input_number.wattlas_' ~ k) | float(0) > 0) %}{% set ns.m = ns.m + ['input_number.wattlas_' ~ k] %}{% endif %}{% endfor %}
-            {% if state_attr(states('input_text.wattlas_solprognose_entitet'), 'forecast') is none %}{% set ns.m = ns.m + ['input_text.wattlas_solprognose_entitet'] %}{% endif %}
-            {% if not states('input_text.wattlas_vejr_entitet').startswith('weather.') %}{% set ns.m = ns.m + ['input_text.wattlas_vejr_entitet'] %}{% endif %}
+            {% if state_attr(states('text.wattlas_solprognose_entitet'), 'forecast') is none %}{% set ns.m = ns.m + ['text.wattlas_solprognose_entitet'] %}{% endif %}
+            {% if not states('text.wattlas_vejr_entitet').startswith('weather.') %}{% set ns.m = ns.m + ['text.wattlas_vejr_entitet'] %}{% endif %}
             {% if not has_value('sensor.wattlas_spotpris') %}{% set ns.m = ns.m + ['sensor.wattlas_spotpris (spotpriser fra Energi Data Service eller Nordpool)'] %}{% endif %}
-            {% set wd = states('input_text.wattlas_workday_entitet') %}{% set wd = wd if wd is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}{% if states[wd] is none %}{% set ns.m = ns.m + [wd ~ ' (integrationen Workday)'] %}{% endif %}
+            {% set wd = states('text.wattlas_workday_entitet') %}{% set wd = wd if wd is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}{% if states[wd] is none %}{% set ns.m = ns.m + [wd ~ ' (integrationen Workday)'] %}{% endif %}
             {{ ns.m }}
 
 script:
   # Alle Wattlas-beskeder går herigennem: altid som besked i Home Assistant, og desuden til den handling, du har sat i
-  # input_text.wattlas_besked_handling (Wattlas Styring → Overvågning) – fx notify.mobile_app_din_telefon, eller dit eget
+  # text.wattlas_besked_handling (Wattlas Styring → Overvågning) – fx notify.mobile_app_din_telefon, eller dit eget
   # script.…, der sender til flere eller læser op. Ret ikke i denne fil: den overskrives ved hver opdatering.
   wattlas_besked:
     alias: Wattlas – send besked
@@ -254,9 +235,9 @@ script:
           title: "{{ title | default('Wattlas') }}"
           message: "{{ message | default('') }}"
       # kun notify.… og script.… – en anden handling i feltet udføres ikke
-      - if: "{{ states('input_text.wattlas_besked_handling') is match('(notify|script)[.][a-z0-9_]+$') }}"
+      - if: "{{ states('text.wattlas_besked_handling') is match('(notify|script)[.][a-z0-9_]+$') }}"
         then:
-          - action: "{{ states('input_text.wattlas_besked_handling') }}"
+          - action: "{{ states('text.wattlas_besked_handling') }}"
             continue_on_error: true
             data:
               title: "{{ title | default('Wattlas') }}"

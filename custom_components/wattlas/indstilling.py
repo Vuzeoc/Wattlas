@@ -33,11 +33,10 @@ class Indstilling(RestoreEntity):
         self.entity_id = h.entity_id
 
     async def _forrige(self) -> str | None:
-        """Den seneste værdi: Wattlas' egen fra sidste kørsel, ellers den gamle input_*-hjælpers (opdatering fra 0.9.x)."""
-        for s in (await self.async_get_last_state(), _gammel(self.hass, self._h)):
-            if s is not None and s.state not in ("unknown", "unavailable"):
-                return s.state
-        return None
+        """Den nyeste værdi af Wattlas' egen fra sidste kørsel og den gamle input_*-hjælpers (opdatering fra 0.9.x – eller tilbage til 0.9.x
+        og op igen, hvor den gamle er rettet siden). Lige gamle: Wattlas' egen."""
+        k = [s for s in (await self.async_get_last_state(), _gammel(self.hass, self._h)) if s is not None and s.state not in ("unknown", "unavailable")]
+        return max(k, key=lambda s: s.last_changed).state if k else None
 
 
 def _gammel(hass: HomeAssistant, h: Hjaelper) -> State | None:

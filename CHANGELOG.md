@@ -11,6 +11,13 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   `input_datetime.wattlas_forbrugerN_faerdig` → `time.…` (N = 1, 2, 3). Historikken for de gamle navne følger ikke med (HA kan ikke flytte
   den til et andet domæne), men den gamle historik bliver liggende, til recorderen rydder den. Indstillingerne findes, så længe Home Assistant
   kører – også hvis integrationen genindlæses – og fjernes først, når Wattlas er fjernet og inverteren givet tilbage
+- **Flere indstillinger er integrationens egne** (samme flytning af værdierne): visning, beskeder, ferie/storm/ingen hjemme, varmt vand,
+  elbil og lader samt kilderne. `input_boolean.` → `switch.`: `emhass_fuld_opladning`, `emhass_ui_push`, `emhass_ui_recovery`, `wattlas_avanceret`,
+  `wattlas_elbil_hold`, `wattlas_ferie`, `wattlas_ingen_hjemme`, `wattlas_lader_tur`, `wattlas_storm`, `wattlas_varmtvand`. `input_number.` → `number.`:
+  `solcelle_investering`, `wattlas_kulde_w_pr_grad`, `wattlas_lader_kwh`, `_maal`, `_maks_a`, `_sol_maal`, `_tilskud_w`, `wattlas_sol_forsigtig`,
+  `wattlas_varmtvand_ekstra`. `input_text.` → `text.`: `wattlas_elbil_entitet`, `wattlas_varmtvand_entitet`, `_boost`, `wattlas_pris_entitet`,
+  `wattlas_solcast_entiteter`, `wattlas_solprognose_entitet`, `wattlas_udetemperatur_entitet`, `wattlas_vejr_entitet`, `wattlas_workday_entitet`,
+  `wattlas_besked_handling`. `input_datetime.wattlas_lader_klar` → `time.…` og `input_select.wattlas_lader_tilstand` → `select.…`
 
 ## 0.9.0
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er

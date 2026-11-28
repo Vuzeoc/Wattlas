@@ -18,7 +18,8 @@ class Kontakt(Indstilling, SwitchEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self._attr_is_on = await self._forrige() == "on"
+        # som input_boolean: en startværdi (`initial`) gælder ved hver start, ellers den gemte
+        self._attr_is_on = self._h.initial if self._h.initial is not None else await self._forrige() == "on"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         self._attr_is_on = True

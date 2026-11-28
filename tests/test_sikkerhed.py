@@ -230,7 +230,7 @@ async def main():
     t0 = (datetime.now().astimezone() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
     for k in ('nettarif_lav', 'nettarif_hoej', 'nettarif_spids', 'elafgift', 'tillaeg', 'salg_nettarif', 'salg_gebyr'):
         sæt(f'input_number.wattlas_{k}', '0')
-    sæt('input_text.wattlas_solprognose_entitet', 'sensor.sol')
+    sæt('text.wattlas_solprognose_entitet', 'sensor.sol')
     sæt('sensor.sol', '0', {'forecast': [{'datetime': (t0 + timedelta(minutes=15 * i)).isoformat(), 'watts': 100} for i in range(16)]})
 
     def koeb(priser):
@@ -249,7 +249,7 @@ async def main():
     hvis = next(s for s in ind['script']['wattlas_besked']['sequence'] if 'if' in s)['if']
     for felt, ok in [('notify.mobile_app_min_telefon', True), ('script.mine_beskeder', True), ('light.turn_on', False),
                      ('notify.x y', False), ('', False), ('unknown', False)]:
-        sæt('input_text.wattlas_besked_handling', felt)
+        sæt('text.wattlas_besked_handling', felt)
         assert Template(hvis, hass).async_render() is ok, felt
     print('Beskedmodtager fra indstillingen: OK')
 
@@ -543,7 +543,7 @@ async def main():
     nul = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
     for trin, antal, forventet in ((60, 24, 48), (15, 96, 48)):
         sæt('sensor.sol', '0', {'forecast': [{'datetime': nul + timedelta(minutes=15 * i), 'watts': 100} for i in range(400)]})
-        sæt('input_text.wattlas_solprognose_entitet', 'sensor.sol')
+        sæt('text.wattlas_solprognose_entitet', 'sensor.sol')
         sæt('sensor.wattlas_spotpris', '1', {'raw_today': [{'hour': nul + timedelta(minutes=trin * i), 'price': 1 + i / 100} for i in range(antal)], 'raw_tomorrow': []})
         r = Template(P, hass).async_render({'start_ts': nul.timestamp()})
         assert r['intervaller'] == forventet and not r['fejl'], (trin, r['intervaller'], r['fejl'])
@@ -555,7 +555,7 @@ async def main():
     spaerre = lambda: (Template(K['state'], hass).async_render(), Template(K['attributes']['mangler'], hass).async_render())  # noqa: E731
     for k in re.findall(r"'([a-z0-9_]+)'", re.search(r'set tal = \[(.*?)\]', K['state'], re.S).group(1)):
         sæt(f'input_number.wattlas_{k}', '1')
-    sæt('input_text.wattlas_vejr_entitet', 'weather.test'); sæt('binary_sensor.workday_sensor', 'on')
+    sæt('text.wattlas_vejr_entitet', 'weather.test'); sæt('binary_sensor.workday_sensor', 'on')
     assert spaerre() == (True, []), spaerre()
     for e in ('weather.test', 'sensor.wattlas_udetemperatur', 'binary_sensor.workday_sensor'):
         sæt(e, 'unavailable')

@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 from . import installer, tariffer
 from .config_flow import VERSION, _database, pris_entitet, priser_fejl
 
-DOMAENER = ("sensor", "binary_sensor", "input_boolean", "input_number", "input_select", "input_datetime", "switch", "number", "script", "automation")
+DOMAENER = ("sensor", "binary_sensor", "input_boolean", "input_number", "input_select", "input_datetime", "switch", "number", "select", "time", "script", "automation")  # ikke tekst: kan rumme brugerens navne
 EMHASS = ("p_batt_", "p_grid_", "p_load_", "p_pv_", "p_deferrable", "soc_batt_", "optim_status")  # dem, EMHASS publicerer
 ATTRIBUTTER = ("mangler", "forklaring", "kilde", "min", "max", "step")  # resten kan rumme brugerens egne tekster (fx regler)
 

@@ -1,30 +1,12 @@
 # Wattlas – priser og solprognose fra flere kilder. Resten af Wattlas læser kun sensor.wattlas_spotpris (Energi Data Service-format:
 # raw_today/raw_tomorrow med hour og price i kr./kWh inkl. moms) og en solprognose i Helios-format (forecast med datetime og watts pr. kvarter).
 # Opsætningen fylder hjælperne ud; tomme hjælpere = Energi Data Service og den valgte prognose direkte, præcis som før.
-input_text:
   # "sensor.x|faktor" – faktoren gør prisen til kr./kWh inkl. moms (Nordpool: øre, MWh eller uden moms). Tom = sensor.energi_data_service
-  wattlas_pris_entitet:
-    name: Wattlas · spotpris-kilde
-    max: 255
   # Workday-sensoren, brugeren har valgt (tom = binary_sensor.workday_sensor). Wattlas omdøber ikke andres entiteter
-  wattlas_workday_entitet:
-    name: Wattlas · Workday-sensor
-    max: 255
   # Solcasts dagssensorer (i dag, i morgen, dag 3), kommasepareret
-  wattlas_solcast_entiteter:
-    name: Wattlas · Solcast-sensorer
-    max: 255
 
-input_number:
   # Usikker sol: så langt mod Solcasts forsigtige bud (10 %-prognosen) regnes der. 0 = Solcasts eget bud, præcis som før.
   # Mest at hente på dage, hvor buddene ligger langt fra hinanden – på klare dage er de næsten ens
-  wattlas_sol_forsigtig:
-    name: Wattlas · forsigtig solprognose
-    min: 0
-    max: 100
-    step: 10
-    unit_of_measurement: "%"
-    icon: mdi:weather-partly-cloudy
 
 template:
   - binary_sensor:
@@ -34,10 +16,10 @@ template:
         default_entity_id: binary_sensor.wattlas_arbejdsdag
         icon: mdi:briefcase-outline
         availability: >-
-          {% set e = states('input_text.wattlas_workday_entitet') %}{% set e = e if e is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}
+          {% set e = states('text.wattlas_workday_entitet') %}{% set e = e if e is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}
           {{ states(e) in ['on', 'off'] }}
         state: >-
-          {% set e = states('input_text.wattlas_workday_entitet') %}{% set e = e if e is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}
+          {% set e = states('text.wattlas_workday_entitet') %}{% set e = e if e is match('binary_sensor[.]') else 'binary_sensor.workday_sensor' %}
           {{ is_state(e, 'on') }}
   - sensor:
       - name: Wattlas spotpris
@@ -47,22 +29,22 @@ template:
         state_class: measurement
         icon: mdi:cash
         availability: >-
-          {% set k = (states('input_text.wattlas_pris_entitet') if states('input_text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
+          {% set k = (states('text.wattlas_pris_entitet') if states('text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
           {{ is_number(states(k[0])) and (k | count == 1 or is_number(k[1])) }}
         state: >-
-          {% set k = (states('input_text.wattlas_pris_entitet') if states('input_text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
+          {% set k = (states('text.wattlas_pris_entitet') if states('text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
           {{ (states(k[0]) | float * (k[1] | float(1) if k | count > 1 else 1)) | round(5) }}
         attributes:
           # Energi Data Service: hour/price. Nordpool: start/value. Begge bliver til hour (ISO-tid) og price (kr./kWh inkl. moms)
           raw_today: >-
-            {% set k = (states('input_text.wattlas_pris_entitet') if states('input_text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
+            {% set k = (states('text.wattlas_pris_entitet') if states('text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
             {% set f = k[1] | float(1) if k | count > 1 else 1 %}
             {% set ns = namespace(l=[]) %}
             {% for r in state_attr(k[0], 'raw_today') or [] if r is mapping and is_number(r.get('price', r.get('value'))) %}
               {% set ns.l = ns.l + [dict(hour=as_datetime(r.get('hour', r.get('start'))).isoformat(), price=(r.get('price', r.get('value')) | float * f) | round(5))] %}
             {% endfor %}{{ ns.l }}
           raw_tomorrow: >-
-            {% set k = (states('input_text.wattlas_pris_entitet') if states('input_text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
+            {% set k = (states('text.wattlas_pris_entitet') if states('text.wattlas_pris_entitet') not in ['', 'unknown', 'unavailable'] else 'sensor.energi_data_service').split('|') %}
             {% set f = k[1] | float(1) if k | count > 1 else 1 %}
             {% set ns = namespace(l=[]) %}
             {% for r in state_attr(k[0], 'raw_tomorrow') or [] if r is mapping and is_number(r.get('price', r.get('value'))) %}
@@ -77,22 +59,22 @@ template:
         device_class: power
         icon: mdi:solar-power-variant
         availability: >-
-          {% set e = states('input_text.wattlas_solcast_entiteter').split(',') | map('trim') | reject('eq', '') | list %}
+          {% set e = states('text.wattlas_solcast_entiteter').split(',') | map('trim') | reject('eq', '') | list %}
           {{ e | count > 0 and state_attr(e[0], 'detailedForecast') is list }}
         state: >-
-          {% set e = states('input_text.wattlas_solcast_entiteter').split(',') | map('trim') | reject('eq', '') | list %}
+          {% set e = states('text.wattlas_solcast_entiteter').split(',') | map('trim') | reject('eq', '') | list %}
           {% set t = as_timestamp(now()) %}
           {% set ns = namespace(w=0) %}
           {% for r in state_attr(e[0], 'detailedForecast') or [] if r is mapping and is_number(r.get('pv_estimate')) %}
-            {% set f = states('input_number.wattlas_sol_forsigtig') | float(0) / 100 %}
+            {% set f = states('number.wattlas_sol_forsigtig') | float(0) / 100 %}
             {% set lav = r.pv_estimate10 | float if is_number(r.get('pv_estimate10')) else r.pv_estimate | float %}
             {% set s = as_timestamp(r.get('period_start'), 0) %}{% if s <= t < s + 1800 %}{% set ns.w = (r.pv_estimate | float - f * [0, r.pv_estimate | float - lav] | max) * 1000 %}{% endif %}
           {% endfor %}{{ ns.w | round(0) }}
         attributes:
           forecast: >-
-            {% set e = states('input_text.wattlas_solcast_entiteter').split(',') | map('trim') | reject('eq', '') | list %}
+            {% set e = states('text.wattlas_solcast_entiteter').split(',') | map('trim') | reject('eq', '') | list %}
             {% set ns = namespace(l=[], sidst=0) %}
-            {% set f = [0, [1, states('input_number.wattlas_sol_forsigtig') | float(0) / 100] | min] | max %}
+            {% set f = [0, [1, states('number.wattlas_sol_forsigtig') | float(0) / 100] | min] | max %}
             {% for id in e %}
               {% for r in state_attr(id, 'detailedForecast') or [] if r is mapping and is_number(r.get('pv_estimate')) and as_timestamp(r.get('period_start'), 0) > ns.sidst %}
                 {% set lav = r.pv_estimate10 | float if is_number(r.get('pv_estimate10')) else r.pv_estimate | float %}

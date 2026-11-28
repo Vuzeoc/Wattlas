@@ -1,11 +1,3 @@
-input_boolean:
-  emhass_ui_push:
-    name: EMHASS telefonbeskeder
-    icon: mdi:cellphone-message
-    initial: true
-  emhass_ui_recovery:
-    name: EMHASS besked når fejl er væk
-    initial: true
 input_text:
   emhass_ui_seneste_besked:
     name: EMHASS seneste besked
@@ -421,7 +413,7 @@ script:
         message: '{{ besked }}'
         notification_id: '{{ tag }}'
     - condition: state
-      entity_id: input_boolean.emhass_ui_push
+      entity_id: switch.emhass_ui_push
       state: 'on'
     - action: script.wattlas_besked
       data:
@@ -477,7 +469,7 @@ automation:
     id: recovery
   actions:
   - condition: template
-    value_template: '{{ trigger.id==''problem'' or is_state(''input_boolean.emhass_ui_recovery'',''on'') }}'
+    value_template: '{{ trigger.id==''problem'' or is_state(''switch.emhass_ui_recovery'',''on'') }}'
   - action: script.emhass_ui_send_besked
     data:
       titel: '{{ (''Kontrollér: '' if trigger.id==''problem'' else ''Normal igen: '') ~ state_attr(trigger.entity_id,''friendly_name'')

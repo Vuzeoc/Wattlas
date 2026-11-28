@@ -2,6 +2,7 @@
 # Prøver: standardværdier som input_*, flytning af værdien fra den gamle hjælper (levende eller gemt fra sidste kørsel), egen gemt værdi vinder,
 # de gamle registreringer ryddes kun, når hjælperen er væk, og fjernelse/tilføjelse uden genstart. Kør: python tests/test_indstillinger.py
 import asyncio, logging, sys, tempfile, types
+from datetime import timedelta
 if sys.platform == 'win32':
     for m in ('fcntl', 'resource'):
         mod = types.ModuleType(m); mod.__getattr__ = lambda n: (lambda *a, **k: (0, 0)); sys.modules[m] = mod
@@ -28,8 +29,10 @@ async def ny_hass(gemt=(), levende=()):
     await hass.config.async_set_time_zone('Europe/Copenhagen')
     hass.set_state(core.CoreState.running)
     data = restore_state.async_get(hass)
-    for e, v in gemt:  # som gemt ved sidste nedlukning
-        data.last_states_by_entity_id[e] = restore_state.StoredState(core.State(e, v), None, dt_util.utcnow())
+    t0 = dt_util.utcnow()
+    for e, v, *alder in gemt:  # som gemt ved sidste nedlukning (alder: sekunder siden værdien sidst blev ændret)
+        sidst = t0 - timedelta(seconds=alder[0] if alder else 0)
+        data.last_states_by_entity_id[e] = restore_state.StoredState(core.State(e, v, last_changed=sidst, last_updated=sidst), None, t0)
     for e, v, *attr in levende:
         hass.states.async_set(e, v, attr[0] if attr else {})
     await indstillinger.opret(hass)
@@ -41,7 +44,7 @@ def st(hass, e):
 
 
 async def main():
-    assert {h.domaene for h in HJAELPERE} == {'number', 'switch', 'text', 'time'} and len({h.entity_id for h in HJAELPERE}) == len(HJAELPERE)
+    assert {h.domaene for h in HJAELPERE} == {'number', 'switch', 'text', 'time', 'select'} and len({h.entity_id for h in HJAELPERE}) == len(HJAELPERE)
 
     # 1) ny installation: som input_* uden startværdi
     hass = await ny_hass()
@@ -54,6 +57,10 @@ async def main():
     reg = er.async_get(hass)
     assert reg.async_get('number.wattlas_forbruger1_effekt').platform == 'wattlas' and reg.async_get('number.wattlas_forbruger1_effekt').unique_id == 'wattlas_forbruger1_effekt'
     await hass.async_stop(force=True)
+    assert st(hass, 'select.wattlas_lader_tilstand') == 'fra' and hass.states.get('select.wattlas_lader_tilstand').attributes['options'] == ['fra', 'stop', 'lad_nu', 'klar', 'sol']
+    assert st(hass, 'switch.emhass_ui_push') == 'on' and st(hass, 'switch.emhass_fuld_opladning') == 'off', 'startværdi (initial) som input_boolean'
+    import custom_components.wattlas as W  # platformen time.py må ikke skygge for standardbibliotekets time i pakken (én genstart ved opdatering)
+    assert isinstance(W._ro(), float), W._ro
     print('Ny installation (som input_*): OK')
 
     # 2) opdatering fra 0.9.x med én genstart: de gamle hjælpere findes ikke mere, men deres værdier er gemt fra sidste kørsel
@@ -62,9 +69,13 @@ async def main():
                                ('input_number.wattlas_forbruger1_timer', '99'),          # uden for grænsen: mindsteværdien, som input_number
                                ('input_text.wattlas_forbruger1_navn', 'x' * 41),        # for lang: ingen værdi, som input_text
                                ('input_number.wattlas_forbruger2_effekt', 'unknown'), ('input_number.wattlas_forbruger3_effekt', '1500'),
-                               ('text.wattlas_forbruger3_navn', 'unknown'), ('input_text.wattlas_forbruger3_navn', 'Pool')],  # egen "unknown" tæller ikke
+                               ('text.wattlas_forbruger3_navn', 'unknown'), ('input_text.wattlas_forbruger3_navn', 'Pool'),  # egen "unknown" tæller ikke
+                               ('input_select.wattlas_lader_tilstand', 'klar'), ('input_boolean.emhass_ui_push', 'off'),   # initial vinder over den gemte
+                               ('input_boolean.emhass_fuld_opladning', 'on'), ('input_datetime.wattlas_lader_klar', '07:30:00')],
                          levende=[('input_number.wattlas_forbruger3_effekt', 'unavailable', {'restored': True})])  # død registrering: den gemte værdi gælder
     assert st(hass, 'number.wattlas_forbruger3_effekt') == '1500.0' and st(hass, 'text.wattlas_forbruger3_navn') == 'Pool'
+    assert (st(hass, 'select.wattlas_lader_tilstand'), st(hass, 'switch.emhass_ui_push'), st(hass, 'switch.emhass_fuld_opladning'),
+            st(hass, 'time.wattlas_lader_klar')) == ('klar', 'on', 'on', '07:30:00')
     assert (st(hass, 'number.wattlas_forbruger1_effekt'), st(hass, 'switch.wattlas_forbruger1_aktiv'), st(hass, 'text.wattlas_forbruger1_entitet'),
             st(hass, 'time.wattlas_forbruger1_faerdig')) == ('2500.0', 'on', 'switch.vand', '06:30:00')
     assert (st(hass, 'number.wattlas_forbruger1_timer'), st(hass, 'text.wattlas_forbruger1_navn'), st(hass, 'number.wattlas_forbruger2_effekt')) == ('0.0', 'unknown', '0.0')
@@ -73,7 +84,8 @@ async def main():
 
     # 3) to genstarter: de gamle pakker kører stadig – den levende gamle hjælper giver værdien, og eid() peger på den, til den er væk
     hass = await ny_hass(levende=[('input_number.wattlas_forbruger1_effekt', '1800'), ('input_boolean.wattlas_forbruger2_aktiv', 'on')],
-                         gemt=[('input_number.wattlas_forbruger1_effekt', '500')])
+                         gemt=[('input_number.wattlas_forbruger1_effekt', '500'), ('input_select.wattlas_lader_tilstand', 'ugyldig')])
+    assert st(hass, 'select.wattlas_lader_tilstand') == 'fra', 'et ukendt valg giver det første, som input_select'
     assert st(hass, 'number.wattlas_forbruger1_effekt') == '1800.0' and st(hass, 'switch.wattlas_forbruger2_aktiv') == 'on'
     assert I.eid(hass, 'switch.wattlas_forbruger2_aktiv') == 'input_boolean.wattlas_forbruger2_aktiv', 'den gamle styrer, til genstarten'
     assert I.eid(hass, 'switch.wattlas_forbruger3_aktiv') == 'switch.wattlas_forbruger3_aktiv'
@@ -86,6 +98,10 @@ async def main():
     hass = await ny_hass(gemt=[('number.wattlas_forbruger1_effekt', '3000'), ('input_number.wattlas_forbruger1_effekt', '2500'),
                                ('switch.wattlas_forbruger1_aktiv', 'off'), ('input_boolean.wattlas_forbruger1_aktiv', 'on')])
     assert st(hass, 'number.wattlas_forbruger1_effekt') == '3000.0' and st(hass, 'switch.wattlas_forbruger1_aktiv') == 'off'
+    await hass.async_stop(force=True)
+    # … men tilbage til 0.9.x og op igen: den gamle hjælper er rettet senere end Wattlas' egen – den nyeste vinder
+    hass = await ny_hass(gemt=[('number.wattlas_forbruger1_effekt', '3000', 3600), ('input_number.wattlas_forbruger1_effekt', '2500', 60)])
+    assert st(hass, 'number.wattlas_forbruger1_effekt') == '2500.0', 'den nyeste værdi vinder'
     # tjenesterne virker som på input_*
     for dom, svc, e, data, ventet in (('number', 'set_value', 'number.wattlas_forbruger1_timer', {'value': 2.5}, '2.5'),
                                       ('switch', 'toggle', 'switch.wattlas_forbruger1_aktiv', {}, 'on'),

@@ -327,7 +327,7 @@ async def spf():
     for dato, venter in (('2020-01-01', 0), (None, 40)):
         if dato:
             await hass.services.async_call('input_datetime', 'set_datetime', {'entity_id': D, 'date': dato}, blocking=True)
-        await hass.services.async_call('input_number', 'set_value', {'entity_id': n, 'value': 40}, blocking=True)
+        await hass.services.async_call(n.split('.')[0], 'set_value', {'entity_id': n, 'value': 40}, blocking=True)
         await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.wattlas_spf_nulstil_dagens_skrivninger', 'skip_condition': False}, blocking=True)
         await hass.async_block_till_done()
         assert float(hass.states.get(n).state) == venter, (dato, hass.states.get(n).state, hass.states.get(D).state)

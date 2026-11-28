@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from .hjaelpere import HJAELPERE
+
 DOMAIN = "wattlas"
 GENSTART = "wattlas_genstart_mangler"  # hass.data: nye filer ligger på disken, men HA kører stadig de gamle (væk ved genstart)
 EMHASS_SLUG = "5b918bf2_emhass"
@@ -38,7 +40,10 @@ _INDST = Path(__file__).parent / "payload" / "packages" / "wattlas" / "wattlas_i
 def _laes_indstillinger() -> tuple[dict, list[str]]:
     """input_number-definitionerne og listen over påkrævede tal – direkte fra pakken, så de aldrig kommer ud af trit."""
     tekst = _INDST.read_text(encoding="utf-8")
-    tal = {k.removeprefix("wattlas_"): v for k, v in (yaml.safe_load(tekst.split("\ninput_text:")[0]) or {})["input_number"].items()}
+    tal = {k.removeprefix("wattlas_"): v for k, v in ((yaml.safe_load(tekst.split("\ninput_text:")[0]) or {}).get("input_number") or {}).items()}
+    # flyttet til integrationens egne entiteter (omskrivningen fase 1): samme felter som YAML-definitionen
+    tal |= {h.noegle.removeprefix("wattlas_"): {"min": h.min, "max": h.max, "step": h.step, **({"unit_of_measurement": h.enhed} if h.enhed else {})}
+            for h in HJAELPERE if h.domaene == "number" and h.noegle.startswith("wattlas_")}
     m = re.search(r"\{% set tal = \[(.*?)\] %\}", tekst, re.S)
     paakraevet = re.findall(r"'([a-z0-9_]+)'", m.group(1)) if m else []
     return tal, paakraevet

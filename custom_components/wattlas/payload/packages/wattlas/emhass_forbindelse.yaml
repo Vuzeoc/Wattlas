@@ -64,7 +64,7 @@ script:
         error: true
     - variables:
         prognose: |-
-          {%- set pv = state_attr(states('input_text.wattlas_solprognose_entitet'), 'forecast') or [] -%} {%- set priser = (state_attr('sensor.wattlas_spotpris', 'raw_today') or [])
+          {%- set pv = state_attr(states('text.wattlas_solprognose_entitet'), 'forecast') or [] -%} {%- set priser = (state_attr('sensor.wattlas_spotpris', 'raw_today') or [])
             + (state_attr('sensor.wattlas_spotpris', 'raw_tomorrow') or []) -%}
           {%- set extent = namespace(end=start_ts | float) -%}
           {%- set trin = [3600, [900, as_timestamp(priser[1].hour, 0) - as_timestamp(priser[0].hour, 0)] | max] | min if priser | count > 1 else 3600 -%}
@@ -157,13 +157,13 @@ script:
     - action: weather.get_forecasts
       continue_on_error: true
       target:
-        entity_id: "{{ states('input_text.wattlas_vejr_entitet') }}"
+        entity_id: "{{ states('text.wattlas_vejr_entitet') }}"
       data:
         type: hourly
       response_variable: vejr
     - variables:
-        # Watt ekstra forbrug pr. grad koldere end ugens gennemsnit (input_number.wattlas_kulde_w_pr_grad, 0 = ingen justering).
-        kulde_w_pr_grad: "{{ states('input_number.wattlas_kulde_w_pr_grad')|float(0) }}"
+        # Watt ekstra forbrug pr. grad koldere end ugens gennemsnit (number.wattlas_kulde_w_pr_grad, 0 = ingen justering).
+        kulde_w_pr_grad: "{{ states('number.wattlas_kulde_w_pr_grad')|float(0) }}"
         maks_soc: "{{ [50, states('input_number.wattlas_reserve') | float(15), [100, states('input_number.wattlas_maks_soc') | float(0) or 100] | min] | max }}"
         hus: |-
           {%- set raw = state_attr('sensor.emhass_husforbrug_historik', 'data') -%}
@@ -175,7 +175,7 @@ script:
           {%- set T = namespace(d={}) -%}
           {%- for r in trows -%}{%- if r | count == 2 and is_number(r[1]) -%}{%- set T.d = dict(T.d, **{(r[0] | int | string): r[1] | float}) -%}{%- endif -%}{%- endfor -%}
           {%- set F = namespace(d={}) -%}
-          {%- set fc = (vejr[states('input_text.wattlas_vejr_entitet')].forecast if vejr is defined and vejr[states('input_text.wattlas_vejr_entitet')] is defined else []) -%}
+          {%- set fc = (vejr[states('text.wattlas_vejr_entitet')].forecast if vejr is defined and vejr[states('text.wattlas_vejr_entitet')] is defined else []) -%}
           {%- for f in fc -%}
             {%- set ft = as_timestamp(f.datetime, 0) -%}
             {%- if ft > 0 and is_number(f.temperature) -%}{%- set F.d = dict(F.d, **{(((ft // 3600) * 3600) | int | string): f.temperature | float}) -%}{%- endif -%}
@@ -288,7 +288,7 @@ script:
           {# elbilen, når den skal være klar til et klokkeslæt (wattlas_lader.yaml). Effekten holdes under det, importloftet har plads til oven på husets
              højeste forbrug: en last, der ikke kan nås, gør hele planen uløselig. Timerne klippes af samme grund til vinduet #}
           {% set ev = states['sensor.wattlas_lader'] %}
-          {% if is_state('input_select.wattlas_lader_tilstand', 'klar') and ev is not none and (now() - ev.last_reported).total_seconds() < 300
+          {% if is_state('select.wattlas_lader_tilstand', 'klar') and ev is not none and (now() - ev.last_reported).total_seconds() < 300
              and ev.attributes.get('tilsluttet') != false and ev.attributes.get('rest_kwh') | float(0) > 0.1 %}
             {% set hp = hus.liste | map('float', 0) | max if hus.ok else 3000 %}
             {% set ep = [ev.attributes.get('p_maks_w') | float(0), beregning_basis.maximum_power_from_grid | float(0) - hp] | min | round(0, 'floor') %}
@@ -723,7 +723,7 @@ script:
     - variables:
         fuld_kraevet: >-
           {% set s = states('input_datetime.emhass_sidst_fuld') | as_datetime %}
-          {{ is_state('input_boolean.emhass_fuld_opladning', 'on') and s is not none and s.year > 2000
+          {{ is_state('switch.emhass_fuld_opladning', 'on') and s is not none and s.year > 2000
              and (now().date() - s.date()).days >= 7 }}
         fuld_minutter: '{{ ([100 - soc, 0] | max) * (states(''input_number.wattlas_batteri_kwh'')|float(0)) / 100 / 0.95 / ([states(''input_number.wattlas_maks_netladeeffekt_w'')|float(0) / 1000, 1] | max) * 60 }}'
         fuld_aktiv: >-

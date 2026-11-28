@@ -19,7 +19,7 @@ Resten af Wattlas forventer det format, Helios leverer.
 2. Indstillinger → Enheder og tjenester → Tilføj integration → **Helios Forecast**. Følg guiden: placering, hældning,
    retning og anlæggets størrelse.
 3. Vent, til `sensor.<navn>_power_now` har attributten `forecast` (Udviklerværktøjer → Tilstande).
-4. Skriv entitets-ID'et i `input_text.wattlas_solprognose_entitet`, fx `sensor.mit_anlaeg_power_now`.
+4. Skriv entitets-ID'et i `text.wattlas_solprognose_entitet`, fx `sensor.mit_anlaeg_power_now`.
 
 Prognosen er ret grov de første dage og bliver bedre, efterhånden som Helios har lært anlægget at kende.
 

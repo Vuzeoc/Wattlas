@@ -22,6 +22,7 @@ from homeassistant.helpers.check_config import async_check_ha_config_file
 from homeassistant.loader import async_get_integration
 
 from . import installer, lader, lader_find, tariffer
+from .hjaelpere import nyt
 from .const import DOMAIN, EMHASS_SLUG, GAMLE, GENSTART, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
 
 VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
@@ -75,14 +76,14 @@ def priser_fejl(hass, entity_id: str = "sensor.energi_data_service") -> bool:
 
 # kendte ladere: integrationens navn i Home Assistant → navn. Kun for at foreslå laderens effekt-sensor; alle andre vælges selv
 LADERE = {**lader_find.MAERKER, "keba": "Keba", "tesla_wall_connector": "Tesla Wall Connector", "besen": "Besen"}
-ELBIL, ELBIL_HOLD = "input_text.wattlas_elbil_entitet", "input_boolean.wattlas_elbil_hold"
+ELBIL, ELBIL_HOLD = "text.wattlas_elbil_entitet", "switch.wattlas_elbil_hold"
 LADER_FEJL = {"maalinger": "Wattlas kan ikke se husets faser lige nu. Prøv igen, når Wattlas har friske målinger.",
               "plads": "Der er for lidt plads på faserne til en sikker prøve. Prøv igen, når der bruges mindre strøm (fx når varmepumpen holder pause, og batteriet ikke lader).",
               "frakoblet": "Laderen melder, at bilen ikke er tilsluttet. Sæt stikket i bilen, og prøv igen.",
               "effekt": "Laderens effekt kan ikke læses lige nu.", "effekt_ingen": "Laderen melder ikke sin effekt, mens den lader, så Wattlas kan ikke se, om den adlyder. Bruger du OCPP: genindlæs integrationen, eller vælg målingerne selv (Power.Active.Import).",
               "lader_allerede": "Bilen lader allerede. Stop den i laderens app, og prøv igen."}
-LADER_TILSTAND, LADER_MAKS, LADER_MAAL = "input_select.wattlas_lader_tilstand", "input_number.wattlas_lader_maks_a", "input_number.wattlas_lader_maal"
-LADER_SOL = "input_number.wattlas_lader_sol_maal"
+LADER_TILSTAND, LADER_MAKS, LADER_MAAL = "select.wattlas_lader_tilstand", "number.wattlas_lader_maks_a", "number.wattlas_lader_maal"
+LADER_SOL = "number.wattlas_lader_sol_maal"
 
 
 def _fundne_ladere(hass) -> list[tuple[str, str]]:
@@ -219,7 +220,7 @@ def _kilder(hass, ui: dict) -> dict[str, str]:
             ui["solcast"] = ",".join(dict.fromkeys(x for x in (dage.get("total_kwh_forecast_today", e), dage.get("total_kwh_forecast_tomorrow"), dage.get("total_kwh_forecast_d3")) if x))
             ui["solprognose"] = SOLCAST
     elif e == SOLCAST:  # Wattlas' egen Solcast-sensor: de valgte dage beholdes
-        ui["solcast"] = getattr(hass.states.get("input_text.wattlas_solcast_entiteter"), "state", "")
+        ui["solcast"] = getattr(hass.states.get("text.wattlas_solcast_entiteter"), "state", "")
         if ui["solcast"] in ("", "unknown", "unavailable"):
             fejl["solprognose"] = "prognose_format"
     elif (f := _prognose_fejl(hass, e)):
@@ -774,7 +775,7 @@ class WattlasOptionsFlow(OptionsFlow):
             vol.Optional("sonnen_token"): sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD))}))
 
     def _hjaelper(self, dom: str, navn: str):
-        s = self.hass.states.get(f"{dom}.wattlas_{navn}")
+        s = self.hass.states.get(nyt(f"{dom}.wattlas_{navn}"))
         if s is None or s.state in ("unknown", "unavailable", ""):
             return None
         if dom == "input_text":
@@ -793,8 +794,8 @@ class WattlasOptionsFlow(OptionsFlow):
             fejl = _forbindelse_fejl(self.hass, user_input, kraev_noegle=False, emhass=self.config_entry.data.get("hjerne") != "let")
             if not fejl:
                 for k, h in TEKST.items():
-                    await self.hass.services.async_call("input_text", "set_value",
-                                                        {"entity_id": f"input_text.wattlas_{h}", "value": user_input.get(k) or ""}, blocking=True)
+                    await self.hass.services.async_call((e := nyt(f"input_text.wattlas_{h}")).split(".")[0], "set_value",
+                                                        {"entity_id": e, "value": user_input.get(k) or ""}, blocking=True)
                 ny = {k: user_input[k] for k in GAMLE if user_input.get(k)}  # tom = behold den nuværende nøgle
                 self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, **ny})
                 if self.config_entry.data.get("emhass_noegle"):
@@ -832,8 +833,8 @@ class WattlasOptionsFlow(OptionsFlow):
                 tal = _med_a(kanal, {**(self.config_entry.data.get("tal") or {}), **{k: v for k, v in user_input.items() if v is not None}})
                 for k in set(felter) | ({a for a, w in A_FRA_W.items() if w in felter} if kanal in HOEJVOLT else set()):
                     if tal.get(k) is not None:
-                        await self.hass.services.async_call("input_number", "set_value",
-                                                            {"entity_id": f"input_number.wattlas_{k}", "value": tal[k]}, blocking=True)
+                        await self.hass.services.async_call((e := nyt(f"input_number.wattlas_{k}")).split(".")[0], "set_value",
+                                                            {"entity_id": e, "value": tal[k]}, blocking=True)
                 # gemmes også i opsætningen, så en geninstallation (fjern + tilføj) husker dem
                 self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "tal": tal})
                 return self.async_create_entry(data={})
@@ -874,10 +875,10 @@ class WattlasOptionsFlow(OptionsFlow):
             if lader and _elbil_fejl(self.hass, lader, self.config_entry.data):
                 fejl = {"elbil_sensor": "elbil_sensor"}
             else:
-                await self.hass.services.async_call("input_text", "set_value", {"entity_id": ELBIL, "value": lader}, blocking=True)
+                await self.hass.services.async_call("text", "set_value", {"entity_id": ELBIL, "value": lader}, blocking=True)
                 # en ny lader: "Kun fra elnettet" slås til (som før); bagefter bestemmer brugeren i appen. Ryddet (eller Sonnen) = slået fra
                 if not lader or not kan or not valgt:
-                    await self.hass.services.async_call("input_boolean", "turn_on" if lader and kan else "turn_off", {"entity_id": ELBIL_HOLD}, blocking=True)
+                    await self.hass.services.async_call("switch", "turn_on" if lader and kan else "turn_off", {"entity_id": ELBIL_HOLD}, blocking=True)
                 return self.async_create_entry(data={})
         fundet = _fundne_ladere(self.hass)
         foreslag = (user_input or {}).get("elbil_sensor") or valgt or (fundet[0][0] if len(fundet) == 1 else None)
@@ -1020,15 +1021,15 @@ class WattlasOptionsFlow(OptionsFlow):
         data = {k: v for k, v in self.config_entry.data.items() if k != "lader"}
         if d:
             data["lader"] = d
-            await self.hass.services.async_call("input_number", "set_value", {"entity_id": LADER_MAKS, "value": d.get("maks_a") or 16}, blocking=True)
-            await self.hass.services.async_call("input_text", "set_value", {"entity_id": ELBIL, "value": d["effekt"]}, blocking=True)
+            await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_MAKS, "value": d.get("maks_a") or 16}, blocking=True)
+            await self.hass.services.async_call("text", "set_value", {"entity_id": ELBIL, "value": d["effekt"]}, blocking=True)
             maal = self.hass.states.get(LADER_MAAL)
             if d.get("bil_soc") and maal is not None and maal.state in ("50", "50.0"):  # aldrig sat: 80 % er et godt sted at begynde
-                await self.hass.services.async_call("input_number", "set_value", {"entity_id": LADER_MAAL, "value": 80}, blocking=True)
+                await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_MAAL, "value": 80}, blocking=True)
             sol = self.hass.states.get(LADER_SOL)
             if d.get("bil_soc") and not self.config_entry.data.get("lader") and sol is not None and sol.state in ("50", "50.0"):  # ny lader: gratis sol må fylde bilen
-                await self.hass.services.async_call("input_number", "set_value", {"entity_id": LADER_SOL, "value": 100}, blocking=True)
-        await self.hass.services.async_call("input_select", "select_option", {"entity_id": LADER_TILSTAND, "option": "fra"}, blocking=True)
+                await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_SOL, "value": 100}, blocking=True)
+        await self.hass.services.async_call("select", "select_option", {"entity_id": LADER_TILSTAND, "option": "fra"}, blocking=True)
         self.hass.config_entries.async_update_entry(self.config_entry, data=data)
         await lader.aktiver(self.hass, self.config_entry)
         return self.async_create_entry(data={})

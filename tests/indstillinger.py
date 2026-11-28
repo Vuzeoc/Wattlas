@@ -14,3 +14,24 @@ async def opret(hass):
     from custom_components.wattlas import indstilling
     await indstilling.opret(hass, {})
     await hass.async_block_till_done()
+
+
+def omslut(hass, falsk):
+    """En falsk udstyrstjeneste (number.set_value, switch.turn_on …), der lader Wattlas' egne indstillinger virke som rigtigt."""
+    from custom_components.wattlas.hjaelpere import HJAELPERE
+    egne = {h.entity_id for h in HJAELPERE}
+
+    async def tj(call):
+        e = call.data.get('entity_id'); e = e[0] if isinstance(e, list) else e
+        if e not in egne:
+            r = falsk(call)
+            return await r if hasattr(r, '__await__') else r
+        s = hass.states.get(e)
+        v = {'turn_on': 'on', 'turn_off': 'off'}.get(call.service)
+        if call.service == 'toggle':
+            v = 'off' if s and s.state == 'on' else 'on'
+        if v is None:
+            v = call.data.get('value', call.data.get('option', call.data.get('time')))
+            v = float(v) if call.domain == 'number' else v
+        hass.states.async_set(e, str(v), s.attributes if s else {})
+    return tj

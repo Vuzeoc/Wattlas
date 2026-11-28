@@ -7,21 +7,9 @@
 # timen ikke længere er billig (mindst 30 min); en knap og en valgliste eller kontakt, der selv går tilbage, er én opvarmning. Ny boost
 # tidligst 3 timer efter en opvarmning (10 min efter at Wattlas selv slukkede en kontakt) – så den ikke startes hvert 5. min.
 # shortcut: skiftes beholderen (entiteten), mens målet er hævet, sættes den gamle ikke tilbage – kortet låser feltet, mens det er hævet.
-input_boolean:
-  wattlas_varmtvand:
-    name: Wattlas · varmt vand på billig strøm
-    icon: mdi:water-boiler
 
 input_text:
-  wattlas_varmtvand_entitet:
-    name: Wattlas · varmtvandsbeholder
-    max: 255
-    icon: mdi:water-boiler
   # boost: det valg i valglisten, Wattlas vælger (kopieret ordret fra entitetens valg – nogle indeholder usynlige bindestreger)
-  wattlas_varmtvand_boost:
-    name: Wattlas · varmt vand boost-valg
-    max: 255
-    icon: mdi:water-boiler-alert
   # boost: hvordan entiteten stod, før Wattlas startede (tom = ingen boost i gang). Sættes kun af automationen
   wattlas_varmtvand_foer:
     name: Wattlas · varmt vand før boost
@@ -36,13 +24,6 @@ input_datetime:
     has_time: true
 
 input_number:
-  wattlas_varmtvand_ekstra:
-    name: Wattlas · varmt vand ekstra grader
-    min: 0
-    max: 10
-    step: 1
-    unit_of_measurement: °C
-    icon: mdi:thermometer-plus
   # brugerens eget mål, mens Wattlas har hævet det (0 = intet hævet). Sættes kun af automationen
   wattlas_varmtvand_brugerens:
     name: Wattlas · varmt vand brugerens mål
@@ -72,24 +53,24 @@ automation:
       - trigger: homeassistant
         event: start
       - trigger: state
-        entity_id: [input_boolean.wattlas_varmtvand, sensor.wattlas_prisniveau, binary_sensor.emhass_ui_datafejl,
+        entity_id: [switch.wattlas_varmtvand, sensor.wattlas_prisniveau, binary_sensor.emhass_ui_datafejl,
                     input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
     conditions:
       - condition: template
         value_template: >-
-          {{ states('input_text.wattlas_varmtvand_entitet') | regex_match('^(water_heater|number|select|input_select|switch|input_boolean|button)[.][a-z0-9_]+$')
-             and (is_state('input_boolean.wattlas_varmtvand', 'on') or states('input_number.wattlas_varmtvand_brugerens') | float(0) > 0
+          {{ states('text.wattlas_varmtvand_entitet') | regex_match('^(water_heater|number|select|input_select|switch|input_boolean|button)[.][a-z0-9_]+$')
+             and (is_state('switch.wattlas_varmtvand', 'on') or states('input_number.wattlas_varmtvand_brugerens') | float(0) > 0
                   or states('input_text.wattlas_varmtvand_foer') not in ['', 'unknown', 'unavailable']) }}
     actions:
       - variables:
-          ent: "{{ states('input_text.wattlas_varmtvand_entitet') }}"
+          ent: "{{ states('text.wattlas_varmtvand_entitet') }}"
           dom: "{{ ent.split('.')[0] }}"
           boost: "{{ dom in ['select', 'input_select', 'switch', 'input_boolean', 'button'] }}"
           kontakt: "{{ dom in ['switch', 'input_boolean'] }}"
           valgliste: "{{ dom in ['select', 'input_select'] }}"
           # tekster som en ordbog: ellers gør HA "1" og "1.50" fra en valgliste til tal, som så hverken kan sammenlignes eller sættes tilbage
           tx: >-
-            {{ {'st': states(ent), 'valg': states('input_text.wattlas_varmtvand_boost'),
+            {{ {'st': states(ent), 'valg': states('text.wattlas_varmtvand_boost'),
                 'foer': states('input_text.wattlas_varmtvand_foer') if states('input_text.wattlas_varmtvand_foer') not in ['unknown', 'unavailable'] else ''} }}
           svarer: "{{ tx.st != 'unavailable' and (dom == 'button' or tx.st != 'unknown') }}"  # en knap, der aldrig er trykket på, er "unknown"
           # sekunder siden boosten startede (mens en kører) eller siden den sidste sluttede (ukendt = længe siden)
@@ -104,7 +85,7 @@ automation:
           gemt: "{{ states('input_number.wattlas_varmtvand_brugerens') | float(0) }}"
           # sekunder siden brugerens mål sidst blev gemt eller nulstillet (= hævet eller sat tilbage)
           siden: "{{ as_timestamp(now()) - as_timestamp(states.input_number.wattlas_varmtvand_brugerens.last_changed) }}"
-          ekstra: "{{ states('input_number.wattlas_varmtvand_ekstra') | float(0) }}"
+          ekstra: "{{ states('number.wattlas_varmtvand_ekstra') | float(0) }}"
           graense: "{{ states('input_number.wattlas_import_graense_w') | float(0) }}"
           net: "{{ states('sensor.emhass_m_grid_out_total_power') | float(0) }}"
           fase_plads: >-
@@ -114,7 +95,7 @@ automation:
             {{ ns.ok }}
           # stop med det samme: slået fra, Wattlas styrer ikke (hovedafbryder/skygge), datafejl, importloftet, en fase over fasegrænsen
           maa: >-
-            {{ is_state('input_boolean.wattlas_varmtvand', 'on') and (boost or ekstra > 0 and maks is not none) and not is_state('binary_sensor.emhass_ui_datafejl', 'on')
+            {{ is_state('switch.wattlas_varmtvand', 'on') and (boost or ekstra > 0 and maks is not none) and not is_state('binary_sensor.emhass_ui_datafejl', 'on')
                and is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') and (graense <= 0 or net < graense)
                and fase_plads }}
           # billig time eller soloverskud – og et hævet mål/en boost holdes mindst 30 min (beholderens eget forbrug æder overskuddet)

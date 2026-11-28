@@ -1,9 +1,5 @@
 # Wattlas – to sensorer til egne automationer (læser kun; styrer intet) og appens visning.
-input_boolean:
   # Enkel (slået fra) eller avanceret visning i appen. Kun visning: det, der er slået til, vises og virker altid
-  wattlas_avanceret:
-    name: Wattlas · avanceret visning
-    icon: mdi:tune-vertical
 
 template:
   # Prisniveau lige nu: billig, normal eller dyr – samme tredjedele af købsprisen (med tariffer) i dag og i morgen som prisstriben i appen

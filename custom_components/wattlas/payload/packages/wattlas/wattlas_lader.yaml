@@ -1,55 +1,10 @@
 # Wattlas – elbil-lader (Konfigurer → Elbil-lader → styring). Beslutningen og vagterne ligger i integrationen (lader.py, lader_logik.py), som læser
 # disse hjælpere. 'fra' = Wattlas rører ikke laderen. Vises kun i appen, når en lader er valgt.
-input_select:
-  wattlas_lader_tilstand:
-    name: Wattlas · elbil-lader
-    options: [fra, stop, lad_nu, klar, sol]
-    icon: mdi:ev-station
 
 input_number:
-  wattlas_lader_maks_a:
-    name: Wattlas · elbil-lader højeste strøm
-    min: 6
-    max: 32
-    step: 1
-    mode: box
-    unit_of_measurement: A
-    icon: mdi:current-ac
-  wattlas_lader_kwh:
-    name: Wattlas · elbil-lader energi pr. opladning
-    min: 1
-    max: 150
-    step: 1
-    mode: box
-    unit_of_measurement: kWh
-    icon: mdi:battery-charging-medium
   # kun når bilen er i Home Assistant: så højt skal den lades
-  wattlas_lader_maal:
-    name: Wattlas · elbil lad til
-    min: 50
-    max: 100
-    step: 5
-    mode: box
-    unit_of_measurement: "%"
-    icon: mdi:battery-charging-high
   # kun når bilen er i Home Assistant: så højt må gratis sol (overskud, der ellers sælges) lade den. Aldrig under "lad til"
-  wattlas_lader_sol_maal:
-    name: Wattlas · elbil sol op til
-    min: 50
-    max: 100
-    step: 5
-    mode: box
-    unit_of_measurement: "%"
-    icon: mdi:solar-power
   # Solladning: så meget må bilen tage fra nettet eller husbatteriet oven i solen (0 = kun sol). "Kun fra elnettet" afgør hvorfra
-  wattlas_lader_tilskud_w:
-    name: Wattlas · elbil solladning tilskud
-    min: 0
-    max: 22000
-    step: 100
-    mode: box
-    unit_of_measurement: W
-    icon: mdi:transmission-tower-import
   # lagt ind, siden bilen blev tilsluttet. Nulstilles af Wattlas, når bilen kobles fra
   wattlas_lader_ladet:
     name: Wattlas · elbil-lader ladet
@@ -69,18 +24,8 @@ input_number:
     initial: 0
     unit_of_measurement: W
 
-input_boolean:
   # "100 % til næste tur": målet er 100 %, til bilen kobles fra (så slår den fra af sig selv)
-  wattlas_lader_tur:
-    name: Wattlas · elbil 100 % til næste tur
-    icon: mdi:road-variant
 
-input_datetime:
-  wattlas_lader_klar:
-    name: Wattlas · elbil-lader klar kl.
-    has_date: false
-    has_time: true
-    icon: mdi:clock-end
 
 template:
   - triggers:

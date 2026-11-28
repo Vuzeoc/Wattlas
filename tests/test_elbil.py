@@ -8,10 +8,11 @@ from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from homeassistant.util.yaml import load_yaml
+import indstillinger  # noqa: E402
 
 PK = REPO / 'packages/wattlas'
 LADER, LOAD, EFF, HOLD = 'sensor.min_lader_effekt', 'sensor.emhass_m_load_w_totalpower', 'sensor.wattlas_elbil_effekt', 'binary_sensor.wattlas_elbil_hold'
-TIL = 'input_boolean.wattlas_elbil_hold'
+TIL = 'switch.wattlas_elbil_hold'
 
 
 async def main():
@@ -24,8 +25,9 @@ async def main():
     hold = f['template'][1]['binary_sensor'][0]
     assert hold['delay_on'] == {'seconds': 15} and hold['delay_off'] == {'minutes': 5}
     hold['delay_on'], hold['delay_off'] = {'milliseconds': 300}, {'milliseconds': 900}  # samme forløb, hurtigere
+    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_text', 'input_boolean', 'template'):
-        assert await async_setup_component(hass, dom, {dom: f[dom]}), dom
+        assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom
     await hass.async_block_till_done()
     v = lambda e: hass.states.get(e).state  # noqa: E731
 
@@ -34,7 +36,7 @@ async def main():
         await hass.async_block_till_done()
 
     async def vælg(e):
-        await hass.services.async_call('input_text', 'set_value', {'entity_id': 'input_text.wattlas_elbil_entitet', 'value': e}, blocking=True)
+        await hass.services.async_call('text', 'set_value', {'entity_id': 'text.wattlas_elbil_entitet', 'value': e}, blocking=True)
         await hass.async_block_till_done()
 
     async def lader(p, load, enhed='W'):
@@ -69,7 +71,7 @@ async def main():
         await hass.async_block_till_done()
     await lader(7000, 8000); await vent(.5)
     assert v(HOLD) != 'on', 'slået fra som standard'
-    await hass.services.async_call('input_boolean', 'turn_on', {'entity_id': TIL}, blocking=True)
+    await hass.services.async_call(TIL.split('.')[0], 'turn_on', {'entity_id': TIL}, blocking=True)
     await hass.async_block_till_done()
     assert v(HOLD) != 'on', 'venter lidt'
     await vent(.6)
@@ -85,7 +87,7 @@ async def main():
     await lader('unavailable', 8000); await vent(1.3)
     assert v(HOLD) == 'off', 'uden måling styres der som ellers'
     await lader(7000, 8000); await vent(.6)
-    await hass.services.async_call('input_boolean', 'turn_off', {'entity_id': TIL}, blocking=True)
+    await hass.services.async_call(TIL.split('.')[0], 'turn_off', {'entity_id': TIL}, blocking=True)
     await vent(1.3)
     assert v(HOLD) == 'off'
     print('Holdet med efterløb: OK')
@@ -169,7 +171,7 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     om = hass.config_entries.options
     from homeassistant.helpers import entity_registry as er
-    ENT = 'input_text.wattlas_elbil_entitet'
+    ENT = 'text.wattlas_elbil_entitet'
 
     async def menu():
         r = await om.async_init(entry.entry_id)
@@ -178,6 +180,7 @@ async def main():
     def std(r):
         return {str(k): k.default() if callable(getattr(k, 'default', None)) else (k.description or {}).get('suggested_value') for k in r['data_schema'].schema}
     # pakkerne er fra før denne version (genstart mangler): intet gemmes
+    hass.states.async_remove(ENT); hass.states.async_remove(TIL)  # (indstillingerne findes ikke endnu)
     r = await menu()
     assert r['type'] == 'abort' and r['reason'] == 'genstart_foerst', r
     hass.states.async_set(ENT, ''); hass.states.async_set(TIL, 'off')
@@ -212,7 +215,7 @@ async def main():
             pass
         assert not kald, (forkert, kald)
     r = await om.async_configure(r['flow_id'], {'elbil_sensor': zap})
-    assert r['type'] == 'create_entry' and ('input_text', 'set_value', ENT, zap) in kald and ('input_boolean', 'turn_on', TIL, None) in kald, ('ny lader: slået til', kald)
+    assert r['type'] == 'create_entry' and ('text', 'set_value', ENT, zap) in kald and ('switch', 'turn_on', TIL, None) in kald, ('ny lader: slået til', kald)
     # en lader, der er offline lige nu, må gerne vælges, når enheden kendes
     hass.states.async_set(zap, 'unavailable', {'unit_of_measurement': 'W', 'device_class': 'power'}); hass.states.async_set(ENT, zap); hass.states.async_set(TIL, 'on')
     r = await menu()
@@ -223,7 +226,7 @@ async def main():
     # ryddes feltet, er det slået helt fra
     r = await menu(); kald.clear()
     r = await om.async_configure(r['flow_id'], {})
-    assert r['type'] == 'create_entry' and ('input_text', 'set_value', ENT, '') in kald and ('input_boolean', 'turn_off', TIL, None) in kald, kald
+    assert r['type'] == 'create_entry' and ('text', 'set_value', ENT, '') in kald and ('switch', 'turn_off', TIL, None) in kald, kald
     # flere kendte ladere: intet gættes
     e = reg.async_get_or_create('sensor', 'wallbox', 'charging_power-1', original_name='Wallbox')
     hass.states.async_set(e.entity_id, '0', {'device_class': 'power', 'unit_of_measurement': 'kW'}); hass.states.async_set(ENT, '')
@@ -234,7 +237,7 @@ async def main():
     r = await menu(); kald.clear()
     assert set(std(r)) == {'elbil_sensor'}
     r = await om.async_configure(r['flow_id'], {'elbil_sensor': zap})
-    assert r['type'] == 'create_entry' and ('input_text', 'set_value', ENT, zap) in kald and ('input_boolean', 'turn_off', TIL, None) in kald, kald
+    assert r['type'] == 'create_entry' and ('text', 'set_value', ENT, zap) in kald and ('switch', 'turn_off', TIL, None) in kald, kald
     # styrer Wattlas laderen, er der intet at vælge her
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'lader': {'slags': 'ocpp', 'effekt': zap}})
     r = await menu()

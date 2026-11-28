@@ -9,7 +9,7 @@ import asyncio
 import importlib.util
 import logging
 import re
-import time
+import time as tid  # ikke "time": platformen time.py overskriver det navn i pakken, når HA indlæser den
 from datetime import timedelta
 from pathlib import Path
 
@@ -27,14 +27,15 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import emhass, indstilling, installer, lader, sensor, tariffer, vagt
+from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
 from .const import DOMAIN, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
 
 _LOGGER = logging.getLogger(__name__)
 STYRING = "input_boolean.emhass_styring_aktiv"
-FULD = "input_boolean.emhass_fuld_opladning"
-VARMTVAND = "input_boolean.wattlas_varmtvand"
+FULD = "switch.emhass_fuld_opladning"
+VARMTVAND = "switch.wattlas_varmtvand"
 VENT_S = 60  # så længe ventes der ved fjernelse på, at inverteren er sat til selvforbrug
 # platforme, Wattlas' YAML-pakker opretter entiteter med (deres registreringer bliver liggende, når filerne skifter)
 HER = Path(__file__).parent
@@ -84,7 +85,7 @@ def _ryd_efterladte(hass: HomeAssistant, tekst: str, kendt: str) -> list[str]:
 def _ro() -> float:
     """Sekunder siden en af integrationens filer sidst blev ændret."""
     try:
-        return time.time() - max(max(s.st_mtime, s.st_ctime) for f in HER.rglob("*") if f.is_file() and "__pycache__" not in f.parts and (s := f.stat()))
+        return tid.time() - max(max(s.st_mtime, s.st_ctime) for f in HER.rglob("*") if f.is_file() and "__pycache__" not in f.parts and (s := f.stat()))
     except OSError:  # en fil forsvandt undervejs: der skrives stadig
         return 0.0
 
@@ -252,21 +253,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         foer, ny = d.get("overfoert"), bool(d.get("ny"))
         sat = set(foer) if isinstance(foer, list) else set()  # navne, der er overført – så et 0, brugeren selv sætter, får lov at stå
         for k, v in {**STANDARD, **(d.get("tal") or {})}.items():  # en ny standardværdi i en senere version når også ældre opsætninger
-            s = hass.states.get(f"input_number.wattlas_{k}")
+            s = hass.states.get(nyt(f"input_number.wattlas_{k}"))
             if k in sat or s is None:
                 continue
             if v is not None and (_tal(s.state) == 0 or ny and k in (d.get("tal") or {}) and _tal(s.state) != _tal(str(v))):
-                await hass.services.async_call("input_number", "set_value", {"entity_id": s.entity_id, "value": v}, blocking=True)
+                await hass.services.async_call(s.domain, "set_value", {"entity_id": s.entity_id, "value": v}, blocking=True)
             sat.add(k)
         for k, h in TEKST.items():
-            s = hass.states.get(f"input_text.wattlas_{h}")
+            s = hass.states.get(nyt(f"input_text.wattlas_{h}"))
             if k in sat or s is None:
                 continue
             if d.get(k) and (s.state in ("", "unknown", "unavailable") or ny and s.state != d[k]):
-                await hass.services.async_call("input_text", "set_value", {"entity_id": s.entity_id, "value": d[k]}, blocking=True)
+                await hass.services.async_call(s.domain, "set_value", {"entity_id": s.entity_id, "value": d[k]}, blocking=True)
             sat.add(k)
         if "fuld_opladning" not in sat and hass.states.get(FULD) is not None:  # ugentlig fuldladning: til fra start, derefter huskes brugerens valg
-            await hass.services.async_call("input_boolean", "turn_on", {"entity_id": FULD}, blocking=True)
+            await hass.services.async_call("switch", "turn_on", {"entity_id": FULD}, blocking=True)
             sat.add("fuld_opladning")
         if sorted(sat) != foer or ny:
             hass.config_entries.async_update_entry(entry, data={**{k: v for k, v in entry.data.items() if k != "ny"}, "overfoert": sorted(sat)})
@@ -318,9 +319,9 @@ async def _forbrugere_fra(hass: HomeAssistant) -> None:
 async def _varmtvand_tilbage(hass: HomeAssistant) -> None:
     """Har Wattlas hævet varmtvandsbeholderens mål, sættes brugerens eget tilbage (automationen forsvinder ved genstarten)."""
     if hass.states.get(VARMTVAND) is not None:
-        await hass.services.async_call("input_boolean", "turn_off", {"entity_id": VARMTVAND}, blocking=True)
+        await hass.services.async_call("switch", "turn_off", {"entity_id": VARMTVAND}, blocking=True)
     gemt = _tal(s.state) if (s := hass.states.get("input_number.wattlas_varmtvand_brugerens")) else 0.0
-    ent = s.state if (s := hass.states.get("input_text.wattlas_varmtvand_entitet")) else ""
+    ent = s.state if (s := hass.states.get("text.wattlas_varmtvand_entitet")) else ""
     foer = s.state if (s := hass.states.get("input_text.wattlas_varmtvand_foer")) and s.state not in ("unknown", "unavailable") else ""
     if foer and re.fullmatch(r"(switch|input_boolean|select|input_select)\.[a-z0-9_]+", ent):
         await _boost_tilbage(hass, ent, foer)
@@ -346,7 +347,7 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str) -> None:
     """Boost i gang: kontakten slukkes, valglisten sættes tilbage – men kun hvis den stadig står på Wattlas' valg."""
     dom = ent.split(".", 1)[0]
     st = hass.states.get(ent)
-    valg = s.state if (s := hass.states.get("input_text.wattlas_varmtvand_boost")) else ""
+    valg = s.state if (s := hass.states.get("text.wattlas_varmtvand_boost")) else ""
     try:
         if st is None or st.state in ("unavailable", "unknown"):
             raise RuntimeError("den svarer ikke")

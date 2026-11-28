@@ -13,6 +13,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
+import indstillinger  # noqa: E402
 
 
 def variabel(navn):
@@ -28,6 +29,7 @@ async def main():
     hass, _ = await ny_hass('')
     S = hass.states.async_set
     pakker = {f: load_yaml(str(REPO / f'packages/wattlas/{f}')) for f in ('wattlas_ferie.yaml', 'wattlas_storm.yaml', 'wattlas_status.yaml')}
+    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_boolean', 'input_datetime'):
         assert await async_setup_component(hass, dom, {dom: {k: v for p in pakker.values() for k, v in (p.get(dom) or {}).items()}}), dom
     assert await async_setup_component(hass, 'template', {'template': [x for p in pakker.values() for x in p['template']]})
@@ -50,7 +52,7 @@ async def main():
     # samme halve time hver dag: dag k har forbruget 1000 + 100·k (dag 1 = i går), 9 dage tilbage
     S('sensor.emhass_husforbrug_historik', '54', {'data': json.dumps([[t0 + i * 1800 - k * 86400, 1000 + 100 * k] for k in range(1, 10) for i in range(n)])})
     S('sensor.emhass_udetemperatur_historik', '0', {'data': '[]'})
-    S('input_text.wattlas_vejr_entitet', 'weather.test')
+    S('text.wattlas_vejr_entitet', 'weather.test')
     v = {'prognose': {'intervaller': n}, 'start_ts': t0, 'kulde_w_pr_grad': 0}
     r = hus.async_render(v)
     assert r['ok'] and r['liste'] == [1400] * n and r['ferie'] == 0, ('uden ferie: gennemsnittet af de sidste 7 dage som før', r)
@@ -65,7 +67,7 @@ async def main():
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=til.strftime('%Y-%m-%d %H:%M:%S'))
     r = hus.async_render(v)
     assert r['liste'] == [1400] * n, ('datoerne alene gør intet – kontakten skal på', r)
-    await kald('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_ferie')
+    await kald('switch', 'turn_on', entity_id='switch.wattlas_ferie')
     assert hass.states.get('binary_sensor.wattlas_ferie').state == 'off', ('ferien er ikke begyndt endnu', hass.states.get('binary_sensor.wattlas_ferie'))
     r = hus.async_render(v)
     assert r['liste'] == [1400, 1400, 1100, 1100, 1400, 1400] and r['ferie'] == 2, ('standby i ferien, normalt fra hjemkomsten', r)
@@ -74,7 +76,7 @@ async def main():
     await hass.async_block_till_done()
     assert hass.states.get('binary_sensor.wattlas_ferie').state == 'on'
     # en overstået ferie (dag 3-5) springes over i historikken, også når kontakten er slået fra igen; dag 8-9 tager over
-    await kald('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_ferie')
+    await kald('switch', 'turn_off', entity_id='switch.wattlas_ferie')
     fra, til = t0 - 5 * 86400 - 900, t0 - 2 * 86400 - 900
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(fra)).strftime('%Y-%m-%d %H:%M:%S'))
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(til)).strftime('%Y-%m-%d %H:%M:%S'))
@@ -90,13 +92,13 @@ async def main():
     assert hus.async_render(v)['liste'][0] == round((1100 + 1900 + 2100 + 2110 + 2120 + 2130 + 2140) / 7), ('før ferien', hus.async_render(v)['liste'])
     # næste ferie skrives ind (kontakten slås til, datoer om en måned): den overståede huskes stadig i historikken
     forrige = (hass.states.get('binary_sensor.wattlas_ferie').attributes['udeluk_fra'], hass.states.get('binary_sensor.wattlas_ferie').attributes['udeluk_til'])
-    await kald('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_ferie')
+    await kald('switch', 'turn_on', entity_id='switch.wattlas_ferie')
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 30 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 40 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
     a = hass.states.get('binary_sensor.wattlas_ferie').attributes
     assert forrige[1] and (a['udeluk_fra'], a['udeluk_til']) == forrige, ('den forrige ferie huskes', forrige, a)
     assert hus.async_render(v)['liste'][0] == round((1100 + 1900 + 2100 + 2110 + 2120 + 2130 + 2140) / 7), 'stadig uden ferie-dagene'
-    await kald('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_ferie')
+    await kald('switch', 'turn_off', entity_id='switch.wattlas_ferie')
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 8 * 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
     # en gammel ferie (sluttede for 20 dage siden) rører ikke historikken: en manglende dag giver de sidste 7 døgn som uden ferie
@@ -109,7 +111,7 @@ async def main():
     S('sensor.emhass_husforbrug_historik', '12', {'data': json.dumps([x for x in hist if x[0] >= t0 - 2 * 86400])})
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 3600)).strftime('%Y-%m-%d %H:%M:%S'))
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 7200)).strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_ferie')
+    await kald('switch', 'turn_on', entity_id='switch.wattlas_ferie')
     r = hus.async_render(v)
     assert r['liste'] == [1150, 1150, 1100, 1100, 1150, 1150] and r['ferie'] == 2, ('kort historik – og en planlagt ferie henter ikke fra langtidsstatistikken', r)
     # en ferie, der lige er begyndt (for 2 timer siden): historikkens dage er endnu ikke ferie – heller ingen langtidsstatistik
@@ -117,13 +119,13 @@ async def main():
     r = hus.async_render(v)
     assert r['liste'] == [1100, 1100, 1100, 1100, 1150, 1150], ('lige begyndt', r)
     S('sensor.wattlas_husforbrug_lang', '0', {'data': '[]'})
-    await kald('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_ferie')
+    await kald('switch', 'turn_off', entity_id='switch.wattlas_ferie')
     S('sensor.emhass_husforbrug_historik', '54', {'data': json.dumps(hist)})
     # ingen hjemme i et døgn (kun når det er slået til): standby i hele planen, til nogen kommer hjem
     S('person.a', 'not_home', timestamp=time.time() - 25 * 3600); S('person.b', 'unknown')
     await hass.async_block_till_done()
     assert hus.async_render(v)['ferie'] == 0, 'slået fra'
-    await kald('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_ingen_hjemme')
+    await kald('switch', 'turn_on', entity_id='switch.wattlas_ingen_hjemme')
     r = hus.async_render(v)
     assert r['ferie'] == n and set(r['liste']) == {1100} and hass.states.get('binary_sensor.wattlas_ferie').attributes['ingen_hjemme'] is True, r
     S('person.b', 'home'); await opdater()
@@ -135,7 +137,7 @@ async def main():
     S('person.a', 'not_home'); S('person.b', 'not_home'); await opdater()
     assert hus.async_render(v)['ferie'] == n and hass.states.get('binary_sensor.wattlas_ferie').state == 'on', 'efter en genstart: stadig væk et døgn'
     await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_alle_vaek_siden', timestamp=0)
-    await kald('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_ingen_hjemme')
+    await kald('switch', 'turn_off', entity_id='switch.wattlas_ingen_hjemme')
     print('Ferie og ingen hjemme i husprognosen: OK')
 
     # ---------------- stormvarsel ----------------
@@ -147,8 +149,8 @@ async def main():
     S('weather.test', 'windy', {'temperature': 5, 'wind_speed_unit': 'km/h'})
 
     async def storm():
-        await kald('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_storm')
-        await kald('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_storm')
+        await kald('switch', 'turn_off', entity_id='switch.wattlas_storm')
+        await kald('switch', 'turn_on', entity_id='switch.wattlas_storm')
         return hass.states.get('binary_sensor.wattlas_storm')
     nu = dt_util.now()
     svar['weather.test'] = [{'datetime': (nu + timedelta(hours=h)).isoformat(), 'wind_gust_speed': 80} for h in range(48)]
@@ -185,7 +187,7 @@ async def main():
     S('binary_sensor.wattlas_storm', 'on', {**s.attributes, 'til_ts': time.time() - 60})
     assert sv.async_render({'vejr_id': 'weather.test'})['til'] is None, 'slut er passeret'
     S(e, 'on', varsel)
-    await kald('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_storm')
+    await kald('switch', 'turn_off', entity_id='switch.wattlas_storm')
     assert hass.states.get('binary_sensor.wattlas_storm').state == 'off', 'slået fra'
     assert sv.async_render({'vejr_id': 'weather.test'})['til'] is None, 'slået fra: intet holdes'
     # planen: reserven løftes til 80 % (højst det, batteriet står på), og målet klippes til det, laderen kan nå

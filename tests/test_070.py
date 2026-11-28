@@ -5,6 +5,7 @@ import asyncio
 from test_flow import REPO, ny_hass
 from homeassistant.helpers.template import Template
 from homeassistant.util.yaml import load_yaml
+import indstillinger  # noqa: E402
 
 
 def variabel(navn):
@@ -180,8 +181,9 @@ async def varmtvand_test():
     hass, _ = await ny_hass('')
     S = hass.states.async_set
     pk = load_yaml(str(REPO / 'packages/wattlas/wattlas_varmtvand.yaml'))
+    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_boolean', 'input_text', 'input_number', 'automation'):
-        assert await async_setup_component(hass, dom, {dom: pk[dom]}), dom
+        assert await async_setup_component(hass, dom, {dom: pk.get(dom) or {}}), dom
     kald, langsom, ventende = [], [False], {}
 
     def vis(e, felt, x):
@@ -206,7 +208,7 @@ async def varmtvand_test():
             vis(e, felt, x)
         ventende.clear()
     hass.services.async_register('water_heater', 'set_temperature', vh)
-    hass.services.async_register('number', 'set_value', nr)
+    hass.services.async_register('number', 'set_value', indstillinger.omslut(hass, nr))
     aut = next(e for e in hass.states.async_entity_ids('automation') if hass.states.get(e).attributes.get('id') == 'wattlas_varmtvand')
 
     async def k(dom, tj, **d):
@@ -223,10 +225,10 @@ async def varmtvand_test():
     gemt = lambda: float(hass.states.get('input_number.wattlas_varmtvand_brugerens').state)  # noqa: E731
     S('water_heater.vv', 'eco', {'temperature': 50, 'max_temp': 65}); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
     S('sensor.emhass_m_grid_out_total_power', '500'); S('input_boolean.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'off')
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='water_heater.vv')
-    await k('input_number', 'set_value', entity_id='input_number.wattlas_varmtvand_ekstra', value=10)
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='water_heater.vv')
+    S('number.wattlas_varmtvand_ekstra', '10.0')  # testen erstatter number.set_value med udstyrets
     aeld(); await koer(); assert temp() == 50 and not kald, 'slået fra: intet'
-    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand'); aeld(); await koer()
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); aeld(); await koer()
     assert temp() == 50 and not kald, 'skygge: intet'
     S('input_boolean.emhass_har_overtaget', 'on'); await koer()
     assert temp() == 60 and gemt() == 50, ('billig: hævet', temp(), gemt())
@@ -240,7 +242,7 @@ async def varmtvand_test():
     S('water_heater.vv', 'eco', {'temperature': 58, 'max_temp': 65}); aeld(); await koer()
     assert temp() == 65 and gemt() == 58, 'klippet til maks'
     # ekstra grader ændres undervejs: stadig Wattlas' eget mål, så det sættes tilbage
-    await k('input_number', 'set_value', entity_id='input_number.wattlas_varmtvand_ekstra', value=5); await koer()
+    S('number.wattlas_varmtvand_ekstra', '5.0')  # testen erstatter number.set_value med udstyrets; await koer()
     assert temp() == 65 and gemt() == 58, 'ekstra ændret: ikke brugerens'
     # en datafejl (målingerne mangler i 2 min) og hovedafbryderen stopper straks (også under de 30 min) – et kort blink i målingerne gør ikke
     S('binary_sensor.emhass_ui_data_frisk', 'off'); await koer()
@@ -274,14 +276,14 @@ async def varmtvand_test():
     assert temp() == 60 and gemt() == 55, ('igen fra brugerens', temp(), gemt())
     langsom[0] = False
     # beholderen svarer ikke: intet ændres, og når den er tilbage, sættes målet tilbage
-    S('water_heater.vv', 'unavailable', {}); await k('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_varmtvand'); await koer()
+    S('water_heater.vv', 'unavailable', {}); await k('switch', 'turn_off', entity_id='switch.wattlas_varmtvand'); await koer()
     assert gemt() == 55, 'utilgængelig: husket'
     S('water_heater.vv', 'eco', {'temperature': 60, 'max_temp': 65}); await koer()
     assert temp() == 55 and gemt() == 0, 'tilbage, når den svarer igen'
     # number-entitet uden rigtigt maksimum (HA's standard er 100): aldrig over 75 °C
-    await k('input_number', 'set_value', entity_id='input_number.wattlas_varmtvand_ekstra', value=10)
-    S('number.vv_maal', '70', {'max': 100, 'min': 30}); await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='number.vv_maal')
-    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand'); aeld(); await koer()
+    S('number.wattlas_varmtvand_ekstra', '10.0')  # testen erstatter number.set_value med udstyrets
+    S('number.vv_maal', '70', {'max': 100, 'min': 30}); await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='number.vv_maal')
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); aeld(); await koer()
     assert float(hass.states.get('number.vv_maal').state) == 75 and gemt() == 70, ('number: højst 75 °C', hass.states.get('number.vv_maal'))
     # Wattlas fjernes, mens beholderen er offline: intet nulstilles, og brugeren får besked
     from custom_components.wattlas import _varmtvand_tilbage
@@ -290,14 +292,14 @@ async def varmtvand_test():
     S('number.vv_maal', 'unavailable', {})
     await _varmtvand_tilbage(hass); await hass.async_block_till_done()
     assert gemt() == 70 and beskeder and '70' in beskeder[-1]['message'], ('offline ved fjernelse', beskeder)
-    assert hass.states.get('input_boolean.wattlas_varmtvand').state == 'off', 'kontakten slukkes'
+    assert hass.states.get('switch.wattlas_varmtvand').state == 'off', 'kontakten slukkes'
     # Wattlas fjernes: brugerens mål tilbage
     S('number.vv_maal', '75.0', {'max': 100, 'min': 30})
     await _varmtvand_tilbage(hass); await hass.async_block_till_done()
     assert float(hass.states.get('number.vv_maal').state) == 70 and gemt() == 0, 'fjernet'
     # et mål på 0 (fx et tillæg) hæves aldrig: 0 betyder "intet hævet", så det kunne aldrig sættes tilbage
-    S('number.vv_tillaeg', '0', {'max': 10, 'min': 0}); await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='number.vv_tillaeg')
-    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand'); S('sensor.wattlas_prisniveau', 'billig'); aeld(); await koer()
+    S('number.vv_tillaeg', '0', {'max': 10, 'min': 0}); await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='number.vv_tillaeg')
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); S('sensor.wattlas_prisniveau', 'billig'); aeld(); await koer()
     assert hass.states.get('number.vv_tillaeg').state == '0' and gemt() == 0, ('mål på 0: hæves ikke', hass.states.get('number.vv_tillaeg'))
     await hass.async_stop()
     print('Varmt vand på billig strøm: OK')
@@ -312,8 +314,9 @@ async def boost_test():
     hass, _ = await ny_hass('')
     S = hass.states.async_set
     pk = load_yaml(str(REPO / 'packages/wattlas/wattlas_varmtvand.yaml'))
+    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_boolean', 'input_text', 'input_number', 'input_datetime', 'automation'):
-        assert await async_setup_component(hass, dom, {dom: pk[dom]}), dom
+        assert await async_setup_component(hass, dom, {dom: pk.get(dom) or {}}), dom
     kald = []
 
     def eid(call):
@@ -338,9 +341,9 @@ async def boost_test():
 
     async def tryk(call):
         kald.append(('tryk', eid(call)))
-    hass.services.async_register('select', 'select_option', vaelg)
-    hass.services.async_register('switch', 'turn_on', taend)
-    hass.services.async_register('switch', 'turn_off', sluk)
+    hass.services.async_register('select', 'select_option', indstillinger.omslut(hass, vaelg))
+    hass.services.async_register('switch', 'turn_on', indstillinger.omslut(hass, taend))
+    hass.services.async_register('switch', 'turn_off', indstillinger.omslut(hass, sluk))
     hass.services.async_register('button', 'press', tryk)
     aut = next(e for e in hass.states.async_entity_ids('automation') if hass.states.get(e).attributes.get('id') == 'wattlas_varmtvand')
 
@@ -366,11 +369,11 @@ async def boost_test():
     BOOST, OPT = 'One-time in\u00adcrease', {'options': ['Off', 'One-time in\u00adcrease', '3 hr']}
     S('select.vp_boost', 'Off', OPT); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
     S('sensor.emhass_m_grid_out_total_power', '500'); S('input_boolean.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'on')
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='select.vp_boost')
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_boost', value='One-time increase')  # skrevet af, uden den usynlige bindestreg
-    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand'); await pause(99999); await koer()
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='select.vp_boost')
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value='One-time increase')  # skrevet af, uden den usynlige bindestreg
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(99999); await koer()
     assert not kald and foer() == '', ('valget skal være ordret', kald)
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_boost', value=BOOST); await koer()
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value=BOOST); await koer()
     assert kald == [('valg', BOOST)] and foer() == 'Off', ('billig: boost', kald, foer())
     await koer(); assert len(kald) == 1, 'i gang: intet nyt'
     # engangsopvarmning: pumpen går selv tilbage = færdig, og så 3 timers pause
@@ -396,12 +399,12 @@ async def boost_test():
     S('input_boolean.emhass_har_overtaget', 'on')
     # utilgængelig: intet, og når den svarer igen, sættes den tilbage
     await pause(11000); await koer(); assert vp() == BOOST
-    S('select.vp_boost', 'unavailable', OPT); await k('input_boolean', 'turn_off', entity_id='input_boolean.wattlas_varmtvand'); await koer()
+    S('select.vp_boost', 'unavailable', OPT); await k('switch', 'turn_off', entity_id='switch.wattlas_varmtvand'); await koer()
     assert foer() == 'Off', 'utilgængelig: husket'
     S('select.vp_boost', BOOST, OPT); await koer(); assert vp() == 'Off' and foer() == '', 'tilbage, når den svarer (også slået fra)'
-    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand')
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand')
     # kontakt: tændes og slukkes, 10 min pause
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='switch.elpatron'); S('switch.elpatron', 'off')
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='switch.elpatron'); S('switch.elpatron', 'off')
     await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on' and foer() == 'off', 'kontakt tændt'
     S('sensor.wattlas_prisniveau', 'normal'); aeld(); await koer()
     assert hass.states.get('switch.elpatron').state == 'off' and foer() == '', 'kontakt slukket'
@@ -432,26 +435,26 @@ async def boost_test():
     assert kald[-1] == ('off', 'switch.elpatron') and foer() == '', ('langsom kontakt: slukket', kald[-3:])
     langsom[0] = False
     # knap: ét tryk (også en knap, der aldrig er trykket på), intet at sætte tilbage, så 3 timers pause
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='button.vp_boost'); S('button.vp_boost', 'unknown')
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='button.vp_boost'); S('button.vp_boost', 'unknown')
     S('sensor.wattlas_prisniveau', 'billig'); await pause(11000); n = len(kald); await koer()
     assert kald[n:] == [('tryk', 'button.vp_boost')] and foer() == 'tryk', ('knap', kald[n:])
     await koer(); aeld(); await koer(); await koer()
     assert len(kald) == n + 1 and foer() == '', ('ét tryk, så pause', kald[n:], foer())
     # Wattlas fjernes under en boost: valglisten sættes tilbage
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='select.vp_boost'); S('select.vp_boost', 'Off', OPT)
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='select.vp_boost'); S('select.vp_boost', 'Off', OPT)
     await pause(11000); await koer(); assert vp() == BOOST
     from custom_components.wattlas import _varmtvand_tilbage
     await _varmtvand_tilbage(hass); await hass.async_block_till_done()
-    assert vp() == 'Off' and foer() == '' and hass.states.get('input_boolean.wattlas_varmtvand').state == 'off', 'fjernet: tilbage'
+    assert vp() == 'Off' and foer() == '' and hass.states.get('switch.wattlas_varmtvand').state == 'off', 'fjernet: tilbage'
     # … men har brugeren selv valgt noget andet imens, står det
-    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand'); await pause(11000); await koer(); assert vp() == BOOST
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(11000); await koer(); assert vp() == BOOST
     S('select.vp_boost', '3 hr', OPT); await _varmtvand_tilbage(hass); await hass.async_block_till_done()
     assert vp() == '3 hr' and foer() == '', 'fjernet: brugerens valg står'
     # valg, der ligner tal ("1.50", "2"): HA gør dem ellers til tal, så de gemmes og sættes tilbage ordret
-    await k('input_boolean', 'turn_on', entity_id='input_boolean.wattlas_varmtvand'); S('sensor.wattlas_prisniveau', 'billig')
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); S('sensor.wattlas_prisniveau', 'billig')
     S('select.tal', '1.50', {'options': ['1.50', '2', 'Boost']})
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_entitet', value='select.tal')
-    await k('input_text', 'set_value', entity_id='input_text.wattlas_varmtvand_boost', value='2')
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='select.tal')
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value='2')
     await pause(11000); await koer(); assert hass.states.get('select.tal').state == '2' and foer() == '1.50', ('tal: boost', foer())
     S('sensor.wattlas_prisniveau', 'normal'); aeld(); await koer()
     assert hass.states.get('select.tal').state == '1.50' and foer() == '', ('tal: tilbage', hass.states.get('select.tal').state)
@@ -466,7 +469,7 @@ async def systemtest_test():
     S = hass.states.async_set
     pk = load_yaml(str(REPO / 'packages/wattlas/wattlas_systemtest.yaml'))
     for dom in ('input_text', 'script'):
-        assert await async_setup_component(hass, dom, {dom: pk[dom]}), dom
+        assert await async_setup_component(hass, dom, {dom: pk.get(dom) or {}}), dom
     ordrer, svar = [], {}
 
     async def tilsidesaet(call):  # den rigtige tilsidesættelse er testet andetsteds; her svarer "batteriet" efter ordren
@@ -519,7 +522,7 @@ async def sommertid_test():
     try:
         # husprognosen: forbruget er klokkeslættet (kl. 07:30 = 730 W) alle dage. To dage efter skiftet skal kl. 07 give 700 – ikke 800 eller 600
         hus = Template(variabel('hus'), hass)
-        S('sensor.emhass_udetemperatur_historik', '0', {'data': '[]'}); S('input_text.wattlas_vejr_entitet', 'weather.test')
+        S('sensor.emhass_udetemperatur_historik', '0', {'data': '[]'}); S('text.wattlas_vejr_entitet', 'weather.test')
         for start in (datetime(2026, 10, 27, 7, tzinfo=Z), datetime(2026, 3, 31, 7, tzinfo=Z)):
             t0 = int(start.timestamp())
             hist = [[t, datetime.fromtimestamp(t, Z).hour * 100 + datetime.fromtimestamp(t, Z).minute] for t in range(t0 - 10 * 86400, t0, 1800)]
@@ -600,7 +603,7 @@ def ladetid_test():
     fn = re.search(r"\n  const vvBoost = .*?\n  const vvGyldig = .*?\n.*?\n  const vvKandidater = .*?\.sort\(\); \};\n", kort, re.S)
     assert fn, 'vvKandidater findes ikke i kortet'
     js = fn.group(0) + """const S = {'water_heater.tank': {attributes: {}}, 'select.vp_hot_water_boost': {attributes: {}}, 'switch.relae_3': {attributes: {friendly_name: 'Elpatron'}},
-      'number.klima_stue_preset_eco_temp': {attributes: {}}, 'input_text.wattlas_varmtvand_entitet': {attributes: {}}, 'input_boolean.wattlas_varmtvand': {attributes: {}},
+      'number.klima_stue_preset_eco_temp': {attributes: {}}, 'text.wattlas_varmtvand_entitet': {attributes: {}}, 'switch.wattlas_varmtvand': {attributes: {}},
       'switch.lys_1': {attributes: {}}, 'sensor.hot_water_top': {attributes: {}}, 'button.pumpe_x': {attributes: {}}};
 console.log(JSON.stringify([vvKandidater(S, ''), vvKandidater(S, 'button.pumpe_x'), vvBoost('button'), vvBoost('number')]));"""
     p = subprocess.run([node, '-'], input=js, capture_output=True, text=True, encoding='utf-8')
