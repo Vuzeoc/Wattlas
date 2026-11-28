@@ -20,7 +20,7 @@ script:
           # effekten før testen: lader solen allerede, kan netladningen ikke ses
           p0: "{{ states('sensor.emhass_m_battery_output_w_power') | float(0) }}"
           grund: >-
-            {% if not (is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on')) %}Wattlas styrer ikke batteriet (skyggedrift eller slået fra)
+            {% if not (is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on')) %}Wattlas styrer ikke batteriet (skyggedrift eller slået fra)
             {%- elif is_state('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'on') %}en tilsidesættelse er i gang – stop den først
             {%- elif not is_state('binary_sensor.emhass_ui_data_frisk', 'on') or not is_state('binary_sensor.emhass_styrekanal_ok', 'on') %}målinger eller styrekanal er ikke klar
             {%- elif not 20 <= soc <= 85 or soc < reserve + 10 %}batteriet skal stå mellem 20 og 85 % og mindst 10 % over reserven ({{ reserve | round(0) }} %) – det står på {{ soc | round(0) }} %

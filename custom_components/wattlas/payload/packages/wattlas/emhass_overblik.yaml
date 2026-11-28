@@ -86,7 +86,7 @@ template:
     unique_id: emhass_ui_drift
     default_entity_id: sensor.emhass_ui_drift
     state: |-
-      {% if not is_state('input_boolean.emhass_styring_aktiv','on') %}Styring slukket
+      {% if not is_state('switch.emhass_styring_aktiv','on') %}Styring slukket
       {% elif not is_state('input_boolean.emhass_opstart_klar','on') %}Afventer automatisk genoptagelse
       {% elif is_state('script.emhass_start','on') %}Starter styringen
       {% elif is_state('script.emhass_test_helios','on') %}Opdaterer planen
@@ -179,7 +179,7 @@ template:
   - name: EMHASS mangler en aktuel plan
     unique_id: emhass_ui_planfejl
     default_entity_id: binary_sensor.emhass_ui_planfejl
-    state: '{{ is_state(''input_boolean.emhass_styring_aktiv'',''on'') and is_state(''input_boolean.emhass_opstart_klar'',''on'')
+    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and is_state(''input_boolean.emhass_opstart_klar'',''on'')
       and not is_state(''binary_sensor.emhass_plan_brugbar'',''on'') }}'
     device_class: problem
     delay_on:
@@ -192,7 +192,7 @@ template:
   - name: EMHASS mangler noget påkrævet
     unique_id: emhass_ui_spaerre
     default_entity_id: binary_sensor.emhass_ui_spaerre
-    state: "{{ is_state('input_boolean.emhass_styring_aktiv','on') and is_state('input_boolean.emhass_har_overtaget','on') and is_state('binary_sensor.wattlas_konfigureret','off') }}"
+    state: "{{ is_state('switch.emhass_styring_aktiv','on') and is_state('input_boolean.emhass_har_overtaget','on') and is_state('binary_sensor.wattlas_konfigureret','off') }}"
     device_class: problem
     delay_on:
       seconds: 120
@@ -203,7 +203,7 @@ template:
   - name: EMHASS mangler friske målinger
     unique_id: emhass_ui_datafejl
     default_entity_id: binary_sensor.emhass_ui_datafejl
-    state: '{{ is_state(''input_boolean.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_ui_data_frisk'',''on'')
+    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_ui_data_frisk'',''on'')
       }}'
     device_class: problem
     delay_on:
@@ -222,7 +222,7 @@ template:
       {% set b=states('sensor.emhass_m_battery_output_w_power')|float(0) %}
       {% set pv=states('sensor.emhass_solproduktion_samlet')|float(0) %}
       {% set load=states('sensor.emhass_m_load_w_totalpower')|float(0) %}
-      {{ is_state('input_boolean.emhass_styring_aktiv','on') and is_state('switch.wattlas_netladning','on')
+      {{ is_state('switch.emhass_styring_aktiv','on') and is_state('switch.wattlas_netladning','on')
        and -b/0.95-([0,pv-load]|max)>500
        and ([states('sensor.emhass_ui_fase_1')|float(0),states('sensor.emhass_ui_fase_2')|float(0),states('sensor.emhass_ui_fase_3')|float(0)]|max)>(states('number.wattlas_sikring_a')|float(0) or states('number.wattlas_fase_graense_a')|float(0)*1.25) }}
     device_class: problem
@@ -265,7 +265,7 @@ template:
   - name: EMHASS batteri under reserve
     unique_id: emhass_ui_lav_soc
     default_entity_id: binary_sensor.emhass_ui_lav_soc
-    state: '{{ is_state(''input_boolean.emhass_styring_aktiv'',''on'') and states(''sensor.emhass_m_battery_soc'')|float(100)<14
+    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and states(''sensor.emhass_m_battery_soc'')|float(100)<14
       }}'
     device_class: problem
     delay_on:
@@ -288,7 +288,7 @@ template:
       {% set kap=[100, [5, (states('input_number.emhass_plan_soc')|float(15) / 5) | round(0,'floor') * 5] | max] | min %}
       {% set expected=cap if (b>150 and g is not none and g|abs<=50) or kap>=100 or soc<=kap
          else [cap,[0,((b / 100) | round(0,'floor') * 100)]|max]|min %}
-      {{ is_state('input_boolean.emhass_styring_aktiv','on') and not (is_state('script.emhass_start','on') or is_state('script.emhass_test_helios','on')) and is_state('binary_sensor.emhass_plan_brugbar','on')
+      {{ is_state('switch.emhass_styring_aktiv','on') and not (is_state('script.emhass_start','on') or is_state('script.emhass_test_helios','on')) and is_state('binary_sensor.emhass_plan_brugbar','on')
        and is_state('binary_sensor.emhass_ui_data_frisk','on') and b>150
        and (states('number.wattlas_program_' ~ p ~ '_power')|float(-99999)-expected)|abs>100 }}
     device_class: problem
@@ -305,10 +305,10 @@ template:
     default_entity_id: binary_sensor.emhass_ui_lader_ikke
     state: |-
       {% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}
-      {{ is_state('input_boolean.emhass_styring_aktiv','on') and not (is_state('script.emhass_start','on') or is_state('script.emhass_test_helios','on')) and is_state('binary_sensor.emhass_plan_brugbar','on')
+      {{ is_state('switch.emhass_styring_aktiv','on') and not (is_state('script.emhass_start','on') or is_state('script.emhass_test_helios','on')) and is_state('binary_sensor.emhass_plan_brugbar','on')
        and is_state('binary_sensor.emhass_ui_data_frisk','on')
        and is_state('switch.wattlas_netladning','on') and is_state('switch.emhass_netladning_p' ~ p,'on')
-       and not is_state('input_boolean.wattlas_skygge','on')
+       and not is_state('switch.wattlas_skygge','on')
        and states('input_number.emhass_plan_batteri_w')|float(0)<-500
        and states('sensor.emhass_m_battery_soc')|float(100)+2 < states('sensor.emhass_ui_periode_soc')|float(0)
        and states('sensor.emhass_m_battery_output_w_power')|float(-99999)>-100 }}
@@ -338,7 +338,7 @@ template:
     unique_id: emhass_ui_soc_afvigelse
     default_entity_id: binary_sensor.emhass_ui_soc_afvigelse
     device_class: problem
-    state: '{{ is_state(''input_boolean.emhass_styring_aktiv'',''on'') and state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''mistanke'')
+    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''mistanke'')
       is sameas true }}'
     delay_on:
       minutes: 5

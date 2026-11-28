@@ -5,9 +5,6 @@ input_boolean:
   emhass_opstartsfejl:
     name: EMHASS opstartsfejl
     initial: false
-  emhass_styring_aktiv:
-    name: EMHASS styring aktiv
-    icon: mdi:solar-power
   emhass_plan_gyldig:
     name: EMHASS plan gyldig
     initial: false
@@ -573,7 +570,7 @@ script:
         error: true
     - if:
       - condition: template
-        value_template: "{{ is_state('input_boolean.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+        value_template: "{{ is_state('switch.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       then:
       - if:
         - condition: template
@@ -604,7 +601,7 @@ script:
       value_template: "{{ is_state('binary_sensor.wattlas_konfigureret', 'on') or is_state('input_boolean.emhass_har_overtaget', 'on') }}"
     - if:
       - condition: template
-        value_template: "{{ is_state('input_boolean.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+        value_template: "{{ is_state('switch.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       then:
       - if:
         - condition: template
@@ -638,7 +635,7 @@ script:
     mode: single
     sequence:
     - condition: template
-      value_template: "{{ not (is_state('input_boolean.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on')) }}"
+      value_template: "{{ not (is_state('switch.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on')) }}"
     - action: script.emhass_netopladning_fra
     # en utilgængelig programkontakt tæller som slukket: ellers ville én død entitet efterlade alle programmer med Wattlas' sidste værdier.
     # Svarer inverteren slet ikke (kontakterne står stadig "on"), stoppes der her, og oprydningen prøver igen hvert minut
@@ -652,7 +649,7 @@ script:
       continue_on_timeout: false
     - variables:
         # brugerens reserve (og stormens 80 %) gælder også i fejlsituationen
-        min_soc: "{{ [[5, states('number.wattlas_reserve') | float(15), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('input_boolean.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
+        min_soc: "{{ [[5, states('number.wattlas_reserve') | float(15), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('switch.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
         # den målte grænse – eller, når batterispændingen er ukendt, planens (fast spænding). 0 W må aldrig skrives (se nedenfor)
         aflad_w: >-
           {% set x = (states('sensor.emhass_ui_afladegraense_w') | float(0)) or (states('sensor.emhass_ui_plan_afladegraense_w') | float(0)) %}
@@ -675,7 +672,7 @@ script:
               vaerdi: '{{ aflad_w | float(0) | int }}'
     # solsalg tilbage, når Wattlas giver inverteren tilbage (styringen er slået fra): Wattlas slår det fra ved negativ pris, og ingen anden vej
     # slår det til igen. Mens Wattlas styrer, afgør solsalg-automationen det efter prisen (ellers til/fra hvert 30. sekund ved negativ pris)
-    - if: "{{ is_state('switch.wattlas_solsalg', 'off') and is_state('input_boolean.emhass_styring_aktiv', 'off') }}"
+    - if: "{{ is_state('switch.wattlas_solsalg', 'off') and is_state('switch.emhass_styring_aktiv', 'off') }}"
       then:
       - action: switch.turn_on
         continue_on_error: true
@@ -687,10 +684,10 @@ script:
     - condition: template
       value_template: "{{ is_state('binary_sensor.wattlas_konfigureret', 'on') or is_state('input_boolean.emhass_har_overtaget', 'on') }}"
     - condition: state
-      entity_id: input_boolean.emhass_styring_aktiv
+      entity_id: switch.emhass_styring_aktiv
       state: 'on'
     - condition: template
-      value_template: "{{ is_state('input_boolean.emhass_har_overtaget', 'on') or is_state('input_boolean.wattlas_skygge', 'on') }}"
+      value_template: "{{ is_state('input_boolean.emhass_har_overtaget', 'on') or is_state('switch.wattlas_skygge', 'on') }}"
     - variables:
         selected: |-
           {% set t=as_timestamp(now()) %}
@@ -882,7 +879,7 @@ script:
           vaerdi: '{{ [100, [5, (maal / 5) | round(0,''ceil'') * 5] | max] | min }}'
       - if:
         - condition: template
-          value_template: "{{ is_state('input_boolean.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+          value_template: "{{ is_state('switch.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
         then:
         - if:
           - condition: template
@@ -911,7 +908,7 @@ script:
         - action: script.emhass_netopladning_fra
         - stop: Ladestrømmen blev ikke sat – netladningen slås ikke til (prøves igen næste runde).
       - condition: state
-        entity_id: input_boolean.emhass_styring_aktiv
+        entity_id: switch.emhass_styring_aktiv
         state: 'on'
       - action: switch.turn_on
         target:
@@ -949,7 +946,7 @@ script:
     - condition: state
       entity_id: binary_sensor.wattlas_konfigureret
       state: 'on'
-    - if: "{{ not is_state('input_boolean.wattlas_skygge', 'on') }}"
+    - if: "{{ not is_state('switch.wattlas_skygge', 'on') }}"
       then:
       - action: input_boolean.turn_on
         target:
@@ -978,7 +975,7 @@ script:
     - condition: template
       value_template: "{{ is_state('binary_sensor.wattlas_konfigureret', 'on') or is_state('input_boolean.emhass_har_overtaget', 'on') }}"
     - condition: state
-      entity_id: input_boolean.emhass_styring_aktiv
+      entity_id: switch.emhass_styring_aktiv
       state: 'on'
     - action: input_boolean.turn_off
       target:
@@ -992,7 +989,7 @@ script:
       continue_on_error: true
     - if:
       - condition: template
-        value_template: "{{ is_state('input_boolean.wattlas_skygge', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+        value_template: "{{ is_state('switch.wattlas_skygge', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       then:
       - action: script.emhass_selvforbrug
         continue_on_error: true
@@ -1019,7 +1016,7 @@ script:
       timeout: 00:03:00
       continue_on_timeout: true
     - condition: state
-      entity_id: input_boolean.emhass_styring_aktiv
+      entity_id: switch.emhass_styring_aktiv
       state: 'on'
     - if:
       - condition: template
@@ -1059,7 +1056,7 @@ script:
     - action: script.emhass_start
       continue_on_error: true
     - condition: state
-      entity_id: input_boolean.emhass_styring_aktiv
+      entity_id: switch.emhass_styring_aktiv
       state: 'on'
     - if:
       - condition: template
@@ -1125,16 +1122,16 @@ automation:
   mode: restart
   triggers:
   - trigger: state
-    entity_id: input_boolean.emhass_styring_aktiv
+    entity_id: switch.emhass_styring_aktiv
     from: 'off'
     to: 'on'
   - trigger: state
-    entity_id: input_boolean.emhass_styring_aktiv
+    entity_id: switch.emhass_styring_aktiv
     from: 'on'
     to: 'off'
   actions:
   - choose:
-    - conditions: '{{ is_state(''input_boolean.emhass_styring_aktiv'',''on'') }}'
+    - conditions: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') }}'
       sequence:
       - action: script.emhass_genoptag
     default:
@@ -1174,7 +1171,7 @@ automation:
     entity_id: input_boolean.emhass_opstart_klar
     state: 'on'
   - condition: state
-    entity_id: input_boolean.emhass_styring_aktiv
+    entity_id: switch.emhass_styring_aktiv
     state: 'on'
   - condition: state
     entity_id: script.emhass_start
@@ -1194,7 +1191,7 @@ automation:
     entity_id: input_boolean.emhass_opstart_klar
     state: 'on'
   - condition: state
-    entity_id: input_boolean.emhass_styring_aktiv
+    entity_id: switch.emhass_styring_aktiv
     state: 'on'
   - condition: state
     entity_id: script.emhass_start
@@ -1211,7 +1208,7 @@ automation:
     minutes: /1
   conditions:
   - condition: state
-    entity_id: input_boolean.emhass_styring_aktiv
+    entity_id: switch.emhass_styring_aktiv
     state: 'off'
   - condition: state
     entity_id: input_boolean.emhass_har_overtaget
@@ -1235,7 +1232,7 @@ automation:
     seconds: '20'
   conditions:
   - condition: state
-    entity_id: input_boolean.emhass_styring_aktiv
+    entity_id: switch.emhass_styring_aktiv
     state: 'on'
   - condition: state
     entity_id: input_boolean.emhass_opstart_klar
@@ -1262,7 +1259,7 @@ automation:
   - trigger: state
     entity_id:
     - sensor.emhass_ui_salgspris
-    - input_boolean.emhass_styring_aktiv
+    - switch.emhass_styring_aktiv
     - input_boolean.emhass_har_overtaget
     - input_boolean.emhass_opstart_klar
     - binary_sensor.emhass_styrekanal_ok
@@ -1273,10 +1270,10 @@ automation:
   - condition: template
     value_template: "{{ is_state('binary_sensor.wattlas_konfigureret', 'on') or is_state('input_boolean.emhass_har_overtaget', 'on') }}"
   - condition: state
-    entity_id: input_boolean.emhass_styring_aktiv
+    entity_id: switch.emhass_styring_aktiv
     state: 'on'
   - condition: template
-    value_template: "{{ is_state('input_boolean.emhass_har_overtaget', 'on') or is_state('input_boolean.wattlas_skygge', 'on') }}"
+    value_template: "{{ is_state('input_boolean.emhass_har_overtaget', 'on') or is_state('switch.wattlas_skygge', 'on') }}"
   - condition: state
     entity_id: input_boolean.emhass_opstart_klar
     state: 'on'
@@ -1296,7 +1293,7 @@ automation:
       {{ states('switch.wattlas_solsalg') != oensket }}
   - if:
     - condition: template
-      value_template: "{{ is_state('input_boolean.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      value_template: "{{ is_state('switch.wattlas_skygge', 'on') and not is_state('input_boolean.emhass_har_overtaget', 'on') }}"
     then:
     - if:
       - condition: template

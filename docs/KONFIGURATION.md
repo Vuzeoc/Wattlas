@@ -97,7 +97,7 @@ Planen bruger kun batteriet, når prisforskellen er større end tab og slid.
 | Helper | |
 |---|---|
 | `number.solcelle_investering` | samlet pris for anlægget (tilbagebetaling, ROI) |
-| `input_datetime.solcelle_start_dato` | dagen anlægget startede |
+| `date.solcelle_start_dato` | dagen anlægget startede |
 | `input_number.solcelle_sparet_bogfoert` | har du sparet penge før Wattlas, så sæt beløbet her ved start |
 
 Kortet kan også vise en startsaldo i grafen:

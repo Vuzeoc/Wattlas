@@ -1,8 +1,10 @@
 # Elbil-lader: plads på faserne, beslutningen, vagten og nødladningen – som tal (ingen Home Assistant), plus tusindvis af tilfældige forløb.
 # Kør: python tests/test_lader.py
 import pathlib, random, sys
-sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / 'custom_components/wattlas'))
-import lader_logik as L
+# integrationens moduler indlæses enkeltvis – mappen må ikke på sys.path (platformene time.py/datetime.py/select.py skygger ellers for standardbiblioteket)
+import importlib.util  # noqa: E402
+_s = importlib.util.spec_from_file_location('lader_logik', pathlib.Path(__file__).parent.parent / 'custom_components/wattlas/lader_logik.py')
+L = importlib.util.module_from_spec(_s); sys.modules['lader_logik'] = L; _s.loader.exec_module(L)
 from lader_logik import Husk, Ind, Vagt, beslut, noedvendig, plads, vagt
 
 V3 = [230, 230, 230]

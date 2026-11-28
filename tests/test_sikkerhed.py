@@ -148,7 +148,7 @@ async def main():
     def styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
         for e, s in {'sensor.min_growatt_pv_power_total': pv, 'sensor.min_growatt_total_load_power': last, 'input_number.wattlas_growatt_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
                      'sensor.min_growatt_battery_soc': soc, 'input_boolean.wattlas_growatt_netladning': netlad,
-                     'input_boolean.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
+                     'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
             sæt(f'input_number.wattlas_growatt_p{p}_soc', str(maal)); sæt(f'input_number.wattlas_growatt_p{p}_power', str(effekt))
@@ -257,7 +257,7 @@ async def main():
     ov = yaml.safe_load((REPO / 'packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8'))
     alarm = [b for blok in ov['template'] for b in blok.get('binary_sensor', []) if b['unique_id'] == 'emhass_ui_netbelastning'][0]
     assert '25 A' not in alarm['attributes']['forklaring']
-    for e, v in (('input_boolean.emhass_styring_aktiv', 'on'), ('switch.wattlas_netladning', 'on'), ('sensor.emhass_m_battery_output_w_power', -5000),
+    for e, v in (('switch.emhass_styring_aktiv', 'on'), ('switch.wattlas_netladning', 'on'), ('sensor.emhass_m_battery_output_w_power', -5000),
                  ('sensor.emhass_m_load_w_totalpower', 1000), ('sensor.emhass_solproduktion_samlet', 0), ('number.wattlas_fase_graense_a', 20)):
         sæt(e, str(v))
     for sikring, fase, går in ((0, 24.9, False), (0, 25.1, True), (25, 24.9, False), (25, 25.1, True), (22, 22.1, True), (35, 34, False)):
@@ -356,7 +356,7 @@ async def main():
     def solax_styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
         for e, s in {'sensor.min_solax_pv_power_total': pv, 'sensor.min_solax_house_load': last, 'input_number.wattlas_solax_netladestroem': a,
                      'number.wattlas_maks_ladeeffekt_w': loft, 'sensor.min_solax_battery_capacity': soc, 'input_boolean.wattlas_solax_netladning': netlad,
-                     'input_boolean.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
+                     'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
             sæt(f'input_number.wattlas_solax_p{p}_soc', str(maal)); sæt(f'input_number.wattlas_solax_p{p}_power', str(effekt))
@@ -408,7 +408,7 @@ async def main():
     def sofar_styring(*, a=40, loft=10000, aflad=9000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on'):
         for e, s in {'input_number.wattlas_sofar_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
                      'number.wattlas_maks_afladeeffekt_w': aflad, 'sensor.min_sofar_battery_capacity_total': soc,
-                     'input_boolean.wattlas_sofar_netladning': netlad, 'input_boolean.emhass_styring_aktiv': styrer,
+                     'input_boolean.wattlas_sofar_netladning': netlad, 'switch.emhass_styring_aktiv': styrer,
                      'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
@@ -569,7 +569,7 @@ async def main():
     O = yaml.safe_load((REPO / 'packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8'))
     A = next(s for b in O['template'] for s in b.get('binary_sensor', []) if s['unique_id'] == 'emhass_ui_spaerre')
     for styring, overtaget, konf, forventet in (('on', 'on', 'off', True), ('on', 'on', 'on', False), ('off', 'on', 'off', False), ('on', 'off', 'off', False), ('on', 'on', 'unknown', False)):
-        sæt('input_boolean.emhass_styring_aktiv', styring); sæt('input_boolean.emhass_har_overtaget', overtaget)
+        sæt('switch.emhass_styring_aktiv', styring); sæt('input_boolean.emhass_har_overtaget', overtaget)
         sæt('binary_sensor.wattlas_konfigureret', konf, {'mangler': ['noget']})
         assert Template(A['state'], hass).async_render() is forventet, (styring, overtaget, konf)
     assert 'noget' in Template(A['attributes']['forklaring'], hass).async_render()

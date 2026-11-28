@@ -63,7 +63,7 @@ async def main():
         hus()
 
     assert hass.states.get(AUTO), [s.entity_id for s in hass.states.async_all('automation')]
-    for e in ('switch.wattlas_forbruger1_aktiv', 'input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'):
+    for e in ('switch.wattlas_forbruger1_aktiv', 'switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'):
         sæt(e, 'on')
     sæt('binary_sensor.emhass_ui_planfejl', 'off')
     for e, v in (('fase_graense_a', 20), ('import_graense_w', 13000)):
@@ -174,9 +174,9 @@ async def main():
     # 11) timerne er brugt, eller styringen er slukket
     await forfra(tændt=True); await tal('koert', 2)
     assert (await kør())[0] == 'off'
-    await forfra(tændt=True); sæt('input_boolean.emhass_styring_aktiv', 'off')
+    await forfra(tændt=True); sæt('switch.emhass_styring_aktiv', 'off')
     assert (await kør())[0] == 'off'
-    sæt('input_boolean.emhass_styring_aktiv', 'on')
+    sæt('switch.emhass_styring_aktiv', 'on')
     # skygge: Wattlas har ikke overtaget – kontakten tændes ikke (og en, der kører, slukkes)
     await forfra(); sæt('input_boolean.emhass_har_overtaget', 'off')
     assert (await kør())[0] == 'off', 'skygge: forbrugeren må ikke tændes'

@@ -118,7 +118,7 @@ automation:
           # (navnet deles, så Spook ikke melder en ukendt entitet – sensoren findes først, når forbrugeren er slået til)
           oensket: >-
             {% set plan = states['sensor.' ~ 'wattlas_forbruger3_plan'] %}
-            {{ aktiv and is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on')
+            {{ aktiv and is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on')
                and not is_state('binary_sensor.emhass_ui_planfejl', 'on')
                and plan is not none and (now() - plan.last_reported).total_seconds() < 720 and plan.state | float(0) > 50 and tilbage | float(0) > 0 }}
           # kun Faser = 3 deles på tre faser: en enfaset last, der er større end fasegrænsen, må aldrig tændes (den ville overbelaste sin fase)

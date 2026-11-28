@@ -465,7 +465,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: [input_boolean.wattlas_solax_netladning, input_number.wattlas_solax_netladestroem,
-                    input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
+                    switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
       - trigger: state
         entity_id: [input_boolean.wattlas_solax_p1, input_boolean.wattlas_solax_p2, input_boolean.wattlas_solax_p3,
                     input_boolean.wattlas_solax_p4, input_boolean.wattlas_solax_p5, input_boolean.wattlas_solax_p6]
@@ -482,7 +482,7 @@ automation:
       loft: "{{ [states('number.wattlas_maks_ladeeffekt_w') | float(0), 30000] | min }}"
       # effekten fra nettet i hele 100 W, aldrig over loftet
       watt: "{{ ([states('input_number.wattlas_solax_netladestroem') | float(0) * 50, loft] | min / 100) | round(0, 'floor') * 100 }}"
-      styrer: "{{ is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      styrer: "{{ is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       overskud: "{{ states('sensor.min_solax_pv_power_total') | float(0) - states('sensor.min_solax_house_load') | float(0) }}"
       tilstand: >-
         {% if styrer and is_state('input_boolean.wattlas_solax_netladning', 'on')

@@ -463,7 +463,7 @@ automation:
         {% set w = states('input_number.wattlas_huawei_netladestroem') | float(0) * 50 %}
         {{ [w, state_attr('number.min_luna_maximum_charging_power', 'max') | float(0)] | min | int(0) }}
       lad: >-
-        {{ is_state('input_boolean.emhass_styring_aktiv', 'on')
+        {{ is_state('switch.emhass_styring_aktiv', 'on')
            and is_state('input_boolean.wattlas_huawei_netladning', 'on') and is_state('input_boolean.wattlas_huawei_p' ~ periode, 'on')
            and watt >= 100 and soc < maal }}
       batteri: "{{ device_id('sensor.min_luna_state_of_capacity') }}"
@@ -505,13 +505,13 @@ automation:
       - trigger: homeassistant
         event: start
       - trigger: state
-        entity_id: [input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
+        entity_id: [switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
     variables:
       periode: "{{ 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 }}"
       soc: "{{ states('sensor.min_luna_state_of_capacity') | float(-1) }}"
       bund: "{{ states('input_number.wattlas_huawei_p' ~ periode ~ '_soc') | float(15) }}"
       loft: "{{ state_attr('number.min_luna_maximum_discharging_power', 'max') | float(0) }}"
-      styrer: "{{ is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      styrer: "{{ is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       nu: "{{ states('number.min_luna_maximum_discharging_power') | float(-1) }}"
       oensket: >-
         {% set p = states('input_number.wattlas_huawei_p' ~ periode ~ '_power') | float(0) %}

@@ -3,22 +3,18 @@
 # Skyggedrift = skygge til OG Wattlas har ikke overtaget (input_boolean.emhass_har_overtaget sættes ikke i skygge,
 # så styrekanalernes egne automationer heller ikke styrer). Skrivestederne i emhass_forbindelse.yaml stopper i skyggedrift
 # og melder i stedet, hvad de ville have skrevet (hændelsen wattlas_skygge → sensor.wattlas_skygge).
-input_boolean:
-  wattlas_skygge:
-    name: Wattlas skygge (vis kun, styr ikke)
-    icon: mdi:ghost-outline
 
 template:
   - triggers:
       - trigger: event
         event_type: wattlas_skygge
       - trigger: state
-        entity_id: input_boolean.wattlas_skygge
+        entity_id: switch.wattlas_skygge
       - trigger: homeassistant
         event: start
     actions:
       - variables:
-          til: "{{ is_state('input_boolean.wattlas_skygge', 'on') }}"
+          til: "{{ is_state('switch.wattlas_skygge', 'on') }}"
           ny: "{{ [(trigger.event.data.entitet, trigger.event.data.vaerdi)] if trigger.platform == 'event' else [] }}"
     sensor:
       - name: Wattlas skygge
@@ -47,18 +43,18 @@ automation:
     max: 3
     triggers:
       - trigger: state
-        entity_id: input_boolean.wattlas_skygge
+        entity_id: switch.wattlas_skygge
         from: ['on', 'off']
         to: ['on', 'off']
     conditions:
       - condition: template
         value_template: "{{ is_state('binary_sensor.wattlas_konfigureret', 'on') or is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       - condition: state
-        entity_id: input_boolean.emhass_styring_aktiv
+        entity_id: switch.emhass_styring_aktiv
         state: 'on'
     actions:
-      - action: input_boolean.turn_off
-        target: {entity_id: input_boolean.emhass_styring_aktiv}
+      - action: switch.turn_off
+        target: {entity_id: switch.emhass_styring_aktiv}
       - wait_template: "{{ is_state('input_boolean.emhass_har_overtaget', 'off') }}"
         timeout: '00:02:00'
       - if: "{{ not wait.completed }}"
@@ -68,19 +64,19 @@ automation:
             data:
               title: Wattlas er stoppet
               message: >-
-                Skiftet til {{ 'skygge' if is_state('input_boolean.wattlas_skygge', 'on') else 'styring' }} kunne ikke gennemføres,
+                Skiftet til {{ 'skygge' if is_state('switch.wattlas_skygge', 'on') else 'styring' }} kunne ikke gennemføres,
                 fordi inverteren ikke blev sat tilbage til selvforbrug. Styringen er slået fra – kontrollér inverteren, og slå den til igen.
               data:
                 tag: wattlas_skygge
                 group: emhass
                 url: /wattlas-styring/app#styring
           - stop: Inverteren blev ikke givet tilbage – styringen bliver slået fra.
-      - action: input_boolean.turn_on
-        target: {entity_id: input_boolean.emhass_styring_aktiv}
+      - action: switch.turn_on
+        target: {entity_id: switch.emhass_styring_aktiv}
       - action: logbook.log
         data:
           name: Wattlas
-          entity_id: input_boolean.wattlas_skygge
+          entity_id: switch.wattlas_skygge
           message: >-
-            {{ 'skygge: planlægger og viser, men styrer ikke inverteren' if is_state('input_boolean.wattlas_skygge', 'on')
+            {{ 'skygge: planlægger og viser, men styrer ikke inverteren' if is_state('switch.wattlas_skygge', 'on')
                else 'styrer inverteren igen' }}

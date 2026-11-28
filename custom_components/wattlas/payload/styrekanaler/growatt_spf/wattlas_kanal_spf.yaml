@@ -460,7 +460,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: [input_boolean.wattlas_spf_netladning, input_number.wattlas_spf_netladestroem,
-                    input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
+                    switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
       - trigger: state
         entity_id: [input_boolean.wattlas_spf_p1, input_boolean.wattlas_spf_p2, input_boolean.wattlas_spf_p3,
                     input_boolean.wattlas_spf_p4, input_boolean.wattlas_spf_p5, input_boolean.wattlas_spf_p6]
@@ -473,7 +473,7 @@ automation:
       soc: "{{ states('sensor.min_spf_soc') | float(-1) }}"
       maal: "{{ states('input_number.wattlas_spf_p' ~ periode ~ '_soc') | float(0) }}"
       effekt: "{{ states('input_number.wattlas_spf_p' ~ periode ~ '_power') | float(0) }}"
-      styrer: "{{ is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      styrer: "{{ is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       overskud: "{{ states('sensor.min_spf_sol') | float(0) - states('sensor.min_spf_forbrug') | float(0) }}"
       # hele 10 A, aldrig over det, net-indgangen har plads til (number.wattlas_netladestroem's maks.)
       ampere: "{{ ([states('input_number.wattlas_spf_netladestroem') | float(0), state_attr('number.wattlas_netladestroem', 'max') | float(0)] | min / 10) | round(0, 'floor') * 10 }}"

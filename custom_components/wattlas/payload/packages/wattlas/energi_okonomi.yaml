@@ -25,10 +25,6 @@ input_datetime:
     name: Solceller · bogført til og med
     has_date: true
     has_time: false
-  solcelle_start_dato:
-    name: Solceller · anlægget startede
-    has_date: true
-    has_time: false
 
 template:
   - sensor:
@@ -77,11 +73,11 @@ template:
         device_class: date
         availability: >-
           {{ is_number(states('sensor.solcelle_sparet_i_alt')) and states('number.solcelle_investering') | float(0) > 0
-             and states('input_datetime.solcelle_start_dato') not in ['unknown', 'unavailable'] }}
+             and states('date.solcelle_start_dato') not in ['unknown', 'unavailable'] }}
         state: >-
           {% set tot = states('sensor.solcelle_sparet_i_alt') | float %}
           {% set inv = states('number.solcelle_investering') | float %}
-          {% set dage = [1, (now().date() - strptime(states('input_datetime.solcelle_start_dato'), '%Y-%m-%d').date()).days] | max %}
+          {% set dage = [1, (now().date() - strptime(states('date.solcelle_start_dato'), '%Y-%m-%d').date()).days] | max %}
           {% set rate = tot / dage %}
           {% if tot >= inv %}{{ now().date() }}{% elif rate > 0 %}{{ (now() + timedelta(days = ((inv - tot) / rate) | int)).date() }}{% else %}{{ none }}{% endif %}
         attributes:
@@ -90,14 +86,14 @@ template:
             {{ (100 * states('sensor.solcelle_sparet_i_alt') | float(0) / inv) | round(1) if inv > 0 else none }}
           mangler_kr: "{{ ([0, states('number.solcelle_investering') | float(0) - states('sensor.solcelle_sparet_i_alt') | float(0)] | max) | round(0) }}"
           kr_pr_dag: >-
-            {% set dage = [1, (now().date() - strptime(states('input_datetime.solcelle_start_dato'), '%Y-%m-%d').date()).days] | max %}
+            {% set dage = [1, (now().date() - strptime(states('date.solcelle_start_dato'), '%Y-%m-%d').date()).days] | max %}
             {{ (states('sensor.solcelle_sparet_i_alt') | float(0) / dage) | round(1) }}
           kr_pr_dag_30: >-
             {% set l = (state_attr('sensor.energi_dagslog', 'dage') or [])[-30:] %}
             {{ ((l | map(attribute = 'sparet') | sum) / (l | count)) | round(1) if l | count >= 7 else none }}
           roi_pct: >-
             {% set inv = states('number.solcelle_investering') | float(0) %}
-            {% set dage = [1, (now().date() - strptime(states('input_datetime.solcelle_start_dato'), '%Y-%m-%d').date()).days] | max %}
+            {% set dage = [1, (now().date() - strptime(states('date.solcelle_start_dato'), '%Y-%m-%d').date()).days] | max %}
             {{ (100 * 365 * states('sensor.solcelle_sparet_i_alt') | float(0) / dage / inv) | round(1) if inv > 0 else none }}
           grundlag: Gennemsnit pr. dag siden anlægget startede (inkl. sommeren) – vintertempoet er lavere.
 

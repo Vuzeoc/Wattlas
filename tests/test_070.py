@@ -224,7 +224,7 @@ async def varmtvand_test():
     temp = lambda: hass.states.get('water_heater.vv').attributes['temperature']  # noqa: E731
     gemt = lambda: float(hass.states.get('input_number.wattlas_varmtvand_brugerens').state)  # noqa: E731
     S('water_heater.vv', 'eco', {'temperature': 50, 'max_temp': 65}); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
-    S('sensor.emhass_m_grid_out_total_power', '500'); S('input_boolean.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'off')
+    S('sensor.emhass_m_grid_out_total_power', '500'); S('switch.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'off')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='water_heater.vv')
     S('number.wattlas_varmtvand_ekstra', '10.0')  # testen erstatter number.set_value med udstyrets
     aeld(); await koer(); assert temp() == 50 and not kald, 'slået fra: intet'
@@ -250,8 +250,8 @@ async def varmtvand_test():
     S('binary_sensor.emhass_ui_datafejl', 'on'); await koer()
     assert temp() == 58 and gemt() == 0, 'datafejl: tilbage'
     S('binary_sensor.emhass_ui_datafejl', 'off'); S('binary_sensor.emhass_ui_data_frisk', 'on'); aeld(); await koer(); assert temp() == 63, 'hævet igen (5 grader)'
-    S('input_boolean.emhass_styring_aktiv', 'off'); await koer(); assert temp() == 58 and gemt() == 0, 'hovedafbryder: tilbage'
-    S('input_boolean.emhass_styring_aktiv', 'on'); aeld(); await koer(); assert temp() == 63, 'igen'
+    S('switch.emhass_styring_aktiv', 'off'); await koer(); assert temp() == 58 and gemt() == 0, 'hovedafbryder: tilbage'
+    S('switch.emhass_styring_aktiv', 'on'); aeld(); await koer(); assert temp() == 63, 'igen'
     aeld(); await koer(); assert temp() == 63 and gemt() == 58, ('stadig billigt efter en halv time: det hævede gemmes aldrig som brugerens', temp(), gemt())
     # brugeren ændrer selv målet: det nye ønske står, intet sættes tilbage
     S('water_heater.vv', 'eco', {'temperature': 55, 'max_temp': 65}); await koer()
@@ -368,7 +368,7 @@ async def boost_test():
     vp = lambda: hass.states.get('select.vp_boost').state  # noqa: E731
     BOOST, OPT = 'One-time in\u00adcrease', {'options': ['Off', 'One-time in\u00adcrease', '3 hr']}
     S('select.vp_boost', 'Off', OPT); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
-    S('sensor.emhass_m_grid_out_total_power', '500'); S('input_boolean.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'on')
+    S('sensor.emhass_m_grid_out_total_power', '500'); S('switch.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'on')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='select.vp_boost')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value='One-time increase')  # skrevet af, uden den usynlige bindestreg
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(99999); await koer()
@@ -481,7 +481,7 @@ async def systemtest_test():
     async def koer(**d):
         ordrer.clear()
         await hass.services.async_call('script', 'wattlas_systemtest', {'vent_s': 1, **d}, blocking=True); await hass.async_block_till_done()
-    klar = {'input_boolean.emhass_styring_aktiv': 'on', 'input_boolean.emhass_har_overtaget': 'on', 'binary_sensor.wattlas_tilsidesaettelse_aktiv': 'off',
+    klar = {'switch.emhass_styring_aktiv': 'on', 'input_boolean.emhass_har_overtaget': 'on', 'binary_sensor.wattlas_tilsidesaettelse_aktiv': 'off',
             'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.emhass_styrekanal_ok': 'on', 'sensor.emhass_m_battery_soc': '52', 'sensor.wattlas_elbil_effekt': '0',
             'sensor.emhass_m_load_w_totalpower': '900', 'sensor.emhass_m_battery_output_w_power': '0'}
     for e, x in klar.items(): S(e, x)

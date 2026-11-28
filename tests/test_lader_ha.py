@@ -221,10 +221,10 @@ async def main():
     await trin(10)
     assert fysik['til'] and not problem('lader_svarer_ikke')
     # skygge og ikke konfigureret: intet kald
-    await ny(); S('input_boolean.wattlas_skygge', 'on'); await til('lad_nu')
+    await ny(); S('switch.wattlas_skygge', 'on'); await til('lad_nu')
     st = await trin(3)
     assert kald == [] and st.attributes['ordre_a'] == 16 and st.attributes['skygge'] is True, st
-    S('input_boolean.wattlas_skygge', 'off')
+    S('switch.wattlas_skygge', 'off')
     await ny(); S('binary_sensor.wattlas_konfigureret', 'off'); await til('lad_nu'); await trin(3)
     assert kald == []
     S('binary_sensor.wattlas_konfigureret', 'on')
@@ -364,12 +364,12 @@ async def main():
     # planen lader husbatteriet med 3 kW af solen: det er ikke overskud (8000 − 1500 − 3000 W = 5 A < 6 A)
     S('input_number.emhass_plan_batteri_w', -3000); st = await trin(12, sol=8000)
     assert fysik['til'], ('styringen er slået fra: en gammel planværdi tæller ikke', st)
-    for e in ('input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget', 'input_boolean.emhass_plan_gyldig'):
+    for e in ('switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget', 'input_boolean.emhass_plan_gyldig'):
         S(e, 'on')
     st = await trin(12, sol=8000)
     assert not fysik['til'], ('husbatteriet får sin sol først', st)
     S('input_number.emhass_plan_batteri_w', 0)
-    for e in ('input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget', 'input_boolean.emhass_plan_gyldig'):
+    for e in ('switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget', 'input_boolean.emhass_plan_gyldig'):
         S(e, 'off')
     # "Kun sol": som før – til bilen selv stopper, uanset "sol op til"
     S('sensor.bil_soc', 95); await til('sol'); st = await trin(40, sol=8000)
@@ -436,9 +436,9 @@ async def main():
     # skygge slået til midt i en ladning: laderen slippes (brugerens egen strøm tilbage) og vises kun
     await ny(); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2)
     assert fysik['a'] == 16
-    S('input_boolean.wattlas_skygge', 'on'); await trin(2)
+    S('switch.wattlas_skygge', 'on'); await trin(2)
     assert fysik['a'] == 13 and hass.data[M.NOEGLE].sendt is None, ('skygge slipper laderen', fysik)
-    S('input_boolean.wattlas_skygge', 'off')
+    S('switch.wattlas_skygge', 'off')
     # kan kun tændes og slukkes: opsætningens strøm gælder, ikke appens tal
     await ny(strom=None, maks_a=16); await saet('input_number', 'number.wattlas_lader_maks_a', value=10); await til('lad_nu')
     st = await trin(2, hus=2600)  # plads til 10 A, men ikke til de 16 A, laderen trækker

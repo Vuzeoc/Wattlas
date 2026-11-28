@@ -8,7 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # integrationens domæne → det gamle hjælper-domæne (værdien flyttes derfra én gang)
-GAMMEL = {"number": "input_number", "switch": "input_boolean", "text": "input_text", "time": "input_datetime", "select": "input_select"}
+GAMMEL = {"number": "input_number", "switch": "input_boolean", "text": "input_text", "time": "input_datetime", "select": "input_select",
+          "datetime": "input_datetime", "date": "input_datetime"}
 
 
 @dataclass(frozen=True)
@@ -124,7 +125,16 @@ GRAENSER: tuple[Hjaelper, ...] = (
     _n("wattlas_salg_gebyr", "Wattlas · elselskabets gebyr ved salg", 0, 10, 1e-06, *_KR),
 )
 
-HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE + GRAENSER
+# hovedafbryderen, skygge, ferie og anlæggets startdato
+STYRING: tuple[Hjaelper, ...] = (
+    _s("emhass_styring_aktiv", "EMHASS styring aktiv", "mdi:solar-power"),
+    _s("wattlas_skygge", "Wattlas skygge (vis kun, styr ikke)", "mdi:ghost-outline"),
+    Hjaelper("datetime", "wattlas_ferie_fra", "Wattlas · ferie fra"),
+    Hjaelper("datetime", "wattlas_ferie_til", "Wattlas · hjem igen"),
+    Hjaelper("date", "solcelle_start_dato", "Solceller · anlægget startede"),
+)
+
+HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE + GRAENSER + STYRING
 _NYT = {h.gammel: h.entity_id for h in HJAELPERE}
 
 

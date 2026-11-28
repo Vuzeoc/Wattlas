@@ -304,7 +304,7 @@ template:
   - name: EMHASS mangler inverterstyring
     unique_id: emhass_ui_styrekanalfejl
     default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''input_boolean.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
+    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
       }}'
     device_class: problem
     delay_on:

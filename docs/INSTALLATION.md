@@ -163,7 +163,7 @@ fx `notify.mobile_app_din_telefon`. Som standard laver den en meddelelse i HA. T
 
 1. Kør *EMHASS – beregn og publicer Helios-plan* (`script.emhass_test_helios`) én gang manuelt. Tjek **Planens logik**:
    er tallene rimelige? Består de 7 tjek?
-2. Slå `input_boolean.emhass_styring_aktiv` (**Wattlas styrer**) til **mens du er hjemme og kan se inverteren**.
+2. Slå `switch.emhass_styring_aktiv` (**Wattlas styrer**) til **mens du er hjemme og kan se inverteren**.
 3. Følg **Overvågning** den første dag. Slå styringen fra, hvis noget ser forkert ud. Wattlas går så tilbage til selvforbrug.
 
 ## Afinstallation

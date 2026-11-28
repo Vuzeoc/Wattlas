@@ -47,7 +47,7 @@ script:
           {% for id in ['planfejl','datafejl','netbelastning','temperatur','inverterfejl','lav_soc','indstillingsfejl','lader_ikke','soc_afvigelse','styrekanalfejl'] %}
           {% set alarms.values=dict(alarms.values,**{id:states('binary_sensor.emhass_ui_'~id)}) %}
           {% endfor %}
-          {{ dict(source=states('sensor.emhass_maalekilde'),raw_reported=state_attr('sensor.emhass_maalekilde','raw_reported'),control_channel=states('binary_sensor.emhass_styrekanal_ok'),plan_mode=states('sensor.emhass_planvalg'),time=now().isoformat(),control=states('binary_sensor.emhass_ui_data_frisk'),control_reasons=ns.reasons,readings=ns.data,soc_helper=states('sensor.emhass_m_battery_soc'),watt_soc=dict(energy_kwh=states('sensor.emhass_ui_energi_uden_soc_aendring'),reported_s=age,mistanke=suspicion,gyldig=valid,anchor_soc=state_attr('sensor.emhass_ui_energi_uden_soc_aendring','soc'),previous_watt=state_attr('sensor.emhass_ui_energi_uden_soc_aendring','watt'),sample_time=state_attr('sensor.emhass_ui_energi_uden_soc_aendring','tid')),phases_w_div_v=phases.values,alarms=alarms.values,active=states('input_boolean.emhass_styring_aktiv'),plan_fresh=states('binary_sensor.emhass_ui_plan_frisk'),plan_battery_w=states('input_number.emhass_plan_batteri_w'),grid_charge=states('switch.wattlas_netladning'),period_soc=states('sensor.emhass_ui_periode_soc'),period_power=states('sensor.emhass_ui_periode_effekt')) }}
+          {{ dict(source=states('sensor.emhass_maalekilde'),raw_reported=state_attr('sensor.emhass_maalekilde','raw_reported'),control_channel=states('binary_sensor.emhass_styrekanal_ok'),plan_mode=states('sensor.emhass_planvalg'),time=now().isoformat(),control=states('binary_sensor.emhass_ui_data_frisk'),control_reasons=ns.reasons,readings=ns.data,soc_helper=states('sensor.emhass_m_battery_soc'),watt_soc=dict(energy_kwh=states('sensor.emhass_ui_energi_uden_soc_aendring'),reported_s=age,mistanke=suspicion,gyldig=valid,anchor_soc=state_attr('sensor.emhass_ui_energi_uden_soc_aendring','soc'),previous_watt=state_attr('sensor.emhass_ui_energi_uden_soc_aendring','watt'),sample_time=state_attr('sensor.emhass_ui_energi_uden_soc_aendring','tid')),phases_w_div_v=phases.values,alarms=alarms.values,active=states('switch.emhass_styring_aktiv'),plan_fresh=states('binary_sensor.emhass_ui_plan_frisk'),plan_battery_w=states('input_number.emhass_plan_batteri_w'),grid_charge=states('switch.wattlas_netladning'),period_soc=states('sensor.emhass_ui_periode_soc'),period_power=states('sensor.emhass_ui_periode_effekt')) }}
         event_cause: '{{ cause | default(''Manuel diagnose'') }}'
     - event: emhass_diagnose_record
       event_data:
@@ -89,7 +89,7 @@ automation:
     id: sample
   conditions:
   - condition: template
-    value_template: '{{ trigger.id == ''transition'' or (is_state(''input_boolean.emhass_styring_aktiv'',''on'')
+    value_template: '{{ trigger.id == ''transition'' or (is_state(''switch.emhass_styring_aktiv'',''on'')
       and (not is_state(''binary_sensor.emhass_ui_data_frisk'',''on'') or is_state(''binary_sensor.emhass_ui_datafejl'',''on'')
       or is_state(''binary_sensor.emhass_ui_netbelastning'',''on'') or is_state(''binary_sensor.emhass_ui_planfejl'',''on'') or is_state(''binary_sensor.emhass_ui_spaerre'',''on'')
       or is_state(''binary_sensor.emhass_ui_temperatur'',''on'') or is_state(''binary_sensor.emhass_ui_inverterfejl'',''on'')

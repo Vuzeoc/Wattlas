@@ -448,7 +448,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: [input_boolean.wattlas_growatt_netladning, input_number.wattlas_growatt_netladestroem,
-                    input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
+                    switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
       - trigger: state
         entity_id: [input_boolean.wattlas_growatt_p1, input_boolean.wattlas_growatt_p2, input_boolean.wattlas_growatt_p3,
                     input_boolean.wattlas_growatt_p4, input_boolean.wattlas_growatt_p5, input_boolean.wattlas_growatt_p6]
@@ -466,11 +466,11 @@ automation:
       # VPP Power er en procentdel; den rundes NED i trin á 5 %, og "VPP AC Charge Max Power 2" er loftet for ladning fra nettet
       procent: "{{ [100, ((watt / loft * 20) | round(0, 'floor') * 5) if loft > 0 else 0] | min | int }}"
       kw: "{{ [((watt / 100) | round(0, 'floor')) / 10, 30] | min }}"  # solax_modbus tager højst 30 kW
-      styrer: "{{ is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      styrer: "{{ is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       # 0 % stopper også solladning – med soloverskud køres egen drift (overskuddet lades, intet aflades)
       overskud: "{{ states('sensor.min_growatt_pv_power_total') | float(0) - states('sensor.min_growatt_total_load_power') | float(0) }}"
       tilstand: >-
-        {% if is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.wattlas_growatt_netladning', 'on')
+        {% if is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.wattlas_growatt_netladning', 'on')
               and is_state('input_boolean.wattlas_growatt_p' ~ periode, 'on') and procent >= 5 and kw >= 0.1 and 0 <= soc < maal %}lad
         {% elif styrer and (soc <= maal or effekt < 50) and overskud < 200 %}gem
         {% else %}fri{% endif %}

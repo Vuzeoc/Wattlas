@@ -11,8 +11,10 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
+import indstillinger  # noqa: E402
+
 PK = pathlib.Path(__file__).parent.parent / 'packages/wattlas'
-SKYGGE, OVERTAGET = 'input_boolean.wattlas_skygge', 'input_boolean.emhass_har_overtaget'
+SKYGGE, OVERTAGET = 'switch.wattlas_skygge', 'input_boolean.emhass_har_overtaget'
 
 
 async def main():
@@ -25,7 +27,8 @@ async def main():
     f = load_yaml(str(PK / 'emhass_forbindelse.yaml'))
     s = load_yaml(str(PK / 'wattlas_skygge.yaml'))
     p = load_yaml(str(PK / 'wattlas_prognoser.yaml'))
-    for dom, conf in {'input_boolean': {**f['input_boolean'], **s['input_boolean']}, 'input_number': f['input_number'],
+    await indstillinger.opret(hass)  # Wattlas' indstillinger (hovedafbryder, skygge …) er integrationens egne entiteter
+    for dom, conf in {'input_boolean': {**(f.get('input_boolean') or {}), **(s.get('input_boolean') or {})}, 'input_number': f.get('input_number') or {},
                       'script': f['script'], 'template': s['template'] + p['template']}.items():
         assert await async_setup_component(hass, dom, {dom: conf}), dom
     assert await async_setup_component(hass, 'system_log', {})
@@ -40,7 +43,7 @@ async def main():
     async def fang(call):
         kald.append((call.domain, call.service, call.data.get('entity_id'), call.data.get('value')))
     for dom, tj in (('number', 'set_value'), ('switch', 'turn_on'), ('switch', 'turn_off')):
-        hass.services.async_register(dom, tj, fang)
+        hass.services.async_register(dom, tj, indstillinger.omslut(hass, fang))  # (Wattlas' egne kontakter virker som rigtigt)
     sæt = hass.states.async_set
     sæt('binary_sensor.wattlas_konfigureret', 'on')
     sæt('number.wattlas_program_1_soc', '30', {'min': 0, 'max': 100})
@@ -53,7 +56,7 @@ async def main():
         await hass.async_block_till_done()
 
     async def boolsk(e, on):
-        await hass.services.async_call('input_boolean', 'turn_on' if on else 'turn_off', {'entity_id': e}, blocking=True)
+        await hass.services.async_call(e.split('.')[0], 'turn_on' if on else 'turn_off', {'entity_id': e}, blocking=True)
         await hass.async_block_till_done()
 
     # 1) skygge: intet skrives – den ønskede værdi meldes i sensor.wattlas_skygge
@@ -70,7 +73,7 @@ async def main():
     await kør('emhass_start')
     assert hass.states.get(OVERTAGET).state == 'off', 'skygge må ikke sætte "har overtaget"'
     # solsalg ved negativ pris: meldes, skrives ikke
-    for e in ('input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_opstart_klar'):
+    for e in ('switch.emhass_styring_aktiv', 'input_boolean.emhass_opstart_klar'):
         await boolsk(e, True)
     sæt('binary_sensor.emhass_styrekanal_ok', 'on')
     sæt('switch.wattlas_solsalg', 'on')
@@ -189,7 +192,8 @@ async def main():
     next(a for a in skift['actions'] if 'wait_template' in a)['timeout'] = '00:00:04'
     auto = [a for a in f['automation'] if a['id'] in ('emhass_hovedafbryder', 'emhass_oprydning_efter_genstart')] + [skift]
     assert len(auto) == 3
-    for dom, conf in {'input_boolean': {**f['input_boolean'], **s['input_boolean']}, 'input_number': f['input_number'],
+    await indstillinger.opret(hass)  # Wattlas' indstillinger (hovedafbryder, skygge …) er integrationens egne entiteter
+    for dom, conf in {'input_boolean': {**(f.get('input_boolean') or {}), **(s.get('input_boolean') or {})}, 'input_number': f.get('input_number') or {},
                       'script': f['script'], 'automation': auto}.items():
         assert await async_setup_component(hass, dom, {dom: conf}), dom
     svarer = {'ja': False}
@@ -204,17 +208,18 @@ async def main():
             else:
                 hass.states.async_set(e, str(call.data['value']), {'min': 0, 'max': 100})
     for dom, tj in (('number', 'set_value'), ('switch', 'turn_on'), ('switch', 'turn_off')):
-        hass.services.async_register(dom, tj, inverter)
+        hass.services.async_register(dom, tj, indstillinger.omslut(hass, inverter))
 
     def lader():  # Wattlas netlader i program 1
         hass.states.async_set('binary_sensor.wattlas_konfigureret', 'on')
+        hass.states.async_set('number.wattlas_reserve', '15')  # reserven findes altid (før: skabelonens 15, fordi hjælperen manglede i testen)
         hass.states.async_set('switch.wattlas_netladning', 'on')
         for i in range(1, 7):
             hass.states.async_set(f'switch.emhass_netladning_p{i}', 'on' if i == 1 else 'off')
             hass.states.async_set(f'number.wattlas_program_{i}_soc', '80', {'min': 0, 'max': 100})
 
     async def boolsk(e, on):
-        await hass.services.async_call('input_boolean', 'turn_on' if on else 'turn_off', {'entity_id': e}, blocking=True)
+        await hass.services.async_call(e.split('.')[0], 'turn_on' if on else 'turn_off', {'entity_id': e}, blocking=True)
 
     async def vent(e, tilstand, sek):
         for _ in range(sek * 10):
@@ -233,7 +238,7 @@ async def main():
                 return True
             await asyncio.sleep(0.05)
         return False
-    STYRING = 'input_boolean.emhass_styring_aktiv'
+    STYRING = 'switch.emhass_styring_aktiv'
     lader()
     for e in (OVERTAGET, STYRING):
         await boolsk(e, True)

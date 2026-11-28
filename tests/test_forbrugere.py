@@ -84,7 +84,7 @@ async def main():
         sæt('binary_sensor.emhass_ui_datafejl', 'off'); sæt('binary_sensor.emhass_ui_data_frisk', 'on')
         hus()
 
-    for e in ('input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'):
+    for e in ('switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'):
         sæt(e, 'on')
     sæt('binary_sensor.emhass_ui_planfejl', 'off')
     for e, v in (('fase_graense_a', 20), ('import_graense_w', 13000)):

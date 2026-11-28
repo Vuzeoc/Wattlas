@@ -2,8 +2,10 @@
 # sensorer, Wattlas' egen kontrol af planen (emhass_forbindelse.yaml: resultater_ok og candidate) godkender.
 # Kør: python tests/test_lethjerne.py
 import asyncio, pathlib, sys, time, types
-sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / 'custom_components/wattlas'))
-import lethjerne as L
+# integrationens moduler indlæses enkeltvis – mappen må ikke på sys.path (platformene time.py/datetime.py/select.py skygger ellers for standardbiblioteket)
+import importlib.util  # noqa: E402
+_s = importlib.util.spec_from_file_location('lethjerne', pathlib.Path(__file__).parent.parent / 'custom_components/wattlas/lethjerne.py')
+L = importlib.util.module_from_spec(_s); sys.modules['lethjerne'] = L; _s.loader.exec_module(L)
 
 N = 48
 

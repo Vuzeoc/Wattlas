@@ -54,7 +54,7 @@ automation:
         event: start
       - trigger: state
         entity_id: [switch.wattlas_varmtvand, sensor.wattlas_prisniveau, binary_sensor.emhass_ui_datafejl,
-                    input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
+                    switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
     conditions:
       - condition: template
         value_template: >-
@@ -96,7 +96,7 @@ automation:
           # stop med det samme: slået fra, Wattlas styrer ikke (hovedafbryder/skygge), datafejl, importloftet, en fase over fasegrænsen
           maa: >-
             {{ is_state('switch.wattlas_varmtvand', 'on') and (boost or ekstra > 0 and maks is not none) and not is_state('binary_sensor.emhass_ui_datafejl', 'on')
-               and is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') and (graense <= 0 or net < graense)
+               and is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') and (graense <= 0 or net < graense)
                and fase_plads }}
           # billig time eller soloverskud – og et hævet mål/en boost holdes mindst 30 min (beholderens eget forbrug æder overskuddet)
           oensket: "{{ maa and (is_state('sensor.wattlas_prisniveau', 'billig') or net < -1500 or (gemt > 0 and siden < 1800) or (tx.foer != '' and siden_b < 1800)) }}"

@@ -10,7 +10,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
     goal: '#64748b', blue: '#818cf8', cyan: '#22d3ee', lav: '#4ade80', hoej: '#fb923c', spids: '#fb7185'};
   const SEED = {};
   let FOER_NOV = 0, FOER_DATO = null; // kort-konfiguration: startsaldo (kr. sparet før Wattlas) og startsaldo_dato
-  let START = ymd0(new Date()); // sættes fra input_datetime.solcelle_start_dato
+  let START = ymd0(new Date()); // sættes fra date.solcelle_start_dato
   const LOGO = new URL('./wattlas-logo.svg', import.meta.url).href;
   let T = {}; // tariffer fra Wattlas-indstillingerne
   function ymd0(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
@@ -161,14 +161,14 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         const [dom, id] = el.dataset.set.split('|');
         if (dom === 'text') this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: id === 'text.wattlas_varmtvand_boost' ? el.value : el.value.trim()});  // et valg gemmes ordret
         if (dom === 'time') this._hass.callService(...(id.startsWith('time.') ? ['time', 'set_value'] : ['input_datetime', 'set_datetime']), {entity_id: id, time: el.value + ':00'});
-        if (dom === 'dt' && el.value) this._hass.callService('input_datetime', 'set_datetime', {entity_id: id, datetime: el.value.replace('T', ' ').slice(0, 16) + ':00'}); });
+        if (dom === 'dt' && el.value) this._hass.callService(...(id.startsWith('datetime.') ? ['datetime', 'set_value'] : ['input_datetime', 'set_datetime']), {entity_id: id, datetime: el.value.replace('T', ' ').slice(0, 16) + ':00'}); });
     }
     setConfig(c) { this._cfg = c || {}; FOER_NOV = Number(this._cfg.startsaldo) || 0; FOER_DATO = this._cfg.startsaldo_dato || null; }
     getCardSize() { return 12; }
     getGridOptions() { return {columns: 'full', rows: 'auto'}; }
     set hass(h) {
       this._hass = h;
-      const sd = h.states['input_datetime.solcelle_start_dato']?.state; if (/^\d{4}-\d\d-\d\d$/.test(sd || '')) START = sd;
+      const sd = h.states['date.solcelle_start_dato']?.state; if (/^\d{4}-\d\d-\d\d$/.test(sd || '')) START = sd;
       const tn = k => parseFloat(h.states['number.wattlas_' + k]?.state) || 0;
       T = {lav: tn('nettarif_lav'), hoej: tn('nettarif_hoej'), spids: tn('nettarif_spids'), afgift: tn('elafgift'), tillaeg: tn('tillaeg'), salg_net: tn('salg_nettarif'), salg_gebyr: tn('salg_gebyr')};
       if (this._planEl && this._tab === 'plan') this._planEl.hass = h;
@@ -257,8 +257,8 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         const x = Math.max(s.attributes.min, Math.min(s.attributes.max, loft ? Number(loft) : Infinity, Math.round((parseFloat(s.state) + Number(d)) * 100) / 100));
         this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: x}); this._last = 0; return; }
       else if (a === 'tog') { const s = this.st(v); if (!s) return;
-        if (v === 'input_boolean.wattlas_skygge' && !confirm(s.state === 'on' ? 'Slå skygge fra? Wattlas begynder at styre inverteren.' : 'Slå skygge til? Wattlas giver inverteren tilbage (selvforbrug) og viser derefter kun, hvad den ville gøre.')) return;
-        if (v === 'input_boolean.emhass_styring_aktiv' && !confirm(s.state === 'on' ? 'Stop Wattlas-styringen? Batteriet går i selvforbrug med din reserve.' : 'Start Wattlas-styringen? EMHASS overtager inverterens tidsprogrammer.')) return;
+        if (v === 'switch.wattlas_skygge' && !confirm(s.state === 'on' ? 'Slå skygge fra? Wattlas begynder at styre inverteren.' : 'Slå skygge til? Wattlas giver inverteren tilbage (selvforbrug) og viser derefter kun, hvad den ville gøre.')) return;
+        if (v === 'switch.emhass_styring_aktiv' && !confirm(s.state === 'on' ? 'Stop Wattlas-styringen? Batteriet går i selvforbrug med din reserve.' : 'Start Wattlas-styringen? EMHASS overtager inverterens tidsprogrammer.')) return;
         this._hass.callService(v.split('.')[0], 'toggle', {entity_id: v}); this._last = 0; return; }
       this._last = 0; this._html = null; this._render();
       if (a === 'tab') window.scrollTo({top: 0}); // kun ved faneskift: tilbage til toppen (HA's topbjælke dækker ellers)
@@ -704,14 +704,15 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       const s = id => this.st(id), on = id => s(id)?.state === 'on';
       if (!s('switch.wattlas_ferie') || !s('switch.wattlas_storm')) return '<div></div>';
       if (!this.avanceret() && !['switch.wattlas_ferie', 'switch.wattlas_ingen_hjemme', 'switch.wattlas_storm'].some(on) && !(parseFloat(s('number.wattlas_sol_forsigtig')?.state) > 0)) return '<div></div>';
-      const dt = id => (s(id)?.state || '').slice(0, 16).replace(' ', 'T');
+      const dt = id => { const v = s(id)?.state || '', d = /T.*([+-]\d\d:\d\d|Z)$/.test(v) ? new Date(v) : null;  // datetime-entitet: UTC → lokal tid
+        return d && !isNaN(d) ? new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : v.slice(0, 16).replace(' ', 'T'); };
       const tog = (id, t, d) => `<div class="set"><div><b>${t}</b><span>${d}</span></div><button class="sw ${on(id) ? 'on' : ''}" data-a="tog" data-v="${id}"><i></i></button></div>`;
-      const fra = new Date(dt('input_datetime.wattlas_ferie_fra')), til = new Date(dt('input_datetime.wattlas_ferie_til')), st = s('binary_sensor.wattlas_storm');
+      const fra = new Date(dt('datetime.wattlas_ferie_fra')), til = new Date(dt('datetime.wattlas_ferie_til')), st = s('binary_sensor.wattlas_storm');
       const solcast = (s('text.wattlas_solcast_entiteter')?.state || '').replace(/^(unknown|unavailable)$/, '').trim(), fv = parseFloat(s('number.wattlas_sol_forsigtig')?.state) || 0;
       return this.card('Ferie og storm', `
         ${tog('switch.wattlas_ferie', 'Ferie', 'I perioden regner planen kun med det, huset bruger af sig selv (køleskab, standby, varmepumpe). Fra hjemkomsten regnes der normalt igen, så batteriet er klar, når I kommer hjem')}
-        ${on('switch.wattlas_ferie') ? `<div class="set"><div><b>Fra</b></div><input class="inp" type="datetime-local" data-set="dt|input_datetime.wattlas_ferie_fra" value="${dt('input_datetime.wattlas_ferie_fra')}"></div>
-        <div class="set"><div><b>Hjem igen</b>${fra >= til ? '<span style="color:#fb7185">skal være efter Fra – ellers regnes der normalt</span>' : ''}</div><input class="inp" type="datetime-local" data-set="dt|input_datetime.wattlas_ferie_til" value="${dt('input_datetime.wattlas_ferie_til')}"></div>` : ''}
+        ${on('switch.wattlas_ferie') ? `<div class="set"><div><b>Fra</b></div><input class="inp" type="datetime-local" data-set="dt|datetime.wattlas_ferie_fra" value="${dt('datetime.wattlas_ferie_fra')}"></div>
+        <div class="set"><div><b>Hjem igen</b>${fra >= til ? '<span style="color:#fb7185">skal være efter Fra – ellers regnes der normalt</span>' : ''}</div><input class="inp" type="datetime-local" data-set="dt|datetime.wattlas_ferie_til" value="${dt('datetime.wattlas_ferie_til')}"></div>` : ''}
         ${tog('switch.wattlas_ingen_hjemme', 'Når alle er væk et døgn', 'Regn med standby, når alle personer i Home Assistant har været væk i 24 timer – til den første kommer hjem')}
         ${tog('switch.wattlas_storm', 'Stormvarsel', `Ved et orange eller rødt varsel om storm eller torden (Meteoalarm) eller vindstød over 25 m/s i vejrudsigten fyldes batteriet i de billigste timer og holdes over 80 %${st?.state === 'on' ? ' · <b>aktiv nu</b>: ' + esc(st.attributes.tekst || '') : ''}`)}
         ${solcast ? `<div class="set"><div><b>Forsigtig solprognose</b><span>regn med mindre sol, når Solcast er usikker (0 % = Solcasts eget bud)</span></div><div class="stp"><button data-a="num" data-v="number.wattlas_sol_forsigtig|-10">−</button><em>${nf(fv)} %</em><button data-a="num" data-v="number.wattlas_sol_forsigtig|10">+</button></div></div>` : ''}`, {icon: 'mdi:palm-tree'});
@@ -734,8 +735,8 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
     }
     styring() {
       if (this._log === null) this._hentLog();
-      const on = this.st('input_boolean.emhass_styring_aktiv')?.state === 'on', mode = this.st('sensor.emhass_planvalg')?.state;
-      const skygge = this.st('input_boolean.wattlas_skygge')?.state === 'on', ville = this.st('sensor.wattlas_skygge')?.state;
+      const on = this.st('switch.emhass_styring_aktiv')?.state === 'on', mode = this.st('sensor.emhass_planvalg')?.state;
+      const skygge = this.st('switch.wattlas_skygge')?.state === 'on', ville = this.st('sensor.wattlas_skygge')?.state;
       const pb = this.n('input_number.emhass_plan_batteri_w') || 0, pn = this.n('input_number.emhass_plan_net_w') || 0, ps = this.n('input_number.emhass_plan_soc');
       const handling = !on ? 'Styringen er slukket – inverteren kører selvforbrug' : pb < -150 ? (pn > 150 ? 'Lader batteriet fra elnettet' : 'Lader batteriet fra solen') + ` mod ${nf(ps)} %` : pb > 150 ? `Batteriet forsyner huset (${nf(pb / 1000, 1)} kW)` : 'Batteriet hviler';
       const ov = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv')?.state === 'on', aktivMode = ov ? this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv').attributes.tilstand : 'ingen';
@@ -749,7 +750,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       return `<div class="hero ${on ? '' : 'off'}"><img src="${LOGO}" alt=""><div><small>${on && skygge ? 'WATTLAS I SKYGGE – STYRER IKKE INVERTEREN' : `WATTLAS STYRER ${on ? '' : 'IKKE'}`}</small><h2>${on && skygge ? 'Planen: ' + handling.charAt(0).toLowerCase() + handling.slice(1) : handling}</h2>
           ${on && skygge ? `<span><ha-icon icon="mdi:ghost-outline" style="--mdc-icon-size:16px"></ha-icon> ${esc(ville || '–')}</span><br>` : ''}
           <span>Plan: ${esc(mode || '–')} · EMHASS genberegner hvert 5. min · regulerer hvert 30. sek.</span></div>
-          <div class="hbtn"><button class="lnk" data-a="tog" data-v="input_boolean.wattlas_skygge" title="Skygge: Wattlas viser, hvad den ville gøre, men styrer ikke inverteren"><ha-icon icon="mdi:ghost${skygge ? '' : '-off-outline'}" style="--mdc-icon-size:16px"></ha-icon> Skygge ${skygge ? 'til' : 'fra'}</button>
+          <div class="hbtn"><button class="lnk" data-a="tog" data-v="switch.wattlas_skygge" title="Skygge: Wattlas viser, hvad den ville gøre, men styrer ikke inverteren"><ha-icon icon="mdi:ghost${skygge ? '' : '-off-outline'}" style="--mdc-icon-size:16px"></ha-icon> Skygge ${skygge ? 'til' : 'fra'}</button>
           <a class="lnk" href="#plan" data-a="tab" data-v="plan">Planens logik ›</a></div></div>
         ${ov ? this.ovBanner() : ''}${this.bilBanner()}${this.ferieBanner()}
         ${this.card('Elpris i dag og i morgen', this.prisStribe(), {icon: 'mdi:currency-usd', right: `<button class="lnk" data-a="tab" data-v="elpris">Elpris ›</button>`})}
@@ -772,8 +773,8 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
             ${this.avanceret() ? num('number.wattlas_slid', 'Batterislid', 'kr./kWh', 0.01, 'Pris pr. afladet kWh – højere = færre små runder') : ''}
             ${tog('switch.emhass_fuld_opladning', 'Ugentlig fuldladning', 'Lad til 100 % mindst én gang om ugen (cellebalancering)')}
             ${(this.st('text.wattlas_elbil_entitet')?.state || '').startsWith('sensor.') && !(Date.now() - new Date(this.a('sensor.wattlas_lader', 'tid') || 0) < 6e5) && this.st('switch.wattlas_elbil_hold') ? tog('switch.wattlas_elbil_hold', 'Elbil: kun fra elnettet', 'Husbatteriet aflader ikke, mens bilen lader – bilen får strøm fra nettet og solen, og huset køber fra nettet imens, også i dyre timer. Batteriet må stadig lades') : ''}
-            ${tog('input_boolean.emhass_styring_aktiv', 'Wattlas styrer batteriet', 'Slå fra = inverteren kører selvforbrug med din reserve')}
-            ${tog('input_boolean.wattlas_skygge', 'Skygge (vis kun)', 'Wattlas planlægger og viser, hvad den ville gøre, men skriver intet til inverteren – til nye anlæg eller ved siden af din nuværende styring')}
+            ${tog('switch.emhass_styring_aktiv', 'Wattlas styrer batteriet', 'Slå fra = inverteren kører selvforbrug med din reserve')}
+            ${tog('switch.wattlas_skygge', 'Skygge (vis kun)', 'Wattlas planlægger og viser, hvad den ville gøre, men skriver intet til inverteren – til nye anlæg eller ved siden af din nuværende styring')}
             ${this.st('switch.wattlas_avanceret') ? tog('switch.wattlas_avanceret', 'Avanceret', 'Vis de ekstra muligheder: regler, hvad-hvis, fleksibel forbruger, ferie og storm, batterislid. Det, der er slået til, vises altid') : ''}`, {icon: 'mdi:tune-variant'})}
           ${this.card('Seneste tilsidesættelser', `<ul class="logl">${log}</ul>`, {icon: 'mdi:history'})}</div>
         ${this.hvadHvis()}

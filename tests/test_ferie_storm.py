@@ -63,8 +63,8 @@ async def main():
     S('sensor.emhass_husforbrug_historik', '54', {'data': json.dumps(hist)})
     # planlagt ferie fra om en time til om to: kun de halvtimer får standby (laveste fra de sidste dage), resten som før
     fra, til = dt_util.as_local(dt_util.utc_from_timestamp(t0 + 3600)), dt_util.as_local(dt_util.utc_from_timestamp(t0 + 7200))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=fra.strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=til.strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=fra.strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_til', datetime=til.strftime('%Y-%m-%d %H:%M:%S'))
     r = hus.async_render(v)
     assert r['liste'] == [1400] * n, ('datoerne alene gør intet – kontakten skal på', r)
     await kald('switch', 'turn_on', entity_id='switch.wattlas_ferie')
@@ -72,20 +72,20 @@ async def main():
     r = hus.async_render(v)
     assert r['liste'] == [1400, 1400, 1100, 1100, 1400, 1400] and r['ferie'] == 2, ('standby i ferien, normalt fra hjemkomsten', r)
     # ferien er i gang: sensoren er tændt
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 3600)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 3600)).strftime('%Y-%m-%d %H:%M:%S'))
     await hass.async_block_till_done()
     assert hass.states.get('binary_sensor.wattlas_ferie').state == 'on'
     # en overstået ferie (dag 3-5) springes over i historikken, også når kontakten er slået fra igen; dag 8-9 tager over
     await kald('switch', 'turn_off', entity_id='switch.wattlas_ferie')
     fra, til = t0 - 5 * 86400 - 900, t0 - 2 * 86400 - 900
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(fra)).strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(til)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(fra)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(til)).strftime('%Y-%m-%d %H:%M:%S'))
     r = hus.async_render(v)
     forventet = round((1100 + 1200 + 1600 + 1700 + 1800 + 1900) / 6)
     assert r['liste'][0] == forventet and r['ferie'] == 0, ('ferie-dagene udeladt', r, forventet)
     # en lang ferie (dag 2-8): kun dag 1 og 9 tilbage – for få, så bruges de sidste 7 som før
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 8 * 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 8 * 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
     assert hus.async_render(v)['liste'][0] == 1400, 'for få dage og ingen langtidsstatistik: som før'
     # … men med timerne fra før ferien i langtidsstatistikken (dag 10 og frem: 2000 + 10·k) fyldes der op til 7 dage
     S('sensor.wattlas_husforbrug_lang', '700', {'data': json.dumps([[(t0 + tt * 3600 - k * 86400) // 3600 * 3600, 2000 + 10 * k] for k in range(1, 31) for tt in range(4)])})
@@ -93,29 +93,29 @@ async def main():
     # næste ferie skrives ind (kontakten slås til, datoer om en måned): den overståede huskes stadig i historikken
     forrige = (hass.states.get('binary_sensor.wattlas_ferie').attributes['udeluk_fra'], hass.states.get('binary_sensor.wattlas_ferie').attributes['udeluk_til'])
     await kald('switch', 'turn_on', entity_id='switch.wattlas_ferie')
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 30 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 40 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 30 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 40 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
     a = hass.states.get('binary_sensor.wattlas_ferie').attributes
     assert forrige[1] and (a['udeluk_fra'], a['udeluk_til']) == forrige, ('den forrige ferie huskes', forrige, a)
     assert hus.async_render(v)['liste'][0] == round((1100 + 1900 + 2100 + 2110 + 2120 + 2130 + 2140) / 7), 'stadig uden ferie-dagene'
     await kald('switch', 'turn_off', entity_id='switch.wattlas_ferie')
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 8 * 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 8 * 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 86400 - 900)).strftime('%Y-%m-%d %H:%M:%S'))
     # en gammel ferie (sluttede for 20 dage siden) rører ikke historikken: en manglende dag giver de sidste 7 døgn som uden ferie
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 25 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 20 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 25 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 20 * 86400)).strftime('%Y-%m-%d %H:%M:%S'))
     S('sensor.emhass_husforbrug_historik', '53', {'data': json.dumps([x for x in hist if x[0] != t0 - 3 * 86400])})
     assert hus.async_render(v)['liste'][0] == round((1100 + 1200 + 1400 + 1500 + 1600 + 1700) / 6), 'gammel ferie'
     S('sensor.emhass_husforbrug_historik', '54', {'data': json.dumps(hist)})
     # ny installation (kun 2 dage): ferien gælder også, med det laveste af det, der er
     S('sensor.emhass_husforbrug_historik', '12', {'data': json.dumps([x for x in hist if x[0] >= t0 - 2 * 86400])})
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 3600)).strftime('%Y-%m-%d %H:%M:%S'))
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 7200)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 3600)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_til', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 + 7200)).strftime('%Y-%m-%d %H:%M:%S'))
     await kald('switch', 'turn_on', entity_id='switch.wattlas_ferie')
     r = hus.async_render(v)
     assert r['liste'] == [1150, 1150, 1100, 1100, 1150, 1150] and r['ferie'] == 2, ('kort historik – og en planlagt ferie henter ikke fra langtidsstatistikken', r)
     # en ferie, der lige er begyndt (for 2 timer siden): historikkens dage er endnu ikke ferie – heller ingen langtidsstatistik
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 7200)).strftime('%Y-%m-%d %H:%M:%S'))
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_ferie_fra', datetime=dt_util.as_local(dt_util.utc_from_timestamp(t0 - 7200)).strftime('%Y-%m-%d %H:%M:%S'))
     r = hus.async_render(v)
     assert r['liste'] == [1100, 1100, 1100, 1100, 1150, 1150], ('lige begyndt', r)
     S('sensor.wattlas_husforbrug_lang', '0', {'data': '[]'})

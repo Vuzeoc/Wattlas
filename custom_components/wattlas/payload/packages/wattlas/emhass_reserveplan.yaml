@@ -77,6 +77,6 @@ template:
     unique_id: emhass_reserveplan_aktiv
     default_entity_id: binary_sensor.emhass_reserveplan_aktiv
     state: '{{ is_state(''sensor.emhass_planvalg'',''Reserve'') and is_state(''binary_sensor.emhass_plan_brugbar'',''on'')
-      and is_state(''input_boolean.emhass_styring_aktiv'',''on'') and is_state(''input_boolean.emhass_opstart_klar'',''on'')
+      and is_state(''switch.emhass_styring_aktiv'',''on'') and is_state(''input_boolean.emhass_opstart_klar'',''on'')
       and is_state(''binary_sensor.emhass_ui_data_frisk'',''on'') and is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
       }}'

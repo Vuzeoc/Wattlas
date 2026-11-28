@@ -44,7 +44,7 @@ async def ny_hass(kanal, svartid=0):
 
 def fælles(hass, kanal, soc, *, netlad='on', styrer='on', a=40):
     sæt = hass.states.async_set
-    for e, v in {'input_boolean.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer,
+    for e, v in {'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer,
                  'number.wattlas_maks_ladeeffekt_w': 10000, 'number.wattlas_maks_afladeeffekt_w': 9000}.items():
         sæt(e, str(v))
     for p in range(1, 7):  # alle perioder ens, så testen ikke afhænger af klokken
@@ -109,7 +109,7 @@ async def sofar():
     assert await kør(hass, 'sofar', kald) == TAL(2000.0) + [UPD]              # og ikke hvert minut
     fælles(hass, 'sofar', 50, styrer='off'); await kør(hass, 'sofar', kald)
     # skygge (styring til, men ikke overtaget) med en netladning husket fra før: intet
-    sæt('input_boolean.emhass_styring_aktiv', 'on')
+    sæt('switch.emhass_styring_aktiv', 'on')
     await kør(hass, 'sofar', kald)
     assert await kør(hass, 'sofar', kald) == [] and hass.states.get('input_boolean.wattlas_sofar_netladning').state == 'on'
     await hass.async_stop(force=True)
@@ -178,7 +178,7 @@ async def solis():
     sidst = [(t, e) for t, _, e, _ in kald if e in ('prepare_remote_dispatch', 'apply_remote_dispatch')]
     assert sidst[-2][1] == 'prepare_remote_dispatch' and sidst[-1][0] - sidst[-2][0] >= 1.9, sidst
     # skygge (styring til, men ikke overtaget) med en netladning husket fra før: intet
-    fælles(hass, 'solis', 50, styrer='off'); sæt('input_boolean.emhass_styring_aktiv', 'on')
+    fælles(hass, 'solis', 50, styrer='off'); sæt('switch.emhass_styring_aktiv', 'on')
     await kør(hass, 'solis', kald)
     assert await kør(hass, 'solis', kald) == [], kald
     await hass.async_stop(force=True)
@@ -206,7 +206,7 @@ async def solax():
     assert ('select_option', 'remotecontrol_power_control_mode_1', 'Disabled') in k and k[-1] == trigger, k
     assert await kør(hass, 'solax', kald) == [] and hass.states.get('input_boolean.wattlas_solax_fjern_styret').state == 'off'
     # skygge (styring til, men ikke overtaget) med en netladning husket fra før: intet
-    fælles(hass, 'solax', 50, styrer='off'); sæt('input_boolean.emhass_styring_aktiv', 'on')
+    fælles(hass, 'solax', 50, styrer='off'); sæt('switch.emhass_styring_aktiv', 'on')
     await kør(hass, 'solax', kald)
     assert await kør(hass, 'solax', kald) == [], kald
     await hass.async_stop(force=True)
@@ -309,7 +309,7 @@ async def spf():
     await skub()
     assert hass.states.get('input_boolean.wattlas_spf_styret').state == 'off' and await skub() == []
     # skygge (styring til, men ikke overtaget): intet
-    sæt('input_boolean.emhass_styring_aktiv', 'on'); await hass.async_block_till_done()
+    sæt('switch.emhass_styring_aktiv', 'on'); await hass.async_block_till_done()
     assert await skub() == [], ordrer
     # flere udløsere på én gang giver én skrivning; en afvist ordre gentages ikke for evigt
     await hass.services.async_call('input_number', 'set_value', {'entity_id': 'input_number.wattlas_spf_skrivninger', 'value': 0}, blocking=True)

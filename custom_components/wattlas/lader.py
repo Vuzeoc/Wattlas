@@ -333,7 +333,7 @@ class Styring:
         antal_e = 1 if antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
         faerdig, noed = logik.noedvendig(rest, maks, antal_e, volt, timer) if maks > 0 else (False, False)
         # solens overskud pr. fase, bilen lader på (antal_e: tre, til en enfaset bil er målt): det, huset ikke selv bruger, og som planen ikke lader husbatteriet med (planens tal, ikke det målte – bilen ændrer det målte)
-        styrer = all(self.hass.states.is_state(e, "on") for e in ("input_boolean.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget", "input_boolean.emhass_plan_gyldig"))
+        styrer = all(self.hass.states.is_state(e, "on") for e in ("switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget", "input_boolean.emhass_plan_gyldig"))
         batt = max(0.0, -self._v("input_number.emhass_plan_batteri_w", 0.0)) if styrer else 0.0  # en gammel planværdi tæller ikke
         # Solladning: brugerens tilskud fra net/batteri lægges oven i (0 = kun sol). Ikke i "Klar til tid", hvor solen skal være gratis
         tilskud = min(max(0.0, self._v(TILSKUD, 0.0)), TILSKUD_MAKS_W) if tilstand == "sol" else 0.0
@@ -344,7 +344,7 @@ class Styring:
             ind.plads_a = None  # ingen måling af laderen, eller Wattlas er ikke klar: ingen start, og stop efter to minutter
         ordre, grund = logik.beslut(ind, self.husk)
         ordre, grund = self._undtagelser(nu, ordre, grund, effekt, egen_v, tilsluttet)
-        skygge = self.hass.states.is_state("input_boolean.wattlas_skygge", "on")
+        skygge = self.hass.states.is_state("switch.wattlas_skygge", "on")
         await self._udfoer(nu, None if skygge else ordre, effekt, antal, volt)  # skygge: laderen slippes (som "fra") og vises kun
         await self._reserve(0 if skygge or ordre is None or grund in ("bilen tager ikke imod", "effekten mangler", "hviler", "over grænsen") else logik._oensket(ind), ordre or 0)
         self._meld({"grund": grund, "ordre_a": ordre, "effekt_w": None if effekt is None else round(effekt), "plads_a": None if rum is None else round(rum, 1),

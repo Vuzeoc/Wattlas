@@ -480,7 +480,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: [input_boolean.wattlas_sofar_netladning, input_number.wattlas_sofar_netladestroem,
-                    input_boolean.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
+                    switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
       - trigger: state
         entity_id: [input_boolean.wattlas_sofar_p1, input_boolean.wattlas_sofar_p2, input_boolean.wattlas_sofar_p3,
                     input_boolean.wattlas_sofar_p4, input_boolean.wattlas_sofar_p5, input_boolean.wattlas_sofar_p6]
@@ -498,7 +498,7 @@ automation:
       aflad: "{{ [states('number.wattlas_maks_afladeeffekt_w') | float(0), 20000] | min }}"
       # effekten fra nettet i hele 100 W, aldrig over loftet
       watt: "{{ ([states('input_number.wattlas_sofar_netladestroem') | float(0) * 50, loft] | min / 100) | round(0, 'floor') * 100 }}"
-      styrer: "{{ is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      styrer: "{{ is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       tilstand: >-
         {% if styrer and is_state('input_boolean.wattlas_sofar_netladning', 'on')
               and is_state('input_boolean.wattlas_sofar_p' ~ periode, 'on') and watt >= 100 and 0 <= soc < maal %}lad

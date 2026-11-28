@@ -33,7 +33,7 @@ from .config_flow import paa_disk as _paa_disk
 from .const import DOMAIN, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
 
 _LOGGER = logging.getLogger(__name__)
-STYRING = "input_boolean.emhass_styring_aktiv"
+STYRING = "switch.emhass_styring_aktiv"
 FULD = "switch.emhass_fuld_opladning"
 VARMTVAND = "switch.wattlas_varmtvand"
 VENT_S = 60  # så længe ventes der ved fjernelse på, at inverteren er sat til selvforbrug
@@ -378,7 +378,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Slår styringen fra og flytter Wattlas' filer til en backup-mappe. Resten forsvinder ved næste genstart."""
     if hass.states.is_state(STYRING, "on"):
         # hovedafbryderen (automation) sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen
-        await hass.services.async_call("input_boolean", "turn_off", {"entity_id": STYRING}, blocking=True)
+        await hass.services.async_call("switch", "turn_off", {"entity_id": STYRING}, blocking=True)
         for _ in range(VENT_S):
             if not hass.states.is_state("input_boolean.emhass_har_overtaget", "on"):
                 break

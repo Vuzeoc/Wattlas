@@ -15,7 +15,7 @@ TAL = {'batteri': {'batteri_kwh': 20, 'maks_ladeeffekt_w': 10000, 'maks_afladeef
        'elnet': {'fase_graense_a': 16, 'import_graense_w': 11000, 'maks_netimport_w': 9000, 'maks_eksport_w': 6000},
        'netselskab': {'netselskab': 'manuel'},
        'priser': {'nettarif_lav': 0.1, 'nettarif_hoej': 0.3, 'nettarif_spids': 0.9, 'elafgift': 0.8}}
-STYRING, OVERTAGET = 'input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'
+STYRING, OVERTAGET = 'switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'
 GENSTART = 'wattlas_genstart_mangler'
 
 
@@ -143,7 +143,7 @@ async def main():
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is not None, 'indstillingerne er integrationens egne entiteter'
     hass.states.async_set(STYRING, 'on'); hass.states.async_set(OVERTAGET, 'on')
     await hass.config_entries.async_remove(entry.entry_id); await hass.async_block_till_done()
-    assert ('input_boolean', 'turn_off', STYRING, None) in kald, 'styringen skal slås fra, før filerne flyttes'
+    assert ('switch', 'turn_off', STYRING, None) in kald, 'styringen skal slås fra, før filerne flyttes'
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is None and er_reg.async_get(hass).async_get('switch.wattlas_forbruger1_aktiv') is None, 'fjernet med integrationen'
     assert not (cfg / 'packages/wattlas').exists() and list(cfg.glob('wattlas_backup_*/packages_wattlas'))
     assert issue(hass, 'fjernet').translation_key == 'fjernet' and not issue(hass, 'fjernet').is_persistent
