@@ -874,7 +874,8 @@ async def main():
     assert not bundne, bundne
     from custom_components.wattlas.hjaelpere import HJAELPERE
     from custom_components.wattlas.sensor import SENSORER
-    assert egne == {h.entity_id for h in HJAELPERE} | {f'sensor.{b.noegle}' for b in SENSORER}, egne ^ ({h.entity_id for h in HJAELPERE} | {f'sensor.{b.noegle}' for b in SENSORER})
+    alle = {h.entity_id for h in HJAELPERE} | {f'{b.domaene}.{b.noegle}' for b in SENSORER}
+    assert egne == alle, egne ^ alle
     # 5) fjernelse: nøglen forsvinder med opsætningen
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

@@ -254,15 +254,18 @@ async def main():
     print('Beskedmodtager fra indstillingen: OK')
 
     # Alarmen Høj netbelastning: over hovedsikringen, når den er sat – ellers fasegrænsen + 25 %
-    ov = yaml.safe_load((REPO / 'packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8'))
-    alarm = [b for blok in ov['template'] for b in blok.get('binary_sensor', []) if b['unique_id'] == 'emhass_ui_netbelastning'][0]
-    assert '25 A' not in alarm['attributes']['forklaring']
+    ov = yaml.safe_load((REPO / 'packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8'))  # (nødstop-kæden er stadig YAML)
+    sys.path.insert(0, str(REPO))  # alarmen er integrationens egen sensor (omskrivningen fase 3: beskeder.py)
+    from custom_components.wattlas import beskeder as BS
+    alarm = lambda: BS.netbelastning(BS.Laeser(hass))  # noqa: E731
+    sæt('binary_sensor.emhass_ui_netdata_ok', 'on')
+    assert '25 A' not in alarm()[1]['forklaring']
     for e, v in (('switch.emhass_styring_aktiv', 'on'), ('switch.wattlas_netladning', 'on'), ('sensor.emhass_m_battery_output_w_power', -5000),
                  ('sensor.emhass_m_load_w_totalpower', 1000), ('sensor.emhass_solproduktion_samlet', 0), ('number.wattlas_fase_graense_a', 20)):
         sæt(e, str(v))
     for sikring, fase, går in ((0, 24.9, False), (0, 25.1, True), (25, 24.9, False), (25, 25.1, True), (22, 22.1, True), (35, 34, False)):
         sæt('number.wattlas_sikring_a', str(sikring)); sæt('sensor.emhass_ui_fase_1', '5'); sæt('sensor.emhass_ui_fase_2', str(fase)); sæt('sensor.emhass_ui_fase_3', '5')
-        assert Template(alarm['state'], hass).async_render() is går, (sikring, fase)
+        assert alarm()[0] is går and alarm()[2], (sikring, fase)
     print('Høj netbelastning ved hovedsikringen: OK')
 
     # To Deye i parallel: strøm og effekt deles, så summen er det bedte (også ulige tal); batteri summeres; husforbrug fra balancen
@@ -567,12 +570,12 @@ async def main():
         hass.states.async_set(e, gemt.state, gemt.attributes)
     # beskeden om den: kun, når Wattlas styrer inverteren, og spærren er nede
     O = yaml.safe_load((REPO / 'packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8'))
-    A = next(s for b in O['template'] for s in b.get('binary_sensor', []) if s['unique_id'] == 'emhass_ui_spaerre')
+    A = lambda: BS.spaerre(BS.Laeser(hass))  # noqa: E731 – integrationens egen sensor (beskeder.py)
     for styring, overtaget, konf, forventet in (('on', 'on', 'off', True), ('on', 'on', 'on', False), ('off', 'on', 'off', False), ('on', 'off', 'off', False), ('on', 'on', 'unknown', False)):
         sæt('switch.emhass_styring_aktiv', styring); sæt('input_boolean.emhass_har_overtaget', overtaget)
         sæt('binary_sensor.wattlas_konfigureret', konf, {'mangler': ['noget']})
-        assert Template(A['state'], hass).async_render() is forventet, (styring, overtaget, konf)
-    assert 'noget' in Template(A['attributes']['forklaring'], hass).async_render()
+        assert A()[0] is forventet, (styring, overtaget, konf)
+    assert 'noget' in A()[1]['forklaring']
     besked = next(a for a in O['automation'] if a['id'] == 'emhass_ui_problem_beskeder')
     assert all('binary_sensor.emhass_ui_spaerre' in tr['entity_id'] for tr in besked['triggers'])
     print('Startspærren og beskeden om den: OK')

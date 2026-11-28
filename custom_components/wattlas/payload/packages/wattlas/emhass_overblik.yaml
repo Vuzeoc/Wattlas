@@ -4,43 +4,6 @@ input_text:
     max: 255
 template:
 - sensor:
-  - name: EMHASS periodens effektgrænse
-    unique_id: emhass_ui_periode_effekt
-    default_entity_id: sensor.emhass_ui_periode_effekt
-    state: '{% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour
-      < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}{{ states(''number.wattlas_program_''
-      ~ p ~ ''_power'') }}'
-    unit_of_measurement: W
-    availability: '{% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour
-      < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}{{ is_number(states(''number.wattlas_program_''
-      ~ p ~ ''_power'')) }}'
-  - name: EMHASS periodens SOC-grænse
-    unique_id: emhass_ui_periode_soc
-    default_entity_id: sensor.emhass_ui_periode_soc
-    state: '{% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour
-      < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}{{ states(''number.wattlas_program_''
-      ~ p ~ ''_soc'') }}'
-    unit_of_measurement: '%'
-    availability: '{% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour
-      < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}{{ is_number(states(''number.wattlas_program_''
-      ~ p ~ ''_soc'')) }}'
-  - name: EMHASS drift
-    unique_id: emhass_ui_drift
-    default_entity_id: sensor.emhass_ui_drift
-    state: |-
-      {% if not is_state('switch.emhass_styring_aktiv','on') %}Styring slukket
-      {% elif not is_state('input_boolean.emhass_opstart_klar','on') %}Afventer automatisk genoptagelse
-      {% elif is_state('script.emhass_start','on') %}Starter styringen
-      {% elif is_state('script.emhass_test_helios','on') %}Opdaterer planen
-      {% elif not is_state('binary_sensor.emhass_ui_data_frisk','on') %}Styringens målekontrol afviser data
-      {% elif not is_state('binary_sensor.emhass_styrekanal_ok','on') %}Mangler inverterstyring
-      {% elif not is_state('binary_sensor.emhass_plan_brugbar','on') %}Ingen brugbar tidsplan
-      {% elif is_state('binary_sensor.emhass_reserveplan_aktiv','on') %}Kører gemt reserveplan
-      {% elif states('input_number.emhass_plan_batteri_w')|float(0)<-150 %}Planen ønsker opladning
-      {% elif states('input_number.emhass_plan_batteri_w')|float(0)>150 %}Planen ønsker afladning
-      {% else %}Planen ønsker batteriro
-      {% endif %}
-    icon: mdi:state-machine
   - name: EMHASS afladegrænse W
     unique_id: emhass_ui_afladegraense_w
     default_entity_id: sensor.emhass_ui_afladegraense_w
@@ -117,17 +80,6 @@ template:
     attributes:
       forklaring: Ingen frisk eller brugbar gemt plan i tre minutter. Reserveplan må højst være to timer gammel
         og skal dække den aktuelle halvtime. Se EMHASS-log og beregningsscriptets spor.
-  - name: EMHASS mangler noget påkrævet
-    unique_id: emhass_ui_spaerre
-    default_entity_id: binary_sensor.emhass_ui_spaerre
-    state: "{{ is_state('switch.emhass_styring_aktiv','on') and is_state('input_boolean.emhass_har_overtaget','on') and is_state('binary_sensor.wattlas_konfigureret','off') }}"
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 60
-    attributes:
-      forklaring: "Startspærren er faldet, så batteriet er sat i selvforbrug. Wattlas genoptager selv. Mangler: {{ state_attr('binary_sensor.wattlas_konfigureret','mangler') | default([], true) | join(', ') }}"
   - name: EMHASS mangler friske målinger
     unique_id: emhass_ui_datafejl
     default_entity_id: binary_sensor.emhass_ui_datafejl
@@ -143,111 +95,6 @@ template:
         Kontrollér fælles datalivstegn inden for 90 sekunder, numeriske målinger, SOC 0–100 %, SOC-hjælper, batterispænding
         45–58 V, fasespændinger 210–250 V og Normal inverterstatus. Netopladning stoppes af styringen.{% else %}Ingen
         aktuel datafejl. Afventer fem sammenhængende minutter med godkendte målinger før OK.{% endif %}'
-  - name: EMHASS høj netbelastning
-    unique_id: emhass_ui_netbelastning
-    default_entity_id: binary_sensor.emhass_ui_netbelastning
-    state: |-
-      {% set b=states('sensor.emhass_m_battery_output_w_power')|float(0) %}
-      {% set pv=states('sensor.emhass_solproduktion_samlet')|float(0) %}
-      {% set load=states('sensor.emhass_m_load_w_totalpower')|float(0) %}
-      {{ is_state('switch.emhass_styring_aktiv','on') and is_state('switch.wattlas_netladning','on')
-       and -b/0.95-([0,pv-load]|max)>500
-       and ([states('sensor.emhass_ui_fase_1')|float(0),states('sensor.emhass_ui_fase_2')|float(0),states('sensor.emhass_ui_fase_3')|float(0)]|max)>(states('number.wattlas_sikring_a')|float(0) or states('number.wattlas_fase_graense_a')|float(0)*1.25) }}
-    device_class: problem
-    delay_on:
-      minutes: 5
-    delay_off:
-      seconds: 60
-    availability: '{{ is_state(''binary_sensor.emhass_ui_netdata_ok'',''on'') }}'
-    attributes:
-      forklaring: Netopladning fortsætter over 500 W i fem minutter samtidig med
-        en fase over hovedsikringen (eller fasegrænsen + 25 %, hvis den ikke er sat). Reguleringen
-        bør have reduceret opladningen. W/V er et estimat, ikke målt RMS-strøm.
-  - name: EMHASS kontrollér batteritemperatur
-    unique_id: emhass_ui_temperatur
-    default_entity_id: binary_sensor.emhass_ui_temperatur
-    state: '{{ states(''sensor.emhass_m_battery_temperature'')|float(20)>=45 or (states(''sensor.emhass_m_battery_temperature'')|float(20)<5
-      and states(''sensor.emhass_m_battery_output_w_power'')|float(0)<-300) }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 60
-    availability: '{{ is_number(states(''sensor.emhass_m_battery_temperature'')) }}'
-    attributes:
-      forklaring: Rapporteret batteritemperatur er mindst 45 °C, eller batteriet oplader under 5 °C. Det er valgte
-        advarselstærskler. Kontrollér begge batterier og BMS; én fælles sensor dækker ikke nødvendigvis begge.
-  - name: EMHASS kontrollér inverterstatus
-    unique_id: emhass_ui_inverterfejl
-    default_entity_id: binary_sensor.emhass_ui_inverterfejl
-    state: '{{ states(''sensor.emhass_m_inverter_status'')|lower != ''normal'' }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 60
-    availability: '{{ has_value(''sensor.emhass_m_inverter_status'') }}'
-    attributes:
-      forklaring: Inverterens rapporterede status har været forskellig fra Normal i to minutter. Se den konkrete
-        status og inverterens fejllog.
-  - name: EMHASS batteri under reserve
-    unique_id: emhass_ui_lav_soc
-    default_entity_id: binary_sensor.emhass_ui_lav_soc
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and states(''sensor.emhass_m_battery_soc'')|float(100)<14
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 60
-    availability: '{{ is_number(states(''sensor.emhass_m_battery_soc'')) }}'
-    attributes:
-      forklaring: Batteriet er under 14 %, selv om styringens reserve er 15 %. Kontrollér SOC-grænser og anden styring.
-  - name: EMHASS periode følger ikke planen
-    unique_id: emhass_ui_indstillingsfejl
-    default_entity_id: binary_sensor.emhass_ui_indstillingsfejl
-    state: |-
-      {% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}
-      {% set b=states('input_number.emhass_plan_batteri_w')|float(0) %}
-      {% set g=states('input_number.emhass_plan_net_w')|float(none) %}
-      {# samme afrunding og regel som "EMHASS – reguler aktiv periode" #}
-      {% set cap=((states('sensor.emhass_ui_afladegraense_w')|float(0)) / 500) | round(0,'floor') * 500 %}
-      {% set soc=states('sensor.emhass_m_battery_soc')|float(-1) %}
-      {% set kap=[100, [5, (states('input_number.emhass_plan_soc')|float(15) / 5) | round(0,'floor') * 5] | max] | min %}
-      {% set expected=cap if (b>150 and g is not none and g|abs<=50) or kap>=100 or soc<=kap
-         else [cap,[0,((b / 100) | round(0,'floor') * 100)]|max]|min %}
-      {{ is_state('switch.emhass_styring_aktiv','on') and not (is_state('script.emhass_start','on') or is_state('script.emhass_test_helios','on')) and is_state('binary_sensor.emhass_plan_brugbar','on')
-       and is_state('binary_sensor.emhass_ui_data_frisk','on') and b>150
-       and (states('number.wattlas_program_' ~ p ~ '_power')|float(-99999)-expected)|abs>100 }}
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 60
-    attributes:
-      forklaring: Effektgrænsen afviger fra den forventede regulering i mindst to minutter. Ved afladning og cirka
-        nul netmål bruges loftet beregnet ud fra aflæst strømgrænse, højst wattlas_maks_afladestroem_a, og aktuel spænding, ellers planlagt
-        effekt begrænset af samme loft. SOC-mål og mindst 15 % reserve gælder.
-  - name: EMHASS netopladning uden ladeeffekt
-    unique_id: emhass_ui_lader_ikke
-    default_entity_id: binary_sensor.emhass_ui_lader_ikke
-    state: |-
-      {% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}
-      {{ is_state('switch.emhass_styring_aktiv','on') and not (is_state('script.emhass_start','on') or is_state('script.emhass_test_helios','on')) and is_state('binary_sensor.emhass_plan_brugbar','on')
-       and is_state('binary_sensor.emhass_ui_data_frisk','on')
-       and is_state('switch.wattlas_netladning','on') and is_state('switch.emhass_netladning_p' ~ p,'on')
-       and not is_state('switch.wattlas_skygge','on')
-       and states('input_number.emhass_plan_batteri_w')|float(0)<-500
-       and states('sensor.emhass_m_battery_soc')|float(100)+2 < states('sensor.emhass_ui_periode_soc')|float(0)
-       and states('sensor.emhass_m_battery_output_w_power')|float(-99999)>-100 }}
-    device_class: problem
-    delay_on:
-      seconds: 180
-    delay_off:
-      seconds: 60
-    attributes:
-      forklaring: Netopladning er tilladt i den aktive periode, men batteriet tager ikke imod strøm trods afstand
-        til SOC-målet. Kontrollér BMS, inverter og ladeindstillinger.
   - name: EMHASS netdata til overvågning
     unique_id: emhass_ui_netdata_ok
     default_entity_id: binary_sensor.emhass_ui_netdata_ok
@@ -262,19 +109,6 @@ template:
         {% if not is_number(states(id)) %}{% set ns.ok=false %}{% endif %}
       {% endfor %}
       {{ ns.ok and 0<=states('sensor.emhass_m_battery_soc')|float(-1)<=100 and states('sensor.emhass_m_battery_voltage')|float(0)>0 }}
-  - name: EMHASS batteri SOC afvigelse
-    unique_id: emhass_ui_soc_afvigelse
-    default_entity_id: binary_sensor.emhass_ui_soc_afvigelse
-    device_class: problem
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''mistanke'')
-      is sameas true }}'
-    delay_on:
-      minutes: 5
-    attributes:
-      forklaring: Beregnet nettoenergi overstiger 1,0 kWh (2,5 kWh når SOC er højst 25 eller mindst 90 %) uden ændring i rapporteret SOC. Deye-historikken viser,
-        at dette kan forekomme i kildedataene. Advarslen dokumenterer en afvigelse; den beviser ikke forbindelsesfejl
-        og stopper ikke styringen. Nulstilles ved ændret SOC.
-      energi_kwh: '{{ states(''sensor.emhass_ui_energi_uden_soc_aendring'') }}'
 - triggers:
   - trigger: time_pattern
     seconds: /30

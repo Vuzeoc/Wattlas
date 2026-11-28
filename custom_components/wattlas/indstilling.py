@@ -59,7 +59,7 @@ async def opret(hass: HomeAssistant, config: ConfigType) -> None:
     if hass.data.get(TILFOEJ) is not None:  # én gang pr. kørsel (platformene kan sætte integrationen op igen undervejs)
         return
     hass.data[TILFOEJ] = {}
-    for domaene in sorted({h.domaene for h in HJAELPERE} | {"sensor"}):
+    for domaene in sorted({h.domaene for h in HJAELPERE} | {"sensor", "binary_sensor"}):
         await discovery.async_load_platform(hass, domaene, DOMAIN, {}, config)
 
 
@@ -81,7 +81,7 @@ def fjern(hass: HomeAssistant) -> None:
     """Integrationen er fjernet (inverteren er givet tilbage): indstillingerne, sensorerne og deres registreringer fjernes."""
     from .sensor import SENSORER  # (sensor.py bruger dette modul)
     reg = er.async_get(hass)
-    for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + [("sensor", b.noegle) for b in SENSORER]:
+    for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + [(b.domaene, b.noegle) for b in SENSORER]:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
     hass.data[FJERNET] = True

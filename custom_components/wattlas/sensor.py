@@ -8,13 +8,13 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 
 import logging
 
-from . import okonomi, overblik, strompris
+from . import beskeder, okonomi, overblik, strompris
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -23,21 +23,23 @@ async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
         tilfoej(hass, "sensor", add, lav=lambda: _nye(hass))
 
 
-def _nye(hass: HomeAssistant) -> list:
+def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
     reg = er.async_get(hass)
 
     def optaget(b: Beskrivelse) -> bool:
         """Navnet bruges af en anden integration (typisk den gamle skabelon, som stadig kører indtil genstarten): så venter Wattlas' sensor
         – ellers fik den et andet navn ("_2"), og brugerens historik og automationer pegede på den forkerte."""
-        e = reg.async_get(f"sensor.{b.noegle}")
+        e = reg.async_get(f"{b.domaene}.{b.noegle}")
         return e is not None and e.platform != DOMAIN
-    venter = [b.noegle for b in SENSORER if optaget(b)]
+    mine = [b for b in SENSORER if b.domaene == domaene]
+    venter = [b.noegle for b in mine if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
-    return [BeregnetSensor(b) for b in SENSORER if b.noegle not in venter]
+    return [(klasse or BeregnetSensor)(b) for b in mine if b.noegle not in venter]
 
 
-class BeregnetSensor(SensorEntity):
+class Beregnet:
+    """Fælles for sensor og binary_sensor: beskrivelsen, samme entity_id som skabelonen, genberegning ved kildeændring (og hvert minut)."""
     _attr_should_poll = False
 
     def __init__(self, b: Beskrivelse) -> None:
@@ -45,9 +47,8 @@ class BeregnetSensor(SensorEntity):
         self._attr_unique_id = b.noegle
         self._attr_name = b.navn
         self._attr_icon = b.ikon
-        # enhed og klasser som skabelonen: langtidsstatistikken fortsætter på samme entity_id
-        self._attr_native_unit_of_measurement, self._attr_device_class, self._attr_state_class = b.enhed, b.device_class, b.state_class
-        self.entity_id = f"sensor.{b.noegle}"  # samme entity_id som den gamle skabelon: historik, statistik og brugerens automationer bevares
+        self._attr_device_class = b.device_class
+        self.entity_id = f"{b.domaene}.{b.noegle}"  # samme entity_id som den gamle skabelon: historik, statistik og brugerens automationer bevares
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(async_track_state_change_event(self.hass, list(self._b.kilder), self._aendret))
@@ -67,3 +68,10 @@ class BeregnetSensor(SensorEntity):
         except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
             v, attr, ok = None, {}, False
         self._attr_native_value, self._attr_extra_state_attributes, self._attr_available = v, attr, ok
+
+
+class BeregnetSensor(Beregnet, SensorEntity):
+    def __init__(self, b: Beskrivelse) -> None:
+        super().__init__(b)
+        # enhed og klasse som skabelonen: langtidsstatistikken fortsætter på samme entity_id
+        self._attr_native_unit_of_measurement, self._attr_state_class = b.enhed, b.state_class

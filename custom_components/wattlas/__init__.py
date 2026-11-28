@@ -141,10 +141,10 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
     (gamle pakker i hukommelsen før genstarten), røres ikke."""
     reg = er.async_get(hass)
     for b in sensor.SENSORER:
-        if (eid := reg.async_get_entity_id("sensor", "template", b.noegle)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+        if (eid := reg.async_get_entity_id(b.domaene, "template", b.noegle)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
             reg.async_remove(eid)
         # fik Wattlas' sensor et andet navn (fx "_2", fordi skabelonen stadig kørte), får den sit rigtige tilbage, når det er ledigt
-        if (egen := reg.async_get_entity_id("sensor", DOMAIN, b.noegle)) and egen != (rigtig := f"sensor.{b.noegle}") and reg.async_get(rigtig) is None \
+        if (egen := reg.async_get_entity_id(b.domaene, DOMAIN, b.noegle)) and egen != (rigtig := f"{b.domaene}.{b.noegle}") and reg.async_get(rigtig) is None \
                 and hass.states.async_available(rigtig):
             reg.async_update_entity(egen, new_entity_id=rigtig)
 
