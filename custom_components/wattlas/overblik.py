@@ -1,5 +1,5 @@
-"""Overblikkets visnings-sensorer (før: skabeloner i packages/wattlas/emhass_overblik.yaml, omskrivningen fase 3): planens alder, energi
-over reserven, aktiv periode, faseestimater og planens batterieffekt. Kun til visning – ingen styring eller nødstop læser dem.
+"""Overblikkets sensorer (før: skabeloner i packages/wattlas/emhass_overblik.yaml, omskrivningen fase 3): planens alder, energi over
+reserven, aktiv periode, faseestimater, planens batterieffekt – og købs-/salgsprisen, som reguleringen og solsalget læser.
 Rene beregninger som skabelonerne; tests/test_overblik.py sammenligner dem med 0.9.0's skabeloner."""
 from __future__ import annotations
 
@@ -48,7 +48,31 @@ def plan_batteri_dc(L: Laeser) -> Resultat:
         {"forklaring": "Planens AC-effekt omregnet til estimeret batterieffekt med 95 % effektivitet, til sammenligning med rå DC-måling."}, ok
 
 
+_SPOT = "sensor.wattlas_spotpris"
+
+
+def koebspris(L: Laeser) -> Resultat:
+    """Spotpris + (nettarif for timen + elafgift) × 1,25 + tillæg."""
+    if not er_tal(L.st(_SPOT)):
+        return None, {}, False
+    h, n = L.nu().hour, lambda e: tal(L.st(f"number.wattlas_{e}"), 0)
+    net = n("nettarif_lav") if h < 6 else n("nettarif_spids") if 17 <= h < 21 else n("nettarif_hoej")
+    return round(tal(L.st(_SPOT), 0) + (net + n("elafgift")) * 1.25 + n("tillaeg"), 4), {}, True
+
+
+def salgspris(L: Laeser) -> Resultat:
+    """Spotpris uden moms − indfødningstarif × 1,25 − gebyr."""
+    if not er_tal(L.st(_SPOT)):
+        return None, {}, False
+    n = lambda e: tal(L.st(f"number.wattlas_{e}"), 0)  # noqa: E731
+    return round(tal(L.st(_SPOT), 0) / 1.25 - n("salg_nettarif") * 1.25 - n("salg_gebyr"), 4), {}, True
+
+
+_TARIF = tuple(f"number.wattlas_{e}" for e in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg"))
 SENSORER = (
+    Beskrivelse("emhass_ui_koebspris", "EMHASS beregnet købspris", None, koebspris, (_SPOT,) + _TARIF, minut=True),
+    Beskrivelse("emhass_ui_salgspris", "EMHASS foreløbig salgspris", None, salgspris,
+                (_SPOT, "number.wattlas_salg_nettarif", "number.wattlas_salg_gebyr")),
     Beskrivelse("emhass_ui_plan_alder", "EMHASS planens alder", None, plan_alder, (PLAN_TID,), enhed="min", minut=True),
     Beskrivelse("emhass_ui_energi_til_raadighed", "EMHASS energi over reserve", None, energi_over_reserve,
                 ("sensor.emhass_m_battery_soc", "number.wattlas_batteri_kwh"), enhed="kWh"),

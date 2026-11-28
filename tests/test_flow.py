@@ -145,6 +145,7 @@ async def main():
     await hass.config_entries.async_remove(entry.entry_id); await hass.async_block_till_done()
     assert ('switch', 'turn_off', STYRING, None) in kald, 'styringen skal slås fra, før filerne flyttes'
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is None and er_reg.async_get(hass).async_get('switch.wattlas_forbruger1_aktiv') is None, 'fjernet med integrationen'
+    assert er_reg.async_get(hass).async_get('sensor.solcelle_sparet_i_alt') is None, 'sensorerne fjernes også – først efter tilbageleveringen'
     assert not (cfg / 'packages/wattlas').exists() and list(cfg.glob('wattlas_backup_*/packages_wattlas'))
     assert issue(hass, 'fjernet').translation_key == 'fjernet' and not issue(hass, 'fjernet').is_persistent
     print('A fjernelse: OK')
@@ -153,6 +154,7 @@ async def main():
     await opsaet(hass, 'deye', 'sensor.min_inverter_pv_power')
     assert issue(hass, 'genstart') is not None, 'der skal stadig bedes om genstart'
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is not None, 'tilføjet igen: indstillingerne er tilbage'
+    assert er_reg.async_get(hass).async_get('sensor.solcelle_sparet_i_alt') is not None, 'tilføjet igen: sensorerne er tilbage'
     assert not kald, 'intet må overføres til de gamle hjælpere'
     await genindlaes(hass)  # "Genindlæs" på integrationen er ikke en genstart
     assert issue(hass, 'genstart') is not None and not kald
@@ -865,18 +867,14 @@ async def main():
     # først til sidst uden storm
     r = Template(trin[3]['data'], hass).async_render(v)
     assert r == {'a': True, 'load_forecast_method': 'list', 'load_power_forecast': [1, 2], 'b': 1}, r
-    # startspærren og stop må ikke afhænge af noget, der forsvinder, før inverteren gives tilbage ved fjernelse: integrationens
-    # opsætnings-bundne entiteter (fx elpris-sensorerne). Indstillingerne (indstilling.py) lever til efter tilbageleveringen.
-    from homeassistant.util.yaml import load_yaml
-    fb = load_yaml(str(REPO / 'packages/wattlas/emhass_forbindelse.yaml'))
-    spaerre = next(s for b in load_yaml(str(REPO / 'packages/wattlas/wattlas_indstillinger.yaml'))['template'] for s in b.get('binary_sensor', [])
-                   if s.get('unique_id') == 'wattlas_konfigureret')
-    stop = json.dumps([spaerre] + [fb['script'][n] for n in ('emhass_selvforbrug', 'emhass_netopladning_fra', 'emhass_skriv_tal')], ensure_ascii=False)
+    # startspærren og stop må ikke afhænge af noget, der forsvinder, før inverteren gives tilbage ved fjernelse: ingen af Wattlas'
+    # entiteter må følge opsætningen (de forsvinder ved "Genindlæs" og før async_remove_entry). Alle lever til efter tilbageleveringen.
     bundne = [e.entity_id for e in reg.entities.values() if e.platform == 'wattlas' and e.config_entry_id]
     egne = {e.entity_id for e in reg.entities.values() if e.platform == 'wattlas' and not e.config_entry_id}
-    assert bundne and not [e for e in bundne if e in stop] and not (REPO / 'custom_components/wattlas/binary_sensor.py').exists(), bundne
+    assert not bundne, bundne
     from custom_components.wattlas.hjaelpere import HJAELPERE
-    assert egne == {h.entity_id for h in HJAELPERE}, 'kun indstillingerne lever uden for opsætningen'
+    from custom_components.wattlas.sensor import SENSORER
+    assert egne == {h.entity_id for h in HJAELPERE} | {f'sensor.{b.noegle}' for b in SENSORER}, egne ^ ({h.entity_id for h in HJAELPERE} | {f'sensor.{b.noegle}' for b in SENSORER})
     # 5) fjernelse: nøglen forsvinder med opsætningen
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

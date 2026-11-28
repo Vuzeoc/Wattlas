@@ -24,21 +24,6 @@ template:
     availability: '{% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour
       < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}{{ is_number(states(''number.wattlas_program_''
       ~ p ~ ''_soc'')) }}'
-  - name: EMHASS beregnet købspris
-    unique_id: emhass_ui_koebspris
-    default_entity_id: sensor.emhass_ui_koebspris
-    state: |-
-      {% set h=now().hour %}
-      {% set net=(states('number.wattlas_nettarif_lav')|float(0)) if h<6 else (states('number.wattlas_nettarif_spids')|float(0)) if 17<=h<21 else (states('number.wattlas_nettarif_hoej')|float(0)) %}
-      {{ (states('sensor.wattlas_spotpris')|float(0)+(net+(states('number.wattlas_elafgift')|float(0)))*1.25+(states('number.wattlas_tillaeg')|float(0)))|round(4) }}
-    unit_of_measurement: DKK/kWh
-    availability: '{{ is_number(states(''sensor.wattlas_spotpris'')) }}'
-  - name: EMHASS foreløbig salgspris
-    unique_id: emhass_ui_salgspris
-    default_entity_id: sensor.emhass_ui_salgspris
-    state: '{{ (states(''sensor.wattlas_spotpris'')|float(0)/1.25-(states(''number.wattlas_salg_nettarif'')|float(0))*1.25-(states(''number.wattlas_salg_gebyr'')|float(0)))|round(4) }}'
-    unit_of_measurement: DKK/kWh
-    availability: '{{ is_number(states(''sensor.wattlas_spotpris'')) }}'
   - name: EMHASS drift
     unique_id: emhass_ui_drift
     default_entity_id: sensor.emhass_ui_drift

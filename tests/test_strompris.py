@@ -128,8 +128,7 @@ async def main():
     assert reg.async_get_entity_id('sensor', 'wattlas', 'batteri_pris_med_slid') == 'sensor.batteri_pris_med_slid_2', ('optaget: venter', reg.async_get_entity_id('sensor', 'wattlas', 'batteri_pris_med_slid'), reg.async_get_entity_id('sensor', 'template', 'batteri_pris_med_slid'))
     # … og platformen opretter ikke en sensor, hvis navn en kørende skabelon har (ellers "_2")
     from custom_components.wattlas import sensor as SEN
-    tilfoejet = []
-    await SEN.async_setup_entry(hass, None, lambda ny: tilfoejet.extend(ny))
+    tilfoejet = SEN._nye(hass)
     assert 'batteri_pris_med_slid' not in [x._b.noegle for x in tilfoejet] and 'hus_strompris_nu' in [x._b.noegle for x in tilfoejet], [x._b.noegle for x in tilfoejet]
     print('Sensorerne overtager skabelonernes entity_id og genberegnes: OK')
     await hass.async_stop(force=True)

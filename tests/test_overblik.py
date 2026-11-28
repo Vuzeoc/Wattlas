@@ -1,6 +1,6 @@
 # Omskrivningen fase 3: overblikkets visnings-sensorer i Python (overblik.py) = skabelonerne fra 0.9.0 (tests/tvilling/emhass_overblik.yaml)
 # på tilfældige tilstande – tilstand, egenskaber, tilgængelighed, enhed og klasser. Kør: python tests/test_overblik.py
-import asyncio, pathlib, random, sys, tempfile, types
+import asyncio, pathlib, random, re, sys, tempfile, types
 if sys.platform == 'win32':
     for m in ('fcntl', 'resource'):
         mod = types.ModuleType(m); mod.__getattr__ = lambda n: (lambda *a, **k: (0, 0)); sys.modules[m] = mod
@@ -34,6 +34,8 @@ async def main():
         assert (b.navn, b.ikon, b.enhed, b.device_class, b.state_class) == (g['name'], g.get('icon'), g.get('unit_of_measurement'), g.get('device_class'),
                                                                            g.get('state_class')), b.noegle
         assert b.minut == ('now()' in g['state']), (b.noegle, 'now() kræver genberegning hvert minut')
+        kilder = set(re.findall(r"(?:sensor|number|binary_sensor|input_number|input_datetime)\.\w+", g['state'] + g.get('availability', '')))
+        assert kilder <= set(b.kilder), (b.noegle, 'skabelonens kilder skal udløse genberegning', kilder - set(b.kilder))
     rnd = random.Random(5)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
     nu = dt_util.now()
@@ -50,6 +52,10 @@ async def main():
             S(f'sensor.emhass_m_grid_current_v_l{i}', str(vaelg(rnd.uniform(200, 250), 0, 'unavailable')))
         S('binary_sensor.emhass_plan_brugbar', vaelg('on', 'off', 'unavailable'))
         S('input_number.emhass_plan_batteri_w', str(vaelg(rnd.uniform(-8000, 8000), 0, 'unknown')))
+        S('sensor.wattlas_spotpris', str(vaelg(round(rnd.uniform(-0.5, 4), 4), 0, 'unknown', 'unavailable')))
+        for e in ('nettarif_lav', 'nettarif_hoej', 'nettarif_spids', 'elafgift', 'tillaeg', 'salg_nettarif', 'salg_gebyr'):
+            if rnd.random() > .05:
+                S(f'number.wattlas_{e}', str(vaelg(round(rnd.uniform(0, 1.5), 6), 0, 'unknown')))
 
     ens = 0
     for runde in range(500):

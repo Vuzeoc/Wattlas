@@ -78,7 +78,7 @@ async def main():
             ok_gl = Template(g['availability'], hass).async_render() if 'availability' in g else True
             try:
                 v, attr, ok = b.beregn(L)
-            except (TypeError, ValueError, KeyError, ZeroDivisionError):  # som sensoren: en fejl = utilgængelig
+            except (TypeError, ValueError, KeyError, ZeroDivisionError, OverflowError):  # som sensoren: en fejl = utilgængelig
                 v, attr, ok = None, {}, False
             try:
                 v_gl = Template(g['state'], hass).async_render() if ok_gl else None
@@ -96,6 +96,23 @@ async def main():
             ens += 1
     assert ens > 1000 and fejlede < ens / 5, (ens, fejlede)
     print(f'Økonomien i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger, {fejlede} hvor begge fejlede): OK')
+
+    # ny installation: næsten intet sparet endnu – tilbagebetalingen ligger efter år 9999. Skabelonen fejler (= utilgængelig);
+    # sensoren skal også bare blive utilgængelig, ikke fejle i loggen hvert minut
+    from custom_components.wattlas.sensor import BeregnetSensor
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    S('sensor.solcelle_sparet_i_alt', '0.01'); S(OK.INVESTERING, '150000'); S(OK.START, str(i_dag))
+    tb = next(b for b in OK.SENSORER if b.noegle == 'solcelle_tilbagebetaling')
+    try:
+        Template(gammel[tb.noegle]['state'], hass).async_render()
+        raise AssertionError('skabelonen skulle fejle')
+    except TemplateError:
+        pass
+    s = BeregnetSensor(tb); s.hass = hass
+    s._beregn()
+    assert s.available is False and s.native_value is None, (s.available, s.native_value)
+    print('Tilbagebetaling langt ude i fremtiden: utilgængelig, ingen fejl: OK')
     await hass.async_stop(force=True)
 
 

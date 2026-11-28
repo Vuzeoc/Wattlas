@@ -1,7 +1,7 @@
-"""Fælles for Wattlas' indstillinger (number/switch/text/time): gendannelse, flytning fra de gamle hjælpere og levetid.
+"""Fælles for Wattlas' indstillinger (number/switch/text/time/…) og beregnede sensorer: gendannelse, flytning fra de gamle hjælpere og levetid.
 
 Indstillingerne lever, så længe Home Assistant kører – som YAML-hjælperne før dem – og ikke kun, mens opsætningen er indlæst:
-styringen ligger stadig i YAML, og en "Genindlæs" eller en fejl i opsætningen må aldrig tage grænserne fra den. Ved fjernelse
+styringen ligger stadig i YAML, og en "Genindlæs" eller en fejl i opsætningen må aldrig tage grænserne eller nødstoppets sensorer fra den. Ved fjernelse
 (efter at inverteren er givet tilbage) fjernes de.
 shortcut: oprettes via discovery i async_setup; skift til config entry-platforme, når styringen selv er flyttet til Python (fase 6).
 """
@@ -59,27 +59,30 @@ async def opret(hass: HomeAssistant, config: ConfigType) -> None:
     if hass.data.get(TILFOEJ) is not None:  # én gang pr. kørsel (platformene kan sætte integrationen op igen undervejs)
         return
     hass.data[TILFOEJ] = {}
-    for domaene in sorted({h.domaene for h in HJAELPERE}):
+    for domaene in sorted({h.domaene for h in HJAELPERE} | {"sensor"}):
         await discovery.async_load_platform(hass, domaene, DOMAIN, {}, config)
 
 
-def tilfoej(hass: HomeAssistant, domaene: str, add: Callable, klasse: type[Indstilling]) -> None:
-    hass.data.setdefault(TILFOEJ, {})[domaene] = (add, klasse)
-    add([klasse(h) for h in HJAELPERE if h.domaene == domaene])
+def tilfoej(hass: HomeAssistant, domaene: str, add: Callable, klasse: type[Indstilling] | None = None, lav: Callable[[], list] | None = None) -> None:
+    """Opretter platformens entiteter – indstillingerne fra listen, eller det, `lav` giver (sensorerne) – og husker hvordan (genopret)."""
+    lav = lav or (lambda: [klasse(h) for h in HJAELPERE if h.domaene == domaene])
+    hass.data.setdefault(TILFOEJ, {})[domaene] = (add, lav)
+    add(lav())
 
 
 def genopret(hass: HomeAssistant) -> None:
     """Fjernet og tilføjet igen uden genstart: indstillingerne oprettes igen (med de sidste værdier)."""
     if hass.data.pop(FJERNET, False):
-        for domaene, (add, klasse) in hass.data.get(TILFOEJ, {}).items():
-            add([klasse(h) for h in HJAELPERE if h.domaene == domaene])
+        for add, lav in hass.data.get(TILFOEJ, {}).values():
+            add(lav())
 
 
 def fjern(hass: HomeAssistant) -> None:
-    """Integrationen er fjernet (inverteren er givet tilbage): indstillingerne og deres registreringer fjernes."""
+    """Integrationen er fjernet (inverteren er givet tilbage): indstillingerne, sensorerne og deres registreringer fjernes."""
+    from .sensor import SENSORER  # (sensor.py bruger dette modul)
     reg = er.async_get(hass)
-    for h in HJAELPERE:
-        if e := reg.async_get_entity_id(h.domaene, DOMAIN, h.noegle):
+    for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + [("sensor", b.noegle) for b in SENSORER]:
+        if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
     hass.data[FJERNET] = True
 

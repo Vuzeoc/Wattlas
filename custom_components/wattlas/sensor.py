@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 
 import logging
 
 from . import okonomi, overblik, strompris
+from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
@@ -18,7 +17,13 @@ _LOGGER = logging.getLogger(__name__)
 SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
+async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
+    """Som indstillingerne: lever, så længe HA kører – styringen og nødstoppet (YAML) læser sensorerne (se indstilling.py)."""
+    if discovery_info is not None:
+        tilfoej(hass, "sensor", add, lav=lambda: _nye(hass))
+
+
+def _nye(hass: HomeAssistant) -> list:
     reg = er.async_get(hass)
 
     def optaget(b: Beskrivelse) -> bool:
@@ -29,7 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     venter = [b.noegle for b in SENSORER if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
-    add(BeregnetSensor(b) for b in SENSORER if b.noegle not in venter)
+    return [BeregnetSensor(b) for b in SENSORER if b.noegle not in venter]
 
 
 class BeregnetSensor(SensorEntity):
@@ -59,6 +64,6 @@ class BeregnetSensor(SensorEntity):
     def _beregn(self) -> None:
         try:
             v, attr, ok = self._b.beregn(Laeser(self.hass))
-        except (TypeError, ValueError, ZeroDivisionError, KeyError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
+        except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
             v, attr, ok = None, {}, False
         self._attr_native_value, self._attr_extra_state_attributes, self._attr_available = v, attr, ok

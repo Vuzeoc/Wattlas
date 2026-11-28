@@ -531,7 +531,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       const plan = (this.a('sensor.wattlas_lader_plan', 'deferrables_schedule') || []).filter(r => parseFloat(r.wattlas_lader_plan ?? r.p_deferrable1 ?? r.p_deferrable0) > 50).map(r => new Date(r.date)).filter(d => d > Date.now() - 18e5);
       const kl = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
       const tid = (this.st('time.wattlas_lader_klar')?.state || '07:00:00').slice(0, 5), kw = Number(x.effekt_w) > 50 ? nf(x.effekt_w / 1000, 1) + ' kW' : '0 kW';
-      const trin = (id, d, vis, loft = '') => `<div class="stp"><button data-a="num" data-v="input_number.${id}|-${d}|${loft}">−</button><em>${vis}</em><button data-a="num" data-v="input_number.${id}|${d}|${loft}">+</button></div>`;
+      const trin = (id, d, vis, loft = '') => `<div class="stp"><button data-a="num" data-v="number.${id}|-${d}|${loft}">−</button><em>${vis}</em><button data-a="num" data-v="number.${id}|${d}|${loft}">+</button></div>`;
       const bilSoc = x.tilsluttet === true && x.bil_soc != null && !isNaN(parseFloat(x.bil_soc)) ? parseFloat(x.bil_soc) : null;
       const bil = x.tilsluttet === false ? 'ingen bil' : x.tilsluttet === true ? 'bil tilsluttet' : 'ukendt';
       // ladetiden ved fuld strøm; kWh regnes her (ikke fra sensoren), så skønnet følger med med det samme, når der trykkes +/−

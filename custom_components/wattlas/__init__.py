@@ -135,9 +135,6 @@ def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.config_entries.async_update_entry(entry, data=ny)
 
 
-PLATFORME = ["sensor"]  # omskrivningen: integrationens egne entiteter (det, der før var YAML-skabeloner i brugerens config)
-
-
 def _fra_skabeloner(hass: HomeAssistant) -> None:
     """Sensorer, der er flyttet fra YAML-skabeloner til integrationen: den gamle registrering (platform template, samme unique_id) fjernes,
     så Wattlas' egen sensor får samme entity_id – historik, statistik og brugerens automationer bevares. En skabelon, der stadig kører
@@ -189,7 +186,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    await indstilling.opret(hass, config)  # indstillingerne: lever, så længe HA kører (se indstilling.py)
+    _fra_skabeloner(hass)  # de flyttede skabeloners registreringer, før sensorerne oprettes (samme entity_id)
+    await indstilling.opret(hass, config)  # indstillinger og sensorer: lever, så længe HA kører (se indstilling.py)
     return True
 
 
@@ -199,8 +197,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     emhass.opret(hass)
     await _kort(hass)
     await _paneler(hass, entry.data)
-    _fra_skabeloner(hass)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORME)
     d = entry.data
     # ny version fra markedspladsen: læg de nye filer på plads. Kun når koden, der kører, er den på disken – er der hentet en
     # endnu nyere, som først indlæses ved genstart, er dens filer allerede lagt på plads (eller bliver det efter genstarten).
@@ -233,8 +229,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.info("Wattlas: kortene fra en ældre version (www/wattlas) er flyttet til %s – de leveres nu af integrationen", b)
         tekst = await hass.async_add_executor_job(installer.installeret_tekst, hass.config.config_dir)
         kendt = await hass.async_add_executor_job(installer.kendt_tekst)
-        if ryddet := _ryd_efterladte(hass, tekst, kendt) + indstilling.ryd_gamle(hass):
+        if ryddet := _ryd_efterladte(hass, tekst, kendt):
             _LOGGER.info("Wattlas: fjernede %d efterladte registreringer fra en tidligere styrekanal: %s", len(ryddet), ", ".join(ryddet))
+        if ryddet := indstilling.ryd_gamle(hass):
+            _LOGGER.info("Wattlas: fjernede %d gamle hjælpere – indstillingerne er nu integrationens egne: %s", len(ryddet), ", ".join(ryddet))
         reg = er.async_get(hass)
         for gl in GAMLE.values():  # de gamle hjælpere; en levende (brugerens egen) røres ikke
             if (e := reg.async_get(gl)) and e.platform == "input_text" and not _lever(hass, gl):
@@ -371,7 +369,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend.async_remove_panel(hass, sti, warn_if_unknown=False)
     await lader.afslut(hass)
     hass.services.async_remove(DOMAIN, "emhass")
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORME)
+    return True  # (indstillinger og sensorer følger ikke opsætningen – se indstilling.py)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
