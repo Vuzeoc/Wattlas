@@ -10,7 +10,8 @@
     "mqtt",
     "panel_custom",
     "recorder",
-    "script"
+    "script",
+    "template"
   ],
   "categories": [
     "energy.solar_batteries"

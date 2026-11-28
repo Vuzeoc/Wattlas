@@ -1,7 +1,7 @@
 """Tidsreglerne og ferien som egne sensorer (før: skabeloner i wattlas_styring.yaml og wattlas_ferie.yaml, omskrivningen fase 3): den regel,
 der gælder lige nu (reguleringen og solsalget læser den), og "ferie/ingen hjemme" (standby, og ferie-dagene udelukkes af husprognosen i
 9 dage). Rene beregninger som 0.9.0's skabeloner – tests/test_regler.py. Reglerne selv (sensor.wattlas_regler) er en trigger-skabelon (YAML).
-Ferien husker den sidste udelukkelse i sine egenskaber som skabelonen (`this`): som i 0.9.0 glemmes den ved en genstart."""
+Ferien husker den sidste udelukkelse i sine egenskaber som skabelonen (`this`) – også efter en genstart (binary_sensor.py gendanner dem)."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -54,7 +54,7 @@ def ferie(L: Laeser) -> Resultat:
     fra, til = tal(L.attr(FRA, "timestamp"), 0), tal(L.attr(TIL, "timestamp"), 0)
     paa = L.st(FERIE) == "on"
     periode = paa and 0 < fra < til
-    gl = s.attributes if (s := L.hass.states.get(FERIE_EID)) is not None else {}
+    gl = L.forrige if L.forrige is not None else (s.attributes if (s := L.hass.states.get(FERIE_EID)) is not None else {})  # = `this.attributes`
     if 0 < fra < til and fra < t and (paa or til <= t):
         udeluk = (fra, til)
     elif tal(gl.get("udeluk_til"), 0) > t - 9 * 86400:

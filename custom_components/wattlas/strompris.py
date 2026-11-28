@@ -52,8 +52,9 @@ def som_skabelon(s: str) -> Any:
 class Laeser:
     """Læser tilstande som skabelonerne: `states()` giver 'unknown' for en entitet, der ikke findes."""
 
-    def __init__(self, hass) -> None:
+    def __init__(self, hass, forrige: dict | None = None) -> None:
         self.hass = hass
+        self.forrige = forrige  # sensorens egne egenskaber fra sidst (skabelonens `this.attributes`; også de gendannede ved opstart)
 
     def st(self, e: str) -> str:
         s = self.hass.states.get(e)

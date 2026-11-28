@@ -46,6 +46,28 @@ async def main():
     ens, udfald = sammenlign(hass, alle, RG.SENSORER, RG.Laeser, tilfaeldig, 3000, this)
     assert ens > 5500 and len(udfald['wattlas_aktiv_regel']) >= 4 and {'True', 'False'} <= udfald['wattlas_ferie'], (ens, udfald)
     print(f'Tidsreglerne og ferien i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
+
+    # efter en genstart husker ferien den sidste udelukkelse (skabelonen gendanner egenskaberne, før den regner – `this`)
+    from datetime import timedelta as _td
+    from homeassistant import core as _core
+    from homeassistant.helpers import entity_registry as er, restore_state as rs
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from custom_components.wattlas.binary_sensor import BinaerSensor
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    t = time.time()
+    S(RG.FRA, 'x', {'timestamp': t + 5 * 86400}); S(RG.TIL, 'x', {'timestamp': t + 9 * 86400}); S(RG.FERIE, 'off'); S(RG.INGEN, 'off')  # næste ferie er skrevet ind
+    reg = er.async_get(hass)
+    post = reg.async_get_or_create('binary_sensor', 'wattlas', 'wattlas_ferie', suggested_object_id='wattlas_ferie')
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(
+        _core.State(RG.FERIE_EID, 'off', {'udeluk_fra': t - 5 * 86400, 'udeluk_til': t - 3 * 86400, 'friendly_name': 'x'}), None, dt_util.utcnow(), post.id)
+    plat = EntityPlatform(hass=hass, logger=__import__('logging').getLogger('test'), domain='binary_sensor', platform_name='wattlas', platform=None,
+                          scan_interval=_td(seconds=30), entity_namespace=None)
+    await plat.async_add_entities([BinaerSensor(next(b for b in RG.SENSORER if b.noegle == 'wattlas_ferie'))]); await hass.async_block_till_done()
+    a = hass.states.get(RG.FERIE_EID).attributes
+    assert (a['udeluk_fra'], a['udeluk_til']) == (t - 5 * 86400, t - 3 * 86400), ('udelukkelsen huskes efter genstart', a)
+    assert a['friendly_name'] == 'Wattlas ferie', a
+    print('Ferien husker udelukkelsen efter en genstart (som skabelonen): OK')
     await hass.async_stop(force=True)
 
 

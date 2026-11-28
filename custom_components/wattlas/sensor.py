@@ -96,7 +96,7 @@ class Beregnet:
     @callback
     def _beregn(self) -> None:
         try:
-            v, attr, ok = self._b.beregn(Laeser(self.hass))
+            v, attr, ok = self._b.beregn(Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None)))
         except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
             v, attr, ok = None, {}, False
         self._attr_native_value, self._attr_extra_state_attributes, self._attr_available = v, attr, ok

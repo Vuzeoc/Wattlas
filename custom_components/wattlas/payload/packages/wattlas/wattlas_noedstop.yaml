@@ -3,6 +3,8 @@
 # styring, og inverteren ville blive stående i sit sidste program. Så gør Wattlas det samme, som når styringen slås fra: inverteren i
 # selvforbrug og givet tilbage, de fleksible forbrugere slukket og varmtvandet sat tilbage (wattlas_varmtvand.yaml bruger navnene herfra).
 # Kontakternes navne huskes her (en trigger-skabelon gendannes ved genstart), for indstillingerne, der rummer dem, findes jo ikke da.
+# shortcut: navnene læres først, når denne fil og integrationen har kørt én gang. Fejler koden allerede ved den første opstart efter
+# opdateringen fra 0.9.0, gives inverteren tilbage, men forbrugere/varmtvand kendes ikke (de bliver stående). Bedre: installeren skriver navnene.
 template:
   - triggers:
       - trigger: homeassistant

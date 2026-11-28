@@ -17,6 +17,10 @@ async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
         tilfoej(hass, "binary_sensor", add, lav=lambda: _nye(hass, "binary_sensor", BinaerSensor))
 
 
+_HA_EGNE = {"friendly_name", "icon", "device_class", "restored", "supported_features", "unit_of_measurement", "entity_picture", "assumed_state",
+            "attribution"}  # HA's egne egenskaber (sættes af entiteten selv)
+
+
 class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):
     _forsinket = None
     _sidste: object = ()  # sidst beregnede resultat (() = endnu intet)
@@ -28,6 +32,8 @@ class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):
     async def async_added_to_hass(self) -> None:
         if (s := await self.async_get_last_state()) is not None and s.state not in ("unknown", "unavailable"):
             self._attr_is_on = s.state == "on"  # som skabelonen: den sidste tilstand gælder, til en forsinkelse er gået
+            # … og egenskaberne: skabelonen gendanner dem, før den regner, så en beregning, der læser sine egne forrige (ferien – `this`), ser dem
+            self._attr_extra_state_attributes = {k: v for k, v in s.attributes.items() if k not in _HA_EGNE}
         self.async_on_remove(self._afbryd)
         await super().async_added_to_hass()
 
@@ -40,7 +46,7 @@ class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):
     @callback
     def _beregn(self) -> None:
         try:
-            v, attr, ok = self._b.beregn(Laeser(self.hass))
+            v, attr, ok = self._b.beregn(Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None)))
         except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError):  # som en skabelon, der fejler
             v, attr, ok = None, {}, False
         self._attr_extra_state_attributes, self._attr_available = attr, ok
