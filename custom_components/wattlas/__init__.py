@@ -24,7 +24,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 
-from . import emhass, installer, lader, tariffer, vagt
+from . import emhass, installer, lader, sensor, tariffer, vagt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
 from .const import DOMAIN, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
@@ -132,6 +132,23 @@ def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.config_entries.async_update_entry(entry, data=ny)
 
 
+PLATFORME = ["sensor"]  # omskrivningen: integrationens egne entiteter (det, der før var YAML-skabeloner i brugerens config)
+
+
+def _fra_skabeloner(hass: HomeAssistant) -> None:
+    """Sensorer, der er flyttet fra YAML-skabeloner til integrationen: den gamle registrering (platform template, samme unique_id) fjernes,
+    så Wattlas' egen sensor får samme entity_id – historik, statistik og brugerens automationer bevares. En skabelon, der stadig kører
+    (gamle pakker i hukommelsen før genstarten), røres ikke."""
+    reg = er.async_get(hass)
+    for b in sensor.SENSORER:
+        if (eid := reg.async_get_entity_id("sensor", "template", b.noegle)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+            reg.async_remove(eid)
+        # fik Wattlas' sensor et andet navn (fx "_2", fordi skabelonen stadig kørte), får den sit rigtige tilbage, når det er ledigt
+        if (egen := reg.async_get_entity_id("sensor", DOMAIN, b.noegle)) and egen != (rigtig := f"sensor.{b.noegle}") and reg.async_get(rigtig) is None \
+                and hass.states.async_available(rigtig):
+            reg.async_update_entity(egen, new_entity_id=rigtig)
+
+
 KORT_STI = "/wattlas_static"          # app-kortene leveres fra integrationens egen mappe (payload/www) – ikke kopieret til /config/www
 KORT_URL = f"{DOMAIN}_kort_url"        # hass.data: den indlæste adresse (fjernes igen ved unload, så en genindlæsning ikke dobbelt-indlæser)
 KORT_STIER = f"{DOMAIN}_kort_stier"    # hass.data: stien er registreret (kan kun ske én gang pr. HA-kørsel)
@@ -170,6 +187,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     emhass.opret(hass)
     await _kort(hass)
     await _paneler(hass, entry.data)
+    _fra_skabeloner(hass)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORME)
     d = entry.data
     # ny version fra markedspladsen: læg de nye filer på plads. Kun når koden, der kører, er den på disken – er der hentet en
     # endnu nyere, som først indlæses ved genstart, er dens filer allerede lagt på plads (eller bliver det efter genstarten).
@@ -340,7 +359,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend.async_remove_panel(hass, sti, warn_if_unknown=False)
     await lader.afslut(hass)
     hass.services.async_remove(DOMAIN, "emhass")
-    return True
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORME)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

@@ -1,0 +1,187 @@
+"""Hvad strømmen reelt koster lige nu – for huset og for batteriet (før: packages/wattlas/emhass_strompris.yaml, omskrivningen fase 3).
+
+Rene beregninger over Home Assistants tilstande (ingen skrivninger). Hver giver (tilstand, egenskaber, tilgængelig) præcis som den gamle
+skabelon; tests/test_strompris.py sammenligner dem med skabelonerne fra 0.9.0 på tilfældige tilstande.
+Batteri: det, der bruges nu, skal fyldes op igen ved næste planlagte opladning i planen. Netladning koster købsprisen, solladning solcellernes
+slid (input_number.wattlas_solcelle_slid). Pris pr. kWh til huset = genopfyldningspris / (0,95 × 0,95) + slid (input_number.wattlas_slid).
+Hus: blandingspris af net, batteri og sol efter, hvor husets forbrug kommer fra lige nu."""
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+
+def tal(v: Any, std: float | None = None) -> float | None:
+    """Som Jinjas `| float(std)`."""
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return std
+
+
+def er_tal(v: Any) -> bool:
+    """Som HA's `is_number`."""
+    x = tal(v)
+    return x is not None and math.isfinite(x) and not isinstance(v, bool)
+
+
+class Laeser:
+    """Læser tilstande som skabelonerne: `states()` giver 'unknown' for en entitet, der ikke findes."""
+
+    def __init__(self, hass) -> None:
+        self.hass = hass
+
+    def st(self, e: str) -> str:
+        s = self.hass.states.get(e)
+        return s.state if s is not None else "unknown"
+
+    def attr(self, e: str, navn: str) -> Any:
+        s = self.hass.states.get(e)
+        return s.attributes.get(navn) if s is not None else None
+
+
+Resultat = tuple[Any, dict[str, Any], bool]  # tilstand, egenskaber, tilgængelig
+
+
+def _plan(L: Laeser) -> tuple[list, list, list, list]:
+    return ([x if isinstance(x, dict) else {} for x in (L.attr("sensor.p_batt_forecast", "battery_scheduled_power") or [])],
+            [x if isinstance(x, dict) else {} for x in (L.attr("sensor.p_grid_forecast", "forecasts") or [])],
+            [x if isinstance(x, dict) else {} for x in (L.attr("sensor.unit_load_cost", "unit_load_cost_forecasts") or [])],
+            [x if isinstance(x, dict) else {} for x in (L.attr("sensor.unit_prod_price", "unit_prod_price_forecasts") or [])])
+
+
+def _slid(L: Laeser) -> float:
+    return tal(L.st("input_number.wattlas_slid"), 0.25)
+
+
+def batteri_brugspris(L: Laeser) -> Resultat:
+    b, g, k, s = _plan(L)
+    sol = tal(L.st("input_number.wattlas_solcelle_slid"), 0.10)
+    e = cost = 0.0
+    started = done = False
+    for i in range(len(b)):
+        d = b[i].get("date")
+        if not done and i < len(g) and i < len(k) and i < len(s) and g[i].get("date") == d and k[i].get("date") == d and s[i].get("date") == d:
+            pb = tal(b[i].get("p_batt_forecast"), 0)
+            if pb < -150:
+                kwh = -pb / 2000
+                fra_net = min(kwh, max(tal(g[i].get("p_grid_forecast"), 0), 0) / 2000)
+                cost += fra_net * tal(k[i].get("unit_load_cost"), 0) + (kwh - fra_net) * sol
+                e += kwh
+                started = True
+            elif pb > 150 and started:
+                done = True
+    vaerdi = round(cost / e / 0.9025 + _slid(L), 2) if e > 0.2 else None
+    # genopfyldningen (egenskab): samme løkke, kun mod nettets plan
+    e2 = net = 0.0
+    start = slut = None
+    started = done = False
+    for i in range(len(b)):
+        if not done and i < len(g) and g[i].get("date") == b[i].get("date"):
+            pb = tal(b[i].get("p_batt_forecast"), 0)
+            if pb < -150:
+                kwh = -pb / 2000
+                net += min(kwh, max(tal(g[i].get("p_grid_forecast"), 0), 0) / 2000)
+                e2 += kwh
+                if not started:
+                    start = b[i].get("date")
+                slut, started = b[i].get("date"), True
+            elif pb > 150 and started:
+                done = True
+    attr = {"genopfyldning": {"kwh": round(e2, 1), "net_andel": round(net / e2 * 100, 0) if e2 > 0 else 0, "start": start, "slut": slut},
+            "slid_kr_pr_kwh": _slid(L)}
+    return vaerdi, attr, len(b) > 0 and L.st("binary_sensor.emhass_ui_plan_frisk") == "on"
+
+
+def _hus(L: Laeser) -> tuple[float, float, float, float]:
+    """(forbrug, fra nettet, fra batteriet, fra solen) i W."""
+    l = tal(L.st("sensor.emhass_m_load_w_totalpower"), 0)
+    g = tal(L.st("sensor.emhass_m_grid_out_total_power"), 0)
+    bt = tal(L.st("sensor.emhass_m_battery_output_w_power"), 0)
+    fb = min(max(bt, 0), l)
+    fg = min(max(g, 0), l - fb)
+    return l, fg, fb, max(l - fb - fg, 0)
+
+
+def _hus_tilgaengelig(L: Laeser) -> bool:
+    return tal(L.st("sensor.emhass_m_load_w_totalpower"), 0) > 50 and er_tal(L.st("sensor.emhass_ui_koebspris"))
+
+
+def hus_strompris_nu(L: Laeser) -> Resultat:
+    l, fg, fb, fs = _hus(L)
+    buy = tal(L.st("sensor.emhass_ui_koebspris"), 0)
+    bp = tal(L.st("sensor.batteri_pris_med_slid"), buy)  # batteriet regnes med det, strømmen i det faktisk kostede + slid
+    sol = tal(L.st("input_number.wattlas_solcelle_slid"), 0.10)  # egen solstrøm regnes som slid, ikke salgspris
+    ok = _hus_tilgaengelig(L)
+    return (round((fg * buy + fb * bp + fs * sol) / l, 2) if ok else None), {"fra_net_w": round(fg, 0), "fra_batteri_w": round(fb, 0)}, ok
+
+
+def _regnskab(L: Laeser) -> tuple[dict | None, float]:
+    r = L.attr("sensor.emhass_besparelse_regnskab", "regnskab")
+    if not isinstance(r, dict):
+        return None, 0
+    return r, tal(r.get("grid_kwh"), 0) + tal(r.get("other_kwh"), 0)
+
+
+def batteri_kontantpris(L: Laeser) -> Resultat:
+    """"Kontant" (som elregningen, sol = 0 kr, intet slid): netstrøm med købsprisen inkl. 5 % ladetab, 5 % afladetab ved brug."""
+    r, tot = _regnskab(L)
+    bp = L.st("sensor.batteri_brugspris")
+    if r is None:
+        return None, {"fra_net_procent": 0}, False
+    if tot > 0.05:
+        v = round(tal(r.get("grid_cost"), 0) / (tot * 0.95), 2)
+    else:  # puljen er tom (batteriet brugt): genopfyldningsprisen uden slid i stedet for 0 kr
+        v = round((tal(bp) - _slid(L)) * 0.9025 / 0.95, 2) if er_tal(bp) else 0
+    return v, {"fra_net_procent": round(tal(r.get("grid_kwh"), 0) / tot * 100, 0) if tot > 0.05 else 0}, True
+
+
+def batteri_pris_med_slid(L: Laeser) -> Resultat:
+    r, tot = _regnskab(L)
+    if r is None:
+        return None, {}, False
+    sol = tal(L.st("input_number.wattlas_solcelle_slid"), 0.10)
+    bp = L.st("sensor.batteri_brugspris")
+    if tot > 0.05:
+        v = round((tal(r.get("grid_cost"), 0) + tal(r.get("other_kwh"), 0) * sol) / (tot * 0.95) + _slid(L), 2)
+    else:  # puljen er tom: genopfyldningsprisen (sensor.batteri_brugspris) i stedet for ren solpris
+        v = round(tal(bp), 2) if er_tal(bp) else round(sol / 0.95 + _slid(L), 2)
+    return v, {}, True
+
+
+def hus_strompris_kontant(L: Laeser) -> Resultat:
+    l, fg, fb, _fs = _hus(L)
+    buy = tal(L.st("sensor.emhass_ui_koebspris"), 0)
+    bk = tal(L.st("sensor.batteri_kontantpris"), 0)
+    g = tal(L.st("sensor.emhass_m_grid_out_total_power"), 0)
+    s = L.st("sensor.emhass_ui_salgspris")
+    ok = _hus_tilgaengelig(L)
+    return (round((fg * buy + fb * bk) / l, 2) if ok else None), \
+        {"eksport_w": round(max(-g, 0), 0), "tjener_pr_kwh": round(tal(s, 0), 2) if g < -50 and er_tal(s) else None}, ok
+
+
+@dataclass(frozen=True)
+class Beskrivelse:
+    noegle: str        # unique_id og objekt-id (samme som den gamle skabelon: entity_id og historik bevares)
+    navn: str
+    ikon: str
+    beregn: Callable[[Laeser], Resultat]
+    kilder: tuple[str, ...]
+
+
+_PLAN = ("sensor.p_batt_forecast", "sensor.p_grid_forecast", "sensor.unit_load_cost", "sensor.unit_prod_price", "binary_sensor.emhass_ui_plan_frisk",
+         "input_number.wattlas_solcelle_slid", "input_number.wattlas_slid")
+_HUS = ("sensor.emhass_m_load_w_totalpower", "sensor.emhass_m_grid_out_total_power", "sensor.emhass_m_battery_output_w_power", "sensor.emhass_ui_koebspris")
+_REGNSKAB = ("sensor.emhass_besparelse_regnskab", "sensor.batteri_brugspris", "input_number.wattlas_slid", "input_number.wattlas_solcelle_slid")
+
+SENSORER = (
+    Beskrivelse("batteri_brugspris", "Pris for at bruge batteriet", "mdi:battery-sync", batteri_brugspris, _PLAN),
+    Beskrivelse("hus_strompris_nu", "Husets strømpris med slid", "mdi:home-lightning-bolt", hus_strompris_nu,
+                _HUS + ("sensor.batteri_pris_med_slid", "input_number.wattlas_solcelle_slid")),
+    Beskrivelse("batteri_kontantpris", "Batteri kontantpris", "mdi:battery-heart-variant", batteri_kontantpris, _REGNSKAB),
+    Beskrivelse("batteri_pris_med_slid", "Batteri pris med slid", "mdi:battery-sync", batteri_pris_med_slid, _REGNSKAB),
+    Beskrivelse("hus_strompris_kontant", "Husets strømpris kontant", "mdi:home-currency-usd", hus_strompris_kontant,
+                _HUS + ("sensor.batteri_kontantpris", "sensor.emhass_ui_salgspris")),
+)

@@ -1,0 +1,62 @@
+"""Wattlas' egne sensorer (omskrivningen: det, der før var skabeloner i brugerens YAML). Genberegnes, når en kilde ændrer sig – som en skabelon."""
+from __future__ import annotations
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
+
+import logging
+
+from . import strompris
+from .const import DOMAIN
+from .strompris import Beskrivelse, Laeser
+
+_LOGGER = logging.getLogger(__name__)
+ENHED = "DKK/kWh"
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
+    reg = er.async_get(hass)
+
+    def optaget(b: Beskrivelse) -> bool:
+        """Navnet bruges af en anden integration (typisk den gamle skabelon, som stadig kører indtil genstarten): så venter Wattlas' sensor
+        – ellers fik den et andet navn ("_2"), og brugerens historik og automationer pegede på den forkerte."""
+        e = reg.async_get(f"sensor.{b.noegle}")
+        return e is not None and e.platform != DOMAIN
+    venter = [b.noegle for b in SENSORER if optaget(b)]
+    if venter:
+        _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
+    add(BeregnetSensor(b) for b in SENSORER if b.noegle not in venter)
+
+
+class BeregnetSensor(SensorEntity):
+    _attr_should_poll = False
+    _attr_native_unit_of_measurement = ENHED
+
+    def __init__(self, b: Beskrivelse) -> None:
+        self._b = b
+        self._attr_unique_id = b.noegle
+        self._attr_name = b.navn
+        self._attr_icon = b.ikon
+        self.entity_id = f"sensor.{b.noegle}"  # samme entity_id som den gamle skabelon: historik, statistik og brugerens automationer bevares
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_track_state_change_event(self.hass, list(self._b.kilder), self._aendret))
+        self._beregn()
+
+    @callback
+    def _aendret(self, _ev: Event) -> None:
+        self._beregn()
+        self.async_write_ha_state()
+
+    @callback
+    def _beregn(self) -> None:
+        try:
+            v, attr, ok = self._b.beregn(Laeser(self.hass))
+        except (TypeError, ValueError, ZeroDivisionError, KeyError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
+            v, attr, ok = None, {}, False
+        self._attr_native_value, self._attr_extra_state_attributes, self._attr_available = v, attr, ok
