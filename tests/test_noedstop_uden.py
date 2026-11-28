@@ -112,6 +112,58 @@ async def main():
     assert 'selvforbrug' in kald and hass.states.get('input_boolean.emhass_har_overtaget').state == 'on', kald
     print('Inverteren svarer ikke: "har overtaget" står til næste forsøg: OK')
     await hass.async_stop(force=True)
+    await rigtige_scripts()
+
+
+async def rigtige_scripts():
+    """Med de rigtige scripts (selvforbrug → stop netopladning → skriv tal) og en Deye-agtig kanal, hvor alt integrationens står
+    "unavailable": netladningen slås fra, programmernes SOC skrives (reserve 15 %, brugerens kendes ikke), 0 W skrives aldrig, og
+    "har overtaget" slukkes. (Deye beholder sine programmer i inverteren – her skal Wattlas selv skrive dem tilbage.)"""
+    import sys
+    sys.path.insert(0, str(REPO))
+    from custom_components.wattlas.hjaelpere import HJAELPERE
+    from custom_components.wattlas.sensor import SENSORER
+    hass = core.HomeAssistant(tempfile.mkdtemp())
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    loader.async_setup(hass)
+    assert await bootstrap.async_load_base_functionality(hass)
+    await hass.config.async_set_time_zone('Europe/Copenhagen')
+    hass.set_state(core.CoreState.running)
+    S = hass.states.async_set
+    pk = {n: load_yaml(str(REPO / f'packages/wattlas/{n}.yaml')) for n in ('emhass_forbindelse', 'wattlas_skygge', 'wattlas_noedstop')}
+    for dom in ('input_boolean', 'input_number', 'input_datetime', 'input_text'):
+        conf = {k: v for p in pk.values() for k, v in (p.get(dom) or {}).items()}
+        assert await async_setup_component(hass, dom, {dom: conf}), dom
+    for dom, conf in (('persistent_notification', {}), ('system_log', {}), ('script', pk['emhass_forbindelse']['script']),
+                      ('template', pk['wattlas_skygge']['template'] + pk['wattlas_noedstop']['template']),
+                      ('automation', pk['wattlas_noedstop']['automation'])):
+        assert await async_setup_component(hass, dom, {dom: conf}), dom
+    await hass.async_block_till_done()
+    for e in {h.entity_id for h in HJAELPERE} | {f'{b.domaene}.{b.noegle}' for b in SENSORER}:
+        S(e, 'unavailable', DOED)  # integrationen kunne ikke indlæses
+    kald = []
+
+    async def skriv(call):
+        e = call.data['entity_id']; e = e[0] if isinstance(e, list) else e
+        v = {'turn_on': 'on', 'turn_off': 'off'}.get(call.service, call.data.get('value'))
+        kald.append((e, v)); S(e, str(v), hass.states.get(e).attributes if hass.states.get(e) else {})
+    for dom, tj in (('number', 'set_value'), ('switch', 'turn_on'), ('switch', 'turn_off')):
+        hass.services.async_register(dom, tj, skriv)
+    S('binary_sensor.wattlas_konfigureret', 'off')  # (startspærren falder også, når integrationens grænser mangler – stop må ikke afhænge af den)
+    for i in range(1, 7):
+        S(f'number.wattlas_program_{i}_soc', '40', {'min': 0, 'max': 100}); S(f'number.wattlas_program_{i}_power', '8000', {'min': 0, 'max': 12000})
+        S(f'switch.emhass_netladning_p{i}', 'on' if i in (2, 3) else 'off')
+    S('switch.wattlas_netladning', 'on'); S('switch.wattlas_solsalg', 'off')
+    await hass.services.async_call('input_boolean', 'turn_on', {'entity_id': 'input_boolean.emhass_har_overtaget'}, blocking=True)
+    aut = next(e for e in hass.states.async_entity_ids('automation') if hass.states.get(e).attributes.get('id') == 'wattlas_noedstop_uden_integration')
+    await hass.services.async_call('automation', 'trigger', {'entity_id': aut, 'skip_condition': False, 'variables': {'vent_s': 0.1}}, blocking=True)
+    await asyncio.sleep(0.5); await hass.async_block_till_done()
+    assert all(hass.states.get(e).state == 'off' for e in ['switch.wattlas_netladning'] + [f'switch.emhass_netladning_p{i}' for i in range(1, 7)]), kald
+    assert all(float(hass.states.get(f'number.wattlas_program_{i}_soc').state) == 15 for i in range(1, 7)), ('programmernes SOC = reserven 15 %', kald)
+    assert not any(e.endswith('_power') for e, _ in kald), ('0 W/ukendt effekt skrives aldrig', kald)
+    assert hass.states.get('input_boolean.emhass_har_overtaget').state == 'off', kald
+    print('Med de rigtige scripts og en Deye-agtig kanal: netladning fra, programmerne i selvforbrug, givet tilbage: OK')
+    await hass.async_stop(force=True)
 
 
 asyncio.run(main())
