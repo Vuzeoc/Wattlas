@@ -226,7 +226,7 @@ template:
         # enfaset: plads på inverterens net-indgang (fasegrænse × V − forbruget, som nettet også skal forsyne) med 10 % ladetab, i hele 10 A
         max: >-
           {% set vb = states('sensor.min_spf_batterispaending') | float(0) %}
-          {% set plads = states('input_number.wattlas_fase_graense_a') | float(0) * states('sensor.min_spf_netspaending') | float(0)
+          {% set plads = states('number.wattlas_fase_graense_a') | float(0) * states('sensor.min_spf_netspaending') | float(0)
                          - states('sensor.min_spf_forbrug') | float(999999) %}
           {{ [100, (([0, plads] | max * 0.9 / vb) / 10) | round(0, 'floor') * 10] | min if vb > 0 else 0 }}
         step: 10
@@ -345,14 +345,14 @@ template:
         unique_id: wattlas_maks_ladestroem
         default_entity_id: sensor.wattlas_maks_ladestroem
         unit_of_measurement: A
-        availability: "{{ states('input_number.wattlas_maks_ladestroem_a') | float(0) > 0 }}"
-        state: "{{ states('input_number.wattlas_maks_ladestroem_a') | float(0) }}"
+        availability: "{{ states('number.wattlas_maks_ladestroem_a') | float(0) > 0 }}"
+        state: "{{ states('number.wattlas_maks_ladestroem_a') | float(0) }}"
       - name: Wattlas maks. afladestrøm
         unique_id: wattlas_maks_afladestroem
         default_entity_id: sensor.wattlas_maks_afladestroem
         unit_of_measurement: A
-        availability: "{{ states('input_number.wattlas_maks_afladestroem_a') | float(0) > 0 }}"
-        state: "{{ states('input_number.wattlas_maks_afladestroem_a') | float(0) }}"
+        availability: "{{ states('number.wattlas_maks_afladestroem_a') | float(0) > 0 }}"
+        state: "{{ states('number.wattlas_maks_afladestroem_a') | float(0) }}"
       - name: EMHASS Solproduktion samlet
         unique_id: emhass_solproduktion_samlet
         default_entity_id: sensor.emhass_solproduktion_samlet

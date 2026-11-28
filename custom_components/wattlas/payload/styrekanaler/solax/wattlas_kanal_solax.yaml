@@ -213,10 +213,10 @@ template:
       - name: Wattlas netladestrøm
         unique_id: wattlas_netladestroem
         default_entity_id: number.wattlas_netladestroem
-        availability: "{{ states('input_number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
+        availability: "{{ states('number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
         state: "{{ states('input_number.wattlas_solax_netladestroem') | float(0) }}"
         min: 0
-        max: "{{ (states('input_number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
+        max: "{{ (states('number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
         step: 1
         unit_of_measurement: A
         set_value: [{action: input_number.set_value, target: {entity_id: input_number.wattlas_solax_netladestroem}, data: {value: "{{ value }}"}}]
@@ -334,14 +334,14 @@ template:
         unique_id: wattlas_maks_ladestroem
         default_entity_id: sensor.wattlas_maks_ladestroem
         unit_of_measurement: A
-        availability: "{{ states('input_number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
-        state: "{{ (states('input_number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
+        availability: "{{ states('number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
+        state: "{{ (states('number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
       - name: Wattlas maks. afladestrøm
         unique_id: wattlas_maks_afladestroem
         default_entity_id: sensor.wattlas_maks_afladestroem
         unit_of_measurement: A
-        availability: "{{ states('input_number.wattlas_maks_afladeeffekt_w') | float(0) > 0 }}"
-        state: "{{ (states('input_number.wattlas_maks_afladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
+        availability: "{{ states('number.wattlas_maks_afladeeffekt_w') | float(0) > 0 }}"
+        state: "{{ (states('number.wattlas_maks_afladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
       - name: EMHASS Solproduktion samlet
         unique_id: emhass_solproduktion_samlet
         default_entity_id: sensor.emhass_solproduktion_samlet
@@ -479,7 +479,7 @@ automation:
       maal: "{{ states('input_number.wattlas_solax_p' ~ periode ~ '_soc') | float(0) }}"
       effekt: "{{ states('input_number.wattlas_solax_p' ~ periode ~ '_power') | float(0) }}"
       # solax_modbus tager højst 30000 W
-      loft: "{{ [states('input_number.wattlas_maks_ladeeffekt_w') | float(0), 30000] | min }}"
+      loft: "{{ [states('number.wattlas_maks_ladeeffekt_w') | float(0), 30000] | min }}"
       # effekten fra nettet i hele 100 W, aldrig over loftet
       watt: "{{ ([states('input_number.wattlas_solax_netladestroem') | float(0) * 50, loft] | min / 100) | round(0, 'floor') * 100 }}"
       styrer: "{{ is_state('input_boolean.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
@@ -540,15 +540,15 @@ automation:
     max: 5
     triggers:
       - trigger: state
-        entity_id: [input_number.wattlas_maks_ladeeffekt_w, input_number.wattlas_maks_afladeeffekt_w, input_number.wattlas_maks_netladeeffekt_w]
+        entity_id: [number.wattlas_maks_ladeeffekt_w, number.wattlas_maks_afladeeffekt_w, number.wattlas_maks_netladeeffekt_w]
       - trigger: homeassistant
         event: start
     actions:
       - repeat:
           for_each:
-            - {a: input_number.wattlas_maks_ladestroem_a, w: input_number.wattlas_maks_ladeeffekt_w}
-            - {a: input_number.wattlas_maks_afladestroem_a, w: input_number.wattlas_maks_afladeeffekt_w}
-            - {a: input_number.wattlas_maks_netladestroem_a, w: input_number.wattlas_maks_netladeeffekt_w}
+            - {a: number.wattlas_maks_ladestroem_a, w: number.wattlas_maks_ladeeffekt_w}
+            - {a: number.wattlas_maks_afladestroem_a, w: number.wattlas_maks_afladeeffekt_w}
+            - {a: number.wattlas_maks_netladestroem_a, w: number.wattlas_maks_netladeeffekt_w}
           sequence:
             - if: >-
                 {{ states(repeat.item.w) | float(0) > 0

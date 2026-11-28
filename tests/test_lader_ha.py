@@ -100,8 +100,8 @@ async def main():
 
     async def til(o):
         await saet('input_select', 'select.wattlas_lader_tilstand', option=o)
-    for e, s in {'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.wattlas_konfigureret': 'on', 'input_number.wattlas_fase_graense_a': 23,
-                 'input_number.wattlas_sikring_a': 25, 'input_number.wattlas_import_graense_w': 30000, 'sensor.emhass_solproduktion_samlet': 0,
+    for e, s in {'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.wattlas_konfigureret': 'on', 'number.wattlas_fase_graense_a': 23,
+                 'number.wattlas_sikring_a': 25, 'number.wattlas_import_graense_w': 30000, 'sensor.emhass_solproduktion_samlet': 0,
                  'sensor.emhass_m_load_w_totalpower': 1500}.items():
         S(e, s)
     await saet('input_number', 'number.wattlas_lader_maks_a', value=16)

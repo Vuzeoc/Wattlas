@@ -18,6 +18,11 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   `wattlas_varmtvand_ekstra`. `input_text.` → `text.`: `wattlas_elbil_entitet`, `wattlas_varmtvand_entitet`, `_boost`, `wattlas_pris_entitet`,
   `wattlas_solcast_entiteter`, `wattlas_solprognose_entitet`, `wattlas_udetemperatur_entitet`, `wattlas_vejr_entitet`, `wattlas_workday_entitet`,
   `wattlas_besked_handling`. `input_datetime.wattlas_lader_klar` → `time.…` og `input_select.wattlas_lader_tilstand` → `select.…`
+- **Batteri, net, grænser og tariffer er integrationens egne** (`input_number.wattlas_…` → `number.wattlas_…`): `batteri_kwh`, `maks_ladeeffekt_w`,
+  `maks_afladeeffekt_w`, `maks_ladestroem_a`, `maks_afladestroem_a`, `maks_netladestroem_a`, `maks_netladeeffekt_w`, `fase_graense_a`, `sikring_a`,
+  `import_graense_w`, `maks_netimport_w`, `maks_eksport_w`, `maks_soc`, `max_net_kw`, `reserve`, `slut_soc`, `slid`, `solcelle_slid`, `nettarif_lav`,
+  `nettarif_hoej`, `nettarif_spids`, `elafgift`, `tillaeg`, `salg_nettarif` og `salg_gebyr`. **Bruger du tarifferne andre steder** (fx i en
+  prisskabelon i Energi Data Service), så ret navnene – ellers bliver tallene 0. Startspærren og reguleringen bruger de nye navne
 
 ## 0.9.0
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er

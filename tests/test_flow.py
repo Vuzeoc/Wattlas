@@ -114,14 +114,14 @@ async def main():
     assert r['type'] == 'abort', 'kun én opsætning'
     kald = fang_kald(hass)  # "efter genstart": hjælperne findes nu (tomme)
     hass.states.async_set('binary_sensor.wattlas_konfigureret', 'off')
-    hass.states.async_set('input_number.wattlas_batteri_kwh', '0.0')
-    hass.states.async_set('input_number.wattlas_slid', '0.0')
-    hass.states.async_set('input_number.wattlas_fase_graense_a', '18.0')  # en gammel værdi (fjern + tilføj): den nye opsætning (16) vinder
+    hass.states.async_set('number.wattlas_batteri_kwh', '0.0')
+    hass.states.async_set('number.wattlas_slid', '0.0')
+    hass.states.async_set('number.wattlas_fase_graense_a', '18.0')  # en gammel værdi (fjern + tilføj): den nye opsætning (16) vinder
     hass.states.async_set('switch.emhass_fuld_opladning', 'off')
     entry = await genindlaes(hass, genstart=True)
-    assert ('input_number', 'set_value', 'input_number.wattlas_batteri_kwh', 20) in kald
-    assert ('input_number', 'set_value', 'input_number.wattlas_slid', 0.25) in kald
-    assert ('input_number', 'set_value', 'input_number.wattlas_fase_graense_a', 16) in kald, 'ny opsætning: det tastede vinder over en gammel værdi'
+    assert ('number', 'set_value', 'number.wattlas_batteri_kwh', 20) in kald
+    assert ('number', 'set_value', 'number.wattlas_slid', 0.25) in kald
+    assert ('number', 'set_value', 'number.wattlas_fase_graense_a', 16) in kald, 'ny opsætning: det tastede vinder over en gammel værdi'
     assert 'ny' not in entry.data, 'kun første overførsel'
     assert not any('wattlas_emhass_' in str(k[2]) or 'hemmelig123' in str(k[3]) for k in kald), 'nøgle og adresse må ikke sættes som tilstand'
     assert ('switch', 'turn_on', 'switch.emhass_fuld_opladning', None) in kald
@@ -156,9 +156,9 @@ async def main():
     assert not kald, 'intet må overføres til de gamle hjælpere'
     await genindlaes(hass)  # "Genindlæs" på integrationen er ikke en genstart
     assert issue(hass, 'genstart') is not None and not kald
-    hass.states.async_set('input_number.wattlas_batteri_kwh', '0.0')
+    hass.states.async_set('number.wattlas_batteri_kwh', '0.0')
     await genindlaes(hass, genstart=True)
-    assert issue(hass, 'genstart') is None and ('input_number', 'set_value', 'input_number.wattlas_batteri_kwh', 20) in kald
+    assert issue(hass, 'genstart') is None and ('number', 'set_value', 'number.wattlas_batteri_kwh', 20) in kald
     print('A tilføjet igen uden genstart: OK')
     # lille maskine: opsætningen advarer om RAM og plads (EMHASS kan vælte HA), men man kan fortsætte (fx EMHASS på en anden maskine)
     CF = sys.modules['custom_components.wattlas.config_flow']
@@ -673,7 +673,7 @@ async def main():
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'deye', 'sensor.min_inverter_pv_power')
     kald = fang_kald(hass)
-    hass.states.async_set('input_number.wattlas_fase_graense_a', '16')
+    hass.states.async_set('number.wattlas_fase_graense_a', '16')
     hass.states.async_set('text.wattlas_solprognose_entitet', 'sensor.helios_power_now')
     hass.states.async_set('text.wattlas_vejr_entitet', 'weather.test')
     entry = hass.config_entries.async_entries('wattlas')[0]
@@ -689,8 +689,8 @@ async def main():
     assert fejl['errors'] == {'sikring_a': 'sikring_lav'}, fejl
     r = await om.async_configure(r['flow_id'], {'sikring_a': 18, 'fase_graense_a': 18, 'import_graense_w': 11000, 'maks_netimport_w': 11000, 'maks_eksport_w': 9000})
     assert r['type'] == 'create_entry', r
-    assert ('input_number', 'set_value', 'input_number.wattlas_sikring_a', 18) in kald, kald
-    assert ('input_number', 'set_value', 'input_number.wattlas_fase_graense_a', 18) in kald, kald
+    assert ('number', 'set_value', 'number.wattlas_sikring_a', 18) in kald, kald
+    assert ('number', 'set_value', 'number.wattlas_fase_graense_a', 18) in kald, kald
     assert hass.config_entries.async_entries('wattlas')[0].data['tal']['fase_graense_a'] == 18
     # forbindelser: en tom nøgle beholder den nuværende (ingen skrivning til nøgle-hjælperen)
     kald.clear()
@@ -731,7 +731,7 @@ async def main():
     kald.clear()
     r = await om.async_init(entry.entry_id); r = await om.async_configure(r['flow_id'], {'next_step_id': 'elnet'})
     r = await om.async_configure(r['flow_id'], {'sikring_a': 18, 'fase_graense_a': 18, 'import_graense_w': 11000, 'maks_netimport_w': 11000, 'maks_eksport_w': 9000})
-    assert r['type'] == 'create_entry' and not [k for k in kald if k[2] == 'input_number.wattlas_maks_netladestroem_a'], kald
+    assert r['type'] == 'create_entry' and not [k for k in kald if k[2] == 'number.wattlas_maks_netladestroem_a'], kald
     print('K Konfigurer: OK')
     await hass.async_stop(force=True)
 
@@ -889,14 +889,18 @@ async def main():
     await opsaet(hass, 'deye', 'sensor.hemmeligvej_12_pv_power', None)
     entry = hass.config_entries.async_entries('wattlas')[0]
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'sonnen': {'host': '10.9.8.7', 'token': 'tok-hemmelig'}})
-    hass.states.async_set('binary_sensor.wattlas_konfigureret', 'off', {'mangler': ['input_number.wattlas_slid'], 'friendly_name': 'Hemmeligt navn'})
+    hass.states.async_set('binary_sensor.wattlas_konfigureret', 'off', {'mangler': ['number.wattlas_slid'], 'friendly_name': 'Hemmeligt navn'})
     hass.states.async_set('sensor.wattlas_regler', '1', {'regler': [{'navn': 'Hemmelig regel'}]})
     hass.states.async_set('text.wattlas_besked_handling', 'notify.mobile_app_hemmelig')
     hass.states.async_set('person.hemmelig', 'home')
     hass.states.async_set('automation.wattlas_lad_hemmelig_bil', 'on')
     hass.states.async_set('sensor.p_deferrable0', '3000')
-    r = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry), ensure_ascii=False)
-    assert '"kanal": "deye"' in r and 'input_number.wattlas_slid' in r and '"tal"' in r and 'sensor.p_deferrable0' in r and '"emhass_sat": true' in r, r[:600]
+    hass.states.async_set('number.wattlas_nettarif_spids', '0.733171')  # tarifferne afslører netselskabet: kun "sat"
+    d = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+    assert d['tilstande'].get('number.wattlas_nettarif_spids') == {'sat': True}, d['tilstande'].get('number.wattlas_nettarif_spids')
+    r = json.dumps(d, ensure_ascii=False)
+    assert '0.733171' not in r
+    assert '"kanal": "deye"' in r and 'number.wattlas_slid' in r and '"tal"' in r and 'sensor.p_deferrable0' in r and '"emhass_sat": true' in r, r[:600]
     for ord_ in ('hemmelig', 'Hemmelig', '10.9.8.7', 'http://emhass', 'helios_power_now', 'weather.test'):
         assert ord_ not in r, ord_
     print('D diagnostik uden hemmeligheder: OK')

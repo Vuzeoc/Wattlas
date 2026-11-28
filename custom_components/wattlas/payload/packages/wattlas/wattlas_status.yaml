@@ -19,10 +19,10 @@ template:
             {% for p in (state_attr('sensor.wattlas_spotpris', 'raw_today') or []) + (state_attr('sensor.wattlas_spotpris', 'raw_tomorrow') or [])
                  if is_number(p.price) and as_timestamp(p.hour, 0) > 0 %}
               {% set s = as_timestamp(p.hour) %}{% set time = s | timestamp_custom('%H') | int %}
-              {% set net = states('input_number.wattlas_nettarif_lav') | float(0) if time < 6
-                 else states('input_number.wattlas_nettarif_spids') | float(0) if 17 <= time < 21
-                 else states('input_number.wattlas_nettarif_hoej') | float(0) %}
-              {% set pris = p.price | float + (net + states('input_number.wattlas_elafgift') | float(0)) * 1.25 + states('input_number.wattlas_tillaeg') | float(0) %}
+              {% set net = states('number.wattlas_nettarif_lav') | float(0) if time < 6
+                 else states('number.wattlas_nettarif_spids') | float(0) if 17 <= time < 21
+                 else states('number.wattlas_nettarif_hoej') | float(0) %}
+              {% set pris = p.price | float + (net + states('number.wattlas_elafgift') | float(0)) * 1.25 + states('number.wattlas_tillaeg') | float(0) %}
               {% set ns.alle = ns.alle + [pris] %}
               {% if s <= t and (ns.nu is none or s >= ns.nu[0]) %}{% set ns.nu = [s, pris] %}{% endif %}
             {% endfor %}

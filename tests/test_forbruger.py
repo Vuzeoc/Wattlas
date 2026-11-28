@@ -67,7 +67,7 @@ async def main():
         sæt(e, 'on')
     sæt('binary_sensor.emhass_ui_planfejl', 'off')
     for e, v in (('fase_graense_a', 20), ('import_graense_w', 13000)):
-        sæt(f'input_number.wattlas_{e}', v)
+        sæt(f'number.wattlas_{e}', v)
     sæt('sensor.emhass_solproduktion_samlet', 0); sæt('sensor.emhass_m_load_w_totalpower', 1500)
     await hass.services.async_call('text', 'set_value', {'entity_id': 'text.wattlas_forbruger1_entitet', 'value': VAND}, blocking=True)
     await tal('effekt', 3000); await tal('timer', 2); await tal('faser', 1)
@@ -92,7 +92,7 @@ async def main():
     # 4) netladningen fylder fasen: pladsen holdes fri, og kernens ladebudget falder med præcis det
     await forfra(); hus((4000, 3000, 3000), batteri=-7600, lader=True)
     V = find(load_yaml(str(PK / 'emhass_forbindelse.yaml')), 'ladebudget_w')['ladebudget_w']
-    for e, v in (('input_number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
+    for e, v in (('number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
         sæt(e, v)
     budget = lambda: Template(V, hass).async_render({'p_batt': -20000})  # noqa: E731
     før = budget()
@@ -159,9 +159,9 @@ async def main():
     tilstand = lambda: (over.async_render(), blød.async_render())  # noqa: E731
     for sikring, w, ventet in ((0, 4500, (False, False)), (0, 4700, (True, False)), (25, 4500, (False, False)), (25, 4700, (False, True)),
                                (25, 5700, (False, True)), (25, 5800, (True, True)), (18, 4500, (False, False)), (18, 4700, (True, False))):
-        sæt('input_number.wattlas_sikring_a', sikring); hus((500, w, 500))
+        sæt('number.wattlas_sikring_a', sikring); hus((500, w, 500))
         assert tilstand() == ventet, (sikring, w, tilstand())
-    sæt('input_number.wattlas_sikring_a', 25)
+    sæt('number.wattlas_sikring_a', 25)
     for import_w, ventet in ((12900, (False, False)), (13100, (False, True)), (16200, (False, True)), (16300, (True, True))):  # loftet 13.000 × 25/20
         hus((500, 500, 500)); sæt('sensor.emhass_m_grid_out_total_power', import_w)
         assert tilstand() == ventet, (import_w, tilstand())
@@ -170,7 +170,7 @@ async def main():
         sæt(e, 'on', 700)
     hus(); sæt('binary_sensor.wattlas_forbruger1_over_regulering', 'on')
     assert (await kør())[0] == 'off'
-    sæt('binary_sensor.wattlas_forbruger1_over_regulering', 'off'); sæt('input_number.wattlas_sikring_a', 0)
+    sæt('binary_sensor.wattlas_forbruger1_over_regulering', 'off'); sæt('number.wattlas_sikring_a', 0)
     # 11) timerne er brugt, eller styringen er slukket
     await forfra(tændt=True); await tal('koert', 2)
     assert (await kør())[0] == 'off'

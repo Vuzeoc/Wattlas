@@ -45,7 +45,7 @@ async def ny_hass(kanal, svartid=0):
 def fælles(hass, kanal, soc, *, netlad='on', styrer='on', a=40):
     sæt = hass.states.async_set
     for e, v in {'input_boolean.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer,
-                 'input_number.wattlas_maks_ladeeffekt_w': 10000, 'input_number.wattlas_maks_afladeeffekt_w': 9000}.items():
+                 'number.wattlas_maks_ladeeffekt_w': 10000, 'number.wattlas_maks_afladeeffekt_w': 9000}.items():
         sæt(e, str(v))
     for p in range(1, 7):  # alle perioder ens, så testen ikke afhænger af klokken
         sæt(f'input_number.wattlas_{kanal}_p{p}_soc', '80'); sæt(f'input_number.wattlas_{kanal}_p{p}_power', '0')

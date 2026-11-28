@@ -31,18 +31,18 @@ template:
         {% set l=states(ids[0])|float(0) %}{% set g=states(ids[1])|float(0) %}{% set pv=states(ids[2])|float(0) %}{% set b=states(ids[3])|float(0) %}{% set soc=states(ids[4])|float(0) %}
         {% if l<0 or pv<0 or not 0<=soc<=100 %}{% set sample.ok=false %}{% endif %}
         {% set spot=(price.values|sort(attribute='t')|last).p if price.values else 0 %}
-        {% set net=(states('input_number.wattlas_nettarif_lav')|float(0)) if now().hour<6 else (states('input_number.wattlas_nettarif_spids')|float(0)) if 17<=now().hour<21 else (states('input_number.wattlas_nettarif_hoej')|float(0)) %}
-        {% set buy=spot+(net+(states('input_number.wattlas_elafgift')|float(0)))*1.25+(states('input_number.wattlas_tillaeg')|float(0)) %}{% set sell=spot/1.25-(states('input_number.wattlas_salg_nettarif')|float(0))*1.25-(states('input_number.wattlas_salg_gebyr')|float(0)) %}
+        {% set net=(states('number.wattlas_nettarif_lav')|float(0)) if now().hour<6 else (states('number.wattlas_nettarif_spids')|float(0)) if 17<=now().hour<21 else (states('number.wattlas_nettarif_hoej')|float(0)) %}
+        {% set buy=spot+(net+(states('number.wattlas_elafgift')|float(0)))*1.25+(states('number.wattlas_tillaeg')|float(0)) %}{% set sell=spot/1.25-(states('number.wattlas_salg_nettarif')|float(0))*1.25-(states('number.wattlas_salg_gebyr')|float(0)) %}
         {% set dt=t-old.get('t',t) %}
         {% set valid=sample.ok and old.get('valid',false) and 0<dt<=90 %}
-        {% set ns=namespace(cur=old.get('current',zero),prev=old.get('yesterday',{}),d=old.get('day',day),start=old.get('day_start',midnight),q=old.get('grid_kwh',0.0),cost=old.get('grid_cost',0.0),other=old.get('other_kwh',[0,(soc-15)*(states('input_number.wattlas_batteri_kwh')|float(0))/100]|max)) %}
-        {% if valid and 'other_kwh' in old and old.get('reserve_soc',20)>15 %}{% set ns.other=ns.other+([0,([soc,old.get('reserve_soc',20)]|min)-15]|max)*(states('input_number.wattlas_batteri_kwh')|float(0))/100 %}{% endif %}
+        {% set ns=namespace(cur=old.get('current',zero),prev=old.get('yesterday',{}),d=old.get('day',day),start=old.get('day_start',midnight),q=old.get('grid_kwh',0.0),cost=old.get('grid_cost',0.0),other=old.get('other_kwh',[0,(soc-15)*(states('number.wattlas_batteri_kwh')|float(0))/100]|max)) %}
+        {% if valid and 'other_kwh' in old and old.get('reserve_soc',20)>15 %}{% set ns.other=ns.other+([0,([soc,old.get('reserve_soc',20)]|min)-15]|max)*(states('number.wattlas_batteri_kwh')|float(0))/100 %}{% endif %}
         {# stock_start/stock_end = hvad netstrømmen i batteriet kostede ved dagens start/slut.
            Sparet = base - actual + stock_end - stock_start, så nattens opladning til næste dag ikke tælles som dagens udgift. #}
         {# datahul nulstiller ikke længere batteriets indhold. Puljerne tilpasses batteriniveauet:
            er der brugt strøm i hullet, tages den forholdsmæssigt fra net- og solpuljen; er der ladet, regnes det som sol/ukendt. #}
         {% if not valid and sample.ok %}
-        {% set e=[0,(soc-15)*(states('input_number.wattlas_batteri_kwh')|float(0))/100]|max %}{% set tot=ns.q+ns.other %}
+        {% set e=[0,(soc-15)*(states('number.wattlas_batteri_kwh')|float(0))/100]|max %}{% set tot=ns.q+ns.other %}
         {% if tot>e and tot>0 %}{% set f=e/tot %}{% set ns.q=ns.q*f %}{% set ns.cost=ns.cost*f %}{% set ns.other=ns.other*f %}
         {% else %}{% set ns.other=ns.other+e-tot %}{% endif %}
         {% endif %}

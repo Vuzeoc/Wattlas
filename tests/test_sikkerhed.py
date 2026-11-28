@@ -37,8 +37,8 @@ async def main():
                      'sensor.emhass_m_load_w_totalpower': 600, 'sensor.emhass_m_battery_voltage': v_bat,
                      'sensor.emhass_m_battery_output_w_power': -lader_a * v_bat,
                      'sensor.emhass_m_grid_out_total_power': sum(faser) if net is None else net,
-                     'input_number.wattlas_maks_ladestroem_a': 200, 'input_number.wattlas_maks_netladestroem_a': 100,
-                     'input_number.wattlas_fase_graense_a': 16, 'input_number.wattlas_import_graense_w': 11000,
+                     'number.wattlas_maks_ladestroem_a': 200, 'number.wattlas_maks_netladestroem_a': 100,
+                     'number.wattlas_fase_graense_a': 16, 'number.wattlas_import_graense_w': 11000,
                      'sensor.wattlas_maks_ladestroem': 200, 'switch.wattlas_netladning': 'on' if lader_a else 'off'}.items():
             sæt(e, str(s))
         sæt('number.wattlas_netladestroem', str(lader_a), {'min': 0, 'max': 200, 'step': 1})
@@ -146,7 +146,7 @@ async def main():
     VAR = next(a for a in kanal['automation'] if a['id'] == 'wattlas_growatt_styring')['variables']
 
     def styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
-        for e, s in {'sensor.min_growatt_pv_power_total': pv, 'sensor.min_growatt_total_load_power': last, 'input_number.wattlas_growatt_netladestroem': a, 'input_number.wattlas_maks_ladeeffekt_w': loft,
+        for e, s in {'sensor.min_growatt_pv_power_total': pv, 'sensor.min_growatt_total_load_power': last, 'input_number.wattlas_growatt_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
                      'sensor.min_growatt_battery_soc': soc, 'input_boolean.wattlas_growatt_netladning': netlad,
                      'input_boolean.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
@@ -229,7 +229,7 @@ async def main():
     PROG = find(yaml.safe_load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8')), 'prognose')['prognose']
     t0 = (datetime.now().astimezone() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
     for k in ('nettarif_lav', 'nettarif_hoej', 'nettarif_spids', 'elafgift', 'tillaeg', 'salg_nettarif', 'salg_gebyr'):
-        sæt(f'input_number.wattlas_{k}', '0')
+        sæt(f'number.wattlas_{k}', '0')
     sæt('text.wattlas_solprognose_entitet', 'sensor.sol')
     sæt('sensor.sol', '0', {'forecast': [{'datetime': (t0 + timedelta(minutes=15 * i)).isoformat(), 'watts': 100} for i in range(16)]})
 
@@ -258,10 +258,10 @@ async def main():
     alarm = [b for blok in ov['template'] for b in blok.get('binary_sensor', []) if b['unique_id'] == 'emhass_ui_netbelastning'][0]
     assert '25 A' not in alarm['attributes']['forklaring']
     for e, v in (('input_boolean.emhass_styring_aktiv', 'on'), ('switch.wattlas_netladning', 'on'), ('sensor.emhass_m_battery_output_w_power', -5000),
-                 ('sensor.emhass_m_load_w_totalpower', 1000), ('sensor.emhass_solproduktion_samlet', 0), ('input_number.wattlas_fase_graense_a', 20)):
+                 ('sensor.emhass_m_load_w_totalpower', 1000), ('sensor.emhass_solproduktion_samlet', 0), ('number.wattlas_fase_graense_a', 20)):
         sæt(e, str(v))
     for sikring, fase, går in ((0, 24.9, False), (0, 25.1, True), (25, 24.9, False), (25, 25.1, True), (22, 22.1, True), (35, 34, False)):
-        sæt('input_number.wattlas_sikring_a', str(sikring)); sæt('sensor.emhass_ui_fase_1', '5'); sæt('sensor.emhass_ui_fase_2', str(fase)); sæt('sensor.emhass_ui_fase_3', '5')
+        sæt('number.wattlas_sikring_a', str(sikring)); sæt('sensor.emhass_ui_fase_1', '5'); sæt('sensor.emhass_ui_fase_2', str(fase)); sæt('sensor.emhass_ui_fase_3', '5')
         assert Template(alarm['state'], hass).async_render() is går, (sikring, fase)
     print('Høj netbelastning ved hovedsikringen: OK')
 
@@ -355,7 +355,7 @@ async def main():
 
     def solax_styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
         for e, s in {'sensor.min_solax_pv_power_total': pv, 'sensor.min_solax_house_load': last, 'input_number.wattlas_solax_netladestroem': a,
-                     'input_number.wattlas_maks_ladeeffekt_w': loft, 'sensor.min_solax_battery_capacity': soc, 'input_boolean.wattlas_solax_netladning': netlad,
+                     'number.wattlas_maks_ladeeffekt_w': loft, 'sensor.min_solax_battery_capacity': soc, 'input_boolean.wattlas_solax_netladning': netlad,
                      'input_boolean.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
@@ -406,8 +406,8 @@ async def main():
     VAR = next(a for a in kanal['automation'] if a['id'] == 'wattlas_sofar_styring')['variables']
 
     def sofar_styring(*, a=40, loft=10000, aflad=9000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on'):
-        for e, s in {'input_number.wattlas_sofar_netladestroem': a, 'input_number.wattlas_maks_ladeeffekt_w': loft,
-                     'input_number.wattlas_maks_afladeeffekt_w': aflad, 'sensor.min_sofar_battery_capacity_total': soc,
+        for e, s in {'input_number.wattlas_sofar_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
+                     'number.wattlas_maks_afladeeffekt_w': aflad, 'sensor.min_sofar_battery_capacity_total': soc,
                      'input_boolean.wattlas_sofar_netladning': netlad, 'input_boolean.emhass_styring_aktiv': styrer,
                      'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
@@ -520,21 +520,21 @@ async def main():
     MAKS = find(F, 'maks_soc')['maks_soc']
     basis = lambda navn, soc=50, **v: Template(BB[navn], hass).async_render({'soc': soc, 'maks_soc': Template(MAKS, hass).async_render(), **v})  # noqa: E731
     for maks, slut, soc, v_maks, v_slut in ((0, 30, 50, 1, .3), (100, 30, 50, 1, .3), (90, 100, 50, .9, .9), (80, 30, 95, .95, .3), (20, 30, 40, .5, .3)):
-        sæt('input_number.wattlas_maks_soc', str(maks)); sæt('input_number.wattlas_slut_soc', str(slut)); sæt('input_number.wattlas_reserve', '15')
+        sæt('number.wattlas_maks_soc', str(maks)); sæt('number.wattlas_slut_soc', str(slut)); sæt('number.wattlas_reserve', '15')
         assert (basis('battery_maximum_state_of_charge', soc), basis('soc_final', soc)) == (v_maks, v_slut), (maks, slut, soc)
-    sæt('input_number.wattlas_maks_soc', '50'); sæt('input_number.wattlas_reserve', '80')  # loftet kan ikke ligge under reserven
+    sæt('number.wattlas_maks_soc', '50'); sæt('number.wattlas_reserve', '80')  # loftet kan ikke ligge under reserven
     assert basis('battery_maximum_state_of_charge', 60) == .8
     for eksport, sol, nedreguler in ((6000, 5000, False), (6000, 6001, True), (1, 0, False), (1, 500, True)):
-        sæt('input_number.wattlas_maks_eksport_w', str(eksport))
+        sæt('number.wattlas_maks_eksport_w', str(eksport))
         assert (basis('maximum_power_to_grid'), basis('compute_curtailment', prognose={'pv': [0, sol, 0]})) == (eksport, nedreguler)
     # under 15 %: brugerens reserve er bunden (ned til 5 %), og et batteri på 10 % er en gyldig måling – ikke en grund til at låse sig ude
-    sæt('input_number.wattlas_reserve', '10'); sæt('input_number.wattlas_slut_soc', '10')
+    sæt('number.wattlas_reserve', '10'); sæt('number.wattlas_slut_soc', '10')
     assert basis('battery_minimum_state_of_charge', 12) == .1 and basis('battery_minimum_state_of_charge', 3) == .05, 'bund: max(5, min(reserve, SOC))'
     frisk = [b for blok in ov['template'] for b in blok.get('binary_sensor', []) if b['unique_id'] == 'emhass_ui_data_frisk'][0]['state']
     assert '0 <= states(\'sensor.emhass_m_battery_soc\')' in frisk and '15 <=' not in frisk, 'SOC under 15 % er en gyldig måling'
-    styr = yaml.safe_load((REPO / 'packages/wattlas/wattlas_styring.yaml').read_text(encoding='utf-8'))
-    assert styr['input_number']['wattlas_reserve']['min'] == 5
-    sæt('input_number.wattlas_reserve', '15'); sæt('input_number.wattlas_slut_soc', '30')
+    # reserven er integrationens egen indstilling (omskrivningen fase 1): bunden står i hjaelpere.py
+    assert re.search(r'_n\("wattlas_reserve", "[^"]+", 5, 80, 5,', (REPO / 'custom_components/wattlas/hjaelpere.py').read_text(encoding='utf-8'))
+    sæt('number.wattlas_reserve', '15'); sæt('number.wattlas_slut_soc', '30')
     print('Planens grænser (SOC, salg): OK')
 
     # planens længde: med kvarterpriser dækker den sidste pris et kvarter, ikke en hel time
@@ -554,7 +554,7 @@ async def main():
     K = next(s for b in I['template'] for s in b.get('binary_sensor', []) if s['unique_id'] == 'wattlas_konfigureret')
     spaerre = lambda: (Template(K['state'], hass).async_render(), Template(K['attributes']['mangler'], hass).async_render())  # noqa: E731
     for k in re.findall(r"'([a-z0-9_]+)'", re.search(r'set tal = \[(.*?)\]', K['state'], re.S).group(1)):
-        sæt(f'input_number.wattlas_{k}', '1')
+        sæt(f'number.wattlas_{k}', '1')
     sæt('text.wattlas_vejr_entitet', 'weather.test'); sæt('binary_sensor.workday_sensor', 'on')
     assert spaerre() == (True, []), spaerre()
     for e in ('weather.test', 'sensor.wattlas_udetemperatur', 'binary_sensor.workday_sensor'):

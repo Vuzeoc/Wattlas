@@ -309,7 +309,7 @@ template:
        and has_value('select.min_growatt_vpp_remote_control')
        and has_value('select.min_growatt_vpp_allow_ac_charging')
        and is_state('select.min_growatt_vpp_status','Enabled')
-       and states('input_number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
+       and states('number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
   - name: EMHASS mangler inverterstyring
     unique_id: emhass_ui_styrekanalfejl
     default_entity_id: binary_sensor.emhass_ui_styrekanalfejl

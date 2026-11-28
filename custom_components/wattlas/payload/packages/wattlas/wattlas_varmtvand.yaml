@@ -86,10 +86,10 @@ automation:
           # sekunder siden brugerens mål sidst blev gemt eller nulstillet (= hævet eller sat tilbage)
           siden: "{{ as_timestamp(now()) - as_timestamp(states.input_number.wattlas_varmtvand_brugerens.last_changed) }}"
           ekstra: "{{ states('number.wattlas_varmtvand_ekstra') | float(0) }}"
-          graense: "{{ states('input_number.wattlas_import_graense_w') | float(0) }}"
+          graense: "{{ states('number.wattlas_import_graense_w') | float(0) }}"
           net: "{{ states('sensor.emhass_m_grid_out_total_power') | float(0) }}"
           fase_plads: >-
-            {% set g = states('input_number.wattlas_fase_graense_a') | float(0) %}
+            {% set g = states('number.wattlas_fase_graense_a') | float(0) %}
             {% set ns = namespace(ok=true) %}
             {% for i in range(1, 4) %}{% if g > 0 and states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > g * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.ok = false %}{% endif %}{% endfor %}
             {{ ns.ok }}

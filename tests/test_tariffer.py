@@ -139,11 +139,11 @@ async def main():
         beskeder.append(call.data['message'])
     hass.services.async_register('script', 'wattlas_besked', besked)
     entry = hass.config_entries.async_entries('wattlas')[0]
-    sat = lambda: {k[2].removeprefix('input_number.wattlas_'): k[3] for k in kald if k[0] == 'input_number'}  # noqa: E731
+    sat = lambda: {k[2].removeprefix('number.wattlas_'): k[3] for k in kald if k[0] == 'number'}  # noqa: E731
 
     def nu(*v, hentet=''):
         for n, x in zip(NAVNE, v, strict=True):
-            hass.states.async_set(f'input_number.wattlas_{n}', str(x))
+            hass.states.async_set(f'number.wattlas_{n}', str(x))
         hass.states.async_set(HENTET, hentet)
 
     async def kør(ny_dag=True):
@@ -176,9 +176,9 @@ async def main():
     assert await kør(ny_dag=False) == {} and len(s.kald) == 3
     # pakkerne er ikke indlæst: rør intet
     for tilstand in (None, 'unavailable'):
-        nu(.2, .3, .9, .123); hass.states.async_remove('input_number.wattlas_elafgift')
+        nu(.2, .3, .9, .123); hass.states.async_remove('number.wattlas_elafgift')
         if tilstand:
-            hass.states.async_set('input_number.wattlas_elafgift', tilstand)
+            hass.states.async_set('number.wattlas_elafgift', tilstand)
         assert await kør() == {} and len(s.kald) == 3
     # ældre pakker uden tidspunktet (en opdatering, der blev rullet tilbage, eller mangler genstart): tallene hentes alligevel
     nu(.2, .3, .9, .123); hass.states.async_remove(HENTET); hass.data[GENSTART] = True
@@ -298,7 +298,7 @@ async def main():
     vælg(A); nu(.106175, .318524, .955573, .123)
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'tal': {**entry.data['tal'], 'nettarif_spids': .955573}})
     d = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
-    assert '"tariffer_hentes": true' in d and '"input_number.wattlas_nettarif_spids": {"sat": true}' in d and 'batteri_kwh' in d, d[:900]
+    assert '"tariffer_hentes": true' in d and '"number.wattlas_nettarif_spids": {"sat": true}' in d and 'batteri_kwh' in d, d[:900]
     assert not any(x in d for x in (A, 'Radius', 'DT_C_01', '0.955573', '0.106175', '0.318524')), d[:900]
     # fjernelse: reparationen forsvinder
     svar(status=500); hass.data.pop(T.SIDST, None); hass.states.async_set(HENTET, ''); await T.opdater(hass, entry)

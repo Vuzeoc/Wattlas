@@ -16,7 +16,7 @@ script:
     sequence:
       - variables:
           soc: "{{ states('sensor.emhass_m_battery_soc') | float(-1) }}"
-          reserve: "{{ states('input_number.wattlas_reserve') | float(15) }}"
+          reserve: "{{ states('number.wattlas_reserve') | float(15) }}"
           # effekten før testen: lader solen allerede, kan netladningen ikke ses
           p0: "{{ states('sensor.emhass_m_battery_output_w_power') | float(0) }}"
           grund: >-

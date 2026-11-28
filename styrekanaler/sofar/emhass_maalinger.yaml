@@ -299,7 +299,7 @@ template:
        and 0<=t-(state_attr('sensor.emhass_maalekilde','sample_time')|float(0))<=90
        and has_value('select.min_sofar_energy_storage_mode') and states.button.min_sofar_passive_update_timeout is not none
        and states.button.min_sofar_passive_update_battery_charge_discharge is not none
-       and states('input_number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
+       and states('number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
   - name: EMHASS mangler inverterstyring
     unique_id: emhass_ui_styrekanalfejl
     default_entity_id: binary_sensor.emhass_ui_styrekanalfejl

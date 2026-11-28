@@ -14,7 +14,7 @@ template:
   - name: EMHASS energi over reserve
     unique_id: emhass_ui_energi_til_raadighed
     default_entity_id: sensor.emhass_ui_energi_til_raadighed
-    state: '{{ ([0, states(''sensor.emhass_m_battery_soc'')|float(0)-15]|max * (states(''input_number.wattlas_batteri_kwh'')|float(0))/100)|round(2) }}'
+    state: '{{ ([0, states(''sensor.emhass_m_battery_soc'')|float(0)-15]|max * (states(''number.wattlas_batteri_kwh'')|float(0))/100)|round(2) }}'
     unit_of_measurement: kWh
     availability: '{{ is_number(states(''sensor.emhass_m_battery_soc'')) }}'
   - name: EMHASS aktiv periode
@@ -48,14 +48,14 @@ template:
     default_entity_id: sensor.emhass_ui_koebspris
     state: |-
       {% set h=now().hour %}
-      {% set net=(states('input_number.wattlas_nettarif_lav')|float(0)) if h<6 else (states('input_number.wattlas_nettarif_spids')|float(0)) if 17<=h<21 else (states('input_number.wattlas_nettarif_hoej')|float(0)) %}
-      {{ (states('sensor.wattlas_spotpris')|float(0)+(net+(states('input_number.wattlas_elafgift')|float(0)))*1.25+(states('input_number.wattlas_tillaeg')|float(0)))|round(4) }}
+      {% set net=(states('number.wattlas_nettarif_lav')|float(0)) if h<6 else (states('number.wattlas_nettarif_spids')|float(0)) if 17<=h<21 else (states('number.wattlas_nettarif_hoej')|float(0)) %}
+      {{ (states('sensor.wattlas_spotpris')|float(0)+(net+(states('number.wattlas_elafgift')|float(0)))*1.25+(states('number.wattlas_tillaeg')|float(0)))|round(4) }}
     unit_of_measurement: DKK/kWh
     availability: '{{ is_number(states(''sensor.wattlas_spotpris'')) }}'
   - name: EMHASS foreløbig salgspris
     unique_id: emhass_ui_salgspris
     default_entity_id: sensor.emhass_ui_salgspris
-    state: '{{ (states(''sensor.wattlas_spotpris'')|float(0)/1.25-(states(''input_number.wattlas_salg_nettarif'')|float(0))*1.25-(states(''input_number.wattlas_salg_gebyr'')|float(0)))|round(4) }}'
+    state: '{{ (states(''sensor.wattlas_spotpris'')|float(0)/1.25-(states(''number.wattlas_salg_nettarif'')|float(0))*1.25-(states(''number.wattlas_salg_gebyr'')|float(0)))|round(4) }}'
     unit_of_measurement: DKK/kWh
     availability: '{{ is_number(states(''sensor.wattlas_spotpris'')) }}'
   - name: EMHASS fase 1 strømestimat
@@ -106,9 +106,9 @@ template:
     state: |-
       {% set v=states('sensor.emhass_m_battery_voltage')|float(0) %}
       {% set a=states('sensor.wattlas_maks_afladestroem')|float(0) %}
-      {{ [states('input_number.wattlas_maks_afladeeffekt_w')|float(0),([states('input_number.wattlas_maks_afladestroem_a')|float(0),a]|min*v*0.95)|round(0,'floor')]|min if 45<=v<=58 and a>0 else 0 }}
+      {{ [states('number.wattlas_maks_afladeeffekt_w')|float(0),([states('number.wattlas_maks_afladestroem_a')|float(0),a]|min*v*0.95)|round(0,'floor')]|min if 45<=v<=58 and a>0 else 0 }}
     attributes:
-      stroemgraense_a: '{{ [states(''input_number.wattlas_maks_afladestroem_a'')|float(0),states(''sensor.wattlas_maks_afladestroem'')|float(0)]|min
+      stroemgraense_a: '{{ [states(''number.wattlas_maks_afladestroem_a'')|float(0),states(''sensor.wattlas_maks_afladestroem'')|float(0)]|min
         }}'
       forklaring: AC-loft fra den aflæste afladegrænse, højst wattlas_maks_afladestroem_a, aktuel batterispænding og 95 % effektivitet.
         Ingen ændring af inverterens installerede amperegrænse.
@@ -118,7 +118,7 @@ template:
     unit_of_measurement: W
     device_class: power
     state_class: measurement
-    state: '{% set a=states(''sensor.wattlas_maks_ladestroem'')|float(0) %}{{ [states(''input_number.wattlas_maks_ladeeffekt_w'')|float(0),([states(''input_number.wattlas_maks_ladestroem_a'')|float(0),a]|min*45)|round(0,''floor'')]|min
+    state: '{% set a=states(''sensor.wattlas_maks_ladestroem'')|float(0) %}{{ [states(''number.wattlas_maks_ladeeffekt_w'')|float(0),([states(''number.wattlas_maks_ladestroem_a'')|float(0),a]|min*45)|round(0,''floor'')]|min
       if a>0 else 0 }}'
     attributes:
       forklaring: Samlet modelgrænse ved 45 V og aflæst maksimum, højst wattlas_maks_ladestroem_a. Netopladning begrænses separat af
@@ -131,7 +131,7 @@ template:
     state_class: measurement
     state: |-
       {% set a=states('sensor.wattlas_maks_afladestroem')|float(0) %}
-      {{ [states('input_number.wattlas_maks_afladeeffekt_w')|float(0),([states('input_number.wattlas_maks_afladestroem_a')|float(0),a]|min*45*0.95)|round(0,'floor')]|min if a>0 else 0 }}
+      {{ [states('number.wattlas_maks_afladeeffekt_w')|float(0),([states('number.wattlas_maks_afladestroem_a')|float(0),a]|min*45*0.95)|round(0,'floor')]|min if a>0 else 0 }}
   - name: EMHASS plan batteri DC W
     unique_id: emhass_ui_plan_batteri_dc_w
     default_entity_id: sensor.emhass_ui_plan_batteri_dc_w
@@ -224,7 +224,7 @@ template:
       {% set load=states('sensor.emhass_m_load_w_totalpower')|float(0) %}
       {{ is_state('input_boolean.emhass_styring_aktiv','on') and is_state('switch.wattlas_netladning','on')
        and -b/0.95-([0,pv-load]|max)>500
-       and ([states('sensor.emhass_ui_fase_1')|float(0),states('sensor.emhass_ui_fase_2')|float(0),states('sensor.emhass_ui_fase_3')|float(0)]|max)>(states('input_number.wattlas_sikring_a')|float(0) or states('input_number.wattlas_fase_graense_a')|float(0)*1.25) }}
+       and ([states('sensor.emhass_ui_fase_1')|float(0),states('sensor.emhass_ui_fase_2')|float(0),states('sensor.emhass_ui_fase_3')|float(0)]|max)>(states('number.wattlas_sikring_a')|float(0) or states('number.wattlas_fase_graense_a')|float(0)*1.25) }}
     device_class: problem
     delay_on:
       minutes: 5

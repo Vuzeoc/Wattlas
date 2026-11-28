@@ -18,27 +18,6 @@ input_number:
     step: 5
     unit_of_measurement: "%"
     icon: mdi:battery-arrow-up
-  wattlas_reserve:
-    name: Wattlas · reserve (laveste batteriniveau)
-    min: 5
-    max: 80
-    step: 5
-    unit_of_measurement: "%"
-    icon: mdi:battery-lock
-  wattlas_slut_soc:
-    name: Wattlas · batteriniveau ved planens slutning
-    min: 5
-    max: 100
-    step: 5
-    unit_of_measurement: "%"
-    icon: mdi:battery-clock
-  wattlas_max_net_kw:
-    name: Wattlas · maks. køb fra elnettet
-    min: 0
-    max: 50
-    step: 0.5
-    unit_of_measurement: kW
-    icon: mdi:transmission-tower-import
   wattlas_forbruger1_koert:
     name: Wattlas · fleksibel forbruger kørt i perioden
     min: 0
@@ -172,7 +151,7 @@ script:
             max_net_kw: "{{ max_net_kw | default(11) }}"
             slid: "{{ slid | default(0.25) }}"
             forbruger: "{{ forbruger | default(false) }}"
-            batteri_kwh: "{{ batteri_kwh | default(states('input_number.wattlas_batteri_kwh')) }}"
+            batteri_kwh: "{{ batteri_kwh | default(states('number.wattlas_batteri_kwh')) }}"
 
   wattlas_tilsidesaet:
     alias: Wattlas · sæt tilsidesættelse

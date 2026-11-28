@@ -3,7 +3,7 @@
 Rene beregninger over Home Assistants tilstande (ingen skrivninger). Hver giver (tilstand, egenskaber, tilgængelig) præcis som den gamle
 skabelon; tests/test_strompris.py sammenligner dem med skabelonerne fra 0.9.0 på tilfældige tilstande.
 Batteri: det, der bruges nu, skal fyldes op igen ved næste planlagte opladning i planen. Netladning koster købsprisen, solladning solcellernes
-slid (input_number.wattlas_solcelle_slid). Pris pr. kWh til huset = genopfyldningspris / (0,95 × 0,95) + slid (input_number.wattlas_slid).
+slid (number.wattlas_solcelle_slid). Pris pr. kWh til huset = genopfyldningspris / (0,95 × 0,95) + slid (number.wattlas_slid).
 Hus: blandingspris af net, batteri og sol efter, hvor husets forbrug kommer fra lige nu."""
 from __future__ import annotations
 
@@ -53,12 +53,12 @@ def _plan(L: Laeser) -> tuple[list, list, list, list]:
 
 
 def _slid(L: Laeser) -> float:
-    return tal(L.st("input_number.wattlas_slid"), 0.25)
+    return tal(L.st("number.wattlas_slid"), 0.25)
 
 
 def batteri_brugspris(L: Laeser) -> Resultat:
     b, g, k, s = _plan(L)
-    sol = tal(L.st("input_number.wattlas_solcelle_slid"), 0.10)
+    sol = tal(L.st("number.wattlas_solcelle_slid"), 0.10)
     e = cost = 0.0
     started = done = False
     for i in range(len(b)):
@@ -113,7 +113,7 @@ def hus_strompris_nu(L: Laeser) -> Resultat:
     l, fg, fb, fs = _hus(L)
     buy = tal(L.st("sensor.emhass_ui_koebspris"), 0)
     bp = tal(L.st("sensor.batteri_pris_med_slid"), buy)  # batteriet regnes med det, strømmen i det faktisk kostede + slid
-    sol = tal(L.st("input_number.wattlas_solcelle_slid"), 0.10)  # egen solstrøm regnes som slid, ikke salgspris
+    sol = tal(L.st("number.wattlas_solcelle_slid"), 0.10)  # egen solstrøm regnes som slid, ikke salgspris
     ok = _hus_tilgaengelig(L)
     return (round((fg * buy + fb * bp + fs * sol) / l, 2) if ok else None), {"fra_net_w": round(fg, 0), "fra_batteri_w": round(fb, 0)}, ok
 
@@ -142,7 +142,7 @@ def batteri_pris_med_slid(L: Laeser) -> Resultat:
     r, tot = _regnskab(L)
     if r is None:
         return None, {}, False
-    sol = tal(L.st("input_number.wattlas_solcelle_slid"), 0.10)
+    sol = tal(L.st("number.wattlas_solcelle_slid"), 0.10)
     bp = L.st("sensor.batteri_brugspris")
     if tot > 0.05:
         v = round((tal(r.get("grid_cost"), 0) + tal(r.get("other_kwh"), 0) * sol) / (tot * 0.95) + _slid(L), 2)
@@ -172,14 +172,14 @@ class Beskrivelse:
 
 
 _PLAN = ("sensor.p_batt_forecast", "sensor.p_grid_forecast", "sensor.unit_load_cost", "sensor.unit_prod_price", "binary_sensor.emhass_ui_plan_frisk",
-         "input_number.wattlas_solcelle_slid", "input_number.wattlas_slid")
+         "number.wattlas_solcelle_slid", "number.wattlas_slid")
 _HUS = ("sensor.emhass_m_load_w_totalpower", "sensor.emhass_m_grid_out_total_power", "sensor.emhass_m_battery_output_w_power", "sensor.emhass_ui_koebspris")
-_REGNSKAB = ("sensor.emhass_besparelse_regnskab", "sensor.batteri_brugspris", "input_number.wattlas_slid", "input_number.wattlas_solcelle_slid")
+_REGNSKAB = ("sensor.emhass_besparelse_regnskab", "sensor.batteri_brugspris", "number.wattlas_slid", "number.wattlas_solcelle_slid")
 
 SENSORER = (
     Beskrivelse("batteri_brugspris", "Pris for at bruge batteriet", "mdi:battery-sync", batteri_brugspris, _PLAN),
     Beskrivelse("hus_strompris_nu", "Husets strømpris med slid", "mdi:home-lightning-bolt", hus_strompris_nu,
-                _HUS + ("sensor.batteri_pris_med_slid", "input_number.wattlas_solcelle_slid")),
+                _HUS + ("sensor.batteri_pris_med_slid", "number.wattlas_solcelle_slid")),
     Beskrivelse("batteri_kontantpris", "Batteri kontantpris", "mdi:battery-heart-variant", batteri_kontantpris, _REGNSKAB),
     Beskrivelse("batteri_pris_med_slid", "Batteri pris med slid", "mdi:battery-sync", batteri_pris_med_slid, _REGNSKAB),
     Beskrivelse("hus_strompris_kontant", "Husets strømpris kontant", "mdi:home-currency-usd", hus_strompris_kontant,

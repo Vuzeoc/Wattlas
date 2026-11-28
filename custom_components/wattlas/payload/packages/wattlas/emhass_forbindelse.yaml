@@ -129,11 +129,11 @@ script:
             {%- endif -%}
             {%- if slot.watts | count == 2 and slot.priser | count >= 1 -%}
               {%- set h = ts | timestamp_custom('%H', true) | int -%}
-              {%- set net = (states('input_number.wattlas_nettarif_lav')|float(0)) if h < 6 else (states('input_number.wattlas_nettarif_spids')|float(0)) if 17 <= h < 21 else (states('input_number.wattlas_nettarif_hoej')|float(0)) -%}
+              {%- set net = (states('number.wattlas_nettarif_lav')|float(0)) if h < 6 else (states('number.wattlas_nettarif_spids')|float(0)) if 17 <= h < 21 else (states('number.wattlas_nettarif_hoej')|float(0)) -%}
               {%- set spot = (slot.priser | sum) / (slot.priser | count) -%}
               {%- set ns.pv = ns.pv + [((slot.watts | sum) / 2) | round(2)] -%}
-              {%- set ns.koeb = ns.koeb + [(spot + (net + (states('input_number.wattlas_elafgift')|float(0))) * 1.25 + (states('input_number.wattlas_tillaeg')|float(0))) | round(6)] -%}
-              {%- set ns.salg = ns.salg + [(spot / 1.25 - (states('input_number.wattlas_salg_nettarif')|float(0)) * 1.25 - (states('input_number.wattlas_salg_gebyr')|float(0))) | round(6)] -%}
+              {%- set ns.koeb = ns.koeb + [(spot + (net + (states('number.wattlas_elafgift')|float(0))) * 1.25 + (states('number.wattlas_tillaeg')|float(0))) | round(6)] -%}
+              {%- set ns.salg = ns.salg + [(spot / 1.25 - (states('number.wattlas_salg_nettarif')|float(0)) * 1.25 - (states('number.wattlas_salg_gebyr')|float(0))) | round(6)] -%}
             {%- else -%}
               {%- set ns.fejl = ns.fejl + [ts | timestamp_custom('%d/%m %H:%M %z')] -%}
             {%- endif -%}
@@ -164,7 +164,7 @@ script:
     - variables:
         # Watt ekstra forbrug pr. grad koldere end ugens gennemsnit (number.wattlas_kulde_w_pr_grad, 0 = ingen justering).
         kulde_w_pr_grad: "{{ states('number.wattlas_kulde_w_pr_grad')|float(0) }}"
-        maks_soc: "{{ [50, states('input_number.wattlas_reserve') | float(15), [100, states('input_number.wattlas_maks_soc') | float(0) or 100] | min] | max }}"
+        maks_soc: "{{ [50, states('number.wattlas_reserve') | float(15), [100, states('number.wattlas_maks_soc') | float(0) or 100] | min] | max }}"
         hus: |-
           {%- set raw = state_attr('sensor.emhass_husforbrug_historik', 'data') -%}
           {%- set rows = (raw | from_json if raw is string else raw) or [] -%}
@@ -246,15 +246,15 @@ script:
           prod_price_forecast: '{{ prognose.salg }}'
           soc_init: '{{ soc / 100 }}'
           # Wattlas-indstillinger (wattlas_styring.yaml). Reserve højst nuværende SOC, ellers kan EMHASS ikke løse opgaven.
-          battery_minimum_state_of_charge: "{{ ([5, [states('input_number.wattlas_reserve') | float(15), soc | float(15)] | min] | max) / 100 }}"
+          battery_minimum_state_of_charge: "{{ ([5, [states('number.wattlas_reserve') | float(15), soc | float(15)] | min] | max) / 100 }}"
           battery_maximum_state_of_charge: "{{ ([maks_soc, soc | float(0)] | max) / 100 }}"
-          maximum_power_to_grid: "{{ (states('input_number.wattlas_maks_eksport_w')|float(0)) | int }}"
-          compute_curtailment: "{{ prognose.pv | max > states('input_number.wattlas_maks_eksport_w')|float(0) }}"
-          soc_final: "{{ ([[states('input_number.wattlas_slut_soc') | float(30), maks_soc] | min, [5, [states('input_number.wattlas_reserve') | float(15), soc | float(15)] | min] | max] | max) / 100 }}"
-          battery_nominal_energy_capacity: "{{ (states('input_number.wattlas_batteri_kwh')|float(0) * 1000) | int }}"
+          maximum_power_to_grid: "{{ (states('number.wattlas_maks_eksport_w')|float(0)) | int }}"
+          compute_curtailment: "{{ prognose.pv | max > states('number.wattlas_maks_eksport_w')|float(0) }}"
+          soc_final: "{{ ([[states('number.wattlas_slut_soc') | float(30), maks_soc] | min, [5, [states('number.wattlas_reserve') | float(15), soc | float(15)] | min] | max] | max) / 100 }}"
+          battery_nominal_energy_capacity: "{{ (states('number.wattlas_batteri_kwh')|float(0) * 1000) | int }}"
           battery_charge_power_max: '{{ charge_limit|int }}'
           battery_discharge_power_max: '{{ discharge_limit|int }}'
-          maximum_power_from_grid: "{{ ([1000, [states('input_number.wattlas_maks_netimport_w')|float(0), (states('input_number.wattlas_max_net_kw') | float(0) * 1000 or 99999)] | min] | max) | int }}"
+          maximum_power_from_grid: "{{ ([1000, [states('number.wattlas_maks_netimport_w')|float(0), (states('number.wattlas_max_net_kw') | float(0) * 1000 or 99999)] | min] | max) | int }}"
           number_of_deferrable_loads: 0
           set_use_battery: true
           set_nodischarge_to_grid: true
@@ -262,8 +262,8 @@ script:
           battery_charge_efficiency: 0.95
           battery_discharge_efficiency: 0.95
           # Slidpris pr. kWh, der tages ud af batteriet (batteriets pris / (kapacitet × cykler),
-          # fx 40.000 kr. / (20 kWh × 6000) ≈ 0,33 kr./kWh – input_number.wattlas_slid), så runder der ikke betaler sig, fravælges
-          weight_battery_discharge: "{{ [0, [1, states('input_number.wattlas_slid') | float(0.25)] | min] | max }}"
+          # fx 40.000 kr. / (20 kWh × 6000) ≈ 0,33 kr./kWh – number.wattlas_slid), så runder der ikke betaler sig, fravælges
+          weight_battery_discharge: "{{ [0, [1, states('number.wattlas_slid') | float(0.25)] | min] | max }}"
           weight_battery_charge: 0
     # Wattlas – fleksibel forbruger (wattlas_styring.yaml) og hvad-hvis (kaldt med data hvadhvis={...})
     - variables:
@@ -307,7 +307,7 @@ script:
         hh_ekstra: >-
           {% if hh is none %}{{ {} }}{% else %}
           {% set r = [5, [hh.get('reserve', 15) | float(15), soc | float(15)] | min] | max %}
-          {% set ka = states('input_number.wattlas_batteri_kwh') | float(0) %}
+          {% set ka = states('number.wattlas_batteri_kwh') | float(0) %}
           {% set kn = hh.get('batteri_kwh', ka) | float(ka) %}
           {% set f = ka / kn if kn >= 1 and ka > 0 else 1 %}
           {% set slut = [[hh.get('slut_soc', 30) | float(30), maks_soc] | min, r] | max %}
@@ -316,14 +316,14 @@ script:
                        battery_minimum_state_of_charge=[maks_soc | float(100) - 5, r * f] | min / 100,
                        soc_final=([maks_soc | float(100), slut * f] | min) / 100) if f != 1 else {} %}
           {{ dict(dict(battery_minimum_state_of_charge=r / 100, soc_final=slut / 100,
-                  maximum_power_from_grid=([1000, [states('input_number.wattlas_maks_netimport_w')|float(0), (hh.get('max_net_kw', 0) | float(0) * 1000 or 99999)] | min] | max) | int,
+                  maximum_power_from_grid=([1000, [states('number.wattlas_maks_netimport_w')|float(0), (hh.get('max_net_kw', 0) | float(0) * 1000 or 99999)] | min] | max) | int,
                   weight_battery_discharge=[0, [1, hh.get('slid', 0.25) | float(0.25)] | min] | max, publish_prefix='hh_'), **batt) }}{% endif %}
     - variables:
         storm_ekstra: >-
           {% set s = states.binary_sensor.wattlas_storm %}
           {% if hh is none and s is not none and s.state == 'on' %}
-          {% set r = [5, [[states('input_number.wattlas_reserve') | float(15), 80] | max, maks_soc | float(100), soc | float(15)] | min] | max %}
-          {% set kap = states('input_number.wattlas_batteri_kwh') | float(0) * 1000 %}
+          {% set r = [5, [[states('number.wattlas_reserve') | float(15), 80] | max, maks_soc | float(100), soc | float(15)] | min] | max %}
+          {% set kap = states('number.wattlas_batteri_kwh') | float(0) * 1000 %}
           {% set fart = [charge_limit | float(0), beregning_basis.maximum_power_from_grid | float(0) - (hus.liste | map('float', 0) | max if hus.ok else 3000)] | min %}
           {% set naa = soc | float(0) + ([0, fart] | max * 0.95 * (prognose.intervaller | int) / 2 / kap * 100 if kap > 0 else 0) - 5 %}
           {# fyldt så højt, brugeren tillader (Højeste batteriniveau), og aldrig under det, batteriet holdes på #}
@@ -469,7 +469,7 @@ script:
              and is_number(states('sensor.p_grid_forecast'))
              and -charge_limit <= states('sensor.p_batt_forecast') | float(99999) <= discharge_limit
              and 5 <= states('sensor.soc_batt_forecast') | float(-1) <= 100
-             and -(states('input_number.wattlas_maks_eksport_w')|float(0)) <= states('sensor.p_grid_forecast') | float(99999) <= states('input_number.wattlas_maks_netimport_w')|float(0)
+             and -(states('number.wattlas_maks_eksport_w')|float(0)) <= states('sensor.p_grid_forecast') | float(99999) <= states('number.wattlas_maks_netimport_w')|float(0)
              and (as_timestamp(now()) // 1800) * 1800 == start_ts | float }}
     - if:
       - condition: template
@@ -500,7 +500,7 @@ script:
             {% set ts=b[i][0]|float(0) %}
             {% if not (ts==start+i*1800 and ts==g[i][0]|float(-1) and ts==s[i][0]|float(-1)
               and is_number(b[i][1]) and is_number(g[i][1]) and is_number(s[i][1])
-              and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=b[i][1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=g[i][1]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 5<=s[i][1]|float<=100) %}
+              and -(states('number.wattlas_maks_ladeeffekt_w')|float(0))<=b[i][1]|float<=states('number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('number.wattlas_maks_eksport_w')|float(0))<=g[i][1]|float<=states('number.wattlas_maks_netimport_w')|float(0) and 5<=s[i][1]|float<=100) %}
              {% set ns.ok=false %}
             {% else %}{% set ns.rows=ns.rows+[[ts|int,b[i][1]|float,g[i][1]|float,s[i][1]|float]] %}{% endif %}
            {% else %}{% set ns.ok=false %}{% endif %}
@@ -544,7 +544,7 @@ script:
         input: '{{ beregning if beregning is defined else dict(pv=prognose.pv,buy=prognose.koeb,sell=prognose.salg,soc_init=soc/100,charge_limit=charge_limit,discharge_limit=discharge_limit,start_ts=start_ts)
           }}'
         output: '{{ candidate_event.output }}'
-        settings: '{{ dict(max_charge=states(''sensor.wattlas_maks_ladestroem''),max_discharge=states(''sensor.wattlas_maks_afladestroem''),grid_charge=states(''number.wattlas_netladestroem''),minimum_soc=15,capacity_wh=(states(''input_number.wattlas_batteri_kwh'')|float(0)*1000)|int,efficiency=0.95,grid_limit_w=states(''input_number.wattlas_maks_netimport_w'')|float(0),phase_estimate_limit_a=states(''input_number.wattlas_fase_graense_a'')|float(0),version=''wattlas-0.1.0'')
+        settings: '{{ dict(max_charge=states(''sensor.wattlas_maks_ladestroem''),max_discharge=states(''sensor.wattlas_maks_afladestroem''),grid_charge=states(''number.wattlas_netladestroem''),minimum_soc=15,capacity_wh=(states(''number.wattlas_batteri_kwh'')|float(0)*1000)|int,efficiency=0.95,grid_limit_w=states(''number.wattlas_maks_netimport_w'')|float(0),phase_estimate_limit_a=states(''number.wattlas_fase_graense_a'')|float(0),version=''wattlas-0.1.0'')
           }}'
     - wait_template: '{{ as_timestamp(states(''sensor.emhass_gemt_plan''),0)>=publiceret_fra|float and is_state(''binary_sensor.emhass_plan_brugbar'',''on'')
         }}'
@@ -652,7 +652,7 @@ script:
       continue_on_timeout: false
     - variables:
         # brugerens reserve (og stormens 80 %) gælder også i fejlsituationen
-        min_soc: "{{ [[5, states('input_number.wattlas_reserve') | float(15), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('input_boolean.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
+        min_soc: "{{ [[5, states('number.wattlas_reserve') | float(15), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('input_boolean.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
         # den målte grænse – eller, når batterispændingen er ukendt, planens (fast spænding). 0 W må aldrig skrives (se nedenfor)
         aflad_w: >-
           {% set x = (states('sensor.emhass_ui_afladegraense_w') | float(0)) or (states('sensor.emhass_ui_plan_afladegraense_w') | float(0)) %}
@@ -701,7 +701,7 @@ script:
           {% if state_attr('sensor.emhass_gemt_plan','schema')==1 and 0<=age<7200 %}
            {% for r in rows %}
             {% if r|count==4 and r[0]|float(-1)==slot and is_number(r[1]) and is_number(r[2]) and is_number(r[3])
-              and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=r[1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=r[2]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 5<=r[3]|float<=100 %}
+              and -(states('number.wattlas_maks_ladeeffekt_w')|float(0))<=r[1]|float<=states('number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('number.wattlas_maks_eksport_w')|float(0))<=r[2]|float<=states('number.wattlas_maks_netimport_w')|float(0) and 5<=r[3]|float<=100 %}
              {% set ns.rows=ns.rows+[r] %}
             {% endif %}
            {% endfor %}
@@ -725,7 +725,7 @@ script:
           {% set s = states('input_datetime.emhass_sidst_fuld') | as_datetime %}
           {{ is_state('switch.emhass_fuld_opladning', 'on') and s is not none and s.year > 2000
              and (now().date() - s.date()).days >= 7 }}
-        fuld_minutter: '{{ ([100 - soc, 0] | max) * (states(''input_number.wattlas_batteri_kwh'')|float(0)) / 100 / 0.95 / ([states(''input_number.wattlas_maks_netladeeffekt_w'')|float(0) / 1000, 1] | max) * 60 }}'
+        fuld_minutter: '{{ ([100 - soc, 0] | max) * (states(''number.wattlas_batteri_kwh'')|float(0)) / 100 / 0.95 / ([states(''number.wattlas_maks_netladeeffekt_w'')|float(0) / 1000, 1] | max) * 60 }}'
         fuld_aktiv: >-
           {{ fuld_kraevet and selected.valid and now().hour < 6
              and (now().hour * 60 + now().minute) >= 300 - fuld_minutter | float(0) }}
@@ -734,8 +734,8 @@ script:
           {{ fuld_kraevet and f is not none and f.state == 'on' and (now() - f.last_changed).total_seconds() < 3600
              and states('sensor.emhass_ui_koebspris') | float(9) < 4 }}
     - variables:
-        p_batt: '{{ (0 if soc >= 100 else -(states(''input_number.wattlas_maks_netladeeffekt_w'')|float(0))) if fuld_aktiv else (0 if fuld_hvile and p_batt | float(0) > 150 else p_batt) }}'
-        p_net: '{{ states(''input_number.wattlas_maks_netladeeffekt_w'')|float(0) if fuld_aktiv and soc < 100 else p_net }}'
+        p_batt: '{{ (0 if soc >= 100 else -(states(''number.wattlas_maks_netladeeffekt_w'')|float(0))) if fuld_aktiv else (0 if fuld_hvile and p_batt | float(0) > 150 else p_batt) }}'
+        p_net: '{{ states(''number.wattlas_maks_netladeeffekt_w'')|float(0) if fuld_aktiv and soc < 100 else p_net }}'
         maal: '{{ 100 if fuld_aktiv or fuld_hvile else maal }}'
     # Wattlas-tilsidesættelse (wattlas_styring.yaml) – ændrer kun planens tal; alle hårde grænser nedenfor gælder stadig
     - variables:
@@ -756,14 +756,14 @@ script:
           {% set net_nede = states('sensor.emhass_m_grid_current_v_l1') | float(230) < 100 and states('sensor.emhass_m_grid_current_v_l2') | float(230) < 100
              and states('sensor.emhass_m_grid_current_v_l3') | float(230) < 100 %}
           {% if s is not none and s.state == 'on' and not net_nede and not is_state('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'on') %}
-            {% set res = states('input_number.wattlas_reserve') | float(15) %}
-            {% set r = [[res, 80] | max, [states('input_number.wattlas_maks_soc') | float(0) or 100, res] | max] | min %}
+            {% set res = states('number.wattlas_reserve') | float(15) %}
+            {% set r = [[res, 80] | max, [states('number.wattlas_maks_soc') | float(0) or 100, res] | max] | min %}
             {# farten er begrænset af importloftet og fasegrænsen minus husets forbrug; 80 % af det for en sikkerheds skyld #}
             {% set hus = states('sensor.emhass_m_load_w_totalpower') | float(0) %}
-            {% set eff = [states('input_number.wattlas_maks_netladeeffekt_w') | float(0),
-                          (states('input_number.wattlas_import_graense_w') | float(0) or 99999) - hus,
-                          (3 * states('input_number.wattlas_fase_graense_a') | float(0) * 230 or 99999) - hus] | min * 0.8 %}
-            {% set timer = (r - soc) / 100 * states('input_number.wattlas_batteri_kwh') | float(0) * 1000 / (eff * 0.95) if eff > 0 and soc < r else 0 %}
+            {% set eff = [states('number.wattlas_maks_netladeeffekt_w') | float(0),
+                          (states('number.wattlas_import_graense_w') | float(0) or 99999) - hus,
+                          (3 * states('number.wattlas_fase_graense_a') | float(0) * 230 or 99999) - hus] | min * 0.8 %}
+            {% set timer = (r - soc) / 100 * states('number.wattlas_batteri_kwh') | float(0) * 1000 / (eff * 0.95) if eff > 0 and soc < r else 0 %}
             {# er ladningen først i gang, fortsætter den til målet – ellers ville den starte og stoppe hvert par minutter #}
             {{ dict(paa=true, r=r, lad=soc < r and (eff <= 0 or is_state('switch.wattlas_netladning', 'on')
                     or as_timestamp(s.attributes.get('fra'), 0) - as_timestamp(now()) <= (timer + 1) * 3600)) }}
@@ -774,16 +774,16 @@ script:
         ts_soc: "{{ storm.r if storm.lad else ts_soc }}"
     - variables:
         p_batt: >-
-          {% if ts == 'lad' %}{{ p_batt if soc >= ts_soc else -(states('input_number.wattlas_maks_netladeeffekt_w')|float(0)) }}
+          {% if ts == 'lad' %}{{ p_batt if soc >= ts_soc else -(states('number.wattlas_maks_netladeeffekt_w')|float(0)) }}
           {% elif ts == 'ingen_netladning' %}{{ 0 if p_batt | float(0) < -150 and p_net | float(0) > 150 else p_batt }}
           {% elif ts == 'gem' %}{{ [p_batt | float(0), 0] | min }}
-          {% elif ts == 'brug' %}{{ [states('input_number.wattlas_maks_afladeeffekt_w')|float(0) - 500, states('sensor.emhass_ui_afladegraense_w') | float(0)] | min if soc > 20 else 0 }}
+          {% elif ts == 'brug' %}{{ [states('number.wattlas_maks_afladeeffekt_w')|float(0) - 500, states('sensor.emhass_ui_afladegraense_w') | float(0)] | min if soc > 20 else 0 }}
           {% else %}{{ p_batt }}{% endif %}
-        p_net: "{{ states('input_number.wattlas_maks_netladeeffekt_w')|float(0) if ts == 'lad' and soc < ts_soc else p_net }}"
+        p_net: "{{ states('number.wattlas_maks_netladeeffekt_w')|float(0) if ts == 'lad' and soc < ts_soc else p_net }}"
         maal: >-
           {% if ts == 'lad' %}{{ ts_soc if soc < ts_soc else maal }}
           {% elif ts == 'gem' %}{{ [100, [maal | float(15), (soc / 5) | round(0, 'ceil') * 5] | max] | min }}
-          {% elif ts == 'brug' %}{{ [5, states('input_number.wattlas_reserve') | float(15)] | max }}
+          {% elif ts == 'brug' %}{{ [5, states('number.wattlas_reserve') | float(15)] | max }}
           {% else %}{{ maal }}{% endif %}
     # elbilen lader: ingen afladning, ladning er stadig tilladt (wattlas_elbil.yaml)
     - variables:
@@ -845,14 +845,14 @@ script:
           {% set rl=states.input_number.wattlas_lader_reserve %}
           {% set reserve=reserve+(rl.state|float(0) if rl is not none and (now()-rl.last_changed).total_seconds()<300 else 0) %}
           {% set vb=states('sensor.emhass_m_battery_voltage')|float(0) %}
-          {% set a=[states('input_number.wattlas_maks_ladestroem_a')|float(0),states('sensor.wattlas_maks_ladestroem')|float(0)]|min %}
+          {% set a=[states('number.wattlas_maks_ladestroem_a')|float(0),states('sensor.wattlas_maks_ladestroem')|float(0)]|min %}
           {% set hardware=[0,a*vb/0.95-surplus]|max %}
-          {# netladning holdes under fasegrænsen (input_number.wattlas_fase_graense_a) og importloftet inkl. husets forbrug #}
-          {% set ns=namespace(budget=states('input_number.wattlas_import_graense_w')|float(0)-states('sensor.emhass_m_grid_out_total_power')|float(99999)+existing-reserve) %}
+          {# netladning holdes under fasegrænsen (number.wattlas_fase_graense_a) og importloftet inkl. husets forbrug #}
+          {% set ns=namespace(budget=states('number.wattlas_import_graense_w')|float(0)-states('sensor.emhass_m_grid_out_total_power')|float(99999)+existing-reserve) %}
           {% for i in range(1,4) %}
            {% set p=states('sensor.emhass_m_external_ct_w_l'~i)|float(99999) %}
            {% set v=states('sensor.emhass_m_grid_current_v_l'~i)|float(0) %}
-           {% set ns.budget=[ns.budget,3*(states('input_number.wattlas_fase_graense_a')|float(0)*v-p)+existing-reserve]|min %}
+           {% set ns.budget=[ns.budget,3*(states('number.wattlas_fase_graense_a')|float(0)*v-p)+existing-reserve]|min %}
           {% endfor %}
           {{ [0,[ns.budget,desired,hardware]|min]|max }}
         ladeamp: |-
@@ -861,7 +861,7 @@ script:
           {% set installed=states('sensor.wattlas_maks_ladestroem')|float(0) %}
           {% set register_max=state_attr('number.wattlas_netladestroem','max')|float(160) %}
           {% set step=state_attr('number.wattlas_netladestroem','step')|float(1) %}
-          {% set target=[states('input_number.wattlas_maks_netladestroem_a')|float(0),installed,register_max,current+10,((ladebudget_w|float)*0.95/v)|round(0,'floor')]|min if 45<=v<=58 else 0 %}
+          {% set target=[states('number.wattlas_maks_netladestroem_a')|float(0),installed,register_max,current+10,((ladebudget_w|float)*0.95/v)|round(0,'floor')]|min if 45<=v<=58 else 0 %}
           {% set ny=((target/step)|round(0,'floor')*step) if step>0 else 0 %}
           {# færre skrivninger på vej op; ned går det med det samme, så fasegrænsen og importloftet holder #}
           {{ current if current>0 and ny>0 and 0<=ny-current<10 else ny }}

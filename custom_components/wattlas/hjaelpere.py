@@ -94,7 +94,37 @@ ANDRE: tuple[Hjaelper, ...] = (
     Hjaelper("select", "wattlas_lader_tilstand", "Wattlas · elbil-lader", "mdi:ev-station", valg=("fra", "stop", "lad_nu", "klar", "sol")),
 )
 
-HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE
+_KR = ("kr./kWh", None, "box")
+# batteri, net, grænser og tariffer (startspærren og reguleringen læser dem – de lever til efter tilbageleveringen, se indstilling.py)
+GRAENSER: tuple[Hjaelper, ...] = (
+    _n("wattlas_batteri_kwh", "Wattlas · batteriets kapacitet", 0, 500, 0.01, "kWh", "mdi:battery"),
+    _n("wattlas_maks_ladeeffekt_w", "Wattlas · maks. ladeeffekt (batteri)", 0, 50000, 100, "W"),
+    _n("wattlas_maks_afladeeffekt_w", "Wattlas · maks. afladeeffekt (batteri)", 0, 50000, 100, "W"),
+    _n("wattlas_maks_ladestroem_a", "Wattlas · maks. ladestrøm (batteri, DC)", 0, 1000, 1, "A"),
+    _n("wattlas_maks_afladestroem_a", "Wattlas · maks. afladestrøm (batteri, DC)", 0, 1000, 1, "A"),
+    _n("wattlas_maks_netladestroem_a", "Wattlas · maks. netladestrøm (DC)", 0, 1000, 1, "A"),
+    _n("wattlas_maks_netladeeffekt_w", "Wattlas · effekt ved tvungen netladning", 0, 50000, 100, "W"),
+    _n("wattlas_fase_graense_a", "Wattlas · maks. strøm pr. fase (under hovedsikringen)", 0, 100, 1, "A"),
+    _n("wattlas_sikring_a", "Wattlas · hovedsikring pr. fase (0 = ikke sat)", 0, 100, 1, "A", "mdi:fuse"),
+    _n("wattlas_import_graense_w", "Wattlas · maks. samlet import fra nettet (netladning)", 0, 100000, 100, "W"),
+    _n("wattlas_maks_netimport_w", "Wattlas · plan-grænse import fra nettet", 0, 100000, 100, "W"),
+    _n("wattlas_maks_eksport_w", "Wattlas · plan-grænse eksport til nettet", 0, 100000, 100, "W"),
+    _n("wattlas_maks_soc", "Wattlas · højeste batteriniveau i planen (0 = 100 %)", 0, 100, 5, "%", "mdi:battery-high", "slider"),
+    _n("wattlas_max_net_kw", "Wattlas · maks. køb fra elnettet", 0, 50, 0.5, "kW", "mdi:transmission-tower-import", "slider"),
+    _n("wattlas_reserve", "Wattlas · reserve (laveste batteriniveau)", 5, 80, 5, "%", "mdi:battery-lock", "slider"),
+    _n("wattlas_slut_soc", "Wattlas · batteriniveau ved planens slutning", 5, 100, 5, "%", "mdi:battery-clock", "slider"),
+    _n("wattlas_slid", "Wattlas · batterislid pr. afladet kWh", 0, 1, 0.01, "kr.", "mdi:battery-sync", "slider"),
+    _n("wattlas_solcelle_slid", "Wattlas · solcellernes slid pr. kWh", 0, 5, 0.01, "kr./kWh"),
+    _n("wattlas_nettarif_lav", "Wattlas · nettarif lav (kl. 0–6)", 0, 10, 1e-06, *_KR),
+    _n("wattlas_nettarif_hoej", "Wattlas · nettarif høj (kl. 6–17 og 21–24)", 0, 10, 1e-06, *_KR),
+    _n("wattlas_nettarif_spids", "Wattlas · nettarif spids (kl. 17–21)", 0, 10, 1e-06, *_KR),
+    _n("wattlas_elafgift", "Wattlas · elafgift + Energinet-tariffer", 0, 10, 1e-06, *_KR),
+    _n("wattlas_tillaeg", "Wattlas · elselskabets tillæg (inkl. moms)", 0, 10, 1e-06, *_KR),
+    _n("wattlas_salg_nettarif", "Wattlas · indfødningstarif ved salg", 0, 10, 1e-06, *_KR),
+    _n("wattlas_salg_gebyr", "Wattlas · elselskabets gebyr ved salg", 0, 10, 1e-06, *_KR),
+)
+
+HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE + GRAENSER
 _NYT = {h.gammel: h.entity_id for h in HJAELPERE}
 
 

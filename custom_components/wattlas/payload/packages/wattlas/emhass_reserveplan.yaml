@@ -14,7 +14,7 @@ template:
           {% set ts=b[i][0]|float(0) %}
           {% if not (ts==start+i*1800 and ts==g[i][0]|float(-1) and ts==s[i][0]|float(-1)
             and is_number(b[i][1]) and is_number(g[i][1]) and is_number(s[i][1])
-            and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=b[i][1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=g[i][1]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 5<=s[i][1]|float<=100) %}
+            and -(states('number.wattlas_maks_ladeeffekt_w')|float(0))<=b[i][1]|float<=states('number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('number.wattlas_maks_eksport_w')|float(0))<=g[i][1]|float<=states('number.wattlas_maks_netimport_w')|float(0) and 5<=s[i][1]|float<=100) %}
            {% set ns.ok=false %}
           {% else %}{% set ns.rows=ns.rows+[[ts|int,b[i][1]|float,g[i][1]|float,s[i][1]|float]] %}{% endif %}
          {% else %}{% set ns.ok=false %}{% endif %}
@@ -49,7 +49,7 @@ template:
         {% if state_attr('sensor.emhass_gemt_plan','schema')==1 and 0<=age<7200 %}
          {% for r in rows %}
           {% if r|count==4 and r[0]|float(-1)==slot and is_number(r[1]) and is_number(r[2]) and is_number(r[3])
-            and -(states('input_number.wattlas_maks_ladeeffekt_w')|float(0))<=r[1]|float<=states('input_number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('input_number.wattlas_maks_eksport_w')|float(0))<=r[2]|float<=states('input_number.wattlas_maks_netimport_w')|float(0) and 5<=r[3]|float<=100 %}
+            and -(states('number.wattlas_maks_ladeeffekt_w')|float(0))<=r[1]|float<=states('number.wattlas_maks_afladeeffekt_w')|float(0) and -(states('number.wattlas_maks_eksport_w')|float(0))<=r[2]|float<=states('number.wattlas_maks_netimport_w')|float(0) and 5<=r[3]|float<=100 %}
            {% set ns.rows=ns.rows+[r] %}
           {% endif %}
          {% endfor %}

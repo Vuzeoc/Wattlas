@@ -90,7 +90,7 @@ async def main():
         verden()
     for dom, t in (('number', 'set_value'), ('homeassistant', 'turn_on'), ('homeassistant', 'turn_off')):
         hass.services.async_register(dom, t, indstillinger.omslut(hass, tj))
-    S('input_number.wattlas_fase_graense_a', 23); S('input_number.wattlas_sikring_a', 25); S('input_number.wattlas_import_graense_w', 30000)
+    S('number.wattlas_fase_graense_a', 23); S('number.wattlas_sikring_a', 25); S('number.wattlas_import_graense_w', 30000)
     S('binary_sensor.emhass_ui_data_frisk', 'on')
 
     async def sov(_s):

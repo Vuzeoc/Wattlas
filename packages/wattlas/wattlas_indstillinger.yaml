@@ -1,167 +1,10 @@
 # Wattlas – husets indstillinger. ALLE tal herunder skal sættes, før styringen må starte
 # (binary_sensor.wattlas_konfigureret). 0 / tom = ikke sat. Sættes i Wattlas Styring → Indstillinger
 # eller under Indstillinger → Enheder og tjenester → Hjælpere. Se docs/KONFIGURATION.md.
-input_number:
   # --- batteri og inverter ---
-  wattlas_batteri_kwh:
-    name: Wattlas · batteriets kapacitet
-    min: 0
-    max: 500
-    step: 0.01
-    mode: box
-    unit_of_measurement: kWh
-    icon: mdi:battery
-  wattlas_maks_ladeeffekt_w:
-    name: Wattlas · maks. ladeeffekt (batteri)
-    min: 0
-    max: 50000
-    step: 100
-    mode: box
-    unit_of_measurement: W
-  wattlas_maks_afladeeffekt_w:
-    name: Wattlas · maks. afladeeffekt (batteri)
-    min: 0
-    max: 50000
-    step: 100
-    mode: box
-    unit_of_measurement: W
-  wattlas_maks_ladestroem_a:
-    name: Wattlas · maks. ladestrøm (batteri, DC)
-    min: 0
-    max: 1000
-    step: 1
-    mode: box
-    unit_of_measurement: A
-  wattlas_maks_afladestroem_a:
-    name: Wattlas · maks. afladestrøm (batteri, DC)
-    min: 0
-    max: 1000
-    step: 1
-    mode: box
-    unit_of_measurement: A
-  wattlas_maks_netladestroem_a:
-    name: Wattlas · maks. netladestrøm (DC)
-    min: 0
-    max: 1000
-    step: 1
-    mode: box
-    unit_of_measurement: A
-  wattlas_maks_netladeeffekt_w:
-    name: Wattlas · effekt ved tvungen netladning
-    min: 0
-    max: 50000
-    step: 100
-    mode: box
-    unit_of_measurement: W
   # --- elnet og sikringer ---
-  wattlas_fase_graense_a:
-    name: Wattlas · maks. strøm pr. fase (under hovedsikringen)
-    min: 0
-    max: 100
-    step: 1
-    mode: box
-    unit_of_measurement: A
   # valgfri (0 = ikke sat): så reguleres der ved fasegrænsen, og først hovedsikringen stopper noget og giver alarm
-  wattlas_sikring_a:
-    name: Wattlas · hovedsikring pr. fase (0 = ikke sat)
-    min: 0
-    max: 100
-    step: 1
-    mode: box
-    unit_of_measurement: A
-    icon: mdi:fuse
-  wattlas_maks_soc:
-    name: Wattlas · højeste batteriniveau i planen (0 = 100 %)
-    min: 0
-    max: 100
-    step: 5
-    unit_of_measurement: "%"
-    icon: mdi:battery-high
-  wattlas_import_graense_w:
-    name: Wattlas · maks. samlet import fra nettet (netladning)
-    min: 0
-    max: 100000
-    step: 100
-    mode: box
-    unit_of_measurement: W
-  wattlas_maks_netimport_w:
-    name: Wattlas · plan-grænse import fra nettet
-    min: 0
-    max: 100000
-    step: 100
-    mode: box
-    unit_of_measurement: W
-  wattlas_maks_eksport_w:
-    name: Wattlas · plan-grænse eksport til nettet
-    min: 0
-    max: 100000
-    step: 100
-    mode: box
-    unit_of_measurement: W
   # --- priser (kr./kWh, uden moms hvor intet andet står) ---
-  wattlas_nettarif_lav:
-    name: Wattlas · nettarif lav (kl. 0–6)
-    min: 0
-    max: 10
-    step: 0.000001
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_nettarif_hoej:
-    name: Wattlas · nettarif høj (kl. 6–17 og 21–24)
-    min: 0
-    max: 10
-    step: 0.000001
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_nettarif_spids:
-    name: Wattlas · nettarif spids (kl. 17–21)
-    min: 0
-    max: 10
-    step: 0.000001
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_elafgift:
-    name: Wattlas · elafgift + Energinet-tariffer
-    min: 0
-    max: 10
-    step: 0.000001
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_tillaeg:
-    name: Wattlas · elselskabets tillæg (inkl. moms)
-    min: 0
-    max: 10
-    step: 0.000001
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_salg_nettarif:
-    name: Wattlas · indfødningstarif ved salg
-    min: 0
-    max: 10
-    step: 0.000001
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_salg_gebyr:
-    name: Wattlas · elselskabets gebyr ved salg
-    min: 0
-    max: 10
-    step: 0.000001
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_solcelle_slid:
-    name: Wattlas · solcellernes slid pr. kWh
-    min: 0
-    max: 5
-    step: 0.01
-    mode: box
-    unit_of_measurement: kr./kWh
-  wattlas_slid:
-    name: Wattlas · batterislid pr. afladet kWh
-    min: 0
-    max: 1
-    step: 0.01
-    unit_of_measurement: kr.
-    icon: mdi:battery-sync
 
 input_text:
   # sættes af integrationen, når nettarifferne er hentet fra Energinet (Konfigurer → Netselskab); tom = du taster selv
@@ -196,7 +39,7 @@ template:
                       'maks_netladestroem_a','maks_netladeeffekt_w','fase_graense_a','import_graense_w','maks_netimport_w',
                       'maks_eksport_w','nettarif_lav','nettarif_hoej','nettarif_spids','elafgift'] %}
           {% set ns = namespace(m=[]) %}
-          {% for k in tal %}{% if not (states('input_number.wattlas_' ~ k) | float(0) > 0) %}{% set ns.m = ns.m + ['input_number.wattlas_' ~ k] %}{% endif %}{% endfor %}
+          {% for k in tal %}{% if not (states('number.wattlas_' ~ k) | float(0) > 0) %}{% set ns.m = ns.m + ['number.wattlas_' ~ k] %}{% endif %}{% endfor %}
           {% if state_attr(states('text.wattlas_solprognose_entitet'), 'forecast') is none %}{% set ns.m = ns.m + ['text.wattlas_solprognose_entitet'] %}{% endif %}
           {% if not states('text.wattlas_vejr_entitet').startswith('weather.') %}{% set ns.m = ns.m + ['text.wattlas_vejr_entitet'] %}{% endif %}
           {% if not has_value('sensor.wattlas_spotpris') %}{% set ns.m = ns.m + ['sensor.wattlas_spotpris (spotpriser fra Energi Data Service eller Nordpool)'] %}{% endif %}
@@ -208,7 +51,7 @@ template:
                           'maks_netladestroem_a','maks_netladeeffekt_w','fase_graense_a','import_graense_w','maks_netimport_w',
                           'maks_eksport_w','nettarif_lav','nettarif_hoej','nettarif_spids','elafgift'] %}
             {% set ns = namespace(m=[]) %}
-            {% for k in tal %}{% if not (states('input_number.wattlas_' ~ k) | float(0) > 0) %}{% set ns.m = ns.m + ['input_number.wattlas_' ~ k] %}{% endif %}{% endfor %}
+            {% for k in tal %}{% if not (states('number.wattlas_' ~ k) | float(0) > 0) %}{% set ns.m = ns.m + ['number.wattlas_' ~ k] %}{% endif %}{% endfor %}
             {% if state_attr(states('text.wattlas_solprognose_entitet'), 'forecast') is none %}{% set ns.m = ns.m + ['text.wattlas_solprognose_entitet'] %}{% endif %}
             {% if not states('text.wattlas_vejr_entitet').startswith('weather.') %}{% set ns.m = ns.m + ['text.wattlas_vejr_entitet'] %}{% endif %}
             {% if not has_value('sensor.wattlas_spotpris') %}{% set ns.m = ns.m + ['sensor.wattlas_spotpris (spotpriser fra Energi Data Service eller Nordpool)'] %}{% endif %}

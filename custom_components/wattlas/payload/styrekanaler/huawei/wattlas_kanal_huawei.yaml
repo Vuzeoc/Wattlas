@@ -186,7 +186,7 @@ template:
           - action: huawei_solar.set_maximum_feed_grid_power
             data:
               device_id: "{{ device_id('sensor.min_huawei_input_power') }}"
-              power: "{{ states('input_number.wattlas_maks_eksport_w') | int(0) }}"
+              power: "{{ states('number.wattlas_maks_eksport_w') | int(0) }}"
           - action: input_boolean.turn_off
             target: {entity_id: input_boolean.wattlas_huawei_salg_stoppet}
         turn_off:
@@ -552,15 +552,15 @@ automation:
     max: 5
     triggers:
       - trigger: state
-        entity_id: [input_number.wattlas_maks_ladeeffekt_w, input_number.wattlas_maks_afladeeffekt_w, input_number.wattlas_maks_netladeeffekt_w]
+        entity_id: [number.wattlas_maks_ladeeffekt_w, number.wattlas_maks_afladeeffekt_w, number.wattlas_maks_netladeeffekt_w]
       - trigger: homeassistant
         event: start
     actions:
       - repeat:
           for_each:
-            - {a: input_number.wattlas_maks_ladestroem_a, w: input_number.wattlas_maks_ladeeffekt_w}
-            - {a: input_number.wattlas_maks_afladestroem_a, w: input_number.wattlas_maks_afladeeffekt_w}
-            - {a: input_number.wattlas_maks_netladestroem_a, w: input_number.wattlas_maks_netladeeffekt_w}
+            - {a: number.wattlas_maks_ladestroem_a, w: number.wattlas_maks_ladeeffekt_w}
+            - {a: number.wattlas_maks_afladestroem_a, w: number.wattlas_maks_afladeeffekt_w}
+            - {a: number.wattlas_maks_netladestroem_a, w: number.wattlas_maks_netladeeffekt_w}
           sequence:
             - if: >-
                 {{ states(repeat.item.w) | float(0) > 0

@@ -109,7 +109,7 @@ async def main():
     # 4) "batteriet rækker til": planens SOC gælder ved slutningen af halvtimen; bunden er reserven (25 %)
     nu = dt_util.now()
     t0 = (nu.timestamp() // 1800) * 1800
-    sæt('input_number.wattlas_reserve', '25')
+    sæt('number.wattlas_reserve', '25')
     soc = [60, 50, 40, 30, 25, 25, 40, 70, 100, 90]
     sæt('sensor.emhass_gemt_plan', nu.isoformat(), {'schema': 1, 'rows': [[t0 + i * 1800, 1000, 0, s] for i, s in enumerate(soc)]})
     await hass.async_block_till_done()
@@ -127,7 +127,7 @@ async def main():
 
     # 5) billigste time: købspris med tariffen for netop den time; kvarterpriser = timens gennemsnit; kun fra næste time
     for e, v in {'nettarif_lav': 0.1, 'nettarif_hoej': 0.3, 'nettarif_spids': 0.9, 'elafgift': 0.8, 'tillaeg': 0.05}.items():
-        sæt(f'input_number.wattlas_{e}', str(v))
+        sæt(f'number.wattlas_{e}', str(v))
     h0 = nu.replace(minute=0, second=0, microsecond=0)
     # time 0 (den nuværende) er dyrest: i timens første minut holder sensoren den, så testen må ikke afhænge af klokken
     spot = {0: 9.0, 1: 1.0, 2: 0.95, 3: 1.2, 4: 0.9, 5: 1.1}
@@ -160,7 +160,7 @@ async def main():
     hass.states.async_set('sensor.min_sonnen_status', '900', {'Ubat': 52, 'OperatingMode': 2, 'Production_W': 0, 'GridFeedIn_W': -900, 'Pac_total_W': 0})
     for i in (1, 2, 3):
         hass.states.async_set(f'sensor.min_sonnen_maaler_w_l{i}', '300'); hass.states.async_set(f'sensor.min_sonnen_maaler_v_l{i}', '230')
-    hass.states.async_set('input_number.wattlas_fase_graense_a', '16')
+    hass.states.async_set('number.wattlas_fase_graense_a', '16')
     for dom in ('input_boolean', 'input_number', 'template'):
         assert await async_setup_component(hass, dom, {dom: k[dom]}), dom
     await hass.async_block_till_done()
@@ -291,8 +291,8 @@ async def main():
         hass.states.async_set('sensor.emhass_gemt_plan', dt_util.utcnow().isoformat(), {'schema': 1, 'rows': [[(t // 1800) * 1800, 0, 0, 50]]}, force_update=True)
         for e in ('binary_sensor.emhass_ui_data_frisk', 'binary_sensor.emhass_styrekanal_ok', 'binary_sensor.wattlas_tidsprogram_aktiv'):
             hass.states.async_set(e, 'on')
-        for e, v in (('sensor.emhass_m_battery_soc', 60), ('input_number.wattlas_maks_ladeeffekt_w', 10000), ('input_number.wattlas_maks_afladeeffekt_w', 10000),
-                     ('input_number.wattlas_maks_eksport_w', 10000), ('input_number.wattlas_maks_netimport_w', 10000), ('input_number.wattlas_import_graense_w', 11000)):
+        for e, v in (('sensor.emhass_m_battery_soc', 60), ('number.wattlas_maks_ladeeffekt_w', 10000), ('number.wattlas_maks_afladeeffekt_w', 10000),
+                     ('number.wattlas_maks_eksport_w', 10000), ('number.wattlas_maks_netimport_w', 10000), ('number.wattlas_import_graense_w', 11000)):
             hass.states.async_set(e, str(v))
         for i in range(1, 7):
             hass.states.async_set(f'number.wattlas_program_{i}_power', '5000', {'min': 0, 'max': 10000})
@@ -346,7 +346,7 @@ async def main():
     # i) selvforbrug: brugerens reserve gælder også her, en død programkontakt blokerer ikke tilbageleveringen, og solsalget slås til igen
     svarer['ja'] = True; lader(); hass.states.async_set(KONF, 'on'); await boolsk(OVERTAGET, True)
     hass.states.async_set('switch.emhass_netladning_p3', 'unavailable'); doede.add('switch.emhass_netladning_p3')
-    hass.states.async_set('input_number.wattlas_reserve', '50'); hass.states.async_set('switch.wattlas_solsalg', 'off')
+    hass.states.async_set('number.wattlas_reserve', '50'); hass.states.async_set('switch.wattlas_solsalg', 'off')
     hass.states.async_set('binary_sensor.wattlas_storm', 'on')
     # mens Wattlas styrer (fx en gammel plan): stormens 80 % holdes, og solsalget røres ikke (det afgør solsalg-automationen efter prisen)
     hass.states.async_set(STYRING, 'on')

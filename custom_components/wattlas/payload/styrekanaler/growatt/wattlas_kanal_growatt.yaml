@@ -212,10 +212,10 @@ template:
       - name: Wattlas netladestrøm
         unique_id: wattlas_netladestroem
         default_entity_id: number.wattlas_netladestroem
-        availability: "{{ states('input_number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
+        availability: "{{ states('number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
         state: "{{ states('input_number.wattlas_growatt_netladestroem') | float(0) }}"
         min: 0
-        max: "{{ (states('input_number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
+        max: "{{ (states('number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
         step: 1
         unit_of_measurement: A
         set_value: [{action: input_number.set_value, target: {entity_id: input_number.wattlas_growatt_netladestroem}, data: {value: "{{ value }}"}}]
@@ -333,14 +333,14 @@ template:
         unique_id: wattlas_maks_ladestroem
         default_entity_id: sensor.wattlas_maks_ladestroem
         unit_of_measurement: A
-        availability: "{{ states('input_number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
-        state: "{{ (states('input_number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
+        availability: "{{ states('number.wattlas_maks_ladeeffekt_w') | float(0) > 0 }}"
+        state: "{{ (states('number.wattlas_maks_ladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
       - name: Wattlas maks. afladestrøm
         unique_id: wattlas_maks_afladestroem
         default_entity_id: sensor.wattlas_maks_afladestroem
         unit_of_measurement: A
-        availability: "{{ states('input_number.wattlas_maks_afladeeffekt_w') | float(0) > 0 }}"
-        state: "{{ (states('input_number.wattlas_maks_afladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
+        availability: "{{ states('number.wattlas_maks_afladeeffekt_w') | float(0) > 0 }}"
+        state: "{{ (states('number.wattlas_maks_afladeeffekt_w') | float(0) / 50) | round(0, 'floor') }}"
       - name: EMHASS Solproduktion samlet
         unique_id: emhass_solproduktion_samlet
         default_entity_id: sensor.emhass_solproduktion_samlet
@@ -461,7 +461,7 @@ automation:
       soc: "{{ states('sensor.min_growatt_battery_soc') | float(-1) }}"
       maal: "{{ states('input_number.wattlas_growatt_p' ~ periode ~ '_soc') | float(0) }}"
       effekt: "{{ states('input_number.wattlas_growatt_p' ~ periode ~ '_power') | float(0) }}"
-      loft: "{{ states('input_number.wattlas_maks_ladeeffekt_w') | float(0) }}"
+      loft: "{{ states('number.wattlas_maks_ladeeffekt_w') | float(0) }}"
       watt: "{{ [states('input_number.wattlas_growatt_netladestroem') | float(0) * 50, loft] | min | int(0) }}"
       # VPP Power er en procentdel; den rundes NED i trin á 5 %, og "VPP AC Charge Max Power 2" er loftet for ladning fra nettet
       procent: "{{ [100, ((watt / loft * 20) | round(0, 'floor') * 5) if loft > 0 else 0] | min | int }}"
@@ -527,15 +527,15 @@ automation:
     max: 5
     triggers:
       - trigger: state
-        entity_id: [input_number.wattlas_maks_ladeeffekt_w, input_number.wattlas_maks_afladeeffekt_w, input_number.wattlas_maks_netladeeffekt_w]
+        entity_id: [number.wattlas_maks_ladeeffekt_w, number.wattlas_maks_afladeeffekt_w, number.wattlas_maks_netladeeffekt_w]
       - trigger: homeassistant
         event: start
     actions:
       - repeat:
           for_each:
-            - {a: input_number.wattlas_maks_ladestroem_a, w: input_number.wattlas_maks_ladeeffekt_w}
-            - {a: input_number.wattlas_maks_afladestroem_a, w: input_number.wattlas_maks_afladeeffekt_w}
-            - {a: input_number.wattlas_maks_netladestroem_a, w: input_number.wattlas_maks_netladeeffekt_w}
+            - {a: number.wattlas_maks_ladestroem_a, w: number.wattlas_maks_ladeeffekt_w}
+            - {a: number.wattlas_maks_afladestroem_a, w: number.wattlas_maks_afladeeffekt_w}
+            - {a: number.wattlas_maks_netladestroem_a, w: number.wattlas_maks_netladeeffekt_w}
           sequence:
             - if: >-
                 {{ states(repeat.item.w) | float(0) > 0

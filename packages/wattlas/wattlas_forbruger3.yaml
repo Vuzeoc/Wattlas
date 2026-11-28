@@ -34,8 +34,8 @@ template:
         delay_on:
           seconds: 60
         state: >-
-          {% set g = states('input_number.wattlas_fase_graense_a') | float(0) %}{% set sik = [states('input_number.wattlas_sikring_a') | float(0), g] | max %}
-          {% set ns = namespace(over=states('sensor.emhass_m_grid_out_total_power') | float(0) > states('input_number.wattlas_import_graense_w') | float(0) * (sik / g if g > 0 else 1)) %}
+          {% set g = states('number.wattlas_fase_graense_a') | float(0) %}{% set sik = [states('number.wattlas_sikring_a') | float(0), g] | max %}
+          {% set ns = namespace(over=states('sensor.emhass_m_grid_out_total_power') | float(0) > states('number.wattlas_import_graense_w') | float(0) * (sik / g if g > 0 else 1)) %}
           {% for i in range(1, 4) %}
             {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > sik * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.over = true %}{% endif %}
           {% endfor %}
@@ -49,12 +49,12 @@ template:
         delay_on:
           minutes: 10
         state: >-
-          {% set g = states('input_number.wattlas_fase_graense_a') | float(0) %}
-          {% set ns = namespace(over=states('sensor.emhass_m_grid_out_total_power') | float(0) > states('input_number.wattlas_import_graense_w') | float(0)) %}
+          {% set g = states('number.wattlas_fase_graense_a') | float(0) %}
+          {% set ns = namespace(over=states('sensor.emhass_m_grid_out_total_power') | float(0) > states('number.wattlas_import_graense_w') | float(0)) %}
           {% for i in range(1, 4) %}
             {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > g * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.over = true %}{% endif %}
           {% endfor %}
-          {{ states('input_number.wattlas_sikring_a') | float(0) > g and is_state('switch.wattlas_forbruger3_aktiv', 'on')
+          {{ states('number.wattlas_sikring_a') | float(0) > g and is_state('switch.wattlas_forbruger3_aktiv', 'on')
              and is_state('binary_sensor.emhass_ui_data_frisk', 'on') and is_state(states('text.wattlas_forbruger3_entitet'), 'on') and ns.over }}
 
 automation:
@@ -128,10 +128,10 @@ automation:
           # plads på den værste fase (forbrugerens faser kendes ikke) og under importloftet
           plads: >-
             {% set ns = namespace(ok=is_state('binary_sensor.emhass_ui_data_frisk', 'on') and states('sensor.emhass_m_grid_out_total_power') | float(99999)
-               + states('number.wattlas_forbruger3_effekt') | float(0) + andre.w <= states('input_number.wattlas_import_graense_w') | float(0)) %}
+               + states('number.wattlas_forbruger3_effekt') | float(0) + andre.w <= states('number.wattlas_import_graense_w') | float(0)) %}
             {% for i in range(1, 4) %}
               {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(99999) + p_fase | float + andre.f
-                 > states('input_number.wattlas_fase_graense_a') | float(0) * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(0) %}{% set ns.ok = false %}{% endif %}
+                 > states('number.wattlas_fase_graense_a') | float(0) * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(0) %}{% set ns.ok = false %}{% endif %}
             {% endfor %}{{ ns.ok }}
           # 10 min. pause efter hver slukning, så en kontakt eller lader ikke klapper
           hvilet: "{{ states[ent] is not none and (now() - states[ent].last_changed).total_seconds() >= 600 }}"
@@ -165,10 +165,10 @@ automation:
             {% set overskud = [0, states('sensor.emhass_solproduktion_samlet') | float(0) - states('sensor.emhass_m_load_w_totalpower') | float(0)] | max %}
             {% set lader = [0, -(states('sensor.emhass_m_battery_output_w_power') | float(0)) / 0.95 - overskud] | max if is_state('switch.wattlas_netladning', 'on') else 0 %}
             {% set ns = namespace(ok=states('sensor.emhass_m_grid_out_total_power') | float(99999) - lader
-               + states('number.wattlas_forbruger3_effekt') | float(0) + andre.w <= states('input_number.wattlas_import_graense_w') | float(0)) %}
+               + states('number.wattlas_forbruger3_effekt') | float(0) + andre.w <= states('number.wattlas_import_graense_w') | float(0)) %}
             {% for i in range(1, 4) %}
               {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(99999) - lader / 3 + p_fase | float + andre.f
-                 > states('input_number.wattlas_fase_graense_a') | float(0) * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(0) %}{% set ns.ok = false %}{% endif %}
+                 > states('number.wattlas_fase_graense_a') | float(0) * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(0) %}{% set ns.ok = false %}{% endif %}
             {% endfor %}
             {{ (3 * p_fase | float) | round(0) if oensket and not koerer and hvilet and ns.ok and not hoejere_venter else 0 }}
       - if:

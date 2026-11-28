@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.exceptions import TemplateError
 from homeassistant.helpers.template import Template
 from homeassistant.util.yaml import load_yaml
+import yaml
 
 REPO = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(REPO))
@@ -24,7 +25,11 @@ async def main():
     await hass.config.async_set_time_zone('Europe/Copenhagen')
     hass.set_state(core.CoreState.running)
     S = hass.states.async_set
-    gammel = {s['unique_id']: s for s in load_yaml(str(REPO / 'tests/tvilling/emhass_strompris.yaml'))['template'][0]['sensor']}
+    from custom_components.wattlas.hjaelpere import HJAELPERE
+    tekst = (REPO / 'tests/tvilling/emhass_strompris.yaml').read_text(encoding='utf-8')
+    for h in HJAELPERE:  # den gamle skabelon med de nye navne (omskrivningen fase 1) – ellers uændret
+        tekst = tekst.replace(h.gammel, h.entity_id)
+    gammel = {s['unique_id']: s for s in yaml.safe_load(tekst)['template'][0]['sensor']}
     assert set(gammel) == {b.noegle for b in SP.SENSORER}, 'hver gammel skabelon har sin Python-tvilling'
     rnd = random.Random(7)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
@@ -41,7 +46,7 @@ async def main():
         S('sensor.unit_load_cost', '0', {'unit_load_cost_forecasts': [{'date': skaev(d), 'unit_load_cost': round(rnd.uniform(0, 4), 3)} for d in datoer[:rnd.randint(0, n)] or datoer]})
         S('sensor.unit_prod_price', '0', {'unit_prod_price_forecasts': [{'date': d, 'unit_prod_price': 0.5} for d in datoer]})
         S('binary_sensor.emhass_ui_plan_frisk', vaelg('on', 'off', 'unavailable'))
-        for e, v in (('input_number.wattlas_solcelle_slid', vaelg(0.1, 0.05, 'unknown')), ('input_number.wattlas_slid', vaelg(0.25, 0, 0.4, 'unavailable')),
+        for e, v in (('number.wattlas_solcelle_slid', vaelg(0.1, 0.05, 'unknown')), ('number.wattlas_slid', vaelg(0.25, 0, 0.4, 'unavailable')),
                      ('sensor.emhass_m_load_w_totalpower', vaelg(rnd.uniform(0, 8000), 30, 'unknown')),
                      ('sensor.emhass_m_grid_out_total_power', vaelg(rnd.uniform(-6000, 8000), -60, 'unavailable')),
                      ('sensor.emhass_m_battery_output_w_power', vaelg(rnd.uniform(-5000, 5000), 0)),
@@ -109,7 +114,7 @@ async def main():
     S('sensor.p_grid_forecast', '0', {'forecasts': [{'date': 'd1', 'p_grid_forecast': 4000}]})
     S('sensor.unit_load_cost', '0', {'unit_load_cost_forecasts': [{'date': 'd1', 'unit_load_cost': 1.0}]})
     S('sensor.unit_prod_price', '0', {'unit_prod_price_forecasts': [{'date': 'd1', 'unit_prod_price': 0.5}]})
-    S('input_number.wattlas_slid', '0.25'); await hass.async_block_till_done()
+    S('number.wattlas_slid', '0.25'); await hass.async_block_till_done()
     assert hass.states.get('sensor.batteri_brugspris').state == str(round(1.0 / 0.9025 + 0.25, 2)), hass.states.get('sensor.batteri_brugspris')
     S('binary_sensor.emhass_ui_plan_frisk', 'off'); await hass.async_block_till_done()
     assert hass.states.get('sensor.batteri_brugspris').state == 'unavailable'

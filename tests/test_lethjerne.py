@@ -161,8 +161,8 @@ async def ha():
     hass.config_entries = types.SimpleNamespace(async_entries=lambda d: [types.SimpleNamespace(data={'hjerne': 'let'})])
     E.opret(hass)
     S = hass.states.async_set
-    for e, v in {'sensor.emhass_m_load_w_totalpower': 900, 'input_number.wattlas_maks_eksport_w': 9000, 'input_number.wattlas_maks_netimport_w': 11000,
-                 'input_number.wattlas_maks_ladeeffekt_w': 5000, 'input_number.wattlas_maks_afladeeffekt_w': 5000}.items():
+    for e, v in {'sensor.emhass_m_load_w_totalpower': 900, 'number.wattlas_maks_eksport_w': 9000, 'number.wattlas_maks_netimport_w': 11000,
+                 'number.wattlas_maks_ladeeffekt_w': 5000, 'number.wattlas_maks_afladeeffekt_w': 5000}.items():
         S(e, str(v))
 
     async def kald(handling, data):

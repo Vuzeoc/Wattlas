@@ -192,7 +192,7 @@ async def main():
     assert sv.async_render({'vejr_id': 'weather.test'})['til'] is None, 'slået fra: intet holdes'
     # planen: reserven løftes til 80 % (højst det, batteriet står på), og målet klippes til det, laderen kan nå
     se = Template(variabel('storm_ekstra'), hass)
-    S('input_number.wattlas_reserve', '20'); S('input_number.wattlas_batteri_kwh', '10')
+    S('number.wattlas_reserve', '20'); S('number.wattlas_batteri_kwh', '10')
     p = {'hh': None, 'soc': 50, 'charge_limit': 5000, 'prognose': {'intervaller': 48}, 'beregning_basis': {'maximum_power_from_grid': 11000}, 'hus': {'ok': True, 'liste': [500, 900]}, 'maks_soc': 100}
     assert se.async_render(p) == {}, 'ingen storm'
     S('binary_sensor.wattlas_storm', 'on')
@@ -208,15 +208,15 @@ async def main():
     assert Template(hold, hass).async_render({'storm_ekstra': {'battery_minimum_state_of_charge': 0.8, 'soc_final': 1.0}}) == {'battery_minimum_state_of_charge': 0.8, 'soc_final': 0.8}
     # importloftet minus husets højeste forbrug begrænser også: 3680 − 1500 W i 5,5 time på 40 kWh fra 20 % = 48,5 % (−5)
     r = se.async_render({**p, 'soc': 20, 'charge_limit': 8000, 'prognose': {'intervaller': 11}, 'beregning_basis': {'maximum_power_from_grid': 3680}, 'hus': {'ok': True, 'liste': [1500]}})
-    S('input_number.wattlas_batteri_kwh', '40')
+    S('number.wattlas_batteri_kwh', '40')
     r = se.async_render({**p, 'soc': 20, 'charge_limit': 8000, 'prognose': {'intervaller': 11}, 'beregning_basis': {'maximum_power_from_grid': 3680}, 'hus': {'ok': True, 'liste': [1500]}})
     assert abs(r['soc_final'] - (20 + 2180 * 0.95 * 5.5 / 40000 * 100 - 5) / 100) < 1e-9, ('importloftet', r)
-    S('input_number.wattlas_batteri_kwh', '10')
+    S('number.wattlas_batteri_kwh', '10')
     # reguleringen: lad fra nettet nu, når planen ikke når 80 % før stormen; en tidsstyret "brug" springes over; manuel vinder
     reg = load_yaml(str(REPO / 'packages/wattlas/emhass_forbindelse.yaml'))['script']['emhass_reguler']['sequence']
     blok = [x['variables'] for x in reg if isinstance(x, dict) and 'variables' in x]
     i = next(n for n, b in enumerate(blok) if 'storm' in b)
-    S('input_number.wattlas_maks_netladeeffekt_w', '5000'); S('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'off')
+    S('number.wattlas_maks_netladeeffekt_w', '5000'); S('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'off')
 
     def reguler(soc, ts='ingen', ts_soc=60, fra_timer=10):
         S('binary_sensor.wattlas_storm', 'on', {'fra': (dt_util.now() + timedelta(hours=fra_timer)).isoformat()})
@@ -226,16 +226,16 @@ async def main():
     # 10 kWh fra 30 til 80 % med 5 kW: ca. 1,05 t (+1 t luft) – stormen om 10 t: planen får lov; om 1,5 t: lad nu
     # 10 kWh fra 30 til 80 % med 80 % af 5 kW (importloftet ukendt): ca. 1,3 t (+1 t luft). Indtil da holdes batteriet (ingen afladning under 80 %)
     assert reguler(30) == {'ts': 'gem', 'ts_soc': 60} and reguler(30, fra_timer=1.5) == {'ts': 'lad', 'ts_soc': 80}, reguler(30, fra_timer=1.5)
-    S('input_number.wattlas_import_graense_w', '3680'); S('sensor.emhass_m_load_w_totalpower', '1500')
+    S('number.wattlas_import_graense_w', '3680'); S('sensor.emhass_m_load_w_totalpower', '1500')
     assert reguler(30, fra_timer=3.5)['ts'] == 'lad', 'importloftet minus huset: ca. 2,9 t + 1 t'
-    S('input_number.wattlas_import_graense_w', '0'); S('sensor.emhass_m_load_w_totalpower', '0')
-    S('input_number.wattlas_maks_soc', '70'); assert reguler(50, fra_timer=0.5)['ts_soc'] == 70, 'Højeste batteriniveau'; S('input_number.wattlas_maks_soc', '0')
+    S('number.wattlas_import_graense_w', '0'); S('sensor.emhass_m_load_w_totalpower', '0')
+    S('number.wattlas_maks_soc', '70'); assert reguler(50, fra_timer=0.5)['ts_soc'] == 70, 'Højeste batteriniveau'; S('number.wattlas_maks_soc', '0')
     assert reguler(85, fra_timer=1) == {'ts': 'ingen', 'ts_soc': 60}, 'over 80 %: intet'
     assert reguler(30, fra_timer=-2) == {'ts': 'lad', 'ts_soc': 80}, 'stormen er i gang, og batteriet er lavt'
     assert reguler(80, 'brug', fra_timer=-2) == {'ts': 'gem', 'ts_soc': 60}, 'på 80 % under stormen: holdes, ingen afladning'
     assert reguler(80, 'lad', 85, fra_timer=-2) == {'ts': 'lad', 'ts_soc': 85}, 'en tidsstyret lad røres ikke'
     assert reguler(85, 'brug') == {'ts': 'ingen', 'ts_soc': 60}, 'en tidsstyret "brug" springes over'
-    S('input_number.wattlas_reserve', '90'); assert reguler(85, fra_timer=1)['ts_soc'] == 90; S('input_number.wattlas_reserve', '20')
+    S('number.wattlas_reserve', '90'); assert reguler(85, fra_timer=1)['ts_soc'] == 90; S('number.wattlas_reserve', '20')
     S('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'on')
     assert reguler(30, 'brug', fra_timer=1) == {'ts': 'brug', 'ts_soc': 60}, 'en manuel tilsidesættelse vinder'
     S('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'off')
@@ -243,9 +243,9 @@ async def main():
     S('switch.wattlas_netladning', 'on'); assert reguler(70)['ts'] == 'lad', 'i gang: fortsætter'
     S('switch.wattlas_netladning', 'off'); assert reguler(70)['ts'] == 'gem', 'ikke i gang og god tid: hold'
     # fasegrænsen begrænser også farten: 3 × 10 A × 230 V − 2 kW huset ≈ 4,9 kW → 0,8 × 4,9 = 3,9 kW; 10 kWh fra 30 til 80 % ≈ 1,3 t + 1 t
-    S('input_number.wattlas_fase_graense_a', '10'); S('sensor.emhass_m_load_w_totalpower', '2000'); S('input_number.wattlas_maks_netladeeffekt_w', '10000')
+    S('number.wattlas_fase_graense_a', '10'); S('sensor.emhass_m_load_w_totalpower', '2000'); S('number.wattlas_maks_netladeeffekt_w', '10000')
     assert reguler(30, fra_timer=2.2)['ts'] == 'lad', 'fasegrænsen'
-    S('input_number.wattlas_fase_graense_a', '0'); S('sensor.emhass_m_load_w_totalpower', '0'); S('input_number.wattlas_maks_netladeeffekt_w', '5000')
+    S('number.wattlas_fase_graense_a', '0'); S('sensor.emhass_m_load_w_totalpower', '0'); S('number.wattlas_maks_netladeeffekt_w', '5000')
     # nettet er faldet ud: batteriet skal forsyne huset – stormen holder ikke igen
     for fase in (1, 2, 3): S(f'sensor.emhass_m_grid_current_v_l{fase}', '0')
     assert reguler(50, 'brug', fra_timer=-1) == {'ts': 'brug', 'ts_soc': 60}, 'nettet er nede'

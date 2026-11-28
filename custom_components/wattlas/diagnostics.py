@@ -23,7 +23,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     kendt = await hass.async_add_executor_job(installer.kendt_tekst)  # kun navne fra Wattlas' egne filer
     tilstande = {s.entity_id: {"tilstand": s.state[:80], "alder_s": round((nu - s.last_reported).total_seconds()),
                                **{k: s.attributes[k] for k in ATTRIBUTTER if k in s.attributes}}
-                 if s.entity_id.removeprefix("input_number.wattlas_") not in tariffer.FELTER else {"sat": s.state not in ("0", "0.0", "unknown", "unavailable")}
+                 if s.object_id.removeprefix("wattlas_") not in tariffer.FELTER or s.domain not in ("number", "input_number") else {"sat": s.state not in ("0", "0.0", "unknown", "unavailable")}
                  for s in sorted(hass.states.async_all(DOMAENER), key=lambda s: s.entity_id)
                  if s.object_id.startswith(EMHASS) or (s.object_id.startswith(("wattlas_", "emhass_", "min_sonnen_", "min_spf_")) and s.object_id in kendt)}
     d = entry.data

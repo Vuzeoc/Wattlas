@@ -203,7 +203,7 @@ template:
           {% set v = state_attr('sensor.min_sonnen_status', 'Ubat') | float(0) %}
           {% set ns = namespace(plads=999999) %}
           {% for i in range(1, 4) %}
-            {% set ns.plads = [ns.plads, states('input_number.wattlas_fase_graense_a') | float(0) * states('sensor.min_sonnen_maaler_v_l' ~ i) | float(0)
+            {% set ns.plads = [ns.plads, states('number.wattlas_fase_graense_a') | float(0) * states('sensor.min_sonnen_maaler_v_l' ~ i) | float(0)
                                          - states('sensor.min_sonnen_maaler_w_l' ~ i) | float(999999)] | min %}
           {% endfor %}
           {{ [400, ([0, ns.plads] | max * 0.95 / v) | round(0, 'floor')] | min if v > 0 else 0 }}

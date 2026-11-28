@@ -320,7 +320,7 @@ template:
        and states('sensor.min_solis_remote_dispatch_function_version')|float(0) >= 1
        and states.button.min_solis_prepare_remote_dispatch is not none and states.button.min_solis_apply_remote_dispatch is not none
        and states.button.min_solis_disable_remote_dispatch is not none
-       and states('input_number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
+       and states('number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
   - name: EMHASS mangler inverterstyring
     unique_id: emhass_ui_styrekanalfejl
     default_entity_id: binary_sensor.emhass_ui_styrekanalfejl

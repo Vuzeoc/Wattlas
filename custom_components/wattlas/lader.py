@@ -237,11 +237,11 @@ class Styring:
             return None, False, MAAL_V
         w = [self._v(f"sensor.emhass_m_external_ct_w_l{i}") for i in (1, 2, 3)]
         v = [self._v(f"sensor.emhass_m_grid_current_v_l{i}") for i in (1, 2, 3)]
-        g, loft = self._v("input_number.wattlas_fase_graense_a"), self._v("input_number.wattlas_import_graense_w")
+        g, loft = self._v("number.wattlas_fase_graense_a"), self._v("number.wattlas_import_graense_w")
         rum = logik.plads(w, v, g, self._v("sensor.emhass_m_grid_out_total_power"), loft, egen, antal)
         if rum is None:
             return None, False, MAAL_V
-        sikring = max(self._v("input_number.wattlas_sikring_a", 0), g)
+        sikring = max(self._v("number.wattlas_sikring_a", 0), g)
         return rum, any(p > sikring * u for p, u in zip(w, v)), max(v)
 
     def _plan(self) -> bool:

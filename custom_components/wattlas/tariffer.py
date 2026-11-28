@@ -132,12 +132,12 @@ async def anvend(hass: HomeAssistant, tal: dict[str, float]) -> dict[str, float]
     gamle = {}
     for k in tal:
         try:
-            gamle[k] = float(hass.states.get(f"input_number.wattlas_{k}").state)
+            gamle[k] = float(hass.states.get(f"number.wattlas_{k}").state)
         except (AttributeError, ValueError):
             gamle[k] = 0.0
     nye = {k: v for k, v in tal.items() if abs(gamle[k] - v) > 5e-7}
     for k, v in nye.items():
-        await hass.services.async_call("input_number", "set_value", {"entity_id": f"input_number.wattlas_{k}", "value": v}, blocking=True)
+        await hass.services.async_call("number", "set_value", {"entity_id": f"number.wattlas_{k}", "value": v}, blocking=True)
     if hass.states.get(HENTET):  # påmindelsen om nettariffer tier, når de hentes selv
         await hass.services.async_call("input_text", "set_value", {"entity_id": HENTET, "value": dt_util.now().isoformat(timespec="seconds")}, blocking=True)
     return gamle if nye else {}
@@ -148,7 +148,7 @@ async def opdater(hass: HomeAssistant, entry: ConfigEntry) -> None:
     gln, dato = entry.data.get("netselskab"), dt_util.now().date().isoformat()
     if not gln or hass.data.get(SIDST) == (gln, dato):
         return
-    s = hass.states.get("input_number.wattlas_elafgift")
+    s = hass.states.get("number.wattlas_elafgift")
     if s is None or s.state == "unavailable":
         return  # pakkerne er ikke indlæst (endnu)
 

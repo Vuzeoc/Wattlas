@@ -22,7 +22,7 @@ async def main():
 
     # ---------------- hvad-hvis: andet batteri ----------------
     hh = Template(variabel('hh_ekstra'), hass)
-    S('input_number.wattlas_batteri_kwh', '10'); S('input_number.wattlas_maks_netimport_w', '11000')
+    S('number.wattlas_batteri_kwh', '10'); S('number.wattlas_maks_netimport_w', '11000')
     v = {'soc': 60, 'maks_soc': 100, 'hh': {'reserve': 20, 'slut_soc': 30, 'max_net_kw': 11, 'slid': 0.25}}
     r = hh.async_render(v)
     assert r['battery_minimum_state_of_charge'] == 0.2 and r['soc_final'] == 0.3 and 'soc_init' not in r and 'battery_nominal_energy_capacity' not in r, ('som før', r)
@@ -260,7 +260,7 @@ async def varmtvand_test():
     # soloverskud hæver; beholderen æder selv overskuddet, så det holdes; importloftet sætter tilbage
     S('sensor.emhass_m_grid_out_total_power', '-2000'); aeld(); await koer(); assert temp() == 60 and gemt() == 55, 'sol'
     S('sensor.emhass_m_grid_out_total_power', '1000'); await koer(); assert temp() == 60, 'beholderen æder overskuddet: holdes'
-    S('input_number.wattlas_import_graense_w', '11000'); S('sensor.emhass_m_grid_out_total_power', '12000'); await koer()
+    S('number.wattlas_import_graense_w', '11000'); S('sensor.emhass_m_grid_out_total_power', '12000'); await koer()
     assert temp() == 55 and gemt() == 0, 'importloft'
     # en langsom beholder: målet kravler ikke op (den gamle visning er ikke brugerens ændring, og det hævede gemmes aldrig)
     S('sensor.emhass_m_grid_out_total_power', '500'); S('sensor.wattlas_prisniveau', 'billig'); langsom[0] = True; aeld(); await koer()  # ekstra er stadig 5
@@ -416,7 +416,7 @@ async def boost_test():
     doev[0] = False; await koer()
     assert hass.states.get('switch.elpatron').state == 'off' and foer() == '', 'slukket'
     # en fase over fasegrænsen: boosten startes ikke, og en, der kører, stoppes (som importloftet)
-    S('input_number.wattlas_fase_graense_a', '20'); S('sensor.emhass_m_grid_current_v_l1', '230')
+    S('number.wattlas_fase_graense_a', '20'); S('sensor.emhass_m_grid_current_v_l1', '230')
     S('sensor.wattlas_prisniveau', 'billig'); await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on'
     S('sensor.emhass_m_external_ct_w_l1', '5000'); await koer()
     assert hass.states.get('switch.elpatron').state == 'off' and foer() == '', 'fase over grænsen: stoppet'
@@ -491,9 +491,9 @@ async def systemtest_test():
         S(e, x); await koer()
         assert not ordrer and tekst().startswith('Ikke startet'), (hvorfor, tekst(), ordrer)
         S(e, klar[e])
-    S('input_number.wattlas_reserve', '50'); await koer()
+    S('number.wattlas_reserve', '50'); await koer()
     assert not ordrer and 'reserven' in tekst(), ('for tæt på reserven', tekst())
-    S('input_number.wattlas_reserve', '20')
+    S('number.wattlas_reserve', '20')
     svar.update(lad=-2500, brug=1200); await koer()
     assert ordrer == [('lad', 65), ('brug', None), ('ingen', None)] and 'Lader: OK' in tekst() and 'Aflader: OK' in tekst(), (ordrer, tekst())
     svar.update(lad=0, brug=50); await koer()

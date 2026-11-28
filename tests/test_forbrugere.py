@@ -88,7 +88,7 @@ async def main():
         sæt(e, 'on')
     sæt('binary_sensor.emhass_ui_planfejl', 'off')
     for e, v in (('fase_graense_a', 20), ('import_graense_w', 13000)):
-        sæt(f'input_number.wattlas_{e}', v)
+        sæt(f'number.wattlas_{e}', v)
     sæt('sensor.emhass_solproduktion_samlet', 0); sæt('sensor.emhass_m_load_w_totalpower', 1500)
     for n in (1, 2, 3):
         await hass.services.async_call('text', 'set_value', {'entity_id': f'text.wattlas_forbruger{n}_entitet', 'value': f'input_boolean.vand{n}'}, blocking=True)
@@ -112,11 +112,11 @@ async def main():
     await tal('input_number.wattlas_forbruger2_reserve', 0)
     assert await kør(3) == 'off', 'tre á 2000 W på én fase: kun to kan være der'
     # … importloftet (5 kW, faserne har plads): 1 tændes, og 2 regner 1's effekt med i loftet
-    await forfra(); sæt('input_number.wattlas_import_graense_w', 5000)
+    await forfra(); sæt('number.wattlas_import_graense_w', 5000)
     assert await kør(1) == 'on'
     await tal('input_number.wattlas_forbruger1_reserve', 0)
     assert await kør(2) == 'off'
-    sæt('input_number.wattlas_import_graense_w', 13000)
+    sæt('number.wattlas_import_graense_w', 13000)
     # 2) højere prioritet venter på plads (netladningen viger for den): de lavere starter ikke og holder ikke plads
     await forfra(); await tal('input_number.wattlas_forbruger1_reserve', 6000); sæt('input_boolean.vand1', 'off', 700)
     hus((500, 500, 500))
@@ -164,7 +164,7 @@ async def main():
     # 4) netladningen viger for den første friske reserve i prioritetsorden
     fb = load_yaml(str(PK / 'emhass_forbindelse.yaml'))
     V = find(fb, lambda o: isinstance(o, dict) and 'ladebudget_w' in o)['ladebudget_w']
-    for e, v in (('input_number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
+    for e, v in (('number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
         sæt(e, v)
     await forfra(); hus((4000, 3000, 3000), batteri=-7600, lader=True)
     budget = lambda: Template(V, hass).async_render({'p_batt': -20000})  # noqa: E731
