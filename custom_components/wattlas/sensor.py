@@ -6,17 +6,16 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 
 import logging
 
-from . import strompris
+from . import okonomi, strompris
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-ENHED = "DKK/kWh"
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -35,17 +34,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
 
 class BeregnetSensor(SensorEntity):
     _attr_should_poll = False
-    _attr_native_unit_of_measurement = ENHED
 
     def __init__(self, b: Beskrivelse) -> None:
         self._b = b
         self._attr_unique_id = b.noegle
         self._attr_name = b.navn
         self._attr_icon = b.ikon
+        # enhed og klasser som skabelonen: langtidsstatistikken fortsætter på samme entity_id
+        self._attr_native_unit_of_measurement, self._attr_device_class, self._attr_state_class = b.enhed, b.device_class, b.state_class
         self.entity_id = f"sensor.{b.noegle}"  # samme entity_id som den gamle skabelon: historik, statistik og brugerens automationer bevares
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(async_track_state_change_event(self.hass, list(self._b.kilder), self._aendret))
+        if self._b.minut:
+            self.async_on_remove(async_track_time_change(self.hass, self._aendret, second=0))
         self._beregn()
 
     @callback

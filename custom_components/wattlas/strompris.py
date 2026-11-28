@@ -37,6 +37,11 @@ class Laeser:
         s = self.hass.states.get(e)
         return s.state if s is not None else "unknown"
 
+    def nu(self):
+        """Som skabelonernes `now()` (lokal tid)."""
+        from homeassistant.util import dt as dt_util
+        return dt_util.now()
+
     def attr(self, e: str, navn: str) -> Any:
         s = self.hass.states.get(e)
         return s.attributes.get(navn) if s is not None else None
@@ -169,6 +174,10 @@ class Beskrivelse:
     ikon: str
     beregn: Callable[[Laeser], Resultat]
     kilder: tuple[str, ...]
+    enhed: str | None = "DKK/kWh"
+    device_class: str | None = None
+    state_class: str | None = None
+    minut: bool = False  # bruger now(): genberegnes også hvert minut, som en skabelon
 
 
 _PLAN = ("sensor.p_batt_forecast", "sensor.p_grid_forecast", "sensor.unit_load_cost", "sensor.unit_prod_price", "binary_sensor.emhass_ui_plan_frisk",
