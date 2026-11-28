@@ -54,6 +54,7 @@ jobs:
       - run: python tests/test_inddata.py
       - run: python tests/test_plan.py
       - run: python tests/test_fasevagt.py
+      - run: python tests/test_regler.py
       - run: python tests/test_tariffer.py
       - run: python tests/test_elbil.py
       - run: python tests/test_lader.py

@@ -7,7 +7,9 @@ slid (number.wattlas_solcelle_slid). Pris pr. kWh til huset = genopfyldningspris
 Hus: blandingspris af net, batteri og sol efter, hvor husets forbrug kommer fra lige nu."""
 from __future__ import annotations
 
+import ast
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -25,6 +27,26 @@ def er_tal(v: Any) -> bool:
     """Som HA's `is_number`."""
     x = tal(v)
     return x is not None and math.isfinite(x) and not isinstance(v, bool)
+
+
+_TAL_RE = re.compile(r"^[+-]?(?!0\d)\d*(?:\.\d*)?$", re.ASCII)
+
+
+def som_skabelon(s: str) -> Any:
+    """Som HA's tolkning af en skabelons resultat: tal, sand/falsk, None og lister bliver værdier, alt andet tekst (efter strip)."""
+    s = s.strip()
+    if _TAL_RE.match(s):
+        try:
+            return float(s) if "." in s else int(s)
+        except ValueError:
+            pass
+    try:
+        r = ast.literal_eval(s)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return s
+    if not isinstance(r, (str, complex)) and (not isinstance(r, (int, float)) or isinstance(r, bool) or _TAL_RE.match(s)):
+        return r
+    return s
 
 
 class Laeser:

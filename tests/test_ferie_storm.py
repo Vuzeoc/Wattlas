@@ -32,7 +32,7 @@ async def main():
     await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_boolean', 'input_datetime'):
         assert await async_setup_component(hass, dom, {dom: {k: v for p in pakker.values() for k, v in (p.get(dom) or {}).items()}}), dom
-    assert await async_setup_component(hass, 'template', {'template': [x for p in pakker.values() for x in p['template']]})
+    assert await async_setup_component(hass, 'template', {'template': [x for p in pakker.values() for x in p.get('template') or []]})
     await hass.async_block_till_done()
 
     async def kald(dom, tj, **d):

@@ -56,49 +56,7 @@ template:
         state: "{{ ((trigger.event.data.get('regler') if trigger.event.data.get('regler') is list else [])[:8]) | count }}"
         attributes:
           regler: "{{ (trigger.event.data.get('regler') if trigger.event.data.get('regler') is list else [])[:8] }}"
-  - sensor:
       # Første regel der passer nu (dag + tidsrum). Rækkefølge i styringen: manuel > regel > plan.
-      - name: Wattlas aktiv regel
-        unique_id: wattlas_aktiv_regel
-        default_entity_id: sensor.wattlas_aktiv_regel
-        icon: mdi:calendar-check
-        state: >-
-          {% set nu = now().strftime('%H:%M') %}{% set ns = namespace(t='ingen', soc=80, navn='') %}
-          {% for r in (state_attr('sensor.wattlas_regler', 'regler') or []) %}
-            {% if ns.t == 'ingen' and r is mapping and r.get('aktiv') and r.get('type') in ['lad', 'ingen_netladning', 'gem', 'brug', 'solsalg_stop'] %}
-              {% set d = r.get('dage', 'alle') %}
-              {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.wattlas_arbejdsdag', 'on'))
-                 or (d == 'fridage' and is_state('binary_sensor.wattlas_arbejdsdag', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
-              {% set fra = r.get('fra', '00:00') | string %}{% set til = r.get('til', '00:00') | string %}
-              {% set tid_ok = (fra <= nu < til) if fra < til else (nu >= fra or nu < til) %}
-              {% if dag_ok and tid_ok %}{% set ns.t = r.type %}{% set ns.soc = [20, [100, r.get('soc', 80) | int(80)] | min] | max %}{% set ns.navn = r.get('navn', '') | string %}{% endif %}
-            {% endif %}
-          {% endfor %}{{ ns.t }}
-        attributes:
-          soc: >-
-            {% set nu = now().strftime('%H:%M') %}{% set ns = namespace(t='ingen', soc=80, navn='') %}
-            {% for r in (state_attr('sensor.wattlas_regler', 'regler') or []) %}
-            {% if ns.t == 'ingen' and r is mapping and r.get('aktiv') and r.get('type') in ['lad', 'ingen_netladning', 'gem', 'brug', 'solsalg_stop'] %}
-            {% set d = r.get('dage', 'alle') %}
-            {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.wattlas_arbejdsdag', 'on'))
-            or (d == 'fridage' and is_state('binary_sensor.wattlas_arbejdsdag', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
-            {% set fra = r.get('fra', '00:00') | string %}{% set til = r.get('til', '00:00') | string %}
-            {% set tid_ok = (fra <= nu < til) if fra < til else (nu >= fra or nu < til) %}
-            {% if dag_ok and tid_ok %}{% set ns.t = r.type %}{% set ns.soc = [20, [100, r.get('soc', 80) | int(80)] | min] | max %}{% set ns.navn = r.get('navn', '') | string %}{% endif %}
-            {% endif %}
-            {% endfor %}{{ ns.soc }}
-          navn: >-
-            {% set nu = now().strftime('%H:%M') %}{% set ns = namespace(t='ingen', soc=80, navn='') %}
-            {% for r in (state_attr('sensor.wattlas_regler', 'regler') or []) %}
-            {% if ns.t == 'ingen' and r is mapping and r.get('aktiv') and r.get('type') in ['lad', 'ingen_netladning', 'gem', 'brug', 'solsalg_stop'] %}
-            {% set d = r.get('dage', 'alle') %}
-            {% set dag_ok = d == 'alle' or (d == 'hverdage' and is_state('binary_sensor.wattlas_arbejdsdag', 'on'))
-            or (d == 'fridage' and is_state('binary_sensor.wattlas_arbejdsdag', 'off')) or (d == 'weekend' and now().weekday() >= 5) %}
-            {% set fra = r.get('fra', '00:00') | string %}{% set til = r.get('til', '00:00') | string %}
-            {% set tid_ok = (fra <= nu < til) if fra < til else (nu >= fra or nu < til) %}
-            {% if dag_ok and tid_ok %}{% set ns.t = r.type %}{% set ns.soc = [20, [100, r.get('soc', 80) | int(80)] | min] | max %}{% set ns.navn = r.get('navn', '') | string %}{% endif %}
-            {% endif %}
-            {% endfor %}{{ ns.navn }}
 script:
   wattlas_hvadhvis:
     alias: Wattlas · hvad-hvis beregning

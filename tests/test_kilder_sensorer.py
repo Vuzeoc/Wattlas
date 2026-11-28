@@ -141,6 +141,18 @@ async def main():
     S('sensor.b', '10'); await hass.async_block_till_done(); assert U() == '10.0', ('den nye kilde følges', U())
     S('sensor.a', '1'); await hass.async_block_till_done(); assert U() == '10.0', ('den gamle følges ikke', U())
     print('En ny kilde i indstillingen følges: OK')
+
+    # homeassistant.update_entity genberegner (som for en skabelon) – også uden en ændring i kilderne
+    from homeassistant.setup import async_setup_component
+    import dataclasses
+    assert await async_setup_component(hass, 'homeassistant', {})
+    x = [1]
+    t2 = BeregnetSensor(dataclasses.replace(KI.SENSORER[0], noegle='tvilling_opdater', beregn=lambda L: (x[0], {}, True), kilder=()))
+    await komp.async_add_entities([t2]); await hass.async_block_till_done()
+    x[0] = 2
+    await hass.services.async_call('homeassistant', 'update_entity', {'entity_id': 'sensor.tvilling_opdater'}, blocking=True); await hass.async_block_till_done()
+    assert hass.states.get('sensor.tvilling_opdater').state == '2', hass.states.get('sensor.tvilling_opdater')
+    print('homeassistant.update_entity genberegner: OK')
     await hass.async_stop(force=True)
 
 

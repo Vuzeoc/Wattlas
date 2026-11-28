@@ -8,13 +8,13 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 
 import logging
 
-from . import beskeder, fasevagt, inddata, kilder, noedstop, okonomi, overblik, plan, strompris
+from . import beskeder, fasevagt, inddata, kilder, noedstop, okonomi, overblik, plan, regler, strompris
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -75,6 +75,11 @@ class Beregnet:
         self.async_on_remove(self._stop)
         if self._b.minut:
             self.async_on_remove(async_track_time_change(self.hass, self._aendret, second=0))
+        self._beregn()
+
+    async def async_update(self) -> None:
+        """homeassistant.update_entity genberegner (som for en skabelon)."""
+        self._abonner()
         self._beregn()
 
     def _spor(self) -> tuple:

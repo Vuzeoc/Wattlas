@@ -1,0 +1,52 @@
+# Omskrivningen fase 3: tidsreglerne og ferien i Python (regler.py) = skabelonerne fra 0.9.0 (tests/tvilling/wattlas_styring.yaml og
+# wattlas_ferie.yaml) på tilfældige tilstande: regler over midnat, dage, tal og navne; personer hjemme/ude siden, ferieperioder og den
+# huskede udelukkelse (skabelonens `this`). Kør: python tests/test_regler.py
+import asyncio, random, time
+from datetime import timedelta
+from tvillingtest import beskrivelser, ny_hass, sammenlign, skabeloner
+from custom_components.wattlas import regler as RG
+from homeassistant.util import dt as dt_util
+
+
+async def main():
+    hass = await ny_hass()
+    S = hass.states.async_set
+    alle = skabeloner('wattlas_styring', 'wattlas_ferie')
+    beskrivelser(RG.SENSORER, alle)
+    rnd = random.Random(17)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+
+    def kl():
+        return vaelg(f'{rnd.randint(0, 23):02d}:{vaelg(0, 15, 30, 45):02d}', dt_util.now().strftime('%H:%M'), '00:00', '24:00', 7, None, '7:00')
+
+    def regel():
+        return vaelg({'aktiv': vaelg(True, True, False, 1, 'ja'), 'type': vaelg('lad', 'gem', 'brug', 'ingen_netladning', 'solsalg_stop', 'x'),
+                      'dage': vaelg('alle', 'hverdage', 'fridage', 'weekend', 'x'), 'fra': kl(), 'til': kl(),
+                      **({'soc': vaelg(50, '90', 150, 5, 'x', 80.6, None)} if rnd.random() < .8 else {}),
+                      **({'navn': vaelg('Nat', '12', '1.5', 'True', '', 'Morgen lad', 7, None)} if rnd.random() < .8 else {})}, 'x', None, {'aktiv': True})
+
+    def tilfaeldig():
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        S(RG.REGLER, '1', {'regler': vaelg([regel() for _ in range(rnd.randint(0, 5))], None, 'x')})
+        S(RG.ARBEJDSDAG, vaelg('on', 'off', 'unavailable'))
+        t = time.time()
+        for i in range(rnd.randint(0, 3)):
+            S(f'person.p{i}', vaelg('home', 'not_home', 'arbejde', 'unknown', 'unavailable'), {}, timestamp=t - rnd.uniform(0, 3 * 86400))
+        fra = t + rnd.uniform(-5, 5) * 86400
+        til = fra + vaelg(rnd.uniform(0, 10), -1, 0) * 86400
+        S(RG.FRA, 'x', {'timestamp': vaelg(fra, fra, None, 'x', 0)}); S(RG.TIL, 'x', {'timestamp': vaelg(til, til, None, 0)})
+        S(RG.FERIE, vaelg('on', 'off')); S(RG.INGEN, vaelg('on', 'on', 'off'))
+        S(RG.SIDEN, 'x', {'timestamp': vaelg(t - rnd.uniform(0, 3 * 86400), 0, None, t + 100)})
+        S(RG.FERIE_EID, 'off', vaelg({}, {'udeluk_fra': fra - 86400, 'udeluk_til': t - rnd.uniform(0, 12) * 86400}, {'udeluk_fra': None, 'udeluk_til': None},
+                                     {'udeluk_til': 'x'}))
+
+    # skabelonens `this` er dens egen nuværende tilstand
+    this = lambda b: {'this': hass.states.get(RG.FERIE_EID)} if b.noegle == 'wattlas_ferie' else {}  # noqa: E731
+    ens, udfald = sammenlign(hass, alle, RG.SENSORER, RG.Laeser, tilfaeldig, 3000, this)
+    assert ens > 5500 and len(udfald['wattlas_aktiv_regel']) >= 4 and {'True', 'False'} <= udfald['wattlas_ferie'], (ens, udfald)
+    print(f'Tidsreglerne og ferien i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
+    await hass.async_stop(force=True)
+
+
+asyncio.run(main())

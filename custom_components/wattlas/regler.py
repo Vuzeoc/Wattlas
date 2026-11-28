@@ -1,0 +1,76 @@
+"""Tidsreglerne og ferien som egne sensorer (før: skabeloner i wattlas_styring.yaml og wattlas_ferie.yaml, omskrivningen fase 3): den regel,
+der gælder lige nu (reguleringen og solsalget læser den), og "ferie/ingen hjemme" (standby, og ferie-dagene udelukkes af husprognosen i
+9 dage). Rene beregninger som 0.9.0's skabeloner – tests/test_regler.py. Reglerne selv (sensor.wattlas_regler) er en trigger-skabelon (YAML).
+Ferien husker den sidste udelukkelse i sine egenskaber som skabelonen (`this`): som i 0.9.0 glemmes den ved en genstart."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from .inddata import heltal
+from .strompris import Beskrivelse, Laeser, Resultat, som_skabelon, tal
+
+REGLER, ARBEJDSDAG = "sensor.wattlas_regler", "binary_sensor.wattlas_arbejdsdag"
+TYPER = ("lad", "ingen_netladning", "gem", "brug", "solsalg_stop")
+FERIE_EID = "binary_sensor.wattlas_ferie"
+FRA, TIL, FERIE, INGEN, SIDEN = ("datetime.wattlas_ferie_fra", "datetime.wattlas_ferie_til", "switch.wattlas_ferie", "switch.wattlas_ingen_hjemme",
+                                 "input_datetime.wattlas_alle_vaek_siden")
+
+
+def _regel(L: Laeser) -> tuple[str, int, str]:
+    nu = L.nu()
+    hhmm = nu.strftime("%H:%M")
+    t, soc, navn = "ingen", 80, ""
+    for r in L.attr(REGLER, "regler") or []:
+        if t == "ingen" and isinstance(r, Mapping) and r.get("aktiv") and r.get("type") in TYPER:
+            d = r.get("dage", "alle")
+            dag_ok = (d == "alle" or (d == "hverdage" and L.st(ARBEJDSDAG) == "on") or (d == "fridage" and L.st(ARBEJDSDAG) == "off")
+                      or (d == "weekend" and nu.weekday() >= 5))
+            fra, til = str(r.get("fra", "00:00")), str(r.get("til", "00:00"))
+            tid_ok = (fra <= hhmm < til) if fra < til else (hhmm >= fra or hhmm < til)
+            if dag_ok and tid_ok:
+                t, soc, navn = r["type"], max(20, min(100, heltal(r.get("soc", 80), 80))), str(r.get("navn", ""))
+    return t, soc, navn
+
+
+def aktiv_regel(L: Laeser) -> Resultat:
+    t, soc, navn = _regel(L)
+    return t, {"soc": soc, "navn": som_skabelon(navn)}, True
+
+
+def _personer(L: Laeser) -> list:
+    return [s for s in L.hass.states.async_all("person") if s.state not in ("unknown", "unavailable")]
+
+
+def _vaek(L: Laeser, t: float, uden: float) -> bool:
+    p = _personer(L)
+    lc = max(s.last_changed for s in p).timestamp() if p else uden
+    hs = tal(L.attr(SIDEN, "timestamp"), 0)
+    return (L.st(INGEN) == "on" and len(p) > 0 and not any(s.state == "home" for s in p)
+            and t - (hs if 0 < hs <= lc else lc) >= 86400)
+
+
+def ferie(L: Laeser) -> Resultat:
+    t = L.nu().timestamp()
+    fra, til = tal(L.attr(FRA, "timestamp"), 0), tal(L.attr(TIL, "timestamp"), 0)
+    paa = L.st(FERIE) == "on"
+    periode = paa and 0 < fra < til
+    gl = s.attributes if (s := L.hass.states.get(FERIE_EID)) is not None else {}
+    if 0 < fra < til and fra < t and (paa or til <= t):
+        udeluk = (fra, til)
+    elif tal(gl.get("udeluk_til"), 0) > t - 9 * 86400:
+        udeluk = (gl.get("udeluk_fra"), gl.get("udeluk_til"))
+    else:
+        udeluk = (None, None)
+    return (_vaek(L, t, t) or (paa and 0 < fra <= t < til)), {
+        "fra_ts": fra if periode else None, "til_ts": til if periode else None, "ingen_hjemme": _vaek(L, t, 0),
+        "udeluk_fra": udeluk[0], "udeluk_til": udeluk[1]}, True
+
+
+def _ferie_kilder(L: Laeser) -> tuple[str, ...]:
+    return (FRA, TIL, FERIE, INGEN, SIDEN, *L.hass.states.async_entity_ids("person"))
+
+
+SENSORER = (
+    Beskrivelse("wattlas_aktiv_regel", "Wattlas aktiv regel", "mdi:calendar-check", aktiv_regel, (REGLER, ARBEJDSDAG), enhed=None, minut=True),
+    Beskrivelse("wattlas_ferie", "Wattlas ferie", "mdi:palm-tree", ferie, _ferie_kilder, enhed=None, domaene="binary_sensor", minut=True),
+)

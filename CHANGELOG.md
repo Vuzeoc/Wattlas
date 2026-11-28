@@ -27,7 +27,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   energi over reserven, aktiv periode, faseestimater, planens batterieffekt, købs- og salgspris), driftsbeskederne og problem-sensorerne
   og **nødstop-kæden** (friske målinger, plan i aktuel halvtime, data- og planfejl, batteriets lade-/afladegrænser) samt kilderne
   (spotpris, udetemperatur, arbejdsdag, Solcast-prognose), "problem" og styringens inddata (elbilens og forbrugernes effekt, "kun fra
-  elnettet", tilsidesættelse, stoppet solsalg, fuldt batteri), planens gyldighed og de fleksible forbrugeres fasevagter i stedet for skabeloner i
+  elnettet", tilsidesættelse, stoppet solsalg, fuldt batteri), planens gyldighed, de fleksible forbrugeres fasevagter, den aktive regel og ferien i stedet for skabeloner i
   YAML. Samme navne, enheder, forsinkelser og historik, og navne/områder, du selv har givet dem, følger med – du mærker ingen forskel. Fejlretningen er den samme: mangler en måling, er målingerne
   ikke friske, og styringen går i selvforbrug
 - **Hovedafbryderen, skygge, ferie og anlæggets startdato er integrationens egne:** `input_boolean.emhass_styring_aktiv` → `switch.…`,
