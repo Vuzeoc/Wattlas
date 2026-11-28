@@ -1016,6 +1016,10 @@ async def main():
     ægte_add, ægte_rm = W.add_extra_js_url, W.remove_extra_js_url
     W.add_extra_js_url, W.remove_extra_js_url = (lambda h, u: urls.append(u)), (lambda h, u: urls.remove(u))
     hass.config.components.add('frontend')
+
+    async def afmeld(_entry, _platforme):  # (sensorplatformen er ikke sat op i denne lille HA)
+        return True
+    hass.config_entries.async_unload_platforms = afmeld
     try:
         await W._kort(hass); await W._kort(hass)
         assert len(stier) == 1 and stier[0].url_path == '/wattlas_static' and pathlib.Path(stier[0].path).joinpath('energi-app-card.js').is_file(), stier

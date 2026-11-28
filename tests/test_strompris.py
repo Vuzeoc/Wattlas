@@ -33,7 +33,7 @@ async def main():
         for e in list(hass.states.async_entity_ids()):
             hass.states.async_remove(e)
         n = rnd.randint(0, 12)
-        datoer = [f'2026-11-28T{h:02d}:00:00+01:00' for h in range(n)]
+        datoer = [f'2030-01-01T{h:02d}:00:00+01:00' for h in range(n)]
         skaev = lambda d: d if rnd.random() > .05 else 'x' + d  # noqa: E731  – en sjælden række, der ikke passer
         S('sensor.p_batt_forecast', '0', {'battery_scheduled_power': [{'date': d, 'p_batt_forecast': vaelg(rnd.uniform(-6000, 6000), 0, -100, 200, 'unknown')} for d in datoer]})
         if rnd.random() > .1:
