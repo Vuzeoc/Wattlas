@@ -62,7 +62,7 @@ async def main():
 
     # --- prøven: en lader, der adlyder – og fire, der ikke gør ---
     f = load_yaml(str(REPO / 'packages/wattlas/wattlas_lader.yaml'))
-    g = load_yaml(str(REPO / 'packages/wattlas/wattlas_elbil.yaml'))
+    g = load_yaml(str(REPO / 'packages/wattlas/wattlas_elbil.yaml')) if (REPO / 'packages/wattlas/wattlas_elbil.yaml').exists() else {}
     await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_select', 'input_number', 'input_datetime', 'template'):
         assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom

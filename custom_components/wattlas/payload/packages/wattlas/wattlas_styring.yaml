@@ -99,24 +99,6 @@ template:
             {% if dag_ok and tid_ok %}{% set ns.t = r.type %}{% set ns.soc = [20, [100, r.get('soc', 80) | int(80)] | min] | max %}{% set ns.navn = r.get('navn', '') | string %}{% endif %}
             {% endif %}
             {% endfor %}{{ ns.navn }}
-  - binary_sensor:
-      - name: Wattlas tilsidesættelse aktiv
-        unique_id: wattlas_tilsidesaettelse_aktiv
-        default_entity_id: binary_sensor.wattlas_tilsidesaettelse_aktiv
-        icon: mdi:hand-back-right
-        state: >-
-          {{ not is_state('input_select.wattlas_tilsidesaettelse', 'ingen')
-             and as_timestamp(states('input_datetime.wattlas_tilsidesaet_til'), 0) > as_timestamp(now()) }}
-        attributes:
-          tilstand: "{{ states('input_select.wattlas_tilsidesaettelse') }}"
-          til: "{{ states('input_datetime.wattlas_tilsidesaet_til') }}"
-          lad_til: "{{ states('input_number.wattlas_tilsidesaet_soc') | int(80) }}"
-      - name: Wattlas solsalg stoppet
-        unique_id: wattlas_solsalg_stoppet
-        default_entity_id: binary_sensor.wattlas_solsalg_stoppet
-        icon: mdi:solar-power-variant-outline
-        state: "{{ as_timestamp(states('input_datetime.wattlas_solsalg_stop_til'), 0) > as_timestamp(now()) }}"
-
 script:
   wattlas_hvadhvis:
     alias: Wattlas · hvad-hvis beregning

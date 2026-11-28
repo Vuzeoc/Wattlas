@@ -10,15 +10,6 @@ input_datetime:
     has_time: false
     icon: mdi:battery-check
 
-template:
-  - binary_sensor:
-      - name: EMHASS batteri fuldt
-        unique_id: emhass_batteri_fuldt
-        default_entity_id: binary_sensor.emhass_batteri_fuldt
-        icon: mdi:battery
-        availability: "{{ is_number(states('sensor.emhass_m_battery_soc')) }}"
-        state: "{{ states('sensor.emhass_m_battery_soc') | float(0) >= 98.5 }}"
-
 automation:
   - id: emhass_sidst_fuld_registrer
     alias: EMHASS – registrér fuldt batteri

@@ -179,7 +179,8 @@ async def main():
 
     # 5) summen af de kørende forbrugere (husprognosen trækker den fra): kun den del, husets måling kan bære
     await hass.async_block_till_done()
-    sum_s = Template(f[1]['template'][1]['sensor'][0]['state'], hass)
+    from custom_components.wattlas import inddata as ID  # (omskrivningen: summen er integrationens sensor)
+    sum_s = types.SimpleNamespace(async_render=lambda: ID.forbrugere_effekt(ID.Laeser(hass))[0])
     await forfra(tændt=(1, 2)); sæt('sensor.emhass_m_load_w_totalpower', 4500)
     assert float(sum_s.async_render()) == 4000
     sæt('sensor.emhass_m_load_w_totalpower', 2900)  # 2 trækker ikke strøm (termostat): kun 1 tælles

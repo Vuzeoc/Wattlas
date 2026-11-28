@@ -21,11 +21,13 @@ async def main():
     loader.async_setup(hass)
     assert await bootstrap.async_load_base_functionality(hass)
     hass.set_state(core.CoreState.running)
-    f = load_yaml(str(PK / 'wattlas_elbil.yaml'))
-    hold = f['template'][1]['binary_sensor'][0]
-    assert hold['delay_on'] == {'seconds': 15} and hold['delay_off'] == {'minutes': 5}
-    hold['delay_on'], hold['delay_off'] = {'milliseconds': 300}, {'milliseconds': 900}  # samme forløb, hurtigere
-    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
+    f = load_yaml(str(PK / 'wattlas_elbil.yaml')) if (PK / 'wattlas_elbil.yaml').exists() else {}  # (omskrivningen: sensorerne er integrationens, inddata.py)
+    import dataclasses
+    from custom_components.wattlas import sensor as SEN
+    hold = next(b for b in SEN.SENSORER if b.noegle == 'wattlas_elbil_hold')
+    assert (hold.til_s, hold.fra_s) == (15, 300)
+    SEN.SENSORER = tuple(dataclasses.replace(b, til_s=0.3, fra_s=0.9) if b is hold else b for b in SEN.SENSORER)  # samme forløb, hurtigere
+    await indstillinger.opret(hass)  # Wattlas' indstillinger og sensorer er integrationens egne entiteter
     for dom in ('input_text', 'input_boolean', 'template'):
         assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom
     await hass.async_block_till_done()

@@ -45,29 +45,10 @@ template:
           {% endfor %}
           {{ states('number.wattlas_sikring_a') | float(0) > g and is_state('switch.wattlas_forbruger1_aktiv', 'on')
              and is_state('binary_sensor.emhass_ui_data_frisk', 'on') and is_state(states('text.wattlas_forbruger1_entitet'), 'on') and ns.over }}
-  - sensor:
       # De fleksible forbrugeres del af husets forbrug i W (den indstillede effekt, mens kontakten er tændt). Husprognosen trækker den fra
       # (langtidsstatistik) som elbilen: planen lægger forbrugerne for sig, og ellers regnede den med dem to gange.
       # En forbruger tælles kun, hvis husets måling (uden elbilen og de øvrige) viser mindst dens effekt: ellers trækker den ikke strøm (termostat),
       # eller den sidder uden for målingen.
-      - name: Wattlas forbrugere effekt
-        unique_id: wattlas_forbrugere_effekt
-        default_entity_id: sensor.wattlas_forbrugere_effekt
-        unit_of_measurement: W
-        device_class: power
-        state_class: measurement
-        icon: mdi:power-plug
-        availability: "{{ is_number(states('sensor.emhass_m_load_w_totalpower')) }}"
-        state: >-
-          {% set hus = states('sensor.emhass_m_load_w_totalpower') | float(0) - states('sensor.wattlas_elbil_effekt') | float(0) %}
-          {% set ns = namespace(p=0) %}
-          {% for i in range(1, 4) %}
-            {% set p = states('number.wattlas_forbruger' ~ i ~ '_effekt') | float(0) %}
-            {% if is_state('switch.wattlas_forbruger' ~ i ~ '_aktiv', 'on') and is_state(states('text.wattlas_forbruger' ~ i ~ '_entitet'), 'on')
-               and hus - ns.p >= p %}{% set ns.p = ns.p + p %}{% endif %}
-          {% endfor %}
-          {{ ns.p | round(0) }}
-
 automation:
   # Slukket, når planen ikke er frisk. Tændes kun med friske målinger og plads på hver fase.
   - id: wattlas_forbruger1_styring
