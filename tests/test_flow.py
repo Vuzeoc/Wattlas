@@ -32,7 +32,7 @@ async def ny_hass(conf):
     hass.config.components.add('repairs')  # rigtig HA har den altid (default_config); her uden http-server
     hass.set_state(core.CoreState.running)
     t0 = datetime.now().astimezone().replace(minute=0, second=0, microsecond=0)
-    hass.states.async_set('sensor.energi_data_service', '1.5', {'raw_today': []}); hass.states.async_set('sensor.wattlas_spotpris', '1.5', {'raw_today': []})
+    hass.states.async_set('sensor.energi_data_service', '1.5', {'raw_today': []})  # sensor.wattlas_spotpris regnes af integrationen (kilder.py)
     hass.states.async_set('binary_sensor.workday_sensor', 'on')
     hass.states.async_set('sensor.helios_power_now', '0', {'forecast': [{'datetime': (t0 + timedelta(minutes=15 * i)).isoformat(), 'watts': 0} for i in range(96)]})
     hass.states.async_set('weather.test', 'sunny', {'temperature': 5})

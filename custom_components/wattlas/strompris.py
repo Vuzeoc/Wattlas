@@ -173,7 +173,7 @@ class Beskrivelse:
     navn: str
     ikon: str
     beregn: Callable[[Laeser], Resultat]
-    kilder: tuple[str, ...]
+    kilder: tuple[str, ...] | Callable[[Laeser], tuple[str, ...]]  # en funktion, når kilderne står i en indstilling
     enhed: str | None = "DKK/kWh"
     device_class: str | None = None
     state_class: str | None = None

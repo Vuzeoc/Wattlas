@@ -260,6 +260,7 @@ async def main():
     h = dt_util.now().hour
     pris = lambda j, nu: nu if j == h else ((j - h) % 24) / 10  # noqa: E731
     for nu, ventet in ((0.25, 'billig'), (1.2, 'normal'), (2.25, 'dyr')):
+        S('sensor.wattlas_spotpris', '1', {'raw_tomorrow': [{}]})  # prisniveauet genberegnes, når raw_tomorrow ændrer sig (spotprisen sættes her i hånden)
         S('sensor.wattlas_spotpris', '1', {'raw_today': [{'hour': (nul + timedelta(hours=j)).isoformat(), 'price': pris(j, nu)} for j in range(24)], 'raw_tomorrow': [] if nu != 1.2 else None})
         await hass.async_block_till_done()
         s = hass.states.get('sensor.wattlas_prisniveau')

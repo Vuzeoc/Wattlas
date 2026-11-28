@@ -25,13 +25,18 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   prisskabelon i Energi Data Service), så ret navnene – ellers bliver tallene 0. Startspærren og reguleringen bruger de nye navne
 - **Solcelle-økonomien og overblikkets visning regnes af integrationen** (sparet, tilbagebetaling, selvforsyning, egetforbrug, planens alder,
   energi over reserven, aktiv periode, faseestimater, planens batterieffekt, købs- og salgspris), driftsbeskederne og problem-sensorerne
-  og **nødstop-kæden** (friske målinger, plan i aktuel halvtime, data- og planfejl, batteriets lade-/afladegrænser) i stedet for skabeloner i
+  og **nødstop-kæden** (friske målinger, plan i aktuel halvtime, data- og planfejl, batteriets lade-/afladegrænser) samt kilderne
+  (spotpris, udetemperatur, arbejdsdag, Solcast-prognose) og "problem" i stedet for skabeloner i
   YAML. Samme navne, enheder, forsinkelser og historik, og navne/områder, du selv har givet dem, følger med – du mærker ingen forskel. Fejlretningen er den samme: mangler en måling, er målingerne
   ikke friske, og styringen går i selvforbrug
 - **Hovedafbryderen, skygge, ferie og anlæggets startdato er integrationens egne:** `input_boolean.emhass_styring_aktiv` → `switch.…`,
   `input_boolean.wattlas_skygge` → `switch.…`, `input_datetime.wattlas_ferie_fra`/`_til` → `datetime.…` (tilstanden vises i UTC; egenskaben
   `timestamp` er som før) og `input_datetime.solcelle_start_dato` → `date.…`. Dermed ligger ingen af dine indstillinger længere i YAML;
   Wattlas' egne driftsflag (fx "har overtaget") følger med, når den logik, der skriver dem, flyttes
+
+- **Nødstop, når Wattlas' kode ikke kan indlæses** (fx en fejl efter en opdatering), mens Wattlas styrer: efter 90 sekunder sættes
+  inverteren i selvforbrug og gives tilbage, de fleksible forbrugere, Wattlas styrer, slukkes, og varmtvandet sættes tilbage – som når
+  styringen slås fra – og du får en besked. Wattlas husker selv navnene på kontakterne (`sensor.wattlas_styrede_kontakter`)
 
 ## 0.9.0
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er

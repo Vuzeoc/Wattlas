@@ -45,15 +45,3 @@ template:
           dyr_over: "{{ niveau.get('hoej') }}"
 
   # Problem: tændt, når noget skal ses på – de samme alarmer som Overvågning i appen
-  - binary_sensor:
-      - name: Wattlas problem
-        unique_id: wattlas_problem
-        default_entity_id: binary_sensor.wattlas_problem
-        device_class: problem
-        state: >-
-          {{ ['planfejl', 'datafejl', 'styrekanalfejl', 'inverterfejl', 'netbelastning', 'temperatur', 'lav_soc', 'indstillingsfejl', 'lader_ikke', 'soc_afvigelse']
-             | map('regex_replace', '^', 'binary_sensor.emhass_ui_') | select('is_state', 'on') | list | count > 0 }}
-        attributes:
-          alarmer: >-
-            {{ ['planfejl', 'datafejl', 'styrekanalfejl', 'inverterfejl', 'netbelastning', 'temperatur', 'lav_soc', 'indstillingsfejl', 'lader_ikke', 'soc_afvigelse']
-               | map('regex_replace', '^', 'binary_sensor.emhass_ui_') | select('is_state', 'on') | expand | map(attribute='name') | list }}

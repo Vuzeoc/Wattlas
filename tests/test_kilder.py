@@ -16,7 +16,8 @@ async def main():
     hass, _ = await ny_hass('')
     from custom_components.wattlas import config_flow as CF
     hass.states.async_remove('sensor.wattlas_spotpris')  # test_flows hjælper sætter en falsk; her er det den rigtige
-    f = load_yaml(str(REPO / 'packages/wattlas/wattlas_kilder.yaml'))
+    k = REPO / 'packages/wattlas/wattlas_kilder.yaml'  # (omskrivningen: kilde-sensorerne er integrationens egne – indstillinger.opret laver dem)
+    f = load_yaml(str(k)) if k.exists() else {}
     await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_text', 'input_number', 'template'):
         assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom

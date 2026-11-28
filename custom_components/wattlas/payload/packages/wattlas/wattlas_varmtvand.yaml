@@ -56,21 +56,22 @@ automation:
         entity_id: [switch.wattlas_varmtvand, sensor.wattlas_prisniveau, binary_sensor.emhass_ui_datafejl,
                     switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
     conditions:
+      # kører integrationen ikke (indstillingerne utilgængelige), bruges de gemte navne (wattlas_noedstop.yaml), så et hævet mål sættes tilbage
       - condition: template
         value_template: >-
-          {{ states('text.wattlas_varmtvand_entitet') | regex_match('^(water_heater|number|select|input_select|switch|input_boolean|button)[.][a-z0-9_]+$')
+          {{ (states('text.wattlas_varmtvand_entitet') if states('text.wattlas_varmtvand_entitet') not in ['unknown', 'unavailable'] else state_attr('sensor.wattlas_styrede_kontakter', 'varmtvand') or '') | regex_match('^(water_heater|number|select|input_select|switch|input_boolean|button)[.][a-z0-9_]+$')
              and (is_state('switch.wattlas_varmtvand', 'on') or states('input_number.wattlas_varmtvand_brugerens') | float(0) > 0
                   or states('input_text.wattlas_varmtvand_foer') not in ['', 'unknown', 'unavailable']) }}
     actions:
       - variables:
-          ent: "{{ states('text.wattlas_varmtvand_entitet') }}"
+          ent: "{{ (states('text.wattlas_varmtvand_entitet') if states('text.wattlas_varmtvand_entitet') not in ['unknown', 'unavailable'] else state_attr('sensor.wattlas_styrede_kontakter', 'varmtvand') or '') }}"
           dom: "{{ ent.split('.')[0] }}"
           boost: "{{ dom in ['select', 'input_select', 'switch', 'input_boolean', 'button'] }}"
           kontakt: "{{ dom in ['switch', 'input_boolean'] }}"
           valgliste: "{{ dom in ['select', 'input_select'] }}"
           # tekster som en ordbog: ellers gør HA "1" og "1.50" fra en valgliste til tal, som så hverken kan sammenlignes eller sættes tilbage
           tx: >-
-            {{ {'st': states(ent), 'valg': states('text.wattlas_varmtvand_boost'),
+            {{ {'st': states(ent), 'valg': (states('text.wattlas_varmtvand_boost') if states('text.wattlas_varmtvand_boost') not in ['unknown', 'unavailable'] else state_attr('sensor.wattlas_styrede_kontakter', 'varmtvand_boost') or ''),
                 'foer': states('input_text.wattlas_varmtvand_foer') if states('input_text.wattlas_varmtvand_foer') not in ['unknown', 'unavailable'] else ''} }}
           svarer: "{{ tx.st != 'unavailable' and (dom == 'button' or tx.st != 'unknown') }}"  # en knap, der aldrig er trykket på, er "unknown"
           # sekunder siden boosten startede (mens en kører) eller siden den sidste sluttede (ukendt = længe siden)

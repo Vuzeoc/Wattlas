@@ -1,0 +1,78 @@
+# Nødstop, når Wattlas' integration ikke kører, mens Wattlas styrer (fx en fejl efter en opdatering, så koden ikke kan indlæses).
+# Hovedafbryderen og indstillingerne er integrationens egne entiteter: står de "unavailable", kører hverken reguleringen eller forbrugernes
+# styring, og inverteren ville blive stående i sit sidste program. Så gør Wattlas det samme, som når styringen slås fra: inverteren i
+# selvforbrug og givet tilbage, de fleksible forbrugere slukket og varmtvandet sat tilbage (wattlas_varmtvand.yaml bruger navnene herfra).
+# Kontakternes navne huskes her (en trigger-skabelon gendannes ved genstart), for indstillingerne, der rummer dem, findes jo ikke da.
+template:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id: [text.wattlas_forbruger1_entitet, text.wattlas_forbruger2_entitet, text.wattlas_forbruger3_entitet, switch.wattlas_forbruger1_aktiv,
+                    switch.wattlas_forbruger2_aktiv, switch.wattlas_forbruger3_aktiv, text.wattlas_varmtvand_entitet, text.wattlas_varmtvand_boost]
+      - trigger: time_pattern
+        minutes: /10
+    sensor:
+      - name: Wattlas styrede kontakter
+        unique_id: wattlas_styrede_kontakter
+        default_entity_id: sensor.wattlas_styrede_kontakter
+        icon: mdi:power-plug-outline
+        state: "{{ 'ok' if states('switch.emhass_styring_aktiv') in ['on', 'off'] else 'integrationen kører ikke' }}"
+        attributes:
+          forbrugere: >-
+            {% if states('switch.emhass_styring_aktiv') not in ['on', 'off'] %}{{ this.attributes.get('forbrugere', []) }}{% else %}
+            {% set ns = namespace(l=[]) %}{% for i in range(1, 4) %}{% set e = states('text.wattlas_forbruger' ~ i ~ '_entitet') %}
+            {% if is_state('switch.wattlas_forbruger' ~ i ~ '_aktiv', 'on') and e | regex_match('^(switch|light|input_boolean)[.][a-z0-9_]+$') %}
+            {% set ns.l = ns.l + [e] %}{% endif %}{% endfor %}{{ ns.l }}{% endif %}
+          varmtvand: >-
+            {{ this.attributes.get('varmtvand', '') if states('switch.emhass_styring_aktiv') not in ['on', 'off'] else
+               (states('text.wattlas_varmtvand_entitet') if states('text.wattlas_varmtvand_entitet') not in ['unknown', 'unavailable'] else '') }}
+          varmtvand_boost: >-
+            {{ this.attributes.get('varmtvand_boost', '') if states('switch.emhass_styring_aktiv') not in ['on', 'off'] else
+               (states('text.wattlas_varmtvand_boost') if states('text.wattlas_varmtvand_boost') not in ['unknown', 'unavailable'] else '') }}
+
+automation:
+  - id: wattlas_noedstop_uden_integration
+    alias: Wattlas · nødstop, når integrationen ikke kører
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: /1
+        seconds: "40"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.emhass_har_overtaget
+        state: "on"
+      - condition: template
+        value_template: "{{ states('switch.emhass_styring_aktiv') not in ['on', 'off'] }}"
+    actions:
+      # først efter 90 s uden hovedafbryder: under opstarten kan integrationen komme lidt efter
+      - delay: "{{ vent_s | default(90) }}"  # vent_s kun i testen
+      - condition: template
+        value_template: "{{ states('switch.emhass_styring_aktiv') not in ['on', 'off'] and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      - repeat:
+          for_each: "{{ state_attr('sensor.wattlas_styrede_kontakter', 'forbrugere') or [] }}"
+          sequence:
+            - if: "{{ is_state(repeat.item, 'on') }}"
+              then:
+                - action: homeassistant.turn_off
+                  continue_on_error: true
+                  target: {entity_id: "{{ repeat.item }}"}
+      - action: script.emhass_selvforbrug
+      - condition: template  # inverteren svarer ikke: "har overtaget" står, og der prøves igen om et minut
+        value_template: >-
+          {% set ns = namespace(ok=is_state('switch.wattlas_netladning','off')) %}{% for i in range(1,7) %}{% if states('switch.emhass_netladning_p' ~ i)
+          not in ['off', 'unavailable', 'unknown'] %}{% set ns.ok=false %}{% endif %}{% endfor %}{{ ns.ok }}
+      # varmtvandets automation reagerer på "har overtaget" og sætter målet tilbage med navnene herfra
+      - action: input_boolean.turn_off
+        target: {entity_id: input_boolean.emhass_har_overtaget}
+      - action: persistent_notification.create
+        data:
+          notification_id: wattlas_noedstop
+          title: Wattlas kører ikke
+          message: >-
+            Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage, de fleksible
+            forbrugere er slukket, og varmtvandet er sat tilbage. Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet.

@@ -160,6 +160,10 @@ async def main():
     for soc, s in forloeb:
         S(BS.SOC, soc); await vent(s)
         assert par()[0] == par()[1], (soc, par())
+    # en kildeændring, der ikke ændrer noget, skriver ikke (som skabelonen): last_reported står stille
+    foer = hass.states.get('binary_sensor.emhass_ui_lav_soc').last_reported
+    S(BS.SOC, '10.0'); await vent(0.05)
+    assert hass.states.get('binary_sensor.emhass_ui_lav_soc').last_reported == foer, 'uændret: ingen skrivning'
     S(BS.SOC, 'unavailable'); await vent(0.1)
     assert hass.states.get('binary_sensor.emhass_ui_lav_soc').state == 'unavailable' == hass.states.get('binary_sensor.tvilling').state
     print('Forsinkelse (delay_on/delay_off) og utilgængelig som HA\'s skabelon: OK')

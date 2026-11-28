@@ -2,19 +2,19 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 
 import logging
 
-from . import beskeder, noedstop, okonomi, overblik, strompris
+from . import beskeder, kilder, noedstop, okonomi, overblik, strompris
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -50,16 +50,43 @@ class Beregnet:
         self._attr_device_class = b.device_class
         self.entity_id = f"{b.domaene}.{b.noegle}"  # samme entity_id som den gamle skabelon: historik, statistik og brugerens automationer bevares
 
+    _lytter = None
+    _kilder: tuple = ()
+
+    @callback
+    def _abonner(self) -> None:
+        """Kilderne kan afhænge af en indstilling (fx hvilken temperatursensor der læses): som en skabelon følges de nye."""
+        k = tuple(self._b.kilder(Laeser(self.hass))) if callable(self._b.kilder) else tuple(self._b.kilder)
+        k = tuple(e for e in k if valid_entity_id(e))  # en indstilling kan stå tom eller på "unknown"
+        if k == self._kilder and self._lytter:
+            return
+        if self._lytter:
+            self._lytter()
+        self._kilder, self._lytter = k, async_track_state_change_event(self.hass, list(k), self._aendret)
+
+    @callback
+    def _stop(self) -> None:
+        if self._lytter:
+            self._lytter()
+            self._lytter = None
+
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(async_track_state_change_event(self.hass, list(self._b.kilder), self._aendret))
+        self._abonner()
+        self.async_on_remove(self._stop)
         if self._b.minut:
             self.async_on_remove(async_track_time_change(self.hass, self._aendret, second=0))
         self._beregn()
 
+    def _spor(self) -> tuple:
+        return (self._attr_available, self._attr_extra_state_attributes, getattr(self, "_attr_native_value", None), getattr(self, "_attr_is_on", None))
+
     @callback
     def _aendret(self, _ev: Event) -> None:
+        foer = self._spor()
+        self._abonner()
         self._beregn()
-        self.async_write_ha_state()
+        if self._spor() != foer:  # som en skabelon: der skrives kun, når noget er ændret (ellers flytter last_reported sig ved hver kilde)
+            self.async_write_ha_state()
 
     @callback
     def _beregn(self) -> None:

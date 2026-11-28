@@ -49,6 +49,8 @@ jobs:
       - run: python tests/test_okonomi.py
       - run: python tests/test_overblik.py
       - run: python tests/test_beskeder.py
+      - run: python tests/test_noedstop_uden.py
+      - run: python tests/test_kilder_sensorer.py
       - run: python tests/test_tariffer.py
       - run: python tests/test_elbil.py
       - run: python tests/test_lader.py
