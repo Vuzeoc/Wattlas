@@ -23,40 +23,9 @@ input_number:
 
 
 
-template:
-  - binary_sensor:
       # Hovedsikringen er overskredet, mens forbrugeren kører. Netladningen viger først (inden for 30 s) – er det ikke nok efter et minut,
       # slukkes forbrugeren. Er hovedsikringen ikke sat, gælder fasegrænsen og importloftet.
-      - name: Wattlas forbruger 3 overbelaster
-        unique_id: wattlas_forbruger3_overbelaster
-        default_entity_id: binary_sensor.wattlas_forbruger3_overbelaster
-        device_class: problem
-        delay_on:
-          seconds: 60
-        state: >-
-          {% set g = states('number.wattlas_fase_graense_a') | float(0) %}{% set sik = [states('number.wattlas_sikring_a') | float(0), g] | max %}
-          {% set ns = namespace(over=states('sensor.emhass_m_grid_out_total_power') | float(0) > states('number.wattlas_import_graense_w') | float(0) * (sik / g if g > 0 else 1)) %}
-          {% for i in range(1, 4) %}
-            {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > sik * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.over = true %}{% endif %}
-          {% endfor %}
-          {{ is_state('switch.wattlas_forbruger3_aktiv', 'on') and is_state('binary_sensor.emhass_ui_data_frisk', 'on')
-             and is_state(states('text.wattlas_forbruger3_entitet'), 'on') and ns.over }}
       # Over reguleringsgrænsen, men under hovedsikringen: det tåler en sikring længe. Først efter 10 minutter slukkes forbrugeren.
-      - name: Wattlas forbruger 3 over reguleringsgrænsen
-        unique_id: wattlas_forbruger3_over_regulering
-        default_entity_id: binary_sensor.wattlas_forbruger3_over_regulering
-        device_class: problem
-        delay_on:
-          minutes: 10
-        state: >-
-          {% set g = states('number.wattlas_fase_graense_a') | float(0) %}
-          {% set ns = namespace(over=states('sensor.emhass_m_grid_out_total_power') | float(0) > states('number.wattlas_import_graense_w') | float(0)) %}
-          {% for i in range(1, 4) %}
-            {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > g * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.over = true %}{% endif %}
-          {% endfor %}
-          {{ states('number.wattlas_sikring_a') | float(0) > g and is_state('switch.wattlas_forbruger3_aktiv', 'on')
-             and is_state('binary_sensor.emhass_ui_data_frisk', 'on') and is_state(states('text.wattlas_forbruger3_entitet'), 'on') and ns.over }}
-
 automation:
   # Slukket, når planen ikke er frisk. Tændes kun med friske målinger og plads på hver fase.
   - id: wattlas_forbruger3_styring

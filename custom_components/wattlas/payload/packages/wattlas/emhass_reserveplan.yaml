@@ -66,17 +66,3 @@ template:
       row: '{{ selected.row }}'
       generated: '{{ selected.created }}'
       age_minutes: '{{ (selected.age/60)|round(1) }}'
-- binary_sensor:
-  - name: EMHASS brugbar tidsplan
-    unique_id: emhass_plan_brugbar
-    default_entity_id: binary_sensor.emhass_plan_brugbar
-    state: '{% set r=state_attr(''sensor.emhass_planvalg'',''row'') or [] %}{{ states(''sensor.emhass_planvalg'')
-      in [''Frisk'',''Reserve''] and r|count==4 and r[0]|float(-1)==(as_timestamp(now())//1800)*1800 and 0<=as_timestamp(now())-(state_attr(''sensor.emhass_planvalg'',''generated'')|float(0))<7200
-      }}'
-  - name: EMHASS reserveplan aktiv
-    unique_id: emhass_reserveplan_aktiv
-    default_entity_id: binary_sensor.emhass_reserveplan_aktiv
-    state: '{{ is_state(''sensor.emhass_planvalg'',''Reserve'') and is_state(''binary_sensor.emhass_plan_brugbar'',''on'')
-      and is_state(''switch.emhass_styring_aktiv'',''on'') and is_state(''input_boolean.emhass_opstart_klar'',''on'')
-      and is_state(''binary_sensor.emhass_ui_data_frisk'',''on'') and is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'

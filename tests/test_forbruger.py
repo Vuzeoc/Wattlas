@@ -35,7 +35,7 @@ async def main():
     await indstillinger.opret(hass)  # forbrugernes indstillinger er integrationens egne entiteter
     f, st = load_yaml(str(PK / 'wattlas_forbruger.yaml')), load_yaml(str(PK / 'wattlas_styring.yaml'))
     for dom, conf in {'input_number': {**f['input_number'], **st['input_number']}, 'input_boolean': {'vand': None},
-                      'input_text': st['input_text'], 'template': f['template'], 'automation': f['automation'], 'logbook': {}, 'homeassistant': {}}.items():
+                      'input_text': st['input_text'], 'template': f.get('template') or [], 'automation': f['automation'], 'logbook': {}, 'homeassistant': {}}.items():
         assert await async_setup_component(hass, dom, {dom: conf}) or dom == 'logbook', dom
     await hass.async_block_till_done()
 
@@ -141,7 +141,8 @@ async def main():
     await forfra(tændt=True); hus((5000, 500, 500))
     await asyncio.sleep(.2); await hass.async_block_till_done()
     assert hass.states.get('binary_sensor.wattlas_forbruger1_overbelaster').state == 'off', 'skal vente et minut'
-    over = Template(f['template'][0]['binary_sensor'][0]['state'], hass)
+    from custom_components.wattlas import fasevagt as FV  # (omskrivningen: fasevagterne er integrationens sensorer)
+    over = types.SimpleNamespace(async_render=lambda: FV.overbelaster(1)(FV.Laeser(hass))[0])
     assert over.async_render() is True
     hus((4500, 500, 500)); assert over.async_render() is False
     sæt('sensor.emhass_m_grid_out_total_power', 13500); assert over.async_render() is True
@@ -152,9 +153,9 @@ async def main():
     sæt('binary_sensor.wattlas_forbruger1_overbelaster', 'on')
     assert (await kør())[0] == 'off'
     # 10b) to grænser: er hovedsikringen sat (25 A), stopper først den efter et minut – over reguleringsgrænsen (20 A) først efter ti
-    blød = f['template'][0]['binary_sensor'][1]
-    assert f['template'][0]['binary_sensor'][0]['delay_on'] == {'seconds': 60} and blød['delay_on'] == {'minutes': 10}
-    blød = Template(blød['state'], hass)
+    vagt = {b.noegle: b for b in FV.SENSORER}
+    assert vagt['wattlas_forbruger1_overbelaster'].til_s == 60 and vagt['wattlas_forbruger1_over_regulering'].til_s == 600
+    blød = types.SimpleNamespace(async_render=lambda: FV.over_regulering(1)(FV.Laeser(hass))[0])
     await forfra(tændt=True)
     tilstand = lambda: (over.async_render(), blød.async_render())  # noqa: E731
     for sikring, w, ventet in ((0, 4500, (False, False)), (0, 4700, (True, False)), (25, 4500, (False, False)), (25, 4700, (False, True)),

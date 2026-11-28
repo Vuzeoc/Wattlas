@@ -45,7 +45,7 @@ async def main():
     conf = {'input_number': saml('input_number', f[1]['input_number'], st['input_number']),
             'input_text': saml('input_text', st['input_text']),
             'input_boolean': saml('input_boolean', {'vand1': None, 'vand2': None, 'vand3': None}),
-            'template': [b for n in (1, 2, 3) for b in f[n]['template']], 'automation': [a for n in (1, 2, 3) for a in f[n]['automation']],
+            'template': [b for n in (1, 2, 3) for b in f[n].get('template') or []], 'automation': [a for n in (1, 2, 3) for a in f[n]['automation']],
             'logbook': {}, 'homeassistant': {}}
     for dom, c in conf.items():
         assert await async_setup_component(hass, dom, {dom: c}) or dom == 'logbook', dom
@@ -55,7 +55,7 @@ async def main():
     # hver sin egen fil: 2 og 3 har egne hjælpere og egen plan, og kører forskudt (højst én start pr. tik)
     t = {n: [x['seconds'] for x in f[n]['automation'][0]['triggers']] for n in (1, 2, 3)}
     assert t == {1: ['/30'], 2: [10, 40], 3: [20, 50]}, t
-    assert not any('sensor' in b for b in f[2]['template']) and 'forbruger1' not in str(f[3]), 'summen står kun i forbruger 1s fil'
+    assert not any('sensor' in b for b in f[2].get('template') or []) and 'forbruger1' not in str(f[3]), 'summen står kun i forbruger 1s fil'
     assert "'sensor.' ~ 'wattlas_forbruger2_plan'" in str(f[2]['automation'][0]), 'egen plan'
 
     def sæt(e, s, gammel=0, **attr):
