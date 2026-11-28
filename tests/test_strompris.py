@@ -98,12 +98,18 @@ async def main():
     S('sensor.hus_strompris_kontant', '1.2')  # kører stadig (gamle pakker i hukommelsen)
     S('sensor.batteri_brugspris', 'unavailable', {'restored': True})  # efter genstarten: kun registreringen er tilbage
     hass.states.async_remove('sensor.batteri_kontantpris')
+    gl_id = reg.async_get('sensor.batteri_brugspris').id
     _fra_skabeloner(hass)
     assert reg.async_get_entity_id('sensor', 'template', 'batteri_brugspris') is None and reg.async_get_entity_id('sensor', 'template', 'batteri_kontantpris') is None
+    # flyttet, ikke slettet: samme registrering (gemt tilstand, brugerens navn og område følger med)
+    assert reg.async_get('sensor.batteri_brugspris').platform == 'wattlas' and reg.async_get('sensor.batteri_brugspris').id == gl_id
     assert reg.async_get_entity_id('sensor', 'template', 'hus_strompris_kontant') == 'sensor.hus_strompris_kontant', 'en kørende skabelon må ikke fjernes'
     from homeassistant.helpers.entity_component import EntityComponent
     import logging
-    komp = EntityComponent(logging.getLogger('test'), 'sensor', hass)
+    from datetime import timedelta
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    komp = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
+                          scan_interval=timedelta(seconds=30), entity_namespace=None)  # som i HA: platformen hedder wattlas
     hass.states.async_remove('sensor.batteri_brugspris')
     s = BeregnetSensor(SP.SENSORER[0])
     await komp.async_add_entities([s]); await hass.async_block_till_done()
@@ -120,16 +126,23 @@ async def main():
     assert hass.states.get('sensor.batteri_brugspris').state == 'unavailable'
     # en sensor, der fik "_2" (skabelonen kørte stadig), får sit rigtige navn, når det er ledigt
     reg.async_get_or_create('sensor', 'wattlas', 'batteri_kontantpris', suggested_object_id='batteri_kontantpris_2')
+    # findes Wattlas' "_2" allerede (skabelonen kørte ved sidste opstart), fjernes den døde skabelon, og "_2" får det rigtige navn
+    reg.async_remove('sensor.batteri_pris_med_slid')  # (flyttet ovenfor)
     reg.async_get_or_create('sensor', 'template', 'batteri_pris_med_slid', suggested_object_id='batteri_pris_med_slid')
     reg.async_get_or_create('sensor', 'wattlas', 'batteri_pris_med_slid', suggested_object_id='batteri_pris_med_slid_2')
-    S('sensor.batteri_pris_med_slid', '1.1')  # skabelonen kører stadig: navnet er optaget
+    _fra_skabeloner(hass)
+    assert reg.async_get_entity_id('sensor', 'wattlas', 'batteri_pris_med_slid') == 'sensor.batteri_pris_med_slid'
+    assert reg.async_get_entity_id('sensor', 'template', 'batteri_pris_med_slid') is None
+    # hus_strompris_kontant: skabelonen kører stadig (sat ovenfor), så Wattlas' "_2" venter, og skabelonen røres ikke
+    reg.async_get_or_create('sensor', 'wattlas', 'hus_strompris_kontant', suggested_object_id='hus_strompris_kontant_2')
     _fra_skabeloner(hass)
     assert reg.async_get_entity_id('sensor', 'wattlas', 'batteri_kontantpris') == 'sensor.batteri_kontantpris'
-    assert reg.async_get_entity_id('sensor', 'wattlas', 'batteri_pris_med_slid') == 'sensor.batteri_pris_med_slid_2', ('optaget: venter', reg.async_get_entity_id('sensor', 'wattlas', 'batteri_pris_med_slid'), reg.async_get_entity_id('sensor', 'template', 'batteri_pris_med_slid'))
+    assert reg.async_get_entity_id('sensor', 'wattlas', 'hus_strompris_kontant') == 'sensor.hus_strompris_kontant_2', ('optaget: venter', reg.async_get_entity_id('sensor', 'wattlas', 'hus_strompris_kontant'))
+    assert reg.async_get_entity_id('sensor', 'template', 'hus_strompris_kontant') == 'sensor.hus_strompris_kontant'
     # … og platformen opretter ikke en sensor, hvis navn en kørende skabelon har (ellers "_2")
     from custom_components.wattlas import sensor as SEN
     tilfoejet = SEN._nye(hass)
-    assert 'batteri_pris_med_slid' not in [x._b.noegle for x in tilfoejet] and 'hus_strompris_nu' in [x._b.noegle for x in tilfoejet], [x._b.noegle for x in tilfoejet]
+    assert 'hus_strompris_kontant' not in [x._b.noegle for x in tilfoejet] and 'hus_strompris_nu' in [x._b.noegle for x in tilfoejet], [x._b.noegle for x in tilfoejet]
     print('Sensorerne overtager skabelonernes entity_id og genberegnes: OK')
     await hass.async_stop(force=True)
 

@@ -11,7 +11,9 @@ async def opret(hass):
     if not (cc / 'wattlas').exists():
         shutil.copytree(REPO / 'custom_components', cc, dirs_exist_ok=True)
     hass.config.components.add('repairs')  # integrationens afhængighed (kræver http, som testene ikke har)
-    from custom_components.wattlas import indstilling
+    from custom_components.wattlas import indstilling, noedstop, sensor
+    # nødstop-kæden (friske målinger, data-/planfejl, grænser) sætter testene selv i hånden; selve kæden prøves i test_beskeder.py
+    sensor.SENSORER = tuple(b for b in sensor.SENSORER if b not in noedstop.SENSORER)
     await indstilling.opret(hass, {})
     await hass.async_block_till_done()
 

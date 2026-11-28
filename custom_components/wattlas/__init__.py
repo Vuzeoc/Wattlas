@@ -142,6 +142,12 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
     reg = er.async_get(hass)
     for b in sensor.SENSORER:
         if (eid := reg.async_get_entity_id(b.domaene, "template", b.noegle)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+            try:  # samme registrering flyttes til Wattlas: den gemte tilstand (fx datafejl) og brugerens navn/område følger med
+                if reg.async_get_entity_id(b.domaene, DOMAIN, b.noegle) is None:
+                    reg.async_update_entity_platform(eid, DOMAIN)
+                    continue
+            except ValueError:  # skabelonen er indlæst alligevel – røres ikke
+                continue
             reg.async_remove(eid)
         # fik Wattlas' sensor et andet navn (fx "_2", fordi skabelonen stadig kørte), får den sit rigtige tilbage, når det er ledigt
         if (egen := reg.async_get_entity_id(b.domaene, DOMAIN, b.noegle)) and egen != (rigtig := f"{b.domaene}.{b.noegle}") and reg.async_get(rigtig) is None \

@@ -533,8 +533,12 @@ async def main():
     # under 15 %: brugerens reserve er bunden (ned til 5 %), og et batteri på 10 % er en gyldig måling – ikke en grund til at låse sig ude
     sæt('number.wattlas_reserve', '10'); sæt('number.wattlas_slut_soc', '10')
     assert basis('battery_minimum_state_of_charge', 12) == .1 and basis('battery_minimum_state_of_charge', 3) == .05, 'bund: max(5, min(reserve, SOC))'
-    frisk = [b for blok in ov['template'] for b in blok.get('binary_sensor', []) if b['unique_id'] == 'emhass_ui_data_frisk'][0]['state']
-    assert '0 <= states(\'sensor.emhass_m_battery_soc\')' in frisk and '15 <=' not in frisk, 'SOC under 15 % er en gyldig måling'
+    from custom_components.wattlas import noedstop as NS  # friske målinger er integrationens egen sensor (omskrivningen fase 3)
+    for e, s in {NS.BESKED: 'on', NS.V: '52', NS.STATUS: 'Normal', **{e: '100' for e in NS._MAAL}, **{e: '230' for e in NS._FASE_V}}.items():
+        sæt(e, s)
+    for soc, frisk in (('10', True), ('0', True), ('3', True), ('-1', False), ('100.5', False)):
+        sæt(NS.SOC, soc)
+        assert NS.data_frisk(NS.Laeser(hass))[0] is frisk, ('SOC under 15 % er en gyldig måling', soc)
     # reserven er integrationens egen indstilling (omskrivningen fase 1): bunden står i hjaelpere.py
     assert re.search(r'_n\("wattlas_reserve", "[^"]+", 5, 80, 5,', (REPO / 'custom_components/wattlas/hjaelpere.py').read_text(encoding='utf-8'))
     sæt('number.wattlas_reserve', '15'); sæt('number.wattlas_slut_soc', '30')

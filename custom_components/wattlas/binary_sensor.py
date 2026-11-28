@@ -19,6 +19,7 @@ async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
 
 class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):
     _forsinket = None
+    _sidste: object = ()  # sidst beregnede resultat (() = endnu intet)
 
     def __init__(self, b) -> None:
         super().__init__(b)
@@ -43,8 +44,11 @@ class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):
         except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError):  # som en skabelon, der fejler
             v, attr, ok = None, {}, False
         self._attr_extra_state_attributes, self._attr_available = attr, ok
-        self._afbryd()
         ny = None if v is None else bool(v)
+        if ny == self._sidste:  # som skabelonen: kun et ændret resultat rører forsinkelsen – ellers slog en alarm med en kilde, der ændrer sig hele tiden, aldrig til
+            return
+        self._sidste = ny
+        self._afbryd()
         if ny == self._attr_is_on:
             return
         forsinkelse = self._b.til_s if ny else self._b.fra_s

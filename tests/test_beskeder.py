@@ -1,4 +1,4 @@
-# Omskrivningen fase 3: overblikkets beskeds-sensorer i Python (beskeder.py + binary_sensor.py) = skabelonerne fra 0.9.0
+# Omskrivningen fase 3: overblikkets beskeds-sensorer og nødstop-kæden i Python (beskeder.py, noedstop.py + binary_sensor.py) = skabelonerne fra 0.9.0
 # (tests/tvilling/emhass_overblik.yaml): 1) beregningen på tilfældige tilstande, 2) forsinkelse og gendannelse mod HA's egen skabelon-binærsensor.
 # Kør: python tests/test_beskeder.py
 import asyncio, dataclasses, pathlib, random, re, sys, tempfile, types
@@ -13,7 +13,8 @@ from homeassistant.setup import async_setup_component
 
 REPO = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(REPO))
-from custom_components.wattlas import beskeder as BS  # noqa: E402
+from custom_components.wattlas import beskeder as BS, noedstop as NS  # noqa: E402
+NET = 'binary_sensor.emhass_ui_netdata_ok'
 from custom_components.wattlas.binary_sensor import BinaerSensor  # noqa: E402
 from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
 
@@ -36,13 +37,14 @@ async def main():
         tekst = tekst.replace(h.gammel, h.entity_id)
     alle = {s['unique_id']: (k, s) for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor')
             for s in (b.get(k) or [])}
-    for b in BS.SENSORER:
+    ALLE = BS.SENSORER + NS.SENSORER
+    for b in ALLE:
         k, g = alle[b.noegle]
         sek = lambda d: (d or {}).get('seconds', 0) + 60 * (d or {}).get('minutes', 0)  # noqa: E731
         assert (b.domaene, b.navn, b.ikon, b.enhed, b.device_class, b.til_s, b.fra_s) == (
             k, g['name'], g.get('icon'), g.get('unit_of_measurement'), g.get('device_class'), sek(g.get('delay_on')), sek(g.get('delay_off'))), b.noegle
         assert b.minut == ('now()' in g['state']), b.noegle
-        kilder = set(re.findall(r"(?:binary_sensor|input_boolean|input_number|sensor|number|switch|script)\.\w+", g['state'] + g.get('availability', '')))
+        kilder = set(re.findall(r"(?:binary_sensor|input_boolean|input_number|sensor|number|switch|script)\.\w+(?!\w|' ~)", g['state'] + g.get('availability', '')))
         kilder = {x for x in kilder if not x.endswith(('_p', '_program_'))}  # sammensatte navne dækkes af b.kilder (alle perioder)
         assert kilder <= set(b.kilder), (b.noegle, kilder - set(b.kilder))
     rnd = random.Random(3)
@@ -70,12 +72,41 @@ async def main():
         if rnd.random() > .1:
             S('sensor.emhass_m_inverter_status', vaelg('Normal', 'normal', 'Fault', 'Standby', 'unknown', 'unavailable'))
         S('sensor.emhass_ui_energi_uden_soc_aendring', vaelg('1.23', '0', '12', 'unknown', '2.5'), {'mistanke': vaelg(True, False, None, 'true')})
+        # nødstop-kæden: målesættet er oftest godt, så hver enkelt kontrol også afgør resultatet
+        for e in (NS.BESKED, NS.KLAR):
+            S(e, vaelg('on', 'on', 'off', 'unavailable'))
+        S(NS.PLANVALG, vaelg('Frisk', 'Frisk', 'Reserve', 'Ingen', 'unknown'))
+        for e in NS._MAAL[1:]:
+            if rnd.random() > .05:
+                S(e, vaelg(*[str(round(rnd.uniform(-5000, 5000)))] * 8, 'unknown', 'unavailable', 'nan'))
+        for e in NS._FASE_V:
+            S(e, vaelg(*[str(rnd.uniform(205, 250))] * 10, str(rnd.uniform(190, 265)), '200', '255', 'unavailable', 'x'))
+        if rnd.random() < .3:
+            S(BS.SOC, vaelg('-1', '0', '100', '100.5', 'nan', 'inf', 'unknown'))
+        S(NS.V, vaelg(*[str(rnd.uniform(46, 57))] * 6, str(rnd.uniform(40, 62)), '45', '58', '0', 'unavailable'))
+        if rnd.random() > .3:
+            S(BS.BATT, TAL(rnd.uniform(-6000, 6000)))
+        if rnd.random() < .15:
+            S(NS.STATUS, 'Normal')
+        nu = __import__('time').time()
+        S(NS.KILDE, vaelg(*NS.KANALER[:4], 'SPF', 'Andet', 'unknown'), {'sample_time': vaelg(*[nu - rnd.uniform(-3, 40)] * 4, None, 'x', str(nu - 3))})
+        for e in ('sensor.wattlas_maks_afladestroem', 'sensor.wattlas_maks_ladestroem', 'number.wattlas_maks_afladestroem_a', 'number.wattlas_maks_ladestroem_a'):
+            S(e, TAL(round(rnd.uniform(0, 250), 1), 0, 100, -5))
+        for e in ('number.wattlas_maks_afladeeffekt_w', 'number.wattlas_maks_ladeeffekt_w'):
+            S(e, TAL(round(rnd.uniform(0, 15000)), 5000, 0, 99999))
+        if rnd.random() < .5:  # et godt målesæt, hvor højst én måling er dårlig: så afgør hver enkelt kontrol udfaldet
+            godt = {NS.BESKED: 'on', NET: 'on', BS.SOC: '50', NS.V: '52', NS.STATUS: 'Normal', **{e: '100' for e in NS._MAAL + (BS.BATT,)},
+                    **{e: '230' for e in NS._FASE_V}}
+            for e, s in godt.items():
+                S(e, s)
+            if rnd.random() < .7:
+                S(rnd.choice(list(godt)), vaelg('off', 'unknown', 'unavailable', 'nan', '-1', '101', '44.9', '58.1', '199', '256', 'normal', 'Fault'))
 
-    ens = 0
-    for runde in range(500):
+    ens, udfald = 0, {}
+    for runde in range(1500):
         tilfaeldig()
         L = BS.Laeser(hass)
-        for b in BS.SENSORER:
+        for b in ALLE:
             k, g = alle[b.noegle]
             ok_gl = T.Template(g['availability'], hass).async_render() if 'availability' in g else True
             v, attr, ok = b.beregn(L)
@@ -91,8 +122,11 @@ async def main():
                 a_gl = T.Template(skabelon, hass).async_render() if '{' in skabelon else skabelon
                 assert attr.get(a) == a_gl, (runde, b.noegle, a, attr.get(a), a_gl)
             ens += 1
-    assert ens > 3000, ens
-    print(f'Beskeds-sensorerne i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
+            udfald.setdefault(b.noegle, {}).setdefault(bool(v), 0); udfald[b.noegle][bool(v)] += 1
+    assert ens > 7000, ens
+    for b in NS.SENSORER:  # hver nødstop-sensor er både sand og falsk (eller > 0 og 0) i mindst 30 runder – ellers prøves kontrollerne ikke
+        assert min(udfald[b.noegle].values(), default=0) >= 30 and len(udfald[b.noegle]) == 2, (b.noegle, udfald[b.noegle])
+    print(f'Beskeds-sensorerne og nødstop-kæden i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
     await hass.async_stop(force=True)
 
     # 2) forsinkelse og gendannelse: Wattlas' binære sensor mod HA's skabelon-binærsensor med samme (korte) forsinkelser og samme forløb
@@ -102,10 +136,17 @@ async def main():
     _, g = alle['emhass_ui_lav_soc']
     skabelon = {**g, 'unique_id': 'tvilling', 'default_entity_id': 'binary_sensor.tvilling', 'delay_on': {'milliseconds': 600}, 'delay_off': {'milliseconds': 100}}
     S(BS.STYRING, 'on'); S(BS.SOC, '50')
-    assert await async_setup_component(hass, 'template', {'template': [{'binary_sensor': [skabelon]}]})
+    _, gf = alle['emhass_ui_data_frisk']; _, gd = alle['emhass_ui_datafejl']
+    tf = {**gf, 'unique_id': 'tv_frisk', 'default_entity_id': 'binary_sensor.tv_frisk'}
+    td = {**gd, 'unique_id': 'tv_datafejl', 'default_entity_id': 'binary_sensor.tv_datafejl', 'delay_on': {'milliseconds': 300}, 'delay_off': {'milliseconds': 700},
+          'state': gd['state'].replace(NS.FRISK, 'binary_sensor.tv_frisk'), 'attributes': {}}
+    assert await async_setup_component(hass, 'template', {'template': [{'binary_sensor': [skabelon, tf, td]}]})  # tf/td: del 3
     komp = EntityComponent(__import__('logging').getLogger('test'), 'binary_sensor', hass)
     mig = BinaerSensor(b)
-    await komp.async_add_entities([mig]); await hass.async_block_till_done()
+    # del 3's kæde oprettes samtidig med skabelonerne, så begge starter ens (en falsk første tilstand venter delay_off, også i HA)
+    frisk = BinaerSensor(next(x for x in NS.SENSORER if x.noegle == 'emhass_ui_data_frisk'))
+    fejl = BinaerSensor(dataclasses.replace(next(x for x in NS.SENSORER if x.noegle == 'emhass_ui_datafejl'), til_s=0.3, fra_s=0.7))
+    await komp.async_add_entities([mig, frisk, fejl]); await hass.async_block_till_done()
 
     async def vent(s):
         await asyncio.sleep(s); await hass.async_block_till_done()
@@ -113,7 +154,9 @@ async def main():
     def par():
         return hass.states.get('binary_sensor.tvilling').state, hass.states.get('binary_sensor.emhass_ui_lav_soc').state
     # delay_on og delay_off er meget forskellige, så en ombytning ses; et kort blip afbryder forsinkelsen
-    forloeb = [('50', 0.1), ('10', 0.3), ('50', 0.2), ('10', 0.8), ('50', 0.05), ('10', 0.1), ('50', 0.3), ('10', 0.8)]
+    # en kilde, der ændrer sig uden at ændre resultatet (SOC 10 → 11 → 12), genstarter ikke forsinkelsen
+    forloeb = [('50', 0.1), ('10', 0.3), ('50', 0.2), ('10', 0.8), ('50', 0.05), ('10', 0.1), ('50', 0.3), ('10', 0.8), ('50', 0.3),
+               ('10', 0.2), ('11', 0.2), ('12', 0.3), ('50', 0.05), ('51', 0.04), ('52', 0.2)]
     for soc, s in forloeb:
         S(BS.SOC, soc); await vent(s)
         assert par()[0] == par()[1], (soc, par())
@@ -133,7 +176,45 @@ async def main():
     assert hass.states.get('binary_sensor.tvilling_gendan').state == 'on', 'den gendannede tilstand gælder under forsinkelsen'
     await vent(0.4)
     assert hass.states.get('binary_sensor.tvilling_gendan').state == 'off'
-    print('Gendannelse ved opstart: OK')
+    # … også første gang efter opdateringen: skabelonens tilstand er gemt under dens registrering, som flyttes til Wattlas (__init__._fra_skabeloner)
+    from datetime import timedelta
+    from homeassistant.helpers import entity_registry as er
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from custom_components.wattlas import _fra_skabeloner
+    reg = er.async_get(hass)
+    E = 'binary_sensor.emhass_ui_planfejl'
+    gl = reg.async_get_or_create('binary_sensor', 'template', 'emhass_ui_planfejl', suggested_object_id='emhass_ui_planfejl')
+    restore_state.async_get(hass).last_states_by_entity_registry_id[gl.id] = restore_state.StoredState(core.State(E, 'on'), None, dt_util.utcnow(), gl.id)
+    S(E, 'unavailable', {'restored': True})  # sådan står den efter genstarten
+    _fra_skabeloner(hass)
+    hass.states.async_remove(E)
+    S(BS.STYRING, 'off')  # betingelsen er falsk: kun den gendannede tilstand kan give 'on'
+    plat = EntityPlatform(hass=hass, logger=__import__('logging').getLogger('test'), domain='binary_sensor', platform_name='wattlas', platform=None,
+                          scan_interval=timedelta(seconds=30), entity_namespace=None)  # som i HA: platformen hedder wattlas
+    await plat.async_add_entities([BinaerSensor(next(x for x in NS.SENSORER if x.noegle == 'emhass_ui_planfejl'))]); await hass.async_block_till_done()
+    assert reg.async_get(E).id == gl.id and hass.states.get(E).state == 'on', ('planfejl gendannes efter flytningen', reg.async_get(E), hass.states.get(E))
+    await plat.async_reset(); S(BS.STYRING, 'on')
+    print('Gendannelse ved opstart (også første gang efter flytningen): OK')
+
+    # 3) nødstop-kæden samlet: friske målinger → datafejl (med forsinkelse) i Python mod de samme to skabeloner fra 0.9.0
+    godt = {NS.BESKED: 'on', BS.STYRING: 'on', NS.SOC: '50', NS.V: '52', NS.STATUS: 'Normal', **{e: '100' for e in NS._MAAL}, **{e: '230' for e in NS._FASE_V}}
+    for e, s in godt.items():
+        S(e, s)
+    await vent(1)
+
+    def kaede():
+        return tuple(hass.states.get(e).state for e in ('binary_sensor.tv_frisk', NS.FRISK, 'binary_sensor.tv_datafejl', 'binary_sensor.emhass_ui_datafejl'))
+    forloeb = [(NS.STATUS, 'Fault', 0.1), (NS.STATUS, 'Normal', 0.1), (NS.STATUS, 'Fault', 0.5), (NS.V, '40', 0.2), (NS.STATUS, 'Normal', 0.2),
+               (NS.V, '52', 0.4), ('sensor.emhass_m_grid_current_v_l2', '260', 0.4), ('sensor.emhass_m_grid_current_v_l2', '231', 0.9),
+               (NS.BESKED, 'off', 0.5), (NS.BESKED, 'on', 0.2), (BS.STYRING, 'off', 0.1), (BS.STYRING, 'on', 0.5)]
+    set_ = set()
+    for e, s, t in forloeb:
+        S(e, s); await vent(t)
+        k = kaede()
+        assert k[0] == k[1] and k[2] == k[3], (e, s, k)
+        set_.add(k)
+    assert {('on', 'on', 'off', 'off'), ('off', 'off', 'on', 'on'), ('off', 'off', 'off', 'off')} <= set_, set_
+    print('Nødstop-kæden (friske målinger → datafejl med forsinkelse) som skabelonerne: OK')
     await hass.async_stop(force=True)
 
 
