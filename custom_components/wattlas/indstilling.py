@@ -1,0 +1,96 @@
+"""Fælles for Wattlas' indstillinger (number/switch/text/time): gendannelse, flytning fra de gamle hjælpere og levetid.
+
+Indstillingerne lever, så længe Home Assistant kører – som YAML-hjælperne før dem – og ikke kun, mens opsætningen er indlæst:
+styringen ligger stadig i YAML, og en "Genindlæs" eller en fejl i opsætningen må aldrig tage grænserne fra den. Ved fjernelse
+(efter at inverteren er givet tilbage) fjernes de.
+shortcut: oprettes via discovery i async_setup; skift til config entry-platforme, når styringen selv er flyttet til Python (fase 6).
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import discovery, restore_state
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.typing import ConfigType
+
+from .const import DOMAIN
+from .hjaelpere import GAMMEL, HJAELPERE, Hjaelper
+
+TILFOEJ = f"{DOMAIN}_indstillinger"   # hass.data: domæne → (add_entities, klasse)
+FJERNET = f"{DOMAIN}_indstillinger_fjernet"
+
+
+class Indstilling(RestoreEntity):
+    _attr_should_poll = False
+
+    def __init__(self, h: Hjaelper) -> None:
+        self._h = h
+        self._attr_unique_id = h.noegle
+        self._attr_name = h.navn
+        self._attr_icon = h.ikon
+        self.entity_id = h.entity_id
+
+    async def _forrige(self) -> str | None:
+        """Den seneste værdi: Wattlas' egen fra sidste kørsel, ellers den gamle input_*-hjælpers (opdatering fra 0.9.x)."""
+        for s in (await self.async_get_last_state(), _gammel(self.hass, self._h)):
+            if s is not None and s.state not in ("unknown", "unavailable"):
+                return s.state
+        return None
+
+
+def _gammel(hass: HomeAssistant, h: Hjaelper) -> State | None:
+    """Den gamle hjælper: levende (de gamle pakker kører endnu, før genstarten), ellers dens gemte tilstand fra sidste kørsel."""
+    if (s := hass.states.get(h.gammel)) is not None and not s.attributes.get("restored"):
+        return s
+    gemt = restore_state.async_get(hass).async_get_stored_state(h.gammel)
+    return gemt.state if gemt else None
+
+
+def eid(hass: HomeAssistant, nyt: str) -> str:
+    """Det navn, der gælder nu: den gamle hjælper, så længe den lever (gamle pakker i hukommelsen indtil genstarten), ellers Wattlas' egen."""
+    h = next((h for h in HJAELPERE if h.entity_id == nyt), None)
+    if h is not None and (s := hass.states.get(h.gammel)) is not None and not s.attributes.get("restored"):
+        return h.gammel
+    return nyt
+
+
+async def opret(hass: HomeAssistant, config: ConfigType) -> None:
+    if hass.data.get(TILFOEJ) is not None:  # én gang pr. kørsel (platformene kan sætte integrationen op igen undervejs)
+        return
+    hass.data[TILFOEJ] = {}
+    for domaene in sorted({h.domaene for h in HJAELPERE}):
+        await discovery.async_load_platform(hass, domaene, DOMAIN, {}, config)
+
+
+def tilfoej(hass: HomeAssistant, domaene: str, add: Callable, klasse: type[Indstilling]) -> None:
+    hass.data.setdefault(TILFOEJ, {})[domaene] = (add, klasse)
+    add([klasse(h) for h in HJAELPERE if h.domaene == domaene])
+
+
+def genopret(hass: HomeAssistant) -> None:
+    """Fjernet og tilføjet igen uden genstart: indstillingerne oprettes igen (med de sidste værdier)."""
+    if hass.data.pop(FJERNET, False):
+        for domaene, (add, klasse) in hass.data.get(TILFOEJ, {}).items():
+            add([klasse(h) for h in HJAELPERE if h.domaene == domaene])
+
+
+def fjern(hass: HomeAssistant) -> None:
+    """Integrationen er fjernet (inverteren er givet tilbage): indstillingerne og deres registreringer fjernes."""
+    reg = er.async_get(hass)
+    for h in HJAELPERE:
+        if e := reg.async_get_entity_id(h.domaene, DOMAIN, h.noegle):
+            reg.async_remove(e)
+    hass.data[FJERNET] = True
+
+
+def ryd_gamle(hass: HomeAssistant) -> list[str]:
+    """De gamle hjælperes registreringer (YAML-hjælpere med samme nøgle), når de ikke længere findes – værdien er flyttet ved opstart."""
+    reg, ryddet = er.async_get(hass), []
+    for h in HJAELPERE:
+        gl = GAMMEL[h.domaene]
+        if (e := reg.async_get_entity_id(gl, gl, h.noegle)) and ((s := hass.states.get(e)) is None or s.attributes.get("restored")):
+            reg.async_remove(e)
+            ryddet.append(e)
+    return ryddet

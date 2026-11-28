@@ -19,12 +19,14 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.typing import ConfigType
 
-from . import emhass, installer, lader, sensor, tariffer, vagt
+from . import emhass, indstilling, installer, lader, sensor, tariffer, vagt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
 from .const import DOMAIN, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
@@ -182,7 +184,16 @@ async def _kort(hass: HomeAssistant) -> None:
         hass.data[KORT_URL] = url
 
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    await indstilling.opret(hass, config)  # indstillingerne: lever, så længe HA kører (se indstilling.py)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    indstilling.genopret(hass)
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
     await _kort(hass)
@@ -221,7 +232,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.info("Wattlas: kortene fra en ældre version (www/wattlas) er flyttet til %s – de leveres nu af integrationen", b)
         tekst = await hass.async_add_executor_job(installer.installeret_tekst, hass.config.config_dir)
         kendt = await hass.async_add_executor_job(installer.kendt_tekst)
-        if ryddet := _ryd_efterladte(hass, tekst, kendt):
+        if ryddet := _ryd_efterladte(hass, tekst, kendt) + indstilling.ryd_gamle(hass):
             _LOGGER.info("Wattlas: fjernede %d efterladte registreringer fra en tidligere styrekanal: %s", len(ryddet), ", ".join(ryddet))
         reg = er.async_get(hass)
         for gl in GAMLE.values():  # de gamle hjælpere; en levende (brugerens egen) røres ikke
@@ -294,8 +305,8 @@ def _tal(v: str) -> float:
 async def _forbrugere_fra(hass: HomeAssistant) -> None:
     """De fleksible forbrugere, Wattlas styrer, slukkes: deres automationer forsvinder ved genstarten, og en tændt kontakt blev ellers stående."""
     for i in range(1, 4):
-        ent = s.state if (s := hass.states.get(f"input_text.wattlas_forbruger{i}_entitet")) else ""
-        if not (hass.states.is_state(f"input_boolean.wattlas_forbruger{i}_aktiv", "on") and hass.states.is_state(ent, "on")
+        ent = s.state if (s := hass.states.get(indstilling.eid(hass, f"text.wattlas_forbruger{i}_entitet"))) else ""
+        if not (hass.states.is_state(indstilling.eid(hass, f"switch.wattlas_forbruger{i}_aktiv"), "on") and hass.states.is_state(ent, "on")
                 and re.fullmatch(r"(switch|light|input_boolean)\.[a-z0-9_]+", ent)):
             continue
         try:
@@ -376,6 +387,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await _forbrugere_fra(hass)
     await _varmtvand_tilbage(hass)
     await lader.slip_ved_fjernelse(hass, entry)
+    indstilling.fjern(hass)  # først nu: ovenfor læses og skrives de stadig
     backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)
     for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", vagt.ISSUE):
         ir.async_delete_issue(hass, DOMAIN, i)

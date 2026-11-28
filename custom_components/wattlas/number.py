@@ -1,0 +1,33 @@
+"""Wattlas' tal-indstillinger (før input_number i brugerens YAML). Se indstilling.py."""
+from __future__ import annotations
+
+from homeassistant.components.number import NumberEntity, NumberMode
+
+from .hjaelpere import Hjaelper
+from .indstilling import Indstilling, tilfoej
+
+
+async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
+    if discovery_info is not None:
+        tilfoej(hass, "number", add, Tal)
+
+
+class Tal(Indstilling, NumberEntity):
+    def __init__(self, h: Hjaelper) -> None:
+        super().__init__(h)
+        self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = h.min, h.max, h.step
+        self._attr_mode = NumberMode(h.mode)
+        self._attr_native_unit_of_measurement = h.enhed
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        try:
+            v = float(await self._forrige())
+        except (TypeError, ValueError):
+            v = None
+        # som input_number: en gemt værdi uden for grænserne (eller ingen) giver mindsteværdien
+        self._attr_native_value = v if v is not None and self._h.min <= v <= self._h.max else float(self._h.min)
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = float(value)
+        self.async_write_ha_state()

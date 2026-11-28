@@ -159,8 +159,8 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         if (el.dataset.r) { const [i, k] = el.dataset.r.split('|'); const r = this._reglerUdkast()[Number(i)]; r[k] = k === 'soc' ? Number(el.value) : el.value; this._rDirty = true; this._last = 0; this._render(); return; }
         if (!el.dataset.set) return;
         const [dom, id] = el.dataset.set.split('|');
-        if (dom === 'text') this._hass.callService('input_text', 'set_value', {entity_id: id, value: id === 'input_text.wattlas_varmtvand_boost' ? el.value : el.value.trim()});  // et valg gemmes ordret
-        if (dom === 'time') this._hass.callService('input_datetime', 'set_datetime', {entity_id: id, time: el.value + ':00'});
+        if (dom === 'text') this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: id === 'input_text.wattlas_varmtvand_boost' ? el.value : el.value.trim()});  // et valg gemmes ordret
+        if (dom === 'time') this._hass.callService(...(id.startsWith('time.') ? ['time', 'set_value'] : ['input_datetime', 'set_datetime']), {entity_id: id, time: el.value + ':00'});
         if (dom === 'dt' && el.value) this._hass.callService('input_datetime', 'set_datetime', {entity_id: id, datetime: el.value.replace('T', ' ').slice(0, 16) + ':00'}); });
     }
     setConfig(c) { this._cfg = c || {}; FOER_NOV = Number(this._cfg.startsaldo) || 0; FOER_DATO = this._cfg.startsaldo_dato || null; }
@@ -255,11 +255,11 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       else if (a === 'ln') { this._hass.callService('input_number', 'set_value', {entity_id: 'input_number.wattlas_lader_ladet', value: 0}); this._last = 0; return; }
       else if (a === 'num') { const [id, d, loft] = v.split('|'), s = this.st(id); if (!s) return;  // loft: fx laderens grænse fra opsætningen
         const x = Math.max(s.attributes.min, Math.min(s.attributes.max, loft ? Number(loft) : Infinity, Math.round((parseFloat(s.state) + Number(d)) * 100) / 100));
-        this._hass.callService('input_number', 'set_value', {entity_id: id, value: x}); this._last = 0; return; }
+        this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: x}); this._last = 0; return; }
       else if (a === 'tog') { const s = this.st(v); if (!s) return;
         if (v === 'input_boolean.wattlas_skygge' && !confirm(s.state === 'on' ? 'Slå skygge fra? Wattlas begynder at styre inverteren.' : 'Slå skygge til? Wattlas giver inverteren tilbage (selvforbrug) og viser derefter kun, hvad den ville gøre.')) return;
         if (v === 'input_boolean.emhass_styring_aktiv' && !confirm(s.state === 'on' ? 'Stop Wattlas-styringen? Batteriet går i selvforbrug med din reserve.' : 'Start Wattlas-styringen? EMHASS overtager inverterens tidsprogrammer.')) return;
-        this._hass.callService('input_boolean', 'toggle', {entity_id: v}); this._last = 0; return; }
+        this._hass.callService(v.split('.')[0], 'toggle', {entity_id: v}); this._last = 0; return; }
       this._last = 0; this._html = null; this._render();
       if (a === 'tab') window.scrollTo({top: 0}); // kun ved faneskift: tilbage til toppen (HA's topbjælke dækker ellers)
     }
@@ -495,26 +495,26 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
           <button class="act" data-a="hhapply">Brug disse indstillinger${andet ? ' (ikke batteriet)' : ''}</button>`;
       }
       return this.card('Hvad-hvis', `<div class="g2i"><div>${row('reserve', 'Reserve', '%', 5, 0)}${row('slut_soc', 'Batteri ved slut', '%', 5, 0)}${row('max_net_kw', 'Maks. fra elnettet', 'kW', 0.5, 1)}${row('slid', 'Batterislid', 'kr.', 0.05, 2)}${row('batteri_kwh', 'Batteri (0 = intet)', 'kWh', 2.5, 1)}
-          <div class="set"><div><b>Med fleksibel forbruger</b><span>${esc((this.st('input_text.wattlas_forbruger1_navn')?.state || '').replace(/^unknown$/, '') || 'Forbruger 1')} · ${nf(v('input_number.wattlas_forbruger1_effekt'))} W i ${nf(v('input_number.wattlas_forbruger1_timer'), 1)} t</span></div><button class="sw ${H.forbruger ? 'on' : ''}" data-a="hhfb"><i></i></button></div>
+          <div class="set"><div><b>Med fleksibel forbruger</b><span>${esc((this.st('text.wattlas_forbruger1_navn')?.state || '').replace(/^unknown$/, '') || 'Forbruger 1')} · ${nf(v('number.wattlas_forbruger1_effekt'))} W i ${nf(v('number.wattlas_forbruger1_timer'), 1)} t</span></div><button class="sw ${H.forbruger ? 'on' : ''}" data-a="hhfb"><i></i></button></div>
           <button class="act" data-a="hhrun" ${koerer ? 'disabled' : ''}>${koerer ? 'Beregner …' : 'Beregn'}</button></div><div>${res}</div></div>`, {icon: 'mdi:flask-outline', right: `<span class="muted">${esc(status)}</span>`});
     }
     forbruger(n = 1) {  // 1-3; nummeret er prioriteten
       const F = `wattlas_forbruger${n}_`, pid = n === 1 ? 'p_deferrable0' : `wattlas_forbruger${n}_plan`;
-      const v = id => { const s = this.st(id)?.state; return ['unknown', 'unavailable'].includes(s) ? '' : s; }, on = v(`input_boolean.${F}aktiv`) === 'on', ent = v(`input_text.${F}entitet`) || '';
+      const v = id => { const s = this.st(id)?.state; return ['unknown', 'unavailable'].includes(s) ? '' : s; }, on = v(`switch.${F}aktiv`) === 'on', ent = v(`text.${F}entitet`) || '';
       const gyldig = /^(switch|light|input_boolean)\.[a-z0-9_]+$/.test(ent), es = gyldig ? this.st(ent) : null;
       const plan = (this.a('sensor.' + pid, 'deferrables_schedule') || []).filter(r => parseFloat(r[pid]) > 50).map(r => new Date(r.date)).filter(d => d > Date.now() - 18e5);
       const kl = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-      const tid = (v(`input_datetime.${F}faerdig`) || '07:00:00').slice(0, 5);
+      const tid = (v(`time.${F}faerdig`) || '07:00:00').slice(0, 5);
       if (!this.avanceret() && !on) return n === 1 ? '<div></div>' : '';
-      if (n > 1 && !on && !v(`input_text.wattlas_forbruger${n - 1}_entitet`)) return '';  // vises, når den forrige har en kontakt
+      if (n > 1 && !on && !v(`text.wattlas_forbruger${n - 1}_entitet`)) return '';  // vises, når den forrige har en kontakt
       return this.card('Fleksibel forbruger' + (n > 1 ? ' ' + n : ''), `<p class="note" style="margin:0 0 8px">${n > 1 ? `<b>Prioritet ${n}:</b> har en forbruger med lavere nummer brug for pladsen på faserne, venter denne – og er der for lidt plads, slukkes den først. ` : ''}Wattlas lægger fx varmtvandsbeholder, pool eller affugter i de bedste timer (elbilen har sin egen fane) (sol og pris). EMHASS planlægger kørslen sammen med batteriet, og en kontakt i HA tændes og slukkes efter planen. Uden frisk plan er kontakten slukket.</p>
-        <div class="set"><div><b>Navn</b></div><input class="inp" data-set="text|input_text.${F}navn" value="${esc(v(`input_text.${F}navn`) || '')}" placeholder="fx Varmtvandsbeholder"></div>
-        <div class="set"><div><b>Kontakt</b><span>${gyldig ? (es ? `nu: ${esc(es.state)}` : '<b style="color:#fb7185">findes ikke</b>') : 'switch.…, light.… eller input_boolean.…'}</span></div><input class="inp" data-set="text|input_text.${F}entitet" value="${esc(ent)}" placeholder="switch.varmtvand" ${on && es?.state === 'on' ? 'disabled title="låst, mens den kører – ellers ville den gamle kontakt blive stående tændt"' : ''}></div>
-        ${'' /* effekt og timer */}<div class="set"><div><b>Effekt</b><span>det, den bruger, når den kører (typeskilt), fx varmtvand 3000 W. Planen regner med præcis den effekt. Under 100 W planlægges den ikke</span></div><div class="stp"><button data-a="num" data-v="input_number.${F}effekt|-100">−</button><em>${nf(parseFloat(v(`input_number.${F}effekt`)))} W</em><button data-a="num" data-v="input_number.${F}effekt|100">+</button></div></div>
-        <div class="set"><div><b>Faser</b><span>3 for fx en 11 kW-lader. Er du i tvivl, så 1 – så holdes der mest plads. Forbrugeren tændes kun, når fasegrænsen og importloftet har plads${(parseFloat(v(`input_number.${F}faser`)) || 1) < 3 && parseFloat(v(`input_number.${F}effekt`)) > (parseFloat(v('input_number.wattlas_fase_graense_a')) || 0) * 230 ? ' · <b style="color:#fb7185">effekten er større end fasegrænsen – den tændes ikke. Sæt Faser til 3, hvis den er trefaset</b>' : ''}</span></div><div class="stp"><button data-a="num" data-v="input_number.${F}faser|-2">−</button><em>${nf(parseFloat(v(`input_number.${F}faser`)) || 1)}</em><button data-a="num" data-v="input_number.${F}faser|2">+</button></div></div>
-        <div class="set"><div><b>Timer pr. døgn</b><span>inden færdig-tidspunktet · kørt ${nf(parseFloat(v(`input_number.${F}koert`)), 1)} t i denne periode</span></div><div class="stp"><button data-a="num" data-v="input_number.${F}timer|-0.5">−</button><em>${nf(parseFloat(v(`input_number.${F}timer`)), 1)} t</em><button data-a="num" data-v="input_number.${F}timer|0.5">+</button></div></div>
-        <div class="set"><div><b>Skal være færdig kl.</b><span>ny periode starter her</span></div><input class="inp" type="time" data-set="time|input_datetime.${F}faerdig" value="${tid}"></div>
-        <div class="set"><div><b>Wattlas styrer forbrugeren</b><span>${on ? (plan.length ? 'planlagt: ' + plan.map(kl).join(', ') : 'ingen kørsel i planen lige nu') : (n === 1 ? 'slået fra – prøv den i hvad-hvis først' : 'slået fra')}</span></div><button class="sw ${on ? 'on' : ''}" data-a="tog" data-v="input_boolean.${F}aktiv" ${gyldig && es ? '' : 'disabled'}><i></i></button></div>`, {icon: 'mdi:power-socket-eu'});
+        <div class="set"><div><b>Navn</b></div><input class="inp" data-set="text|text.${F}navn" value="${esc(v(`text.${F}navn`) || '')}" placeholder="fx Varmtvandsbeholder"></div>
+        <div class="set"><div><b>Kontakt</b><span>${gyldig ? (es ? `nu: ${esc(es.state)}` : '<b style="color:#fb7185">findes ikke</b>') : 'switch.…, light.… eller input_boolean.…'}</span></div><input class="inp" data-set="text|text.${F}entitet" value="${esc(ent)}" placeholder="switch.varmtvand" ${on && es?.state === 'on' ? 'disabled title="låst, mens den kører – ellers ville den gamle kontakt blive stående tændt"' : ''}></div>
+        ${'' /* effekt og timer */}<div class="set"><div><b>Effekt</b><span>det, den bruger, når den kører (typeskilt), fx varmtvand 3000 W. Planen regner med præcis den effekt. Under 100 W planlægges den ikke</span></div><div class="stp"><button data-a="num" data-v="number.${F}effekt|-100">−</button><em>${nf(parseFloat(v(`number.${F}effekt`)))} W</em><button data-a="num" data-v="number.${F}effekt|100">+</button></div></div>
+        <div class="set"><div><b>Faser</b><span>3 for fx en 11 kW-lader. Er du i tvivl, så 1 – så holdes der mest plads. Forbrugeren tændes kun, når fasegrænsen og importloftet har plads${(parseFloat(v(`number.${F}faser`)) || 1) < 3 && parseFloat(v(`number.${F}effekt`)) > (parseFloat(v('input_number.wattlas_fase_graense_a')) || 0) * 230 ? ' · <b style="color:#fb7185">effekten er større end fasegrænsen – den tændes ikke. Sæt Faser til 3, hvis den er trefaset</b>' : ''}</span></div><div class="stp"><button data-a="num" data-v="number.${F}faser|-2">−</button><em>${nf(parseFloat(v(`number.${F}faser`)) || 1)}</em><button data-a="num" data-v="number.${F}faser|2">+</button></div></div>
+        <div class="set"><div><b>Timer pr. døgn</b><span>inden færdig-tidspunktet · kørt ${nf(parseFloat(v(`input_number.${F}koert`)), 1)} t i denne periode</span></div><div class="stp"><button data-a="num" data-v="number.${F}timer|-0.5">−</button><em>${nf(parseFloat(v(`number.${F}timer`)), 1)} t</em><button data-a="num" data-v="number.${F}timer|0.5">+</button></div></div>
+        <div class="set"><div><b>Skal være færdig kl.</b><span>ny periode starter her</span></div><input class="inp" type="time" data-set="time|time.${F}faerdig" value="${tid}"></div>
+        <div class="set"><div><b>Wattlas styrer forbrugeren</b><span>${on ? (plan.length ? 'planlagt: ' + plan.map(kl).join(', ') : 'ingen kørsel i planen lige nu') : (n === 1 ? 'slået fra – prøv den i hvad-hvis først' : 'slået fra')}</span></div><button class="sw ${on ? 'on' : ''}" data-a="tog" data-v="switch.${F}aktiv" ${gyldig && es ? '' : 'disabled'}><i></i></button></div>`, {icon: 'mdi:power-socket-eu'});
     }
 
     // ---------- ELBIL (laderen; lader.py styrer, kortet viser og sætter hjælperne) ----------

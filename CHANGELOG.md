@@ -5,6 +5,12 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 ## 0.10.0 (under arbejde – Wattlas uden YAML i din config)
 - **Sidepanelerne *Wattlas* og *Wattlas Styring* er integrationens egne** (som HACS' eget panel) i stedet for dashboards i YAML.
   De ser ud som før. Har du selv rettet i Wattlas' dashboards, så kopiér dine ændringer, før du opdaterer: de gamle filer flyttes til backup
+- **De fleksible forbrugeres indstillinger er integrationens egne entiteter** (før hjælpere i YAML). Dine værdier flyttes med af sig selv.
+  **Navnene skifter**, så ret dine egne automationer, scripts og dashboards, hvis de bruger dem: `input_number.wattlas_forbrugerN_effekt`/`_timer`/`_faser`
+  → `number.…`, `input_boolean.wattlas_forbrugerN_aktiv` → `switch.…`, `input_text.wattlas_forbrugerN_navn`/`_entitet` → `text.…` og
+  `input_datetime.wattlas_forbrugerN_faerdig` → `time.…` (N = 1, 2, 3). Historikken for de gamle navne følger ikke med (HA kan ikke flytte
+  den til et andet domæne), men den gamle historik bliver liggende, til recorderen rydder den. Indstillingerne findes, så længe Home Assistant
+  kører – også hvis integrationen genindlæses – og fjernes først, når Wattlas er fjernet og inverteren givet tilbage
 
 ## 0.9.0
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er

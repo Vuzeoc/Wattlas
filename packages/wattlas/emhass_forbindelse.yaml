@@ -275,12 +275,12 @@ script:
           {% set ns = namespace(l=[]) %}
           {% for i in range(1, 4) %}
             {% set f = 'wattlas_forbruger' ~ i %}
-            {% set aktiv = is_state('input_boolean.' ~ f ~ '_aktiv', 'on') %}
+            {% set aktiv = is_state('switch.' ~ f ~ '_aktiv', 'on') %}
             {% set med = aktiv if hh is none else hh.get('forbruger', aktiv) and (aktiv or i == 1) %}
-            {% set P = states('input_number.' ~ f ~ '_effekt') | float(0) %}
-            {% set rest = ([0, states('input_number.' ~ f ~ '_timer') | float(0) - states('input_number.' ~ f ~ '_koert') | float(0)] | max * 2) | round(0) / 2 %}
+            {% set P = states('number.' ~ f ~ '_effekt') | float(0) %}
+            {% set rest = ([0, states('number.' ~ f ~ '_timer') | float(0) - states('input_number.' ~ f ~ '_koert') | float(0)] | max * 2) | round(0) / 2 %}
             {% if med and P >= 100 and rest > 0 %}
-              {% set dl = today_at(states('input_datetime.' ~ f ~ '_faerdig')) %}{% if dl <= now() %}{% set dl = dl + timedelta(days=1) %}{% endif %}
+              {% set dl = today_at(states('time.' ~ f ~ '_faerdig')) %}{% if dl <= now() %}{% set dl = dl + timedelta(days=1) %}{% endif %}
               {% set slut = [1, [((as_timestamp(dl) - as_timestamp(now())) / 1800) | int, prognose.intervaller | int] | min] | max %}
               {% set ns.l = ns.l + [[P, [rest, slut / 2] | min, slut, 'p_deferrable0' if i == 1 else f ~ '_plan', 'Wattlas fleksibel forbruger' ~ ('' if i == 1 else ' ' ~ i)]] %}
             {% endif %}
@@ -839,7 +839,7 @@ script:
           {% set desired=[0,-p_batt-surplus]|max %}
           {% set fr=namespace(v=0) %}
           {% for i in range(1,4) %}{% set rs=states['input_number.wattlas_forbruger'~i~'_reserve'] %}
-            {% if fr.v==0 and rs is not none and (now()-rs.last_changed).total_seconds()<300 and is_state(states('input_text.wattlas_forbruger'~i~'_entitet'),'off') %}{% set fr.v=rs.state|float(0) %}{% endif %}
+            {% if fr.v==0 and rs is not none and (now()-rs.last_changed).total_seconds()<300 and is_state(states('text.wattlas_forbruger'~i~'_entitet'),'off') %}{% set fr.v=rs.state|float(0) %}{% endif %}
           {% endfor %}
           {% set reserve=fr.v %}
           {% set rl=states.input_number.wattlas_lader_reserve %}

@@ -1,0 +1,128 @@
+# Omskrivningen fase 1: Wattlas' indstillinger er integrationens egne entiteter (number/switch/text/time) i stedet for input_*-hjælpere i YAML.
+# Prøver: standardværdier som input_*, flytning af værdien fra den gamle hjælper (levende eller gemt fra sidste kørsel), egen gemt værdi vinder,
+# de gamle registreringer ryddes kun, når hjælperen er væk, og fjernelse/tilføjelse uden genstart. Kør: python tests/test_indstillinger.py
+import asyncio, logging, sys, tempfile, types
+if sys.platform == 'win32':
+    for m in ('fcntl', 'resource'):
+        mod = types.ModuleType(m); mod.__getattr__ = lambda n: (lambda *a, **k: (0, 0)); sys.modules[m] = mod
+from homeassistant import bootstrap, config_entries, core, loader
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import restore_state
+from homeassistant.util import dt as dt_util
+
+import indstillinger  # noqa: E402
+from custom_components.wattlas import indstilling as I  # noqa: E402
+from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
+
+
+FEJL = []  # fejl i loggen (fx en entitet oprettet to gange)
+logging.getLogger('homeassistant').addHandler(type('H', (logging.Handler,), {'emit': lambda s, r: FEJL.append(r.getMessage()) if r.levelno >= logging.ERROR else None})())
+
+
+async def ny_hass(gemt=(), levende=()):
+    hass = core.HomeAssistant(tempfile.mkdtemp())
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    loader.async_setup(hass)
+    assert await bootstrap.async_load_base_functionality(hass)
+    await hass.config.async_set_time_zone('Europe/Copenhagen')
+    hass.set_state(core.CoreState.running)
+    data = restore_state.async_get(hass)
+    for e, v in gemt:  # som gemt ved sidste nedlukning
+        data.last_states_by_entity_id[e] = restore_state.StoredState(core.State(e, v), None, dt_util.utcnow())
+    for e, v, *attr in levende:
+        hass.states.async_set(e, v, attr[0] if attr else {})
+    await indstillinger.opret(hass)
+    return hass
+
+
+def st(hass, e):
+    return hass.states.get(e).state
+
+
+async def main():
+    assert {h.domaene for h in HJAELPERE} == {'number', 'switch', 'text', 'time'} and len({h.entity_id for h in HJAELPERE}) == len(HJAELPERE)
+
+    # 1) ny installation: som input_* uden startværdi
+    hass = await ny_hass()
+    assert all(hass.states.get(h.entity_id) for h in HJAELPERE), 'alle indstillinger findes'
+    assert (st(hass, 'number.wattlas_forbruger1_effekt'), st(hass, 'number.wattlas_forbruger1_faser'), st(hass, 'switch.wattlas_forbruger1_aktiv'),
+            st(hass, 'text.wattlas_forbruger1_navn'), st(hass, 'time.wattlas_forbruger1_faerdig')) == ('0.0', '1.0', 'off', 'unknown', '00:00:00'), [st(hass, h.entity_id) for h in HJAELPERE[:7]]
+    a = hass.states.get('number.wattlas_forbruger1_effekt').attributes
+    assert (a['min'], a['max'], a['step'], a['mode'], a['unit_of_measurement']) == (0, 22000, 100, 'box', 'W'), a
+    assert hass.states.get('text.wattlas_forbruger1_entitet').attributes['max'] == 80
+    reg = er.async_get(hass)
+    assert reg.async_get('number.wattlas_forbruger1_effekt').platform == 'wattlas' and reg.async_get('number.wattlas_forbruger1_effekt').unique_id == 'wattlas_forbruger1_effekt'
+    await hass.async_stop(force=True)
+    print('Ny installation (som input_*): OK')
+
+    # 2) opdatering fra 0.9.x med én genstart: de gamle hjælpere findes ikke mere, men deres værdier er gemt fra sidste kørsel
+    hass = await ny_hass(gemt=[('input_number.wattlas_forbruger1_effekt', '2500'), ('input_boolean.wattlas_forbruger1_aktiv', 'on'),
+                               ('input_text.wattlas_forbruger1_entitet', 'switch.vand'), ('input_datetime.wattlas_forbruger1_faerdig', '06:30:00'),
+                               ('input_number.wattlas_forbruger1_timer', '99'),          # uden for grænsen: mindsteværdien, som input_number
+                               ('input_text.wattlas_forbruger1_navn', 'x' * 41),        # for lang: ingen værdi, som input_text
+                               ('input_number.wattlas_forbruger2_effekt', 'unknown'), ('input_number.wattlas_forbruger3_effekt', '1500'),
+                               ('text.wattlas_forbruger3_navn', 'unknown'), ('input_text.wattlas_forbruger3_navn', 'Pool')],  # egen "unknown" tæller ikke
+                         levende=[('input_number.wattlas_forbruger3_effekt', 'unavailable', {'restored': True})])  # død registrering: den gemte værdi gælder
+    assert st(hass, 'number.wattlas_forbruger3_effekt') == '1500.0' and st(hass, 'text.wattlas_forbruger3_navn') == 'Pool'
+    assert (st(hass, 'number.wattlas_forbruger1_effekt'), st(hass, 'switch.wattlas_forbruger1_aktiv'), st(hass, 'text.wattlas_forbruger1_entitet'),
+            st(hass, 'time.wattlas_forbruger1_faerdig')) == ('2500.0', 'on', 'switch.vand', '06:30:00')
+    assert (st(hass, 'number.wattlas_forbruger1_timer'), st(hass, 'text.wattlas_forbruger1_navn'), st(hass, 'number.wattlas_forbruger2_effekt')) == ('0.0', 'unknown', '0.0')
+    await hass.async_stop(force=True)
+    print('Opdatering med én genstart (værdierne fra sidste kørsel): OK')
+
+    # 3) to genstarter: de gamle pakker kører stadig – den levende gamle hjælper giver værdien, og eid() peger på den, til den er væk
+    hass = await ny_hass(levende=[('input_number.wattlas_forbruger1_effekt', '1800'), ('input_boolean.wattlas_forbruger2_aktiv', 'on')],
+                         gemt=[('input_number.wattlas_forbruger1_effekt', '500')])
+    assert st(hass, 'number.wattlas_forbruger1_effekt') == '1800.0' and st(hass, 'switch.wattlas_forbruger2_aktiv') == 'on'
+    assert I.eid(hass, 'switch.wattlas_forbruger2_aktiv') == 'input_boolean.wattlas_forbruger2_aktiv', 'den gamle styrer, til genstarten'
+    assert I.eid(hass, 'switch.wattlas_forbruger3_aktiv') == 'switch.wattlas_forbruger3_aktiv'
+    hass.states.async_set('input_boolean.wattlas_forbruger2_aktiv', 'unavailable', {'restored': True})
+    assert I.eid(hass, 'switch.wattlas_forbruger2_aktiv') == 'switch.wattlas_forbruger2_aktiv', 'en gendannet (død) registrering tæller ikke'
+    await hass.async_stop(force=True)
+    print('Opdatering med to genstarter (de gamle pakker kører endnu): OK')
+
+    # 4) Wattlas' egen gemte værdi vinder over den gamle hjælpers (efter første genstart med den nye version)
+    hass = await ny_hass(gemt=[('number.wattlas_forbruger1_effekt', '3000'), ('input_number.wattlas_forbruger1_effekt', '2500'),
+                               ('switch.wattlas_forbruger1_aktiv', 'off'), ('input_boolean.wattlas_forbruger1_aktiv', 'on')])
+    assert st(hass, 'number.wattlas_forbruger1_effekt') == '3000.0' and st(hass, 'switch.wattlas_forbruger1_aktiv') == 'off'
+    # tjenesterne virker som på input_*
+    for dom, svc, e, data, ventet in (('number', 'set_value', 'number.wattlas_forbruger1_timer', {'value': 2.5}, '2.5'),
+                                      ('switch', 'toggle', 'switch.wattlas_forbruger1_aktiv', {}, 'on'),
+                                      ('text', 'set_value', 'text.wattlas_forbruger1_navn', {'value': 'Pool'}, 'Pool'),
+                                      ('time', 'set_value', 'time.wattlas_forbruger1_faerdig', {'time': '05:45:00'}, '05:45:00')):
+        await hass.services.async_call(dom, svc, {'entity_id': e, **data}, blocking=True)
+        assert st(hass, e) == ventet, (e, st(hass, e))
+    try:
+        await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_forbruger1_faser', 'value': 5}, blocking=True)
+    except ServiceValidationError:
+        pass
+    else:
+        raise AssertionError('uden for grænsen skal afvises')
+
+    # 5) de gamle registreringer: fjernes kun, når hjælperen ikke lever
+    reg = er.async_get(hass)
+    reg.async_get_or_create('input_number', 'input_number', 'wattlas_forbruger1_effekt', suggested_object_id='wattlas_forbruger1_effekt')
+    reg.async_get_or_create('input_boolean', 'input_boolean', 'wattlas_forbruger1_aktiv', suggested_object_id='wattlas_forbruger1_aktiv')
+    hass.states.async_set('input_boolean.wattlas_forbruger1_aktiv', 'on')  # lever (gamle pakker): røres ikke
+    assert I.ryd_gamle(hass) == ['input_number.wattlas_forbruger1_effekt']
+    assert reg.async_get('input_number.wattlas_forbruger1_effekt') is None and reg.async_get('input_boolean.wattlas_forbruger1_aktiv') is not None
+    print('Egen værdi vinder, tjenester, oprydning af de gamle registreringer: OK')
+
+    # 6) fjernelse: indstillingerne og deres registreringer forsvinder; tilføjet igen uden genstart: tilbage med de sidste værdier
+    I.fjern(hass)
+    await hass.async_block_till_done()
+    assert not any(hass.states.get(h.entity_id) for h in HJAELPERE) and not any(reg.async_get(h.entity_id) for h in HJAELPERE)
+    I.genopret(hass)
+    await hass.async_block_till_done()
+    assert st(hass, 'number.wattlas_forbruger1_timer') == '2.5' and st(hass, 'text.wattlas_forbruger1_navn') == 'Pool'
+    I.genopret(hass)  # kun én gang
+    await hass.async_block_till_done()
+    await indstillinger.opret(hass)  # opret igen (fx når en platform sætter integrationen op): intet dobbelt
+    assert len([e for e in hass.states.async_entity_ids('number') if e.startswith('number.wattlas_forbruger')]) == 9
+    assert not FEJL, FEJL
+    await hass.async_stop(force=True)
+    print('Fjernelse og tilføjelse uden genstart: OK')
+
+
+asyncio.run(main())

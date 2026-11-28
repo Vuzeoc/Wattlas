@@ -14,6 +14,8 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
+import indstillinger  # noqa: E402
+
 PK = pathlib.Path(__file__).parent.parent / 'packages/wattlas'
 AUTO = {1: 'automation.wattlas_fleksibel_forbruger_folger_planen', 2: 'automation.wattlas_fleksibel_forbruger_2_folger_planen',
         3: 'automation.wattlas_fleksibel_forbruger_3_folger_planen'}
@@ -36,6 +38,7 @@ async def main():
     assert await bootstrap.async_load_base_functionality(hass)
     await hass.config.async_set_time_zone('Europe/Copenhagen')
     hass.set_state(core.CoreState.running)
+    await indstillinger.opret(hass)  # forbrugernes indstillinger er integrationens egne entiteter
     f = {n: load_yaml(str(PK / f'wattlas_forbruger{"" if n == 1 else n}.yaml')) for n in (1, 2, 3)}
     st = load_yaml(str(PK / 'wattlas_styring.yaml'))
     saml = lambda dom, *ekstra: {k: v for d in (*ekstra, *(f[n].get(dom) or {} for n in (2, 3))) for k, v in d.items()}  # noqa: E731
@@ -60,7 +63,7 @@ async def main():
         hass.states.async_set(e, str(s), attr, timestamp=time.time() - gammel)
 
     async def tal(e, v):
-        await hass.services.async_call('input_number', 'set_value', {'entity_id': e, 'value': v}, blocking=True)
+        await hass.services.async_call(e.split('.')[0], 'set_value', {'entity_id': e, 'value': v}, blocking=True)
 
     def hus(faser=(500, 500, 500), batteri=0, lader=False):
         for i in range(3):
@@ -88,9 +91,9 @@ async def main():
         sæt(f'input_number.wattlas_{e}', v)
     sæt('sensor.emhass_solproduktion_samlet', 0); sæt('sensor.emhass_m_load_w_totalpower', 1500)
     for n in (1, 2, 3):
-        await hass.services.async_call('input_text', 'set_value', {'entity_id': f'input_text.wattlas_forbruger{n}_entitet', 'value': f'input_boolean.vand{n}'}, blocking=True)
-        await tal(f'input_number.wattlas_forbruger{n}_effekt', 2000); await tal(f'input_number.wattlas_forbruger{n}_timer', 2); await tal(f'input_number.wattlas_forbruger{n}_faser', 1)
-        sæt(f'input_boolean.wattlas_forbruger{n}_aktiv', 'on')
+        await hass.services.async_call('text', 'set_value', {'entity_id': f'text.wattlas_forbruger{n}_entitet', 'value': f'input_boolean.vand{n}'}, blocking=True)
+        await tal(f'number.wattlas_forbruger{n}_effekt', 2000); await tal(f'number.wattlas_forbruger{n}_timer', 2); await tal(f'number.wattlas_forbruger{n}_faser', 1)
+        sæt(f'switch.wattlas_forbruger{n}_aktiv', 'on')
 
     # 1) to vil gerne, der er plads til én (4600 W pr. fase): 1 tændes, og 2 ser 1's effekt, før målingen gør – 2 venter
     await forfra(); hus((1500, 1500, 1500))
@@ -150,9 +153,9 @@ async def main():
     sæt('binary_sensor.wattlas_forbruger1_over_regulering', 'on', 700)
     assert await kør(1) == 'off', 'efter 10 min ekstra: slukket alligevel'
     # … en lavere, Wattlas ikke styrer (slået fra), holder ikke de højere tændt
-    await forfra(tændt=(1, 3)); sæt('input_boolean.wattlas_forbruger3_aktiv', 'off'); sæt('binary_sensor.wattlas_forbruger1_over_regulering', 'on')
+    await forfra(tændt=(1, 3)); sæt('switch.wattlas_forbruger3_aktiv', 'off'); sæt('binary_sensor.wattlas_forbruger1_over_regulering', 'on')
     assert await kør(1) == 'off'
-    sæt('input_boolean.wattlas_forbruger3_aktiv', 'on')
+    sæt('switch.wattlas_forbruger3_aktiv', 'on')
     # … over hovedsikringen slukker hver forbruger med det samme – uden at vente på de lavere
     await forfra(tændt=(1, 2, 3)); sæt('binary_sensor.wattlas_forbruger1_overbelaster', 'on')
     assert await kør(1) == 'off'
@@ -185,27 +188,27 @@ async def main():
     assert float(sum_s.async_render()) == 0
     sæt('sensor.emhass_m_load_w_totalpower', 2900); sæt('sensor.wattlas_elbil_effekt', 2500)
     assert float(sum_s.async_render()) == 0, 'elbilen står for målingen'
-    sæt('sensor.wattlas_elbil_effekt', 0); sæt('input_boolean.wattlas_forbruger2_aktiv', 'off')
+    sæt('sensor.wattlas_elbil_effekt', 0); sæt('switch.wattlas_forbruger2_aktiv', 'off')
     assert float(sum_s.async_render()) == 2000
-    sæt('input_boolean.wattlas_forbruger2_aktiv', 'on')
+    sæt('switch.wattlas_forbruger2_aktiv', 'on')
     print('Summen af forbrugerne: OK')
 
     # 6) EMHASS-kaldet: forbrugerne i prioritetsorden med egne planer; hvad-hvis-knappen gælder dem alle
     fbx = find(fb, lambda o: isinstance(o, dict) and 'fb_ekstra' in o and isinstance(o['fb_ekstra'], str) and 'range(1, 4)' in o['fb_ekstra'])['fb_ekstra']
     for n in (1, 2, 3):
-        sæt(f'input_datetime.wattlas_forbruger{n}_faerdig', (dt_util.now() + timedelta(hours=6)).strftime('%H:%M:%S'))
-    await tal('input_number.wattlas_forbruger2_effekt', 1000)
+        sæt(f'time.wattlas_forbruger{n}_faerdig', (dt_util.now() + timedelta(hours=6)).strftime('%H:%M:%S'))
+    await tal('number.wattlas_forbruger2_effekt', 1000)
     r = Template(fbx, hass).async_render({'hh': None, 'prognose': {'intervaller': 48}})
     assert [x['entity_id'] for x in r['custom_deferrable_forecast_id']] == ['sensor.p_deferrable0', 'sensor.wattlas_forbruger2_plan', 'sensor.wattlas_forbruger3_plan'], r
     assert r['nominal_power_of_deferrable_loads'] == [2000, 1000, 2000] and r['number_of_deferrable_loads'] == 3
-    sæt('input_boolean.wattlas_forbruger2_aktiv', 'off')
+    sæt('switch.wattlas_forbruger2_aktiv', 'off')
     r = Template(fbx, hass).async_render({'hh': None, 'prognose': {'intervaller': 48}})
     assert r['number_of_deferrable_loads'] == 2 and 'sensor.wattlas_forbruger2_plan' not in str(r)
     assert Template(fbx, hass).async_render({'hh': {'forbruger': False}, 'prognose': {'intervaller': 48}}) == {}
-    sæt('input_boolean.wattlas_forbruger1_aktiv', 'off')
+    sæt('switch.wattlas_forbruger1_aktiv', 'off')
     r = Template(fbx, hass).async_render({'hh': {'forbruger': True}, 'prognose': {'intervaller': 48}})
     assert r['number_of_deferrable_loads'] == 2, 'hvad-hvis: forbruger 1 med (som før) + de slåede til'
-    sæt('input_boolean.wattlas_forbruger1_aktiv', 'on'); sæt('input_boolean.wattlas_forbruger2_aktiv', 'on')
+    sæt('switch.wattlas_forbruger1_aktiv', 'on'); sæt('switch.wattlas_forbruger2_aktiv', 'on')
     print('EMHASS-kaldet med flere forbrugere: OK')
 
     # 7) kan planen ikke løses: forbrugerne tages ud én ad gangen (laveste prioritet først), elbilen sidst – højst fire genforsøg
@@ -239,24 +242,35 @@ async def main():
         await hass.async_block_till_done()
         return float(hass.states.get(KOERT).state)
     trig = {x.get('trigger') for x in f[2]['automation'][1]['triggers']}
-    assert trig == {'time', 'homeassistant', 'time_pattern'}, trig
-    sæt('input_datetime.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
+    assert trig == {'template', 'homeassistant', 'time_pattern'}, trig  # time-entiteter kan ikke bruges i `at:` – en skabelon i stedet
+    await tal(KOERT, 2)
+    sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
+    await hass.async_block_till_done()
+    assert float(hass.states.get(KOERT).state) == 0, 'udløseren nulstiller selv, når færdig-tidspunktet er nået'
+    a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})  # som om den blev misset
     await tal(KOERT, 2)
     assert await nulstil() == 0, 'tidspunktet er passeret, perioden ikke nulstillet'
     await tal(KOERT, 2)
     assert await nulstil() == 2, 'allerede nulstillet i denne periode'
-    sæt('input_datetime.wattlas_forbruger2_faerdig', (dt_util.now() + timedelta(minutes=10)).strftime('%H:%M:%S'))
+    sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() + timedelta(minutes=10)).strftime('%H:%M:%S'))
     assert await nulstil() == 2, 'tidspunktet er ikke nået endnu'
-    sæt('input_datetime.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
+    sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
     a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
     assert await nulstil() == 0, 'sidste nulstilling ligger før det seneste færdig-tidspunkt (fx genstart over tidspunktet)'
+    # udløseren: sand fra færdig-tidspunktet til midnat (fyrer én gang, når den bliver sand)
+    vt = next(x['value_template'] for x in f[2]['automation'][1]['triggers'] if x.get('trigger') == 'template')
+    for minutter, ventet in ((-1, True), (1, False)):
+        sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() + timedelta(minutes=minutter)).strftime('%H:%M:%S'))
+        assert Template(vt, hass).async_render() is ventet, (minutter, vt)
+    sæt('time.wattlas_forbruger2_faerdig', 'unavailable')
+    assert Template(vt, hass).async_render() is False, 'uden indstilling (integrationen nede): ingen fejl, ingen udløsning'
     print('Ny periode efter genstart eller rettet tidspunkt: OK')
 
     # 9) fjernes Wattlas, slukkes de forbrugere, Wattlas styrer (automationerne forsvinder ved genstarten) – en, brugeren selv styrer, røres ikke
     sys.path.insert(0, str(PK.parent.parent))
     from custom_components.wattlas import _forbrugere_fra
     for n in (1, 2, 3):
-        sæt(f'input_boolean.vand{n}', 'on'); sæt(f'input_boolean.wattlas_forbruger{n}_aktiv', 'off' if n == 3 else 'on')
+        sæt(f'input_boolean.vand{n}', 'on'); sæt(f'switch.wattlas_forbruger{n}_aktiv', 'off' if n == 3 else 'on')
     await _forbrugere_fra(hass); await hass.async_block_till_done()
     assert [hass.states.get(f'input_boolean.vand{n}').state for n in (1, 2, 3)] == ['off', 'off', 'on']
     print('Fjernelse slukker forbrugerne: OK')

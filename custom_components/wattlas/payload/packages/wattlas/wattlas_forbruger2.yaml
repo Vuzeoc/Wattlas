@@ -2,12 +2,6 @@
 # Prioritet 2 (1 er højest). Bygget af forbruger 1 (kerne/wattlas_forbruger.yaml + dens felter i wattlas_styring.yaml) – ret dér.
 # Fasevagten er et værn oven på apparatets egen sikring, ikke i stedet for den: Wattlas ser målingerne hvert 30. sekund.
 input_number:
-  wattlas_forbruger2_faser:
-    name: Wattlas · fleksibel forbruger 2 antal faser
-    min: 1
-    max: 3
-    step: 2
-    icon: mdi:sine-wave
   # plads, som netladningen skal holde fri, mens forbrugeren venter på at starte (trefaset W; 0 = ingen). Sættes kun af automationen nedenfor
   wattlas_forbruger2_reserve:
     name: Wattlas · fleksibel forbruger 2 venter på plads
@@ -17,21 +11,6 @@ input_number:
     mode: box
     initial: 0
     unit_of_measurement: W
-  wattlas_forbruger2_effekt:
-    name: Wattlas · fleksibel forbruger 2 effekt
-    min: 0
-    max: 22000
-    step: 100
-    mode: box
-    unit_of_measurement: W
-    icon: mdi:flash
-  wattlas_forbruger2_timer:
-    name: Wattlas · fleksibel forbruger 2 timer pr. døgn
-    min: 0
-    max: 24
-    step: 0.5
-    unit_of_measurement: h
-    icon: mdi:timer-outline
   wattlas_forbruger2_koert:
     name: Wattlas · fleksibel forbruger 2 kørt i perioden
     min: 0
@@ -41,24 +20,8 @@ input_number:
     unit_of_measurement: h
     icon: mdi:timer-check-outline
 
-input_text:
-  wattlas_forbruger2_navn:
-    name: Wattlas · fleksibel forbruger 2 navn
-    max: 40
-  wattlas_forbruger2_entitet:
-    name: Wattlas · fleksibel forbruger 2 kontakt (entity_id)
-    max: 80
 
-input_boolean:
-  wattlas_forbruger2_aktiv:
-    name: Wattlas · fleksibel forbruger 2 styres
-    icon: mdi:power-socket-eu
 
-input_datetime:
-  wattlas_forbruger2_faerdig:
-    name: Wattlas · fleksibel forbruger 2 færdig kl.
-    has_date: false
-    has_time: true
 
 template:
   - binary_sensor:
@@ -76,8 +39,8 @@ template:
           {% for i in range(1, 4) %}
             {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > sik * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.over = true %}{% endif %}
           {% endfor %}
-          {{ is_state('input_boolean.wattlas_forbruger2_aktiv', 'on') and is_state('binary_sensor.emhass_ui_data_frisk', 'on')
-             and is_state(states('input_text.wattlas_forbruger2_entitet'), 'on') and ns.over }}
+          {{ is_state('switch.wattlas_forbruger2_aktiv', 'on') and is_state('binary_sensor.emhass_ui_data_frisk', 'on')
+             and is_state(states('text.wattlas_forbruger2_entitet'), 'on') and ns.over }}
       # Over reguleringsgrænsen, men under hovedsikringen: det tåler en sikring længe. Først efter 10 minutter slukkes forbrugeren.
       - name: Wattlas forbruger 2 over reguleringsgrænsen
         unique_id: wattlas_forbruger2_over_regulering
@@ -91,8 +54,8 @@ template:
           {% for i in range(1, 4) %}
             {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(0) > g * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(230) %}{% set ns.over = true %}{% endif %}
           {% endfor %}
-          {{ states('input_number.wattlas_sikring_a') | float(0) > g and is_state('input_boolean.wattlas_forbruger2_aktiv', 'on')
-             and is_state('binary_sensor.emhass_ui_data_frisk', 'on') and is_state(states('input_text.wattlas_forbruger2_entitet'), 'on') and ns.over }}
+          {{ states('input_number.wattlas_sikring_a') | float(0) > g and is_state('switch.wattlas_forbruger2_aktiv', 'on')
+             and is_state('binary_sensor.emhass_ui_data_frisk', 'on') and is_state(states('text.wattlas_forbruger2_entitet'), 'on') and ns.over }}
 
 automation:
   # Slukket, når planen ikke er frisk. Tændes kun med friske målinger og plads på hver fase.
@@ -108,14 +71,14 @@ automation:
     conditions:
       - condition: template
         value_template: >-
-          {{ is_state('input_boolean.wattlas_forbruger2_aktiv', 'on') or states('input_number.wattlas_forbruger2_reserve') | float(0) > 0 }}
+          {{ is_state('switch.wattlas_forbruger2_aktiv', 'on') or states('input_number.wattlas_forbruger2_reserve') | float(0) > 0 }}
       - condition: template
         value_template: >-
-          {{ states('input_text.wattlas_forbruger2_entitet') | regex_match('^(switch|light|input_boolean)[.][a-z0-9_]+$') }}
+          {{ states('text.wattlas_forbruger2_entitet') | regex_match('^(switch|light|input_boolean)[.][a-z0-9_]+$') }}
     actions:
       - variables:
-          ent: "{{ states('input_text.wattlas_forbruger2_entitet') }}"
-          aktiv: "{{ is_state('input_boolean.wattlas_forbruger2_aktiv', 'on') }}"
+          ent: "{{ states('text.wattlas_forbruger2_entitet') }}"
+          aktiv: "{{ is_state('switch.wattlas_forbruger2_aktiv', 'on') }}"
           koerer: "{{ is_state(ent, 'on') }}"
           nr: 2  # forbrugerens nummer = prioriteten (1 er højest). Forbruger 2 og 3 bygges af denne fil
           # andre tændte forbrugere, der ikke ses i målingerne: tændt inden for de sidste 2 minutter (målingen er bagud), eller tændt uden at trække
@@ -124,13 +87,13 @@ automation:
           andre: >-
             {% set ns = namespace(w=0, f=0, synlig=states('sensor.wattlas_forbrugere_effekt') | float(0)) %}
             {% for j in range(1, 4) if j != nr %}
-              {% set e = states('input_text.wattlas_forbruger' ~ j ~ '_entitet') %}
-              {% set p = states('input_number.wattlas_forbruger' ~ j ~ '_effekt') | float(0) %}
+              {% set e = states('text.wattlas_forbruger' ~ j ~ '_entitet') %}
+              {% set p = states('number.wattlas_forbruger' ~ j ~ '_effekt') | float(0) %}
               {% if is_state(e, 'on') and (now() - states[e].last_changed).total_seconds() >= 120 and ns.synlig >= p %}
                 {% set ns.synlig = ns.synlig - p %}
               {% elif is_state(e, 'on') %}
                 {% set ns.w = ns.w + p %}
-                {% set ns.f = ns.f + p / (3 if states('input_number.wattlas_forbruger' ~ j ~ '_faser') | float(1) >= 3 else 1) %}
+                {% set ns.f = ns.f + p / (3 if states('number.wattlas_forbruger' ~ j ~ '_faser') | float(1) >= 3 else 1) %}
               {% endif %}
             {% endfor %}{{ dict(w=ns.w, f=ns.f) }}
           # en forbruger med højere prioritet venter på plads (netladningen viger for den) – eller dens plan er lige kommet, og den har endnu
@@ -140,17 +103,17 @@ automation:
             {% for j in range(1, nr) %}{% set r = states['input_number.wattlas_forbruger' ~ j ~ '_reserve'] %}
               {% set pl = states['sensor.' ~ ('p_deferrable0' if j == 1 else 'wattlas_forbruger' ~ j ~ '_plan')] %}
               {% if r is not none and r.state | float(0) > 0 and (now() - r.last_changed).total_seconds() < 300 %}{% set ns.v = true %}{% endif %}
-              {% if is_state('input_boolean.wattlas_forbruger' ~ j ~ '_aktiv', 'on') and is_state(states('input_text.wattlas_forbruger' ~ j ~ '_entitet'), 'off')
+              {% if is_state('switch.wattlas_forbruger' ~ j ~ '_aktiv', 'on') and is_state(states('text.wattlas_forbruger' ~ j ~ '_entitet'), 'off')
                  and pl is not none and pl.state | float(0) > 50 and (now() - pl.last_changed).total_seconds() < 40 %}{% set ns.v = true %}{% endif %}
             {% endfor %}{{ ns.v }}
           # over reguleringsgrænsen slukkes laveste prioritet først: denne venter, mens en med lavere prioritet kører eller lige er slukket
           lavere_koerer: >-
             {% set ns = namespace(v=false) %}
-            {% for j in range(nr + 1, 4) %}{% set e = states('input_text.wattlas_forbruger' ~ j ~ '_entitet') %}
-              {% if is_state('input_boolean.wattlas_forbruger' ~ j ~ '_aktiv', 'on')
+            {% for j in range(nr + 1, 4) %}{% set e = states('text.wattlas_forbruger' ~ j ~ '_entitet') %}
+              {% if is_state('switch.wattlas_forbruger' ~ j ~ '_aktiv', 'on')
                  and (is_state(e, 'on') or is_state(e, 'off') and (now() - states[e].last_changed).total_seconds() < 120) %}{% set ns.v = true %}{% endif %}
             {% endfor %}{{ ns.v }}
-          tilbage: "{{ states('input_number.wattlas_forbruger2_timer') | float(0) - states('input_number.wattlas_forbruger2_koert') | float(0) }}"
+          tilbage: "{{ states('number.wattlas_forbruger2_timer') | float(0) - states('input_number.wattlas_forbruger2_koert') | float(0) }}"
           # planens egen alder (ikke plan_frisk, som blinker ved hvert halvtimeskift): udelades forbrugeren, publiceres sensoren ikke og ville stå på det gamle
           # (navnet deles, så Spook ikke melder en ukendt entitet – sensoren findes først, når forbrugeren er slået til)
           oensket: >-
@@ -160,12 +123,12 @@ automation:
                and plan is not none and (now() - plan.last_reported).total_seconds() < 720 and plan.state | float(0) > 50 and tilbage | float(0) > 0 }}
           # kun Faser = 3 deles på tre faser: en enfaset last, der er større end fasegrænsen, må aldrig tændes (den ville overbelaste sin fase)
           p_fase: >-
-            {% set p = states('input_number.wattlas_forbruger2_effekt') | float(0) %}
-            {{ p / (3 if states('input_number.wattlas_forbruger2_faser') | float(1) >= 3 else 1) }}
+            {% set p = states('number.wattlas_forbruger2_effekt') | float(0) %}
+            {{ p / (3 if states('number.wattlas_forbruger2_faser') | float(1) >= 3 else 1) }}
           # plads på den værste fase (forbrugerens faser kendes ikke) og under importloftet
           plads: >-
             {% set ns = namespace(ok=is_state('binary_sensor.emhass_ui_data_frisk', 'on') and states('sensor.emhass_m_grid_out_total_power') | float(99999)
-               + states('input_number.wattlas_forbruger2_effekt') | float(0) + andre.w <= states('input_number.wattlas_import_graense_w') | float(0)) %}
+               + states('number.wattlas_forbruger2_effekt') | float(0) + andre.w <= states('input_number.wattlas_import_graense_w') | float(0)) %}
             {% for i in range(1, 4) %}
               {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(99999) + p_fase | float + andre.f
                  > states('input_number.wattlas_fase_graense_a') | float(0) * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(0) %}{% set ns.ok = false %}{% endif %}
@@ -195,14 +158,14 @@ automation:
                 state: "on"
             then:
               - action: logbook.log
-                data: {name: Wattlas, entity_id: input_boolean.wattlas_forbruger2_aktiv, message: fleksibel forbruger 2 slukket – der var for lidt plads på faserne eller under importloftet}
+                data: {name: Wattlas, entity_id: switch.wattlas_forbruger2_aktiv, message: fleksibel forbruger 2 slukket – der var for lidt plads på faserne eller under importloftet}
       # mangler der plads, viger netladningen – men kun, hvis det er nok (emhass_reguler læser reserven, højst i 5 min.)
       - variables:
           reserve: >-
             {% set overskud = [0, states('sensor.emhass_solproduktion_samlet') | float(0) - states('sensor.emhass_m_load_w_totalpower') | float(0)] | max %}
             {% set lader = [0, -(states('sensor.emhass_m_battery_output_w_power') | float(0)) / 0.95 - overskud] | max if is_state('switch.wattlas_netladning', 'on') else 0 %}
             {% set ns = namespace(ok=states('sensor.emhass_m_grid_out_total_power') | float(99999) - lader
-               + states('input_number.wattlas_forbruger2_effekt') | float(0) + andre.w <= states('input_number.wattlas_import_graense_w') | float(0)) %}
+               + states('number.wattlas_forbruger2_effekt') | float(0) + andre.w <= states('input_number.wattlas_import_graense_w') | float(0)) %}
             {% for i in range(1, 4) %}
               {% if states('sensor.emhass_m_external_ct_w_l' ~ i) | float(99999) - lader / 3 + p_fase | float + andre.f
                  > states('input_number.wattlas_fase_graense_a') | float(0) * states('sensor.emhass_m_grid_current_v_l' ~ i) | float(0) %}{% set ns.ok = false %}{% endif %}
@@ -227,8 +190,8 @@ automation:
     alias: Wattlas · fleksibel forbruger 2 ny periode
     description: Når færdig-tidspunktet er nået, starter en ny periode (kørte timer nulstilles).
     triggers:
-      - trigger: time
-        at: input_datetime.wattlas_forbruger2_faerdig
+      - trigger: template
+        value_template: "{{ has_value('time.wattlas_forbruger2_faerdig') and now() >= today_at(states('time.wattlas_forbruger2_faerdig')) }}"
       - trigger: homeassistant
         event: start
       - trigger: time_pattern
@@ -236,7 +199,7 @@ automation:
     conditions:
       - condition: template
         value_template: >-
-          {% set f = today_at(states('input_datetime.wattlas_forbruger2_faerdig')) %}{% set f = f if f <= now() else f - timedelta(days=1) %}
+          {% set f = today_at(states('time.wattlas_forbruger2_faerdig')) %}{% set f = f if f <= now() else f - timedelta(days=1) %}
           {{ this.attributes.last_triggered is none or this.attributes.last_triggered < f }}
     actions:
       - action: input_number.set_value

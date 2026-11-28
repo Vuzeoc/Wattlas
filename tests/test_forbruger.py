@@ -9,6 +9,8 @@ from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from homeassistant.util.yaml import load_yaml
 
+import indstillinger  # noqa: E402
+
 PK = pathlib.Path(__file__).parent.parent / 'packages/wattlas'
 VAND, PLAN, RES = 'input_boolean.vand', 'sensor.p_deferrable0', 'input_number.wattlas_forbruger1_reserve'
 AUTO = 'automation.wattlas_fleksibel_forbruger_folger_planen'
@@ -30,6 +32,7 @@ async def main():
     assert await bootstrap.async_load_base_functionality(hass)
     await hass.config.async_set_time_zone('Europe/Copenhagen')
     hass.set_state(core.CoreState.running)
+    await indstillinger.opret(hass)  # forbrugernes indstillinger er integrationens egne entiteter
     f, st = load_yaml(str(PK / 'wattlas_forbruger.yaml')), load_yaml(str(PK / 'wattlas_styring.yaml'))
     for dom, conf in {'input_number': {**f['input_number'], **st['input_number']}, 'input_boolean': {'vand': None},
                       'input_text': st['input_text'], 'template': f['template'], 'automation': f['automation'], 'logbook': {}, 'homeassistant': {}}.items():
@@ -41,7 +44,7 @@ async def main():
         hass.states.async_set(e, str(s), attr, timestamp=time.time() - gammel)
 
     async def tal(navn, v):
-        await hass.services.async_call('input_number', 'set_value', {'entity_id': f'input_number.wattlas_forbruger1_{navn}', 'value': v}, blocking=True)
+        await hass.services.async_call(d := 'number' if navn in ('effekt', 'timer', 'faser') else 'input_number', 'set_value', {'entity_id': f'{d}.wattlas_forbruger1_{navn}', 'value': v}, blocking=True)
 
     def hus(faser=(500, 500, 500), batteri=0, lader=False):
         for i in range(3):
@@ -60,13 +63,13 @@ async def main():
         hus()
 
     assert hass.states.get(AUTO), [s.entity_id for s in hass.states.async_all('automation')]
-    for e in ('input_boolean.wattlas_forbruger1_aktiv', 'input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'):
+    for e in ('switch.wattlas_forbruger1_aktiv', 'input_boolean.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'):
         sæt(e, 'on')
     sæt('binary_sensor.emhass_ui_planfejl', 'off')
     for e, v in (('fase_graense_a', 20), ('import_graense_w', 13000)):
         sæt(f'input_number.wattlas_{e}', v)
     sæt('sensor.emhass_solproduktion_samlet', 0); sæt('sensor.emhass_m_load_w_totalpower', 1500)
-    await hass.services.async_call('input_text', 'set_value', {'entity_id': 'input_text.wattlas_forbruger1_entitet', 'value': VAND}, blocking=True)
+    await hass.services.async_call('text', 'set_value', {'entity_id': 'text.wattlas_forbruger1_entitet', 'value': VAND}, blocking=True)
     await tal('effekt', 3000); await tal('timer', 2); await tal('faser', 1)
 
     # 1) plads: tændes, og timerne tæller
@@ -162,7 +165,7 @@ async def main():
     for import_w, ventet in ((12900, (False, False)), (13100, (False, True)), (16200, (False, True)), (16300, (True, True))):  # loftet 13.000 × 25/20
         hus((500, 500, 500)); sæt('sensor.emhass_m_grid_out_total_power', import_w)
         assert tilstand() == ventet, (import_w, tilstand())
-    for e, s in ((VAND, 'off'), ('binary_sensor.emhass_ui_data_frisk', 'off'), ('input_boolean.wattlas_forbruger1_aktiv', 'off')):
+    for e, s in ((VAND, 'off'), ('binary_sensor.emhass_ui_data_frisk', 'off'), ('switch.wattlas_forbruger1_aktiv', 'off')):
         sæt(e, s); assert tilstand() == (False, False), e
         sæt(e, 'on', 700)
     hus(); sæt('binary_sensor.wattlas_forbruger1_over_regulering', 'on')
@@ -179,9 +182,9 @@ async def main():
     assert (await kør())[0] == 'off', 'skygge: forbrugeren må ikke tændes'
     sæt('input_boolean.emhass_har_overtaget', 'on')
     # 12) slås forbrugeren fra, røres kontakten ikke, men reserven ryddes
-    await forfra(tændt=True); await tal('reserve', 9000); sæt('input_boolean.wattlas_forbruger1_aktiv', 'off')
+    await forfra(tændt=True); await tal('reserve', 9000); sæt('switch.wattlas_forbruger1_aktiv', 'off')
     assert await kør() == ('on', 0)
-    sæt('input_boolean.wattlas_forbruger1_aktiv', 'on')
+    sæt('switch.wattlas_forbruger1_aktiv', 'on')
     print('Fleksibel forbruger: plads, reserve, frisk plan, pause og overbelastning: OK')
 
     # 13) timerne klippes til det, der kan nås inden fristen (ellers kan EMHASS ikke løse opgaven, og batteriet får ingen plan)
@@ -190,7 +193,7 @@ async def main():
     from datetime import timedelta
     for minutter, timer, forventet in ((65, 5, 1.0), (600, 2, 2.0), (25, 3, .5)):
         await tal('koert', 0); await tal('timer', timer)
-        sæt('input_datetime.wattlas_forbruger1_faerdig', (dt_util.now() + timedelta(minutes=minutter)).strftime('%H:%M:%S'))
+        sæt('time.wattlas_forbruger1_faerdig', (dt_util.now() + timedelta(minutes=minutter)).strftime('%H:%M:%S'))
         r = Template(fb, hass).async_render({'hh': None, 'prognose': {'intervaller': 48}})
         assert r['operating_hours_of_each_deferrable_load'] == [forventet], (minutter, timer, r)
         assert r['end_timesteps_of_each_deferrable_load'][0] >= forventet * 2

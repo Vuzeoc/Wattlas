@@ -39,21 +39,6 @@ input_number:
     step: 0.5
     unit_of_measurement: kW
     icon: mdi:transmission-tower-import
-  wattlas_forbruger1_effekt:
-    name: Wattlas · fleksibel forbruger effekt
-    min: 0
-    max: 22000
-    step: 100
-    mode: box
-    unit_of_measurement: W
-    icon: mdi:flash
-  wattlas_forbruger1_timer:
-    name: Wattlas · fleksibel forbruger timer pr. døgn
-    min: 0
-    max: 24
-    step: 0.5
-    unit_of_measurement: h
-    icon: mdi:timer-outline
   wattlas_forbruger1_koert:
     name: Wattlas · fleksibel forbruger kørt i perioden
     min: 0
@@ -67,23 +52,9 @@ input_text:
   wattlas_hvadhvis_status:
     name: Wattlas · hvad-hvis status
     max: 60
-  wattlas_forbruger1_navn:
-    name: Wattlas · fleksibel forbruger navn
-    max: 40
-  wattlas_forbruger1_entitet:
-    name: Wattlas · fleksibel forbruger kontakt (entity_id)
-    max: 80
 
-input_boolean:
-  wattlas_forbruger1_aktiv:
-    name: Wattlas · fleksibel forbruger styres
-    icon: mdi:power-socket-eu
 
 input_datetime:
-  wattlas_forbruger1_faerdig:
-    name: Wattlas · fleksibel forbruger færdig kl.
-    has_date: false
-    has_time: true
   wattlas_tilsidesaet_til:
     name: Wattlas · tilsidesættelse udløber
     has_date: true
@@ -300,8 +271,8 @@ automation:
     alias: Wattlas · fleksibel forbruger ny periode
     description: Når færdig-tidspunktet er nået, starter en ny periode (kørte timer nulstilles).
     triggers:
-      - trigger: time
-        at: input_datetime.wattlas_forbruger1_faerdig
+      - trigger: template
+        value_template: "{{ has_value('time.wattlas_forbruger1_faerdig') and now() >= today_at(states('time.wattlas_forbruger1_faerdig')) }}"
       - trigger: homeassistant
         event: start
       - trigger: time_pattern
@@ -309,7 +280,7 @@ automation:
     conditions:
       - condition: template
         value_template: >-
-          {% set f = today_at(states('input_datetime.wattlas_forbruger1_faerdig')) %}{% set f = f if f <= now() else f - timedelta(days=1) %}
+          {% set f = today_at(states('time.wattlas_forbruger1_faerdig')) %}{% set f = f if f <= now() else f - timedelta(days=1) %}
           {{ this.attributes.last_triggered is none or this.attributes.last_triggered < f }}
     actions:
       - action: input_number.set_value

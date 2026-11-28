@@ -225,7 +225,7 @@ async def main():
 
     def last(hus=(1500, 2500), net=11000, interval=48):
         return Template(skabelon, hass).async_render({'hh': None, 'hus': {'ok': True, 'liste': list(hus)}, 'prognose': {'intervaller': interval}, 'beregning_basis': {'maximum_power_from_grid': net}}, parse_result=True)
-    S('input_boolean.wattlas_forbruger1_aktiv', 'off'); S('input_datetime.wattlas_forbruger1_faerdig', '06:00:00')
+    S('switch.wattlas_forbruger1_aktiv', 'off'); S('time.wattlas_forbruger1_faerdig', '06:00:00')
     assert last() == {}
     om = (dt_util.now() + timedelta(hours=8)).strftime('%H:%M')
     ev = {'tilsluttet': True, 'rest_kwh': 20, 'p_maks_w': 11040, 'klar': om}
@@ -242,7 +242,7 @@ async def main():
         assert last() == {}, k
     S('sensor.wattlas_lader', 'venter', ev)
     assert last(net=3000) == {}, 'ingen plads under importloftet: bilen udelades'
-    S('input_boolean.wattlas_forbruger1_aktiv', 'on'); S('input_number.wattlas_forbruger1_effekt', 2000); S('input_number.wattlas_forbruger1_timer', 2); S('input_number.wattlas_forbruger1_koert', 0)
+    S('switch.wattlas_forbruger1_aktiv', 'on'); S('number.wattlas_forbruger1_effekt', 2000); S('number.wattlas_forbruger1_timer', 2); S('input_number.wattlas_forbruger1_koert', 0)
     x = last()
     assert x['number_of_deferrable_loads'] == 2 and x['nominal_power_of_deferrable_loads'] == [2000, 8500] and [c['entity_id'] for c in x['custom_deferrable_forecast_id']] == ['sensor.p_deferrable0', 'sensor.wattlas_lader_plan']
     assert all(len(v) == 2 for v in x.values() if isinstance(v, list)), x
