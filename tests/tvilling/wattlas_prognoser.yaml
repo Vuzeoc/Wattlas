@@ -6,7 +6,7 @@ template:
       - trigger: time_pattern
         minutes: /1
       - trigger: state
-        entity_id: [sensor.emhass_gemt_plan, number.wattlas_reserve]
+        entity_id: [sensor.emhass_gemt_plan, input_number.wattlas_reserve]
       - trigger: homeassistant
         event: start
     actions:
@@ -17,8 +17,8 @@ template:
                and 0 <= t - as_timestamp(states('sensor.emhass_gemt_plan'), 0) < 7200 }}
           # under stormvarsel holder planen batteriet over 80 % (wattlas_storm.yaml): det er bunden
           bund: >-
-            {% set res = [5, states('number.wattlas_reserve') | float(15)] | max %}
-            {{ [res, [80, [states('number.wattlas_maks_soc') | float(0) or 100, res] | max] | min] | max
+            {% set res = [5, states('input_number.wattlas_reserve') | float(15)] | max %}
+            {{ [res, [80, [states('input_number.wattlas_maks_soc') | float(0) or 100, res] | max] | min] | max
                if is_state('binary_sensor.wattlas_storm', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') else res }}
           plan: >-
             {% set ns = namespace(tom=none, soc=101, kl=none, fuld=none, slut=none) %}
@@ -58,8 +58,8 @@ template:
         entity_id: sensor.wattlas_spotpris
         attribute: raw_tomorrow
       - trigger: state
-        entity_id: [number.wattlas_nettarif_lav, number.wattlas_nettarif_hoej, number.wattlas_nettarif_spids,
-                    number.wattlas_elafgift, number.wattlas_tillaeg]
+        entity_id: [input_number.wattlas_nettarif_lav, input_number.wattlas_nettarif_hoej, input_number.wattlas_nettarif_spids,
+                    input_number.wattlas_elafgift, input_number.wattlas_tillaeg]
       - trigger: homeassistant
         event: start
     actions:
@@ -78,10 +78,10 @@ template:
             {% set b = namespace(start=none, pris=none) %}
             {% for h, sum in ns.t.items() if ns.n[h] == fuld %}
               {% set time = h | int | timestamp_custom('%H') | int %}
-              {% set net = states('number.wattlas_nettarif_lav') | float(0) if time < 6
-                 else states('number.wattlas_nettarif_spids') | float(0) if 17 <= time < 21
-                 else states('number.wattlas_nettarif_hoej') | float(0) %}
-              {% set pris = sum / fuld + (net + states('number.wattlas_elafgift') | float(0)) * 1.25 + states('number.wattlas_tillaeg') | float(0) %}
+              {% set net = states('input_number.wattlas_nettarif_lav') | float(0) if time < 6
+                 else states('input_number.wattlas_nettarif_spids') | float(0) if 17 <= time < 21
+                 else states('input_number.wattlas_nettarif_hoej') | float(0) %}
+              {% set pris = sum / fuld + (net + states('input_number.wattlas_elafgift') | float(0)) * 1.25 + states('input_number.wattlas_tillaeg') | float(0) %}
               {% if b.pris is none or pris < b.pris %}{% set b.start = h | int %}{% set b.pris = pris %}{% endif %}
             {% endfor %}
             {{ dict(start=b.start, pris=b.pris) }}

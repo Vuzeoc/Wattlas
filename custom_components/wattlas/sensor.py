@@ -8,13 +8,13 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 
 import logging
 
-from . import beskeder, fasevagt, inddata, kilder, noedstop, okonomi, overblik, plan, regler, strompris
+from . import beskeder, fasevagt, inddata, kilder, noedstop, okonomi, overblik, plan, prognoser, regler, strompris
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:

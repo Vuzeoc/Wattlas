@@ -244,6 +244,8 @@ async def main():
         return float(hass.states.get(KOERT).state)
     trig = {x.get('trigger') for x in f[2]['automation'][1]['triggers']}
     assert trig == {'template', 'homeassistant', 'time_pattern'}, trig  # time-entiteter kan ikke bruges i `at:` – en skabelon i stedet
+    # (trin 6's "om 6 timer" er efter kl. 18 i morgen tidlig, som today_at() læser som i morges: så er den allerede udløst – start forfra)
+    a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
     await tal(KOERT, 2)
     sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
     await hass.async_block_till_done()

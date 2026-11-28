@@ -1,0 +1,94 @@
+"""Overblikkets to prognoser som egne sensorer (før: trigger-skabeloner i wattlas_prognoser.yaml, omskrivningen fase 3 – første trigger-
+skabelon): hvor længe batteriet rækker (ud fra den godkendte plan) og den billigste hele time fremover. Begge styrer intet; appen og
+brugerens egne automationer læser dem. Skabelonerne regnede hvert minut og ved ændringer i deres kilder – det gør sensorerne også (via
+alle kilderne, så de kan være op til et minut hurtigere). Rene beregninger som 0.9.0 – tests/test_prognoser.py."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from homeassistant.util import dt as dt_util
+
+from .kilder import as_timestamp, rund
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
+
+PLAN, RESERVE, MAKS, STORM, OVERTAGET = ("sensor.emhass_gemt_plan", "number.wattlas_reserve", "number.wattlas_maks_soc", "binary_sensor.wattlas_storm",
+                                         "input_boolean.emhass_har_overtaget")
+SPOT = "sensor.wattlas_spotpris"
+LAV, HOEJ, SPIDS, AFGIFT, TILLAEG = ("number.wattlas_nettarif_lav", "number.wattlas_nettarif_hoej", "number.wattlas_nettarif_spids",
+                                     "number.wattlas_elafgift", "number.wattlas_tillaeg")
+
+
+def _lokal(ts: float):
+    return dt_util.as_local(dt_util.utc_from_timestamp(ts))
+
+
+def _kl(ts: float) -> str:
+    return _lokal(ts).strftime("%H:%M")  # som timestamp_custom('%H:%M')
+
+
+def _plan(L: Laeser) -> dict:
+    t = L.nu().timestamp()
+    gyldig = L.attr(PLAN, "schema") == 1 and 0 <= t - as_timestamp(L.st(PLAN), 0) < 7200
+    res = max(5, tal(L.st(RESERVE), 15))
+    bund = max(res, min(80, max(tal(L.st(MAKS), 0) or 100, res))) if L.st(STORM) == "on" and L.st(OVERTAGET) == "on" else res
+    tom = kl = fuld = slut = None
+    laveste = 101
+    for r in (L.attr(PLAN, "rows") or []) if gyldig else []:
+        if not (len(r) == 4 and er_tal(r[0]) and er_tal(r[3]) and float(r[0]) + 1800 > t):
+            continue
+        s, soc = float(r[0]) + 1800, float(r[3])
+        if tom is None and soc <= bund + 1:
+            tom = s
+        if soc < laveste:
+            laveste, kl = soc, s
+        if fuld is None and soc >= 99:
+            fuld = s
+        slut = s
+    return {"tom": tom, "soc": laveste if kl is not None else None, "kl": kl, "fuld": fuld, "slut": slut}
+
+
+def batteri_raekker_til(L: Laeser) -> Resultat:
+    p = _plan(L)
+    if p["slut"] is None:
+        return None, {"hele_planen": p["tom"] is None, "laveste_soc": None, "laveste_kl": None, "fuldt_kl": None, "tekst": "Ingen gyldig plan"}, False
+    soc = int(rund(p["soc"], 0)) if p["soc"] is not None else None
+    tekst = (f"Rækker til kl. {_kl(p['tom'])} – derefter bruger huset nettet" if p["tom"] is not None else
+             f"Rækker hele planen (til kl. {_kl(p['slut'])}) – laveste {soc} % kl. {_kl(p['kl'])}")
+    return _lokal(p["tom"] if p["tom"] is not None else p["slut"]), {
+        "hele_planen": p["tom"] is None, "laveste_soc": soc, "laveste_kl": _kl(p["kl"]) if p["kl"] is not None else None,
+        "fuldt_kl": _kl(p["fuld"]) if p["fuld"] is not None else None, "tekst": tekst}, True
+
+
+def _billigst(L: Laeser) -> tuple:
+    fra = ((L.nu().timestamp() - 60) // 3600 + 1) * 3600  # fra næste hele time (den lige startede holdes 1 min, så en tidspunkt-udløser når at køre)
+    t, n = {}, {}
+    for p in (L.attr(SPOT, "raw_today") or []) + (L.attr(SPOT, "raw_tomorrow") or []):
+        if isinstance(p, Mapping) and er_tal(p.get("price")) and as_timestamp(p.get("hour"), 0) >= fra:
+            h = str(int((as_timestamp(p.get("hour"), 0) // 3600) * 3600))
+            t[h] = t.get(h, 0) + float(p["price"])
+            n[h] = n.get(h, 0) + 1
+    fuld = 4 if n and max(n.values()) == 4 else 1  # kvarterpriser: kun timer med alle fire kvarterer
+    start = pris = None
+    for h, s in t.items():
+        if n[h] != fuld:
+            continue
+        time_ = int(_lokal(int(h)).strftime("%H"))
+        net = tal(L.st(LAV), 0) if time_ < 6 else tal(L.st(SPIDS), 0) if 17 <= time_ < 21 else tal(L.st(HOEJ), 0)
+        p = s / fuld + (net + tal(L.st(AFGIFT), 0)) * 1.25 + tal(L.st(TILLAEG), 0)
+        if pris is None or p < pris:
+            start, pris = int(h), p
+    return start, pris
+
+
+def billigste_time(L: Laeser) -> Resultat:
+    start, pris = _billigst(L)
+    return (_lokal(start) if start is not None else None), {
+        "pris": rund(pris, 2) if pris is not None else None, "slut": str(_lokal(start + 3600)) if start is not None else None}, start is not None
+
+
+SENSORER = (
+    Beskrivelse("wattlas_batteri_raekker_til", "Wattlas batteriet rækker til", "mdi:battery-clock", batteri_raekker_til,
+                (PLAN, RESERVE, MAKS, STORM, OVERTAGET), enhed=None, device_class="timestamp", minut=True),
+    Beskrivelse("wattlas_billigste_time", "Wattlas billigste time", "mdi:clock-check-outline", billigste_time, (SPOT, LAV, HOEJ, SPIDS, AFGIFT, TILLAEG),
+                enhed=None, device_class="timestamp", minut=True),
+)

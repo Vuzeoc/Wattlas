@@ -26,10 +26,10 @@ async def main():
     hass.set_state(core.CoreState.running)
     f = load_yaml(str(PK / 'emhass_forbindelse.yaml'))
     s = load_yaml(str(PK / 'wattlas_skygge.yaml'))
-    p = load_yaml(str(PK / 'wattlas_prognoser.yaml'))
+    p = load_yaml(str(PK / 'wattlas_prognoser.yaml')) if (PK / 'wattlas_prognoser.yaml').exists() else {}  # (omskrivningen: prognoser.py)
     await indstillinger.opret(hass)  # Wattlas' indstillinger (hovedafbryder, skygge …) er integrationens egne entiteter
     for dom, conf in {'input_boolean': {**(f.get('input_boolean') or {}), **(s.get('input_boolean') or {})}, 'input_number': f.get('input_number') or {},
-                      'script': f['script'], 'template': s['template'] + p['template']}.items():
+                      'script': f['script'], 'template': s['template'] + (p.get('template') or [])}.items():
         assert await async_setup_component(hass, dom, {dom: conf}), dom
     assert await async_setup_component(hass, 'system_log', {})
     # solsalg-automationen (den eneste automation, der skriver til styrekanalen)
