@@ -27,6 +27,7 @@ input_datetime:
     has_time: false
 
 template:
+  # Dagslog: én række pr. dag (sidste 400 dage) + rekorder. Rekorderne opdateres hver aften.
   - triggers:
       - trigger: time
         at: "23:59:30"

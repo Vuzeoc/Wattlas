@@ -23,7 +23,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   `import_graense_w`, `maks_netimport_w`, `maks_eksport_w`, `maks_soc`, `max_net_kw`, `reserve`, `slut_soc`, `slid`, `solcelle_slid`, `nettarif_lav`,
   `nettarif_hoej`, `nettarif_spids`, `elafgift`, `tillaeg`, `salg_nettarif` og `salg_gebyr`. **Bruger du tarifferne andre steder** (fx i en
   prisskabelon i Energi Data Service), så ret navnene – ellers bliver tallene 0. Startspærren og reguleringen bruger de nye navne
-- **Solcelle-økonomien regnes af integrationen** (sparet i dag/i alt, tilbagebetaling, selvforsyning, egetforbrug) i stedet for skabeloner i
+- **Solcelle-økonomien og overblikkets visning regnes af integrationen** (sparet, tilbagebetaling, selvforsyning, egetforbrug, planens alder,
+  energi over reserven, aktiv periode, faseestimater, planens batterieffekt) i stedet for skabeloner i
   YAML. Samme navne, enheder og historik – du mærker ingen forskel
 - **Hovedafbryderen, skygge, ferie og anlæggets startdato er integrationens egne:** `input_boolean.emhass_styring_aktiv` → `switch.…`,
   `input_boolean.wattlas_skygge` → `switch.…`, `input_datetime.wattlas_ferie_fra`/`_til` → `datetime.…` (tilstanden vises i UTC; egenskaben

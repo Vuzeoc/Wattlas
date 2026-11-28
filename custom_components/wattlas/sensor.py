@@ -10,12 +10,12 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 
 import logging
 
-from . import okonomi, strompris
+from . import okonomi, overblik, strompris
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:

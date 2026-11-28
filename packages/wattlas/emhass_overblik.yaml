@@ -4,25 +4,6 @@ input_text:
     max: 255
 template:
 - sensor:
-  - name: EMHASS planens alder
-    unique_id: emhass_ui_plan_alder
-    default_entity_id: sensor.emhass_ui_plan_alder
-    state: '{{ ((as_timestamp(now())-as_timestamp(states(''input_datetime.emhass_plan_tid''),0))/60) | round(1)
-      }}'
-    unit_of_measurement: min
-    availability: '{{ as_timestamp(states(''input_datetime.emhass_plan_tid''),0)>0 }}'
-  - name: EMHASS energi over reserve
-    unique_id: emhass_ui_energi_til_raadighed
-    default_entity_id: sensor.emhass_ui_energi_til_raadighed
-    state: '{{ ([0, states(''sensor.emhass_m_battery_soc'')|float(0)-15]|max * (states(''number.wattlas_batteri_kwh'')|float(0))/100)|round(2) }}'
-    unit_of_measurement: kWh
-    availability: '{{ is_number(states(''sensor.emhass_m_battery_soc'')) }}'
-  - name: EMHASS aktiv periode
-    unique_id: emhass_ui_aktiv_periode
-    default_entity_id: sensor.emhass_ui_aktiv_periode
-    state: '{% set p = 6 if now().hour < 1 else 1 if now().hour < 5 else 2 if now().hour < 9 else 3 if now().hour
-      < 13 else 4 if now().hour < 17 else 5 if now().hour < 21 else 6 %}{{ p }}'
-    icon: mdi:clock-outline
   - name: EMHASS periodens effektgrænse
     unique_id: emhass_ui_periode_effekt
     default_entity_id: sensor.emhass_ui_periode_effekt
@@ -58,30 +39,6 @@ template:
     state: '{{ (states(''sensor.wattlas_spotpris'')|float(0)/1.25-(states(''number.wattlas_salg_nettarif'')|float(0))*1.25-(states(''number.wattlas_salg_gebyr'')|float(0)))|round(4) }}'
     unit_of_measurement: DKK/kWh
     availability: '{{ is_number(states(''sensor.wattlas_spotpris'')) }}'
-  - name: EMHASS fase 1 strømestimat
-    unique_id: emhass_ui_fase_1
-    default_entity_id: sensor.emhass_ui_fase_1
-    state: '{{ (states(''sensor.emhass_m_external_ct_w_l1'')|float(0) / states(''sensor.emhass_m_grid_current_v_l1'')|float(1))|round(1)
-      }}'
-    unit_of_measurement: A
-    availability: '{{ is_number(states(''sensor.emhass_m_external_ct_w_l1'')) and states(''sensor.emhass_m_grid_current_v_l1'')|float(0)>0
-      }}'
-  - name: EMHASS fase 2 strømestimat
-    unique_id: emhass_ui_fase_2
-    default_entity_id: sensor.emhass_ui_fase_2
-    state: '{{ (states(''sensor.emhass_m_external_ct_w_l2'')|float(0) / states(''sensor.emhass_m_grid_current_v_l2'')|float(1))|round(1)
-      }}'
-    unit_of_measurement: A
-    availability: '{{ is_number(states(''sensor.emhass_m_external_ct_w_l2'')) and states(''sensor.emhass_m_grid_current_v_l2'')|float(0)>0
-      }}'
-  - name: EMHASS fase 3 strømestimat
-    unique_id: emhass_ui_fase_3
-    default_entity_id: sensor.emhass_ui_fase_3
-    state: '{{ (states(''sensor.emhass_m_external_ct_w_l3'')|float(0) / states(''sensor.emhass_m_grid_current_v_l3'')|float(1))|round(1)
-      }}'
-    unit_of_measurement: A
-    availability: '{{ is_number(states(''sensor.emhass_m_external_ct_w_l3'')) and states(''sensor.emhass_m_grid_current_v_l3'')|float(0)>0
-      }}'
   - name: EMHASS drift
     unique_id: emhass_ui_drift
     default_entity_id: sensor.emhass_ui_drift
@@ -132,20 +89,6 @@ template:
     state: |-
       {% set a=states('sensor.wattlas_maks_afladestroem')|float(0) %}
       {{ [states('number.wattlas_maks_afladeeffekt_w')|float(0),([states('number.wattlas_maks_afladestroem_a')|float(0),a]|min*45*0.95)|round(0,'floor')]|min if a>0 else 0 }}
-  - name: EMHASS plan batteri DC W
-    unique_id: emhass_ui_plan_batteri_dc_w
-    default_entity_id: sensor.emhass_ui_plan_batteri_dc_w
-    unit_of_measurement: W
-    device_class: power
-    state_class: measurement
-    state: |-
-      {% set b=states('input_number.emhass_plan_batteri_w')|float(0) %}
-      {{ (b/0.95 if b>=0 else b*0.95)|round(1) }}
-    availability: '{{ is_state(''binary_sensor.emhass_plan_brugbar'',''on'') and is_number(states(''input_number.emhass_plan_batteri_w''))
-      }}'
-    attributes:
-      forklaring: Planens AC-effekt omregnet til estimeret batterieffekt med 95 % effektivitet, til sammenligning
-        med rå DC-måling.
   binary_sensor:
   - name: EMHASS friske driftsmålinger
     unique_id: emhass_ui_data_frisk
