@@ -5,6 +5,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from collections.abc import Mapping
+
+from .kilder import rund
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
 REGNSKAB = "sensor.emhass_besparelse_regnskab"
@@ -82,9 +85,31 @@ def egetforbrug_i_alt(L: Laeser) -> Resultat:
     return _andel(L, "sensor.wattlas_total_solgt", "sensor.wattlas_total_produktion", 0, False)
 
 
+_I_DAG = {k: f"sensor.wattlas_i_dag_{v}" for k, v in (("pv", "produktion"), ("last", "forbrug"), ("ind", "koebt"), ("ud", "solgt"), ("bat", "ladet"))}
+
+
+def dagslog(L: Laeser) -> Resultat:
+    """Kl. 23:59:30: dagens tal (sparet, købt, sol, forbrug, net, batteri) føjes til de sidste 400 dage, og rekorderne opdateres. Som
+    trigger-skabelonen i energi_okonomi.yaml; fejler noget, står den gamle historik (sensor.HuskendeSensor) – skabelonen kunne miste den."""
+    g, dag, gl = L.attr(REGNSKAB, "regnskab"), L.nu().date().isoformat(), L.forrige or {}
+    ok = isinstance(g, Mapping) and g.get("day") == dag and isinstance(g.get("current"), Mapping)
+    c = g["current"] if ok else {}
+    sparet = c["base"] - c["actual"] + tal(g.get("grid_cost", 0), 0) - tal(c.get("stock_start", 0), 0) if ok else 0
+    e = {"d": dag, "sparet": rund(sparet, 2) if ok else 0, "koeb": rund(tal(c.get("import_cost", 0), 0), 2) if ok else 0,
+         **{k: rund(tal(L.st(eid), 0), 1) for k, eid in _I_DAG.items()}}
+    dage = [x for x in (gl.get("dage") or []) if not (isinstance(x, Mapping) and x.get("d") == dag)] + [e]
+    r = gl.get("rekorder") or {}
+    for k, v in (("produktion", tal(L.st(_I_DAG["pv"]), 0)), ("solgt", tal(L.st(_I_DAG["ud"]), 0)), ("koebt", tal(L.st(_I_DAG["ind"]), 0)),
+                 ("forbrug", tal(L.st(_I_DAG["last"]), 0)), ("batteri", tal(L.st(_I_DAG["bat"]), 0)), ("sparet", sparet)):
+        if v > (r.get(k) or {}).get("v", -999999):
+            r = {**r, k: {"v": rund(v, 2), "d": dag}}
+    return dag, {"dage": dage[-400:], "rekorder": r}, True
+
+
 _KR = {"enhed": "kr.", "device_class": "monetary"}
 _PCT = {"enhed": "%"}
 SENSORER = (
+    Beskrivelse("energi_dagslog", "Energi dagslog", "mdi:notebook-outline", dagslog, (), enhed=None, husk=True, kl=(23, 59, 30)),
     Beskrivelse("solcelle_sparet_i_dag", "Solceller sparet i dag", "mdi:piggy-bank-outline", sparet_i_dag, (REGNSKAB,), **_KR, minut=True),
     Beskrivelse("solcelle_sparet_i_alt", "Solceller sparet i alt", "mdi:piggy-bank", sparet_i_alt, (REGNSKAB, BOGFOERT, BOGFOERT_DATO),
                 **_KR, state_class="total", minut=True),

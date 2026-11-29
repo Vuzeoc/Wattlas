@@ -120,23 +120,3 @@ automation:
         if trigger.to_state is not none else none,user=trigger.to_state.context.user_id if trigger.to_state is not
         none else none,parent=trigger.to_state.context.parent_id if trigger.to_state is not none else none)|to_json
         }}'
-template:
-- triggers:
-  - trigger: event
-    event_type: emhass_diagnose_record
-  sensor:
-  - name: EMHASS diagnose seneste
-    unique_id: emhass_diagnose_seneste
-    default_entity_id: sensor.emhass_diagnose_seneste
-    state: '{{ trigger.event.data.snapshot.time }}'
-    attributes:
-      aarsag: '{{ trigger.event.data.cause }}'
-      snapshot: '{{ trigger.event.data.snapshot }}'
-      seneste_haendelser: |-
-        {% set s=trigger.event.data.snapshot %}
-        {% set summary=dict(time=s.time,cause=trigger.event.data.cause,source=s.source,plan=s.plan_mode,control=s.control_channel,alarms=s.alarms) %}
-        {% set ns=namespace(old=[]) %}
-        {% for e in this.attributes.get('seneste_haendelser',[]) or [] %}
-         {% if 'snapshot' not in e %}{% set ns.old=ns.old+[e] %}{% endif %}
-        {% endfor %}
-        {{ ([summary]+ns.old)[:8] }}

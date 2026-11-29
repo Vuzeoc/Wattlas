@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 REPO = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(REPO))
 from custom_components.wattlas import inddata as ID  # noqa: E402
+BER = [b for b in ID.SENSORER if not b.haendelse]  # (skyggen er en trigger-skabelon: skygge() nedenfor)
 from custom_components.wattlas.binary_sensor import BinaerSensor  # noqa: E402
 from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
 
@@ -43,7 +44,7 @@ async def main():
         alle |= {s['unique_id']: (k, s) for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor')
                  for s in (b.get(k) or [])}
     sek = lambda d: (d or {}).get('seconds', 0) + 60 * (d or {}).get('minutes', 0)  # noqa: E731
-    for b in ID.SENSORER:
+    for b in BER:
         k, g = alle[b.noegle]
         assert (b.domaene, b.navn, b.ikon, b.enhed, b.device_class, b.state_class, b.til_s, b.fra_s) == (
             k, g['name'], g.get('icon'), g.get('unit_of_measurement'), g.get('device_class'), g.get('state_class'),
@@ -79,7 +80,7 @@ async def main():
     for runde in range(1500):
         tilfaeldig()
         L = ID.Laeser(hass)
-        for b in ID.SENSORER:
+        for b in BER:
             k, g = alle[b.noegle]
             ok_gl = T.Template(g['availability'], hass).async_render() if 'availability' in g else True
             v, attr, ok = b.beregn(L)
@@ -101,7 +102,7 @@ async def main():
             ens += 1
             udfald.setdefault(b.noegle, set()).add(str(v))
     assert ens > 6000, ens
-    assert all(len(udfald[b.noegle]) >= 2 for b in ID.SENSORER), {k: len(x) for k, x in udfald.items()}
+    assert all(len(udfald[b.noegle]) >= 2 for b in BER), {k: len(x) for k, x in udfald.items()}
     print(f'Styringens inddata i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
     await hass.async_stop(force=True)
 
@@ -124,4 +125,64 @@ async def main():
     await hass.async_stop(force=True)
 
 
+
+async def skygge():
+    """Skyggens log (trigger-skabelon: hændelsen wattlas_skygge, kontakten og start, med `this`) = 0.9.0, og som entitet: hændelsen
+    meldes, kontakten fra tømmer listen, og det sidste gendannes efter genstart."""
+    import logging, random
+    from datetime import timedelta
+    import yaml
+    from homeassistant import core
+    from homeassistant.helpers import entity_registry as er, restore_state as rs
+    from homeassistant.helpers import template as T
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from homeassistant.util import dt as dt_util
+    from custom_components.wattlas.sensor import HaendelseSensor
+    hass = await ny_hass()
+    S = hass.states.async_set
+    blok = next(x for x in yaml.safe_load((REPO / 'tests/tvilling/wattlas_skygge.yaml').read_text(encoding='utf-8'))['template'] if 'triggers' in x)
+    g, b = blok['sensor'][0], next(x for x in ID.SENSORER if x.haendelse)
+    tr = blok['triggers']
+    assert (b.noegle, b.navn, b.ikon, b.haendelse) == (g['unique_id'], g['name'], g['icon'], tr[0]['event_type'])
+    assert tr[1]['entity_id'].replace('input_boolean.', 'switch.') == b.kilder[0] and tr[2]['event'] == 'start'
+    tekst = lambda x: x.replace('input_boolean.wattlas_skygge', 'switch.wattlas_skygge')  # noqa: E731  (fase 1: kontakten er integrationens)
+    rnd = random.Random(47)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    E = ('switch.wattlas_netladning', 'number.wattlas_netladestroem', 'switch.wattlas_solsalg', 'number.wattlas_program_1_soc')
+    for _ in range(3000):
+        S('switch.wattlas_skygge', vaelg('on', 'on', 'off', 'unavailable'))
+        haendelse = rnd.random() < .6
+        d = {'entitet': vaelg(*E), 'vaerdi': vaelg('on', 'off', 10.0, 16, 7.9, True, '12')} if haendelse else None
+        forrige = vaelg({}, {'ville': None, 'tid': None}, {'ville': {vaelg(*E): vaelg('on', 'off', 10.0, 16) for _ in range(rnd.randint(0, 4))}, 'tid': '2026-11-29T10:00:00+01:00'})
+        v = {'this': core.State('sensor.wattlas_skygge', 'x', forrige), 'trigger': {'platform': 'event', 'event': {'data': d}} if haendelse else {'platform': vaelg('state', 'homeassistant')}}
+        tilstand, attr, ok = b.beregn(d, ID.Laeser(hass, forrige), 'x')
+        varer = {k: T.Template(tekst(x), hass).async_render(v) for k, x in blok['actions'][0]['variables'].items()}
+        gl_t = T.Template(tekst(g['state']), hass).async_render({**v, **varer}, parse_result=False)
+        assert ok and tilstand == ' '.join(gl_t.split()), (d, forrige, tilstand, gl_t)  # (skabelonen gav to mellemrum foran '· ville stoppe')
+        for a, sk in g['attributes'].items():
+            assert attr[a] == T.Template(tekst(sk), hass).async_render({**v, **varer}), (a, attr[a], d, forrige)
+    dt_util.now = ur
+    print('Skyggens log i Python = trigger-skabelonen fra 0.9.0 (3000 runder): OK')
+    # som entitet: gendannet, hændelsen meldes, kontakten fra tømmer
+    post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'wattlas_skygge', suggested_object_id='wattlas_skygge')
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State('sensor.wattlas_skygge', 'Ville lade fra nettet med ca. 10 A', {
+        'ville': {'switch.wattlas_netladning': 'on', 'number.wattlas_netladestroem': 10.0}, 'tid': '2026-11-29T10:00:00+01:00'}), None, dt_util.utcnow(), post.id)
+    S('switch.wattlas_skygge', 'on')
+    plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
+                          scan_interval=timedelta(seconds=30), entity_namespace=None)
+    await plat.async_add_entities([HaendelseSensor(b)]); await hass.async_block_till_done()
+    st = hass.states.get('sensor.wattlas_skygge')
+    assert st.state == 'Ville lade fra nettet med ca. 10 A' and st.attributes['ville']['number.wattlas_netladestroem'] == 10.0, ('gendannet og regnet ved start', st)
+    hass.bus.async_fire('wattlas_skygge', {'entitet': 'switch.wattlas_solsalg', 'vaerdi': 'off'}); await hass.async_block_till_done()
+    assert hass.states.get('sensor.wattlas_skygge').state == 'Ville lade fra nettet med ca. 10 A · ville stoppe solsalget'
+    S('switch.wattlas_skygge', 'off'); await hass.async_block_till_done()
+    st = hass.states.get('sensor.wattlas_skygge')
+    assert st.state == 'Slået fra' and st.attributes['ville'] == {}, ('kontakten fra tømmer listen', st)
+    print('Skyggens log: gendannet, hændelsen meldes, kontakten fra tømmer: OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
+asyncio.run(skygge())

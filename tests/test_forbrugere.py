@@ -247,7 +247,7 @@ async def main():
     # (trin 6's "om 6 timer" er efter kl. 18 i morgen tidlig, som today_at() læser som i morges: så er den allerede udløst – start forfra)
     a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
     await tal(KOERT, 2)
-    sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
+    sæt('time.wattlas_forbruger2_faerdig', max(dt_util.now() - timedelta(minutes=10), dt_util.start_of_local_day()).strftime('%H:%M:%S'))  # (efter midnat: ikke i går)
     await hass.async_block_till_done()
     assert float(hass.states.get(KOERT).state) == 0, 'udløseren nulstiller selv, når færdig-tidspunktet er nået'
     a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})  # som om den blev misset
@@ -257,7 +257,7 @@ async def main():
     assert await nulstil() == 2, 'allerede nulstillet i denne periode'
     sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() + timedelta(minutes=10)).strftime('%H:%M:%S'))
     assert await nulstil() == 2, 'tidspunktet er ikke nået endnu'
-    sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
+    sæt('time.wattlas_forbruger2_faerdig', max(dt_util.now() - timedelta(minutes=10), dt_util.start_of_local_day()).strftime('%H:%M:%S'))  # (efter midnat: ikke i går)
     a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
     assert await nulstil() == 0, 'sidste nulstilling ligger før det seneste færdig-tidspunkt (fx genstart over tidspunktet)'
     # udløseren: sand fra færdig-tidspunktet til midnat (fyrer én gang, når den bliver sand)

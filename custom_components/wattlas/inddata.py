@@ -69,9 +69,27 @@ def batteri_fuldt(L: Laeser) -> Resultat:
     return tal(L.st(SOC), 0) >= 98.5, {}, er_tal(L.st(SOC))
 
 
+SKYGGE_K = "switch.wattlas_skygge"
+
+
+def skygge(d, L: Laeser, _tilstand) -> Resultat:
+    """Skyggetilstand: Wattlas skriver intet, men melder, hvad det ville have skrevet (hændelsen wattlas_skygge → `ville`). Styringens
+    scripts læser `ville`, så samme ønske ikke meldes igen. Slås skyggen fra, tømmes listen. Som trigger-skabelonen i wattlas_skygge.yaml
+    (udløst af hændelsen, af kontakten og ved start – d er None uden hændelse); teksten uden skabelonens dobbelte mellemrum."""
+    til, gl = L.st(SKYGGE_K) == "on", L.forrige or {}
+    ny = [(d["entitet"], d["vaerdi"])] if d is not None else []
+    ville = dict(list((gl.get("ville") or {}).items()) + ny) if til else {}
+    n, a = ville.get("switch.wattlas_netladning"), ville.get("number.wattlas_netladestroem")
+    t = ("Slået fra" if not til else f"Ville lade fra nettet{f' med ca. {int(a)} A' if isinstance(a, (int, float)) else ''}" if n == "on"
+         else "Ville ikke lade fra nettet" if n == "off" else "Venter på første beslutning")
+    return t + (" · ville stoppe solsalget" if ville.get("switch.wattlas_solsalg") == "off" else ""), {
+        "ville": ville, "tid": L.nu().isoformat() if d is not None else gl.get("tid")}, True
+
+
 _W = {"enhed": "W", "device_class": "power", "state_class": "measurement"}
 _BIN = {"domaene": "binary_sensor", "enhed": None}
 SENSORER = (
+    Beskrivelse("wattlas_skygge", "Wattlas skygge", "mdi:ghost-outline", skygge, (SKYGGE_K,), enhed=None, haendelse="wattlas_skygge"),
     Beskrivelse("wattlas_elbil_effekt", "Wattlas elbil effekt", "mdi:car-electric", elbil_effekt, lambda L: (ELBIL, LOAD, L.st(ELBIL)), **_W),
     Beskrivelse("wattlas_elbil_hold", "Wattlas elbil hold", "mdi:battery-lock", elbil_hold, (HOLD, EFFEKT), **_BIN, til_s=15, fra_s=300),
     Beskrivelse("wattlas_forbrugere_effekt", "Wattlas forbrugere effekt", "mdi:power-plug", forbrugere_effekt, _forbrugere_kilder, **_W),

@@ -1,4 +1,4 @@
-# Omskrivningen fase 3: EMHASS' planarkiv i Python (diagnose.py, sensor.HaendelseSensor) = trigger-skabelonen fra 0.9.0
+# Omskrivningen fase 3: EMHASS' planarkiv og seneste diagnose i Python (diagnose.py, sensor.HaendelseSensor) = trigger-skabelonen fra 0.9.0
 # (tests/tvilling/emhass_diagnose.yaml): 1) på tilfældige hændelser, 2) hændelsen opdaterer sensoren, 3) det sidste gendannes efter en genstart.
 # Kør: python tests/test_planarkiv.py
 import asyncio, logging, random
@@ -7,6 +7,7 @@ import yaml
 from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import diagnose as DG
 from custom_components.wattlas.sensor import HaendelseSensor
+from custom_components.wattlas.strompris import Laeser
 from homeassistant import core
 from homeassistant.helpers import entity_registry as er, restore_state as rs
 from homeassistant.helpers import template as T
@@ -39,6 +40,26 @@ async def main():
             assert attr[a] == T.Template(sk, hass).async_render(v), (d, a, attr[a], T.Template(sk, hass).async_render(v))
         ens += 1
     print(f'Planarkivet i Python = trigger-skabelonen fra 0.9.0 ({ens} sammenligninger): OK')
+
+    # den seneste diagnose: øjebliksbillede + resumé foran de forrige (`this`), højst 8, gamle hele øjebliksbilleder ryddes væk
+    alle = yaml.safe_load((REPO / 'tests/tvilling/emhass_diagnose.yaml').read_text(encoding='utf-8'))['template']
+    blok = next(x for x in alle if 'triggers' in x and x.get('sensor') and x['sensor'][0]['unique_id'] == 'emhass_diagnose_seneste')
+    g, b2 = blok['sensor'][0], DG.SENSORER[1]
+    assert (b2.noegle, b2.navn, b2.ikon, b2.haendelse) == (g['unique_id'], g['name'], g.get('icon'), blok['triggers'][0]['event_type'])
+    resume = lambda n: {'time': f'2026-11-2{n % 10}T10:00:00+01:00', 'cause': 'x', 'source': 'Deye', 'plan': 'Frisk', 'control': 'ok', 'alarms': []}  # noqa: E731
+    for _ in range(2000):
+        snap = {'time': vaelg(dt_util.now().isoformat(), '2026-11-29T12:00:00+01:00'), 'source': vaelg('Deye', 'Huawei', None), 'plan_mode': vaelg('Frisk', 'Ingen'),
+                'control_channel': vaelg('ok', 'fejl', 1), 'alarms': vaelg([], ['Mangler plan'], ['a', 'b']), 'raw': vaelg({'x': 1.5}, [1, 2], '7')}
+        d = {'snapshot': snap, 'cause': vaelg('planfejl', 'datafejl', 'manuel', 15)}
+        forrige = vaelg({}, {'seneste_haendelser': None}, {'seneste_haendelser': [resume(k) for k in range(rnd.randint(0, 10))]},
+                        {'seneste_haendelser': [resume(1), {'snapshot': {}, 'time': 'x'}, 'tekst', resume(2)]})
+        v = {'trigger': {'event': {'data': d}}, 'this': core.State('sensor.emhass_diagnose_seneste', 'x', forrige)}
+        tilstand, attr, ok = b2.beregn(d, Laeser(hass, forrige))
+        assert ok and tilstand == T.Template(g['state'], hass).async_render(v, parse_result=False), (d, tilstand)
+        for a, sk in g['attributes'].items():
+            assert attr[a] == T.Template(sk, hass).async_render(v), (a, attr[a], T.Template(sk, hass).async_render(v))
+        ens += 1
+    print('Den seneste diagnose i Python = trigger-skabelonen fra 0.9.0 (2000 hændelser): OK')
 
     # gendannelse efter genstart (som skabelonen: den sidste plan står, til en ny kommer) – og hændelsen opdaterer sensoren
     post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'emhass_planarkiv', suggested_object_id='emhass_planarkiv')

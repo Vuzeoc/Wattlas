@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from datetime import timedelta
+
 from homeassistant.util import dt as dt_util
 
 from .kilder import as_timestamp, rund
@@ -109,11 +111,41 @@ def prisniveau(L: Laeser) -> Resultat:
     return niveau, {"pris": rund(nu[1], 2), "billig_til": rund(lav, 2), "dyr_over": rund(hoej, 2)}, True
 
 
+_PV = "sensor.p_pv_forecast"
+_SERIER = (("L", "sensor.p_load_forecast", "forecasts", "p_load_forecast"), ("D0", "sensor.p_deferrable0", "deferrables_schedule", "p_deferrable0"),
+           ("D1", "sensor.wattlas_lader_plan", "deferrables_schedule", "wattlas_lader_plan"),
+           ("D2", "sensor.wattlas_forbruger2_plan", "deferrables_schedule", "wattlas_forbruger2_plan"),
+           ("D3", "sensor.wattlas_forbruger3_plan", "deferrables_schedule", "wattlas_forbruger3_plan"), ("G", "sensor.p_grid_forecast", "forecasts", "p_grid_forecast"),
+           ("K", "sensor.unit_load_cost", "unit_load_cost_forecasts", "unit_load_cost"), ("S", "sensor.unit_prod_price", "unit_prod_price_forecasts", "unit_prod_price"))
+
+
+def _serie(L: Laeser, eid: str, attr: str, noegle: str) -> dict:
+    """En EMHASS-serie som {tidspunkt: værdi} – kun fra samme publicering som solprognosen (en udeladt last står ellers på sin gamle plan)."""
+    s, pv = L.hass.states.get(eid), L.hass.states.get(_PV)
+    if s is None or pv is None or abs(pv.last_reported.timestamp() - s.last_reported.timestamp()) >= 720:
+        return {}
+    return {str(x["date"]): x[noegle] for x in (s.attributes.get(attr) or [])}
+
+
+def dagsplan(L: Laeser) -> Resultat:
+    """Kl. 23:50: morgendagens plan pr. kvarter/halvtime (sol, last inkl. udskydelige laster, net, købs- og salgspris; tid som Unix-sekunder,
+    for ved vintertid findes kl. 02 to gange), og dagens plan flyttes til `forrige` – kortet *Plan mod virkelighed* sammenligner. Som
+    trigger-skabelonen i wattlas_dagsplan.yaml."""
+    d = (L.nu() + timedelta(days=1)).date().isoformat()
+    S = {n: _serie(L, *x) for n, *x in _SERIER}
+    v = lambda n, t: tal(S[n].get(t, 0), 0)  # noqa: E731
+    plan = [[int(as_timestamp(x["date"], None)), rund(tal(x["p_pv_forecast"], 0), 0), rund(v("L", t) + v("D0", t) + v("D1", t) + v("D2", t) + v("D3", t), 0),
+             rund(v("G", t), 0), rund(v("K", t), 3), rund(v("S", t), 3)]
+            for x in (L.attr(_PV, "forecasts") or []) if (t := str(x["date"]))[:10] == d]
+    return d, {"forrige_dag": L.tilstand if L.tilstand not in (None, "unknown", "unavailable") else None, "forrige": (L.forrige or {}).get("plan"), "plan": plan}, True
+
+
 SENSORER = (
     Beskrivelse("wattlas_batteri_raekker_til", "Wattlas batteriet rækker til", "mdi:battery-clock", batteri_raekker_til,
                 (PLAN, RESERVE, MAKS, STORM, OVERTAGET), enhed=None, device_class="timestamp", minut=True),
     Beskrivelse("wattlas_billigste_time", "Wattlas billigste time", "mdi:clock-check-outline", billigste_time, (SPOT, LAV, HOEJ, SPIDS, AFGIFT, TILLAEG),
                 enhed=None, device_class="timestamp", minut=True),
+    Beskrivelse("wattlas_dagsplan", "Wattlas dagsplan", "mdi:calendar-check-outline", dagsplan, (), enhed=None, husk=True, kl=(23, 50, 0)),
     Beskrivelse("wattlas_prisniveau", "Wattlas prisniveau", "mdi:cash-clock", prisniveau, (SPOT, LAV, HOEJ, SPIDS, AFGIFT, TILLAEG),
                 enhed=None, minut=True),
 )

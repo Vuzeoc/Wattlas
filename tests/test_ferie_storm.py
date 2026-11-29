@@ -122,6 +122,8 @@ async def main():
     await kald('switch', 'turn_off', entity_id='switch.wattlas_ferie')
     S('sensor.emhass_husforbrug_historik', '54', {'data': json.dumps(hist)})
     # ingen hjemme i et døgn (kun når det er slået til): standby i hele planen, til nogen kommer hjem
+    # (hjælperens standard er dagens midnat i UTC – mellem 00 og 01 dansk tid ville den være over et døgn gammel; automationen sætter 0, når nogen er hjemme)
+    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_alle_vaek_siden', timestamp=0)
     S('person.a', 'not_home', timestamp=time.time() - 25 * 3600); S('person.b', 'unknown')
     await hass.async_block_till_done()
     assert hus.async_render(v)['ferie'] == 0, 'slået fra'

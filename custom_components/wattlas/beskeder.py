@@ -6,12 +6,14 @@ from __future__ import annotations
 import math
 import re
 
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
+from .kilder import rund
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, som_skabelon, tal
 
 STYRING, OVERTAGET, SKYGGE = "switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget", "switch.wattlas_skygge"
 PLAN_B, PLAN_NET, PLAN_SOC = "input_number.emhass_plan_batteri_w", "input_number.emhass_plan_net_w", "input_number.emhass_plan_soc"
 SOC, BATT, FRISK, BRUGBAR = "sensor.emhass_m_battery_soc", "sensor.emhass_m_battery_output_w_power", "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emhass_plan_brugbar"
 START, HELIOS = "script.emhass_start", "script.emhass_test_helios"
+KILDE, BESKED = "sensor.emhass_maalekilde", "binary_sensor.emhass_ui_beskeddata_ok"
 
 
 def periode(L: Laeser) -> int:
@@ -111,6 +113,19 @@ def _som_skabelon(s: str):
     return s
 
 
+def energi_uden_soc(L: Laeser) -> Resultat:
+    """Batteriets nettoenergi siden SOC sidst ændrede sig (integreret hvert 30. s og ved ændringer, kun med gyldige data og over 100 W);
+    nulstilles ved ændret SOC eller målekilde. Mistanken bliver stående, til SOC ændrer sig. Som trigger-skabelonen i emhass_overblik.yaml."""
+    soc, gl, t = tal(L.st(SOC), None), L.forrige or {}, L.nu().timestamp()
+    dt, w, frisk = t - tal(gl.get("tid", 0), 0), tal(gl.get("watt", 0), 0), L.st(BESKED) == "on"
+    energi = tal(L.tilstand, 0) + (w * dt / 3600000 if frisk and gl.get("gyldig", False) and 0 < dt <= 60 and abs(w) > 100 else 0)
+    nulstil = soc is not None and (gl.get("soc") is None or soc != gl.get("soc") or gl.get("kilde") != L.st(KILDE))
+    graense = 2.5 if soc is not None and (soc <= 25 or soc >= 90) else 1.0  # LiFePO4 holder SOC stille i bunden og toppen
+    return (0 if nulstil else rund(energi, 6)), {
+        "soc": soc if soc is not None else gl.get("soc"), "tid": t, "watt": tal(L.st(BATT), 0), "gyldig": frisk,
+        "mistanke": False if nulstil else (gl.get("mistanke", False) or abs(energi) >= graense), "kilde": som_skabelon(L.st(KILDE))}, True
+
+
 def soc_afvigelse(L: Laeser) -> Resultat:
     e = "sensor.emhass_ui_energi_uden_soc_aendring"
     return (L.st(STYRING) == "on" and L.attr(e, "mistanke") is True), {
@@ -145,6 +160,8 @@ SENSORER = (
     Beskrivelse("emhass_ui_lader_ikke", "EMHASS netopladning uden ladeeffekt", None, lader_ikke,
                 _KOER + ("switch.wattlas_netladning", SKYGGE, PLAN_B, SOC, "sensor.emhass_ui_periode_soc", BATT)
                 + tuple(f"switch.emhass_netladning_p{i}" for i in range(1, 7)), **_B, til_s=180, fra_s=60, minut=True),
+    Beskrivelse("emhass_ui_energi_uden_soc_aendring", "EMHASS energi uden SOC ændring", None, energi_uden_soc, (BATT, SOC, BESKED), enhed="kWh",
+                minut=True, hvert="/30", husk=True),
     Beskrivelse("emhass_ui_soc_afvigelse", "EMHASS batteri SOC afvigelse", None, soc_afvigelse, (STYRING, "sensor.emhass_ui_energi_uden_soc_aendring"),
                 **_B, til_s=300),
 )

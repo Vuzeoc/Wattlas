@@ -48,9 +48,10 @@ async def main():
     from datetime import timedelta
     from types import SimpleNamespace
     from homeassistant.util import dt as dt_util
-    sensor = load_yaml(str(REPO / 'packages/wattlas/wattlas_dagsplan.yaml'))['template'][0]
-    assert sensor['triggers'][0]['at'] == '23:50:00', sensor['triggers']
-    a = sensor['sensor'][0]['attributes']
+    from custom_components.wattlas import prognoser as PG  # dagsplanen er integrationens egen sensor (omskrivningen fase 3)
+    dp = next(x for x in PG.SENSORER if x.noegle == 'wattlas_dagsplan')
+    assert dp.kl == (23, 50, 0), dp.kl
+    plan_nu = lambda tilstand=None, forrige=None: dp.beregn(PG.Laeser(hass, forrige, tilstand))[1]  # noqa: E731
     i_morgen = (dt_util.now() + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     tider = [i_morgen + timedelta(minutes=30 * k) for k in range(-2, 3)]  # to halvtimer i dag (skal ikke med) og tre i morgen
     ts = [str(t) for t in tider]
@@ -61,18 +62,18 @@ async def main():
     S('sensor.p_grid_forecast', '0', {'forecasts': [{'date': t, 'p_grid_forecast': -200} for t in ts]})
     S('sensor.unit_load_cost', '0', {'unit_load_cost_forecasts': [{'date': t, 'unit_load_cost': 2.5} for t in ts]})
     S('sensor.unit_prod_price', '0', {'unit_prod_price_forecasts': [{'date': t, 'unit_prod_price': 0.81234} for t in ts]})
-    plan = Template(a['plan'], hass).async_render()
+    plan = plan_nu()['plan']
     sek = [int(t.timestamp()) for t in tider[2:]]
     assert plan == [[sek[0], 200, 1000, -200, 2.5, 0.812], [sek[1], 300, 1500, -200, 2.5, 0.812], [sek[2], 400, 2000, -200, 2.5, 0.812]], ('dagsplan', plan)
     # en last, der ikke kom med i den seneste plan, står på sin gamle plan: den tælles ikke
     import time as _t
     S('sensor.p_deferrable0', '0', {'deferrables_schedule': [{'date': ts[3], 'p_deferrable0': '500.0'}]}, timestamp=_t.time() - 3600)
-    assert Template(a['plan'], hass).async_render()[1][2] == 1000, 'gammel plan for forbrugeren'
-    this = SimpleNamespace(state='2026-01-01', attributes={'plan': [['00:00', 1, 2, 3, 4, 5]]})
-    assert Template(a['forrige'], hass).async_render({'this': this}) == [['00:00', 1, 2, 3, 4, 5]] and Template(a['forrige_dag'], hass).async_render({'this': this}) == '2026-01-01'
-    assert Template(a['forrige_dag'], hass).async_render({'this': SimpleNamespace(state='unknown', attributes={})}) is None, 'første gang'
+    assert plan_nu()['plan'][1][2] == 1000, 'gammel plan for forbrugeren'
+    x = plan_nu('2026-01-01', {'plan': [['00:00', 1, 2, 3, 4, 5]]})
+    assert x['forrige'] == [['00:00', 1, 2, 3, 4, 5]] and x['forrige_dag'] == '2026-01-01'
+    assert plan_nu()['forrige_dag'] is None, 'første gang'
     S('sensor.p_pv_forecast', 'unavailable', {})
-    assert Template(a['plan'], hass).async_render() == [], 'ingen plan'
+    assert plan_nu()['plan'] == [], 'ingen plan'
 
     await hass.async_stop()
     print('Hvad-hvis med andet batteri og dagsplan: OK')
@@ -530,7 +531,7 @@ async def sommertid_test():
             r = hus.async_render({'prognose': {'intervaller': 4}, 'start_ts': t0, 'kulde_w_pr_grad': 0})
             assert r['ok'] and r['liste'] == [700, 730, 800, 830], ('husprognose over tidsskiftet', start, r)
         # dagsplanen for tidsskiftets døgn: alle halve timer med hver sit tidspunkt (som EMHASS: "ÅÅÅÅ-MM-DD 02:00:00+02:00")
-        a = load_yaml(str(REPO / 'packages/wattlas/wattlas_dagsplan.yaml'))['template'][0]['sensor'][0]['attributes']
+        from custom_components.wattlas import prognoser as PG
         for aften, halve in ((datetime(2026, 10, 24, 23, 50, tzinfo=Z), 50), (datetime(2026, 3, 28, 23, 50, tzinfo=Z), 46)):
             m0 = (aften + timedelta(minutes=10)).timestamp()
             ts = [int(m0) + 1800 * i for i in range(halve)]
@@ -540,7 +541,7 @@ async def sommertid_test():
                                  ('sensor.unit_prod_price', 'unit_prod_price_forecasts', 'unit_prod_price')):
                 S(e, '0', {attr: [{'date': d, key: 1000} for d in ds]})
             with patch.object(dt_util, 'now', return_value=aften):
-                plan = Template(a['plan'], hass).async_render()
+                plan = PG.dagsplan(PG.Laeser(hass))[1]['plan']
             assert [p[0] for p in plan] == ts and all(p[1:3] == [1000, 1000] for p in plan), ('dagsplan over tidsskiftet', aften, [p[0] for p in plan][:8])
     finally:
         await hass.async_stop()

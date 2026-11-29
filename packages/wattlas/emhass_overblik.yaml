@@ -2,51 +2,6 @@ input_text:
   emhass_ui_seneste_besked:
     name: EMHASS seneste besked
     max: 255
-template:
-- triggers:
-  - trigger: time_pattern
-    seconds: /30
-  - trigger: state
-    entity_id:
-    - sensor.emhass_m_battery_output_w_power
-    - sensor.emhass_m_battery_soc
-    - binary_sensor.emhass_ui_beskeddata_ok
-  sensor:
-  - name: EMHASS energi uden SOC ændring
-    unique_id: emhass_ui_energi_uden_soc_aendring
-    default_entity_id: sensor.emhass_ui_energi_uden_soc_aendring
-    unit_of_measurement: kWh
-    state: |-
-      {% set soc=states('sensor.emhass_m_battery_soc')|float(none) %}
-      {% set old_soc=this.attributes.get('soc',none) %}
-      {% set dt=as_timestamp(now())-(this.attributes.get('tid',0)|float(0)) %}
-      {% set old=this.state|float(0) %}
-      {% set w=this.attributes.get('watt',0)|float(0) %}
-      {% set fresh=is_state('binary_sensor.emhass_ui_beskeddata_ok','on') %}
-      {% set integrate=fresh and this.attributes.get('gyldig',false) and 0<dt<=60 and w|abs>100 %}
-      {% set energy=old + (w*dt/3600000 if integrate else 0) %}
-      {% if soc is not none and (old_soc is none or soc!=old_soc or this.attributes.get('kilde')!=states('sensor.emhass_maalekilde')) %}0
-      {% else %}{{ energy|round(6) }}{% endif %}
-    attributes:
-      soc: '{% set s=states(''sensor.emhass_m_battery_soc'')|float(none) %}{{ s if s is not none else this.attributes.get(''soc'',none)
-        }}'
-      tid: '{{ as_timestamp(now()) }}'
-      watt: '{{ states(''sensor.emhass_m_battery_output_w_power'')|float(0) }}'
-      gyldig: '{{ is_state(''binary_sensor.emhass_ui_beskeddata_ok'',''on'') }}'
-      mistanke: |-
-        {% set soc=states('sensor.emhass_m_battery_soc')|float(none) %}
-        {% set old_soc=this.attributes.get('soc',none) %}
-        {% set dt=as_timestamp(now())-(this.attributes.get('tid',0)|float(0)) %}
-        {% set old=this.state|float(0) %}
-        {% set w=this.attributes.get('watt',0)|float(0) %}
-        {% set fresh=is_state('binary_sensor.emhass_ui_beskeddata_ok','on') %}
-        {% set integrate=fresh and this.attributes.get('gyldig',false) and 0<dt<=60 and w|abs>100 %}
-        {% set energy=old + (w*dt/3600000 if integrate else 0) %}
-        {# LiFePO4 holder SOC stille i bunden og toppen #}
-        {% set graense = 2.5 if soc is not none and (soc <= 25 or soc >= 90) else 1.0 %}
-        {% if soc is not none and (old_soc is none or soc!=old_soc or this.attributes.get('kilde')!=states('sensor.emhass_maalekilde')) %}{{ false }}
-        {% else %}{{ this.attributes.get('mistanke',false) or energy|abs>=graense }}{% endif %}
-      kilde: '{{ states(''sensor.emhass_maalekilde'') }}'
 script:
   emhass_ui_send_besked:
     alias: EMHASS – send telefonbesked

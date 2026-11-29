@@ -52,9 +52,10 @@ def som_skabelon(s: str) -> Any:
 class Laeser:
     """Læser tilstande som skabelonerne: `states()` giver 'unknown' for en entitet, der ikke findes."""
 
-    def __init__(self, hass, forrige: dict | None = None) -> None:
+    def __init__(self, hass, forrige: dict | None = None, tilstand: Any = None) -> None:
         self.hass = hass
         self.forrige = forrige  # sensorens egne egenskaber fra sidst (skabelonens `this.attributes`; også de gendannede ved opstart)
+        self.tilstand = tilstand  # og dens tilstand (`this.state`)
 
     def st(self, e: str) -> str:
         s = self.hass.states.get(e)
@@ -205,6 +206,8 @@ class Beskrivelse:
     til_s: float = 0  # binary_sensor: delay_on – sand så længe uden afbrydelse, før den slår til
     fra_s: float = 0  # binary_sensor: delay_off
     hvert: str | None = None  # med minut: sekundmønster (fx "/10" = hvert 10. sekund) i stedet for hvert minut
+    kl: tuple[int, int, int] | None = None  # regnes på et tidspunkt hver dag (trigger: time at), fx (23, 59, 30)
+    husk: bool = False  # trigger-skabelon med `this`: tilstand og egenskaber gendannes, og der regnes først ved næste udløser
     haendelse: str | None = None  # en hændelse (trigger: event): beregn(hændelsens data) i stedet for kilder; det sidste gendannes ved opstart
 
 

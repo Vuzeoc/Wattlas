@@ -37,7 +37,7 @@ async def main():
         tekst = tekst.replace(h.gammel, h.entity_id)
     alle = {s['unique_id']: (k, s) for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor')
             for s in (b.get(k) or [])}
-    ALLE = BS.SENSORER + NS.SENSORER
+    ALLE = tuple(b for b in BS.SENSORER + NS.SENSORER if not b.husk)  # (energien uden SOC-ændring er en trigger-skabelon: energi() nedenfor)
     for b in ALLE:
         k, g = alle[b.noegle]
         sek = lambda d: (d or {}).get('seconds', 0) + 60 * (d or {}).get('minutes', 0)  # noqa: E731
@@ -222,4 +222,73 @@ async def main():
     await hass.async_stop(force=True)
 
 
+
+async def energi():
+    """Energien uden SOC-ændring (trigger-skabelon med `this`): 1) tvilling med tilfældige forrige værdier og fast ur, 2) et forløb, hvor
+    energien lægges sammen hvert 30. s og nulstilles ved ændret SOC, og mistanken bliver stående, 3) gendannelse efter genstart."""
+    import logging
+    from datetime import timedelta
+    from homeassistant.helpers import entity_registry as er, restore_state as rs
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from homeassistant.util import dt as dt_util
+    from custom_components.wattlas.sensor import HuskendeSensor
+    from custom_components.wattlas.strompris import Laeser
+    hass = await ny_hass()
+    S = hass.states.async_set
+    tekst = (REPO / 'tests/tvilling/emhass_overblik.yaml').read_text(encoding='utf-8')
+    blok = next(x for x in yaml.safe_load(tekst)['template'] if 'triggers' in x and x['sensor'][0]['unique_id'] == 'emhass_ui_energi_uden_soc_aendring')
+    g, b = blok['sensor'][0], next(x for x in BS.SENSORER if x.husk)
+    assert (b.noegle, b.navn, b.enhed, b.hvert) == (g['unique_id'], g['name'], g['unit_of_measurement'], blok['triggers'][0]['seconds'])
+    assert set(b.kilder) == set(blok['triggers'][1]['entity_id']), 'samme udløsere som skabelonen'
+    rnd = random.Random(31)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    ens = 0
+    for _ in range(4000):
+        t = nu[0].timestamp()
+        S(BS.SOC, str(vaelg(50, 50, 50, 20, 95, 'unknown', 'x', 50.5))); S(BS.BATT, str(vaelg(3000, -2500, 50, 0, 'unavailable', 8000)))
+        S(BS.BESKED, vaelg('on', 'on', 'off')); S(BS.KILDE, vaelg('Deye', 'Deye', 'Huawei', '123'))
+        forrige = vaelg({}, {'soc': vaelg(50.0, 20.0, 95.0, None), 'tid': t - vaelg(30, 30, 0, -5, 61, 59.5), 'watt': vaelg(3000.0, -2500.0, 50.0, 0, 'x'),
+                             'gyldig': vaelg(True, True, False), 'mistanke': vaelg(False, False, True), 'kilde': vaelg('Deye', 'Deye', 'Huawei', 123)})
+        tidl = vaelg('unknown', '0', '0.5', '0.95', '-1.2', '2.4', 'x')
+        v = {'this': core.State('sensor.emhass_ui_energi_uden_soc_aendring', tidl, forrige)}
+        tilstand, attr, ok = b.beregn(Laeser(hass, forrige, None if tidl == 'unknown' else tidl))
+        assert ok and float(tilstand) == float(T.Template(g['state'], hass).async_render(v, parse_result=False).strip()), (forrige, tidl, tilstand)
+        for a_, sk in g['attributes'].items():
+            assert attr[a_] == T.Template(sk, hass).async_render(v), (a_, attr[a_], T.Template(sk, hass).async_render(v), forrige)
+        ens += 1
+    print(f'Energien uden SOC-ændring i Python = trigger-skabelonen fra 0.9.0 ({ens} sammenligninger): OK')
+    # forløb: 3 kW afladning i 30-sekunders skridt uden SOC-ændring → energien vokser, mistanken slår til og bliver; ny SOC nulstiller
+    S(BS.SOC, '50'); S(BS.BATT, '3000'); S(BS.BESKED, 'on'); S(BS.KILDE, 'Deye')
+    tilstand, attr = None, {}
+    for k in range(50):
+        nu[0] = nu[0] + timedelta(seconds=30)
+        tilstand, attr, _ = b.beregn(Laeser(hass, attr, tilstand))
+    assert abs(float(tilstand) - 49 * 3000 * 30 / 3600000) < 1e-6 and attr['mistanke'] is True, ('49 skridt à 30 s med 3 kW', tilstand, attr)
+    S(BS.BATT, '0'); nu[0] = nu[0] + timedelta(seconds=30); tilstand, attr, _ = b.beregn(Laeser(hass, attr, tilstand))
+    assert attr['mistanke'] is True, 'mistanken bliver stående, til SOC ændrer sig'
+    S(BS.SOC, '49'); nu[0] = nu[0] + timedelta(seconds=30); tilstand, attr, _ = b.beregn(Laeser(hass, attr, tilstand))
+    assert tilstand == 0 and attr['mistanke'] is False, ('ny SOC nulstiller', tilstand, attr)
+    print('Energien lægges sammen, mistanken står til SOC ændrer sig, og ny SOC nulstiller: OK')
+    dt_util.now = ur
+    # gendannelse: efter en genstart står den gemte værdi, til næste udløser regner videre fra den
+    post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', b.noegle, suggested_object_id=b.noegle)
+    gemt = {'soc': 50.0, 'tid': dt_util.now().timestamp() - 20, 'watt': 3000.0, 'gyldig': True, 'mistanke': False, 'kilde': 'Deye'}
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State(f'sensor.{b.noegle}', '0.7', {**gemt, 'friendly_name': 'x'}),
+                                                                                   None, dt_util.utcnow(), post.id)
+    S(BS.SOC, '50'); S(BS.BATT, '3000')
+    plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
+                          scan_interval=timedelta(seconds=30), entity_namespace=None)
+    await plat.async_add_entities([HuskendeSensor(b)]); await hass.async_block_till_done()
+    st = hass.states.get(f'sensor.{b.noegle}')
+    assert st.state == '0.7' and st.attributes['tid'] == gemt['tid'] and st.attributes['unit_of_measurement'] == 'kWh', ('gendannet, ikke regnet', st)
+    S(BS.BATT, '2900'); await hass.async_block_till_done()  # en udløser: regner videre fra den gendannede værdi
+    st = hass.states.get(f'sensor.{b.noegle}')
+    assert 0.7 < float(st.state) < 0.8, ('regner videre fra 0,7 kWh', st.state)
+    print('Energien uden SOC-ændring gendannes efter genstart og regner videre: OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
+asyncio.run(energi())

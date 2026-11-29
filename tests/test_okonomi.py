@@ -30,8 +30,9 @@ async def main():
     for h in HJAELPERE:  # den gamle skabelon med de nye navne (omskrivningen fase 1) – ellers uændret
         tekst = tekst.replace(h.gammel, h.entity_id)
     gammel = {s['unique_id']: s for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for s in b['sensor']}
-    assert set(gammel) == {b.noegle for b in OK.SENSORER}, 'hver gammel skabelon har sin Python-tvilling'
-    for b in OK.SENSORER:  # samme enhed og klasser: historik og langtidsstatistik fortsætter på samme entity_id
+    BER = [b for b in OK.SENSORER if not b.husk]  # (dagsloggen er en trigger-skabelon: dagslog() nedenfor)
+    assert set(gammel) == {b.noegle for b in BER}, 'hver gammel skabelon har sin Python-tvilling'
+    for b in BER:  # samme enhed og klasser: historik og langtidsstatistik fortsætter på samme entity_id
         g = gammel[b.noegle]
         assert (b.navn, b.ikon, b.enhed, b.device_class, b.state_class) == (g['name'], g['icon'], g.get('unit_of_measurement'), g.get('device_class'),
                                                                            g.get('state_class')), b.noegle
@@ -73,7 +74,7 @@ async def main():
     for runde in range(600):
         tilfaeldig()
         L = OK.Laeser(hass)
-        for b in OK.SENSORER:
+        for b in BER:
             g = gammel[b.noegle]
             ok_gl = Template(g['availability'], hass).async_render() if 'availability' in g else True
             try:
@@ -116,4 +117,82 @@ async def main():
     await hass.async_stop(force=True)
 
 
+
+async def dagslog():
+    """Dagsloggen (trigger-skabelon kl. 23:59:30 med `this`): 1) tvilling med tilfældige regnskaber, forrige dage og rekorder, 2) gendannelse
+    efter genstart, 3) et regnskab, der ikke kan regnes på, lader historikken stå (skabelonen kunne miste den)."""
+    import logging, random
+    from homeassistant.helpers import entity_registry as er, restore_state as rs
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from custom_components.wattlas.sensor import HuskendeSensor
+    hass = core.HomeAssistant(tempfile.mkdtemp())
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    loader.async_setup(hass)
+    assert await bootstrap.async_load_base_functionality(hass)
+    await hass.config.async_set_time_zone('Europe/Copenhagen')
+    hass.set_state(core.CoreState.running)
+    S = hass.states.async_set
+    blok = next(x for x in yaml.safe_load((REPO / 'tests/tvilling/energi_okonomi.yaml').read_text(encoding='utf-8'))['template']
+                if 'triggers' in x and x['sensor'][0]['unique_id'] == 'energi_dagslog')
+    g, b = blok['sensor'][0], next(x for x in OK.SENSORER if x.husk)
+    kl = blok['triggers'][0]['at']
+    assert (b.noegle, b.navn, b.ikon, b.kl, b.kilder) == (g['unique_id'], g['name'], g['icon'], tuple(int(x) for x in kl.split(':')), ()), b
+    rnd = random.Random(41)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    ens = 0
+    for _ in range(3000):
+        nu[0] = ur() + timedelta(days=rnd.randint(-40, 40))
+        dag = nu[0].date().isoformat()
+        cur = vaelg({'base': rnd.uniform(0, 200), 'actual': rnd.uniform(0, 150), 'import_cost': vaelg(rnd.uniform(0, 80), '12.5', 'x'), 'stock_start': vaelg(3.2, '1', None)},
+                    {'base': 50, 'actual': 20}, 'x')
+        S(OK.REGNSKAB, 'x', {'regnskab': vaelg({'day': vaelg(dag, dag, '2026-01-01'), 'current': cur, 'grid_cost': vaelg(4.1, '2', None)}, None, 'x')})
+        for eid in OK._I_DAG.values():
+            S(eid, str(vaelg(round(rnd.uniform(0, 60), 3), 0, 'unknown', 'x')))
+        gamle = [{'d': (nu[0] - timedelta(days=k)).date().isoformat(), 'sparet': rnd.uniform(-5, 90), 'koeb': 1.0, 'pv': 2.0, 'last': 3.0, 'ind': 4.0, 'ud': 5.0, 'bat': 6.0}
+                 for k in range(vaelg(0, 3, 401, 1))] + vaelg([], ['tekst'], [{'x': 1}])
+        forrige = vaelg({}, {'dage': None}, {'dage': gamle, 'rekorder': vaelg({}, {'produktion': {'v': 30.5, 'd': '2026-06-01'}, 'sparet': {'v': 150.0, 'd': '2026-07-01'}})})
+        v = {'this': core.State('sensor.energi_dagslog', 'x', forrige)}
+        try:
+            tilstand, attr, ok = b.beregn(OK.Laeser(hass, forrige, 'x'))
+        except (TypeError, ValueError, KeyError, AttributeError):
+            tilstand = None
+        try:
+            gl_t = Template(g['state'], hass).async_render(v, parse_result=False)
+            gl_a = {a: Template(sk, hass).async_render(v) for a, sk in g['attributes'].items()}
+        except TemplateError:
+            assert tilstand is None, ('skabelonen fejler – Python skal også', forrige)
+            continue
+        assert tilstand == gl_t and attr == gl_a, (tilstand, gl_t, attr, gl_a)
+        ens += 1
+    dt_util.now = ur
+    assert ens > 1500, ens
+    print(f'Dagsloggen i Python = trigger-skabelonen fra 0.9.0 ({ens} sammenligninger): OK')
+    # gendannelse og fejlsikring
+    post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'energi_dagslog', suggested_object_id='energi_dagslog')
+    gemt = {'dage': [{'d': '2026-11-01', 'sparet': 100.22, 'koeb': 1.0, 'pv': 2.0, 'last': 3.0, 'ind': 4.0, 'ud': 5.0, 'bat': 6.0}], 'rekorder': {'sparet': {'v': 160.46, 'd': '2026-11-05'}}}
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State('sensor.energi_dagslog', '2026-11-01', {**gemt, 'icon': 'mdi:x'}),
+                                                                                   None, dt_util.utcnow(), post.id)
+    plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
+                          scan_interval=timedelta(seconds=30), entity_namespace=None)
+    s = HuskendeSensor(b)
+    await plat.async_add_entities([s]); await hass.async_block_till_done()
+    st = hass.states.get('sensor.energi_dagslog')
+    assert st.state == '2026-11-01' and st.attributes['dage'] == gemt['dage'] and st.attributes['rekorder'] == gemt['rekorder'], ('gendannet, ikke regnet', st)
+    S(OK.REGNSKAB, 'x', {'regnskab': {'day': dt_util.now().date().isoformat(), 'current': {'base': 'x', 'actual': 1}}})  # kan ikke regnes
+    s._aendret(None); await hass.async_block_till_done()
+    assert hass.states.get('sensor.energi_dagslog').attributes['dage'] == gemt['dage'], 'historikken står, når dagen ikke kan regnes'
+    S(OK.REGNSKAB, 'x', {'regnskab': {'day': dt_util.now().date().isoformat(), 'current': {'base': 80, 'actual': 30}}})
+    s._aendret(None); await hass.async_block_till_done()
+    st = hass.states.get('sensor.energi_dagslog')
+    assert len(st.attributes['dage']) == 2 and st.attributes['dage'][-1]['sparet'] == 50 and st.attributes['dage'][0] == gemt['dage'][0], st.attributes['dage']
+    S(OK._I_DAG['pv'], '30')
+    _, attr, _ = b.beregn(OK.Laeser(hass, {'rekorder': {'produktion': {'v': 30.0, 'd': '2026-06-01'}}}))
+    assert attr['rekorder']['produktion'] == {'v': 30.0, 'd': '2026-06-01'}, ('en lige så god dag slår ikke rekorden', attr['rekorder'])
+    print('Dagsloggen gendannes, beholder historikken ved fejl og føjer dagen til: OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
+asyncio.run(dagslog())

@@ -3,6 +3,7 @@
 # skabelonens variabler regnes først (som når den udløses), så tilstand, tilgængelighed og egenskaber – på tilfældige planer og priser,
 # også over sommertid og med kvarterpriser. Kør: python tests/test_prognoser.py
 import asyncio, random, time
+from datetime import timedelta
 import yaml
 from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import prognoser as PG
@@ -21,16 +22,20 @@ async def main():
         for h in HJAELPERE:
             tekst = tekst.replace(h.gammel, h.entity_id)
         blokke |= {b['sensor'][0]['unique_id']: b for b in yaml.safe_load(tekst)['template'] if 'triggers' in b and b.get('sensor')}
-    for b in PG.SENSORER:
+    for b in [x for x in PG.SENSORER if not x.husk]:
         s = blokke[b.noegle]['sensor'][0]
         assert (b.navn, b.ikon, b.device_class, b.enhed, b.minut) == (s['name'], s.get('icon'), s.get('device_class'), s.get('unit_of_measurement'), True), b.noegle
     rnd = random.Random(19)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
 
+    ur, nu = dt_util.now, [dt_util.now()]  # alle tider på døgnet (begge sider bruger dt_util.now) – ellers afhang udfaldene af klokken
+    dt_util.now = lambda tz=None: nu[0]
+
     def tilfaeldig():
         for e in list(hass.states.async_entity_ids()):
             hass.states.async_remove(e)
-        t = time.time()
+        nu[0] = ur() + __import__("datetime").timedelta(seconds=rnd.uniform(-43200, 43200))
+        t = nu[0].timestamp()
         slot = (t // 1800) * 1800
         rows = [[slot + 1800 * (i + vaelg(0, 0, -2)), vaelg(-1000, 0, 2000), 0, vaelg(rnd.uniform(5, 100), 99, 100, 16, 15, 80, '50', 'x')]
                 for i in range(rnd.randint(0, 30))] + vaelg([], [], [[1, 2, 3]], [['x', 1, 2, 3]])
@@ -55,7 +60,7 @@ async def main():
     for runde in range(1500):
         tilfaeldig()
         L = PG.Laeser(hass)
-        for b in PG.SENSORER:
+        for b in [x for x in PG.SENSORER if not x.husk]:
             blok = blokke[b.noegle]
             v = {}
             for navn, s in blok['actions'][0]['variables'].items():  # variablerne i rækkefølge (hver kan bruge de forrige)
@@ -74,6 +79,7 @@ async def main():
             if b.noegle == 'wattlas_prisniveau':
                 niveauer.add(vaerdi)
     # (antallet afhænger af klokken: sent på dagen er der færre timer tilbage, og uden morgendagens priser er flere utilgængelige)
+    dt_util.now = ur
     assert ens > 1000 and all(len(x) == 2 for x in udfald.values()) and niveauer == {'billig', 'normal', 'dyr'}, (ens, udfald, niveauer)
     print(f'Overblikkets prognoser i Python = trigger-skabelonerne fra 0.9.0 og prisniveauet ({ens} sammenligninger): OK')
 
@@ -96,4 +102,48 @@ async def main():
     await hass.async_stop(force=True)
 
 
+
+async def dagsplan():
+    """Dagsplanen (trigger-skabelon kl. 23:50 med `this`) = 0.9.0 på tilfældige EMHASS-serier, publiceringstider og forrige planer."""
+    from datetime import timedelta
+    from homeassistant import core
+    hass = await ny_hass()
+    S = hass.states.async_set
+    blok = next(x for x in yaml.safe_load((REPO / 'tests/tvilling/wattlas_dagsplan.yaml').read_text(encoding='utf-8'))['template']
+                if 'triggers' in x and x['sensor'][0]['unique_id'] == 'wattlas_dagsplan')
+    g, b = blok['sensor'][0], next(x for x in PG.SENSORER if x.noegle == 'wattlas_dagsplan')
+    assert (b.navn, b.ikon, b.husk, b.kl) == (g['name'], g['icon'], True, tuple(int(x) for x in blok['triggers'][0]['at'].split(':')))
+    rnd = random.Random(43)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    ens = 0
+    for _ in range(600):
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        nu[0] = ur().replace(hour=23, minute=50, second=0, microsecond=0) + timedelta(days=rnd.randint(-200, 200))
+        start = dt_util.start_of_local_day(nu[0] + timedelta(days=1))
+        trin = vaelg(1800, 900)
+        tider = [start + timedelta(seconds=trin * i) for i in range(int(86400 / trin) + vaelg(0, 4, -4))]
+        tekst = lambda t: str(t).replace('T', ' ')  # noqa: E731  (som EMHASS: '2026-11-30 00:00:00+01:00')
+        pub = nu[0].timestamp() - 300
+        S('sensor.p_pv_forecast', '1', {'forecasts': [{'date': tekst(t), 'p_pv_forecast': vaelg(round(rnd.uniform(0, 9000), 1), '120', None, 'x')} for t in tider]}, timestamp=pub)
+        for n, eid, attr, key in PG._SERIER:
+            if rnd.random() < .85:
+                S(eid, '1', {attr: [{'date': tekst(t), key: vaelg(round(rnd.uniform(-5000, 5000), 2), 0, '1.5', None)} for t in tider if rnd.random() < .95]},
+                  timestamp=pub + vaelg(0, 10, 700, 800, -900))
+        forrige = vaelg({}, {'plan': [[1, 2, 3, 4, 0.5, 0.2]]})
+        tidl = vaelg('unknown', '2026-11-29', 'unavailable')
+        v = {'this': core.State('sensor.wattlas_dagsplan', tidl, forrige)}
+        tilstand, attr, ok = b.beregn(PG.Laeser(hass, forrige, None if tidl == 'unknown' else tidl))
+        assert ok and tilstand == T.Template(g['state'], hass).async_render(v, parse_result=False), (tilstand,)
+        for a, sk in g['attributes'].items():
+            assert attr[a] == T.Template(sk, hass).async_render(v), (a, attr[a], T.Template(sk, hass).async_render(v))
+        ens += 1
+    dt_util.now = ur
+    print(f'Dagsplanen i Python = trigger-skabelonen fra 0.9.0 ({ens} sammenligninger): OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
+asyncio.run(dagsplan())

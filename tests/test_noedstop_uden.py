@@ -135,7 +135,7 @@ async def rigtige_scripts():
         conf = {k: v for p in pk.values() for k, v in (p.get(dom) or {}).items()}
         assert await async_setup_component(hass, dom, {dom: conf}), dom
     for dom, conf in (('persistent_notification', {}), ('system_log', {}), ('script', pk['emhass_forbindelse']['script']),
-                      ('template', pk['wattlas_skygge']['template'] + pk['wattlas_noedstop']['template']),
+                      ('template', (pk['wattlas_skygge'].get('template') or []) + pk['wattlas_noedstop']['template']),
                       ('automation', pk['wattlas_noedstop']['automation'])):
         assert await async_setup_component(hass, dom, {dom: conf}), dom
     await hass.async_block_till_done()

@@ -36,7 +36,7 @@ def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
     venter = [b.noegle for b in mine if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
-    return [(klasse or (HaendelseSensor if b.haendelse else BeregnetSensor))(b) for b in mine if b.noegle not in venter]
+    return [(klasse or (HaendelseSensor if b.haendelse else HuskendeSensor if b.husk else BeregnetSensor))(b) for b in mine if b.noegle not in venter]
 
 
 _HA_EGNE = {"friendly_name", "icon", "device_class", "restored", "supported_features", "unit_of_measurement", "entity_picture", "assumed_state",
@@ -80,7 +80,11 @@ class Beregnet:
         self.async_on_remove(self._stop)
         if self._b.minut:
             self.async_on_remove(async_track_time_change(self.hass, self._aendret, second=self._b.hvert or 0))
-        self._beregn()
+        if self._b.kl:
+            h, m, s = self._b.kl
+            self.async_on_remove(async_track_time_change(self.hass, self._aendret, hour=h, minute=m, second=s))
+        if not self._b.husk:  # (en husk-sensor står med det gendannede til næste udløser – som trigger-skabelonen uden start-udløser)
+            self._beregn()
 
     async def async_update(self) -> None:
         """homeassistant.update_entity genberegner (som for en skabelon)."""
@@ -101,8 +105,11 @@ class Beregnet:
     @callback
     def _beregn(self) -> None:
         try:
-            v, attr, ok = self._b.beregn(Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None)))
-        except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
+            v, attr, ok = self._b.beregn(Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None), getattr(self, "_attr_native_value", None)))
+        except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
+            if self._b.husk:  # … men en sensor, der husker data (historik, rekorder), beholder det gamle i stedet for at miste det
+                _LOGGER.warning("Wattlas: %s kunne ikke regnes – det gamle står", self.entity_id)
+                return
             v, attr, ok = None, {}, False
         self._attr_native_value, self._attr_extra_state_attributes, self._attr_available = v, attr, ok
 
@@ -112,6 +119,16 @@ class BeregnetSensor(Beregnet, SensorEntity):
         super().__init__(b)
         # enhed og klasse som skabelonen: langtidsstatistikken fortsætter på samme entity_id
         self._attr_native_unit_of_measurement, self._attr_state_class = b.enhed, b.state_class
+
+
+class HuskendeSensor(BeregnetSensor, RestoreEntity):
+    """Som en trigger-skabelon, der bygger videre på sin egen forrige værdi (`this`): tilstand og egenskaber gendannes ved opstart."""
+
+    async def async_added_to_hass(self) -> None:
+        if (s := await self.async_get_last_state()) is not None and s.state not in ("unknown", "unavailable"):
+            self._attr_native_value = s.state
+            self._attr_extra_state_attributes = {k: v for k, v in s.attributes.items() if k not in _HA_EGNE}
+        await super().async_added_to_hass()
 
 
 class HaendelseSensor(SensorEntity, RestoreEntity):
@@ -129,13 +146,25 @@ class HaendelseSensor(SensorEntity, RestoreEntity):
             self._attr_native_value = s.state
             self._attr_extra_state_attributes = {k: v for k, v in s.attributes.items() if k not in _HA_EGNE}
         self.async_on_remove(self.hass.bus.async_listen(self._b.haendelse, self._modtag))
+        if self._b.kilder:  # også udløst af kilderne og ved start (som skygge-skabelonen): beregn(None, …)
+            self.async_on_remove(async_track_state_change_event(self.hass, list(self._b.kilder), self._kilde))
+            self._opdater(None, skriv=False)  # (HA skriver selv tilstanden, når entiteten er tilføjet)
 
     @callback
     def _modtag(self, ev: Event) -> None:
+        self._opdater(ev.data)
+
+    @callback
+    def _kilde(self, _ev: Event) -> None:
+        self._opdater(None)
+
+    @callback
+    def _opdater(self, data, skriv: bool = True) -> None:
         try:
-            v, attr, _ = self._b.beregn(ev.data, Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None)), getattr(self, "_attr_native_value", None))
+            v, attr, _ = self._b.beregn(data, Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None)), getattr(self, "_attr_native_value", None))
         except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError):  # en hændelse, skabelonen ikke kunne regne på: intet ændres
             _LOGGER.warning("Wattlas: %s kunne ikke bruge hændelsen %s", self.entity_id, self._b.haendelse)
             return
         self._attr_native_value, self._attr_extra_state_attributes = v, attr
-        self.async_write_ha_state()
+        if skriv:
+            self.async_write_ha_state()
