@@ -43,20 +43,7 @@ input_datetime:
     has_date: true
     has_time: true
 
-template:
   # Regler (tidsstyrede begrænsninger) gemmes fra Wattlas-appen via event wattlas_regler_gem (højst 8 regler)
-  - triggers:
-      - trigger: event
-        event_type: wattlas_regler_gem
-    sensor:
-      - name: Wattlas regler
-        unique_id: wattlas_regler
-        default_entity_id: sensor.wattlas_regler
-        icon: mdi:calendar-clock
-        state: "{{ ((trigger.event.data.get('regler') if trigger.event.data.get('regler') is list else [])[:8]) | count }}"
-        attributes:
-          regler: "{{ (trigger.event.data.get('regler') if trigger.event.data.get('regler') is list else [])[:8] }}"
-      # Første regel der passer nu (dag + tidsrum). Rækkefølge i styringen: manuel > regel > plan.
 script:
   wattlas_hvadhvis:
     alias: Wattlas · hvad-hvis beregning

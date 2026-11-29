@@ -70,7 +70,16 @@ def _ferie_kilder(L: Laeser) -> tuple[str, ...]:
     return (FRA, TIL, FERIE, INGEN, SIDEN, *L.hass.states.async_entity_ids("person"))
 
 
+
+def regler_gemt(d: Mapping) -> Resultat:
+    """Reglerne, kortet gemmer (hændelsen wattlas_regler_gem): højst 8; andet end en liste giver ingen regler. Gendannes ved opstart."""
+    r = d.get("regler")
+    liste = r[:8] if isinstance(r, list) else []
+    return len(liste), {"regler": som_skabelon(str(liste))}, True
+
+
 SENSORER = (
+    Beskrivelse("wattlas_regler", "Wattlas regler", "mdi:calendar-clock", regler_gemt, (), enhed=None, haendelse="wattlas_regler_gem"),
     Beskrivelse("wattlas_aktiv_regel", "Wattlas aktiv regel", "mdi:calendar-check", aktiv_regel, (REGLER, ARBEJDSDAG), enhed=None, minut=True),
     Beskrivelse("wattlas_ferie", "Wattlas ferie", "mdi:palm-tree", ferie, _ferie_kilder, enhed=None, domaene="binary_sensor", minut=True),
 )

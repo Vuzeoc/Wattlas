@@ -3,7 +3,7 @@
 # huskede udelukkelse (skabelonens `this`). Kør: python tests/test_regler.py
 import asyncio, random, time
 from datetime import timedelta
-from tvillingtest import beskrivelser, ny_hass, sammenlign, skabeloner
+from tvillingtest import REPO, beskrivelser, ny_hass, sammenlign, skabeloner
 from custom_components.wattlas import regler as RG
 from homeassistant.util import dt as dt_util
 
@@ -12,7 +12,8 @@ async def main():
     hass = await ny_hass()
     S = hass.states.async_set
     alle = skabeloner('wattlas_styring', 'wattlas_ferie')
-    beskrivelser(RG.SENSORER, alle)
+    beregnede = [b for b in RG.SENSORER if not b.haendelse]  # (reglernes lager prøves for sig nedenfor)
+    beskrivelser(beregnede, alle)
     rnd = random.Random(17)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
     # alle ugedage og tider (begge sider bruger dt_util.now): med det rigtige ur fangedes en fejl i "weekend" kun om lørdagen
@@ -47,7 +48,7 @@ async def main():
 
     # skabelonens `this` er dens egen nuværende tilstand
     this = lambda b: {'this': hass.states.get(RG.FERIE_EID)} if b.noegle == 'wattlas_ferie' else {}  # noqa: E731
-    ens, udfald = sammenlign(hass, alle, RG.SENSORER, RG.Laeser, tilfaeldig, 3000, this)
+    ens, udfald = sammenlign(hass, alle, beregnede, RG.Laeser, tilfaeldig, 3000, this)
     assert ens > 5500 and len(udfald['wattlas_aktiv_regel']) >= 4 and {'True', 'False'} <= udfald['wattlas_ferie'], (ens, udfald)
     dt_util.now = ur
     print(f'Tidsreglerne og ferien i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
@@ -73,6 +74,35 @@ async def main():
     assert (a['udeluk_fra'], a['udeluk_til']) == (t - 5 * 86400, t - 3 * 86400), ('udelukkelsen huskes efter genstart', a)
     assert a['friendly_name'] == 'Wattlas ferie', a
     print('Ferien husker udelukkelsen efter en genstart (som skabelonen): OK')
+
+    # reglernes lager (hændelsen wattlas_regler_gem fra kortet) = trigger-skabelonen fra 0.9.0, og reglerne overlever en genstart
+    import yaml
+    from homeassistant.helpers import template as T
+    from custom_components.wattlas.sensor import HaendelseSensor
+    tekst = (REPO / 'tests/tvilling/wattlas_styring.yaml').read_text(encoding='utf-8')
+    blok = next(x for x in yaml.safe_load(tekst)['template'] if 'triggers' in x and x.get('sensor') and x['sensor'][0]['unique_id'] == 'wattlas_regler')
+    g, b = blok['sensor'][0], next(x for x in RG.SENSORER if x.haendelse)
+    assert (b.noegle, b.navn, b.ikon, b.haendelse) == (g['unique_id'], g['name'], g.get('icon'), blok['triggers'][0]['event_type'])
+    for n in range(2000):
+        d = vaelg({'regler': [regel() for _ in range(rnd.randint(0, 11))]}, {'regler': 'x'}, {'regler': None}, {}, {'regler': {'a': 1}}, {'regler': []})
+        v = {'trigger': {'event': {'data': d}}}
+        tilstand, attr, ok = b.beregn(d)
+        assert ok and str(tilstand) == T.Template(g['state'], hass).async_render(v, parse_result=False), (d, tilstand)
+        assert attr['regler'] == T.Template(g['attributes']['regler'], hass).async_render(v), (d, attr)
+    print('Reglernes lager i Python = trigger-skabelonen fra 0.9.0 (2000 hændelser): OK')
+    gemt = [{'aktiv': True, 'type': 'lad', 'dage': 'alle', 'fra': '01:00', 'til': '05:00', 'soc': 80, 'navn': 'Nat'}]
+    post = reg.async_get_or_create('sensor', 'wattlas', 'wattlas_regler', suggested_object_id='wattlas_regler')
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(
+        _core.State('sensor.wattlas_regler', '1', {'regler': gemt, 'friendly_name': 'x', 'icon': 'mdi:x'}), None, dt_util.utcnow(), post.id)
+    p2 = EntityPlatform(hass=hass, logger=__import__('logging').getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
+                        scan_interval=_td(seconds=30), entity_namespace=None)
+    await p2.async_add_entities([HaendelseSensor(b)]); await hass.async_block_till_done()
+    st = hass.states.get('sensor.wattlas_regler')
+    assert st.state == '1' and st.attributes['regler'] == gemt and st.attributes['icon'] == 'mdi:calendar-clock', ('reglerne overlever en genstart', st)
+    hass.bus.async_fire('wattlas_regler_gem', {'regler': gemt * 10}); await hass.async_block_till_done()
+    st = hass.states.get('sensor.wattlas_regler')
+    assert st.state == '8' and len(st.attributes['regler']) == 8, ('kortet gemmer, højst 8', st)
+    print('Reglerne overlever en genstart, og kortet gemmer nye (højst 8): OK')
     await hass.async_stop(force=True)
 
 
