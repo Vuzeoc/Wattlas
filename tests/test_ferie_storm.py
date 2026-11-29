@@ -4,9 +4,11 @@
 import asyncio
 import json
 import time
+import yaml
 from datetime import timedelta
 
 from test_flow import REPO, ny_hass
+
 from homeassistant.core import SupportsResponse
 from homeassistant.helpers.entity import entity_sources
 from homeassistant.helpers.template import Template
@@ -28,7 +30,7 @@ def variabel(navn):
 async def main():
     hass, _ = await ny_hass('')
     S = hass.states.async_set
-    pakker = {f: load_yaml(str(REPO / f'packages/wattlas/{f}')) for f in ('wattlas_ferie.yaml', 'wattlas_storm.yaml')}  # (prisniveau og Problem er integrationens egne)
+    pakker = {f: load_yaml(str(REPO / f'packages/wattlas/{f}')) for f in ('wattlas_ferie.yaml',)}  # (prisniveau, Problem og stormen er integrationens egne)
     await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_boolean', 'input_datetime'):
         assert await async_setup_component(hass, dom, {dom: {k: v for p in pakker.values() for k, v in (p.get(dom) or {}).items()}}), dom
@@ -182,16 +184,18 @@ async def main():
     s = await storm()
     assert s.state == 'on' and s.attributes['til_ts'] <= time.time() + 3 * 86400 + 60, ('højst 3 døgn', s)
     # en fundet storm holdes til sit slut, selv om varslet forsvinder, eller vejret ikke svarer et øjeblik – men ikke, når kontakten slås fra
-    sv = Template(pakker['wattlas_storm.yaml']['template'][0]['actions'][-1]['variables']['storm'], hass)
+    from custom_components.wattlas import storm as ST
+    from custom_components.wattlas.hjaelpere import HJAELPERE
+    sv = lambda: ST.storm(ST.Laeser(hass), None)  # noqa: E731  (vejret svarer ikke)
     S(e, 'off', {})
-    r = sv.async_render({'vejr_id': 'weather.test'})
+    r = sv()
     assert r['til'] == s.attributes['til_ts'] and r['kilde'] == 'varsel', ('holdes', r)
     S('binary_sensor.wattlas_storm', 'on', {**s.attributes, 'til_ts': time.time() - 60})
-    assert sv.async_render({'vejr_id': 'weather.test'})['til'] is None, 'slut er passeret'
+    assert sv()['til'] is None, 'slut er passeret'
     S(e, 'on', varsel)
     await kald('switch', 'turn_off', entity_id='switch.wattlas_storm')
     assert hass.states.get('binary_sensor.wattlas_storm').state == 'off', 'slået fra'
-    assert sv.async_render({'vejr_id': 'weather.test'})['til'] is None, 'slået fra: intet holdes'
+    assert sv()['til'] is None, 'slået fra: intet holdes'
     # planen: reserven løftes til 80 % (højst det, batteriet står på), og målet klippes til det, laderen kan nå
     se = Template(variabel('storm_ekstra'), hass)
     S('number.wattlas_reserve', '20'); S('number.wattlas_batteri_kwh', '10')
@@ -256,6 +260,46 @@ async def main():
     S('binary_sensor.wattlas_storm', 'off')
     assert reguler.__name__ and Template(blok[i]['storm'], hass).async_render({'soc': 30}) == {'paa': False, 'r': 0, 'lad': False}, 'ingen storm'
     print('Stormvarsel (vejrudsigt, Meteoalarm, plan): OK')
+
+    # tvilling: stormen i Python = skabelonens variabel `storm` fra 0.9.0 (tests/tvilling/wattlas_storm.yaml) på tilfældige varsler og udsigter
+    import random
+    tekst = (REPO / 'tests/tvilling/wattlas_storm.yaml').read_text(encoding='utf-8')
+    for h in HJAELPERE:
+        tekst = tekst.replace(h.gammel, h.entity_id)
+    tekst = tekst.replace('input_boolean.wattlas_storm', 'switch.wattlas_storm')
+    blok = yaml.safe_load(tekst)['template'][0]
+    g, sk = blok['binary_sensor'][0], blok['actions'][-1]['variables']['storm']
+    assert (ST.SENSORER[0].navn, ST.SENSORER[0].ikon) == (g['name'], g['icon'])
+    rnd = random.Random(59)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ens, udfald = 0, set()
+    ur, fast = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: fast[0]
+    for _ in range(1500):
+        fast[0] = ur()
+        nu = dt_util.now()
+        S('switch.wattlas_storm', vaelg('on', 'on', 'off'))
+        S('weather.test', 'windy', vaelg({'wind_speed_unit': 'km/h'}, {'wind_speed_unit': 'm/s'}, {'wind_speed_unit': 'mph'}, {}))
+        S(e, vaelg('on', 'on', 'off'), {'awareness_level': vaelg('3; orange; Severe', '4; red; Extreme', '2; yellow; Moderate'),
+                                         'awareness_type': vaelg('1; Wind', '3; Thunderstorm', '10; Rain'), 'headline': vaelg('Varsel', None),
+                                         'onset': vaelg((nu + timedelta(hours=rnd.uniform(-5, 50))).isoformat(), None),
+                                         'expires': vaelg((nu + timedelta(hours=rnd.uniform(-2, 120))).isoformat(), None)})
+        S('binary_sensor.wattlas_storm', vaelg('on', 'off'), vaelg({}, {'til_ts': nu.timestamp() + rnd.uniform(-3600, 3600 * 30), 'fra_ts': nu.timestamp(), 'kilde': 'varsel', 'tekst': 'x'}))
+        vejr = vaelg(None, {'weather.test': {'forecast': [{'datetime': (nu + timedelta(hours=h)).isoformat(), 'wind_gust_speed': vaelg(80, 95, 30, 'x', None, 26)}
+                                                          for h in range(-2, 48)]}})
+        v = {'vejr_id': 'weather.test', **({'vejr': vejr} if vejr is not None else {})}
+        gl = Template(sk, hass).async_render(v)
+        py = ST.storm(ST.Laeser(hass), vejr)
+        assert py == gl, (py, gl)
+        for a, x in g['attributes'].items():  # egenskaberne, som StormSensor skriver dem
+            mine = {'kilde': py['kilde'], 'tekst': py['tekst'], 'fra': ST._tid(py['fra']), 'til': ST._tid(py['til']), 'fra_ts': py['fra'], 'til_ts': py['til']}
+            assert mine[a] == Template(x, hass).async_render({'storm': gl}), (a, mine[a], Template(x, hass).async_render({'storm': gl}))
+        assert (py['til'] is not None) == Template(g['state'], hass).async_render({'storm': gl})
+        udfald.add((py['til'] is not None, py['kilde']))
+        ens += 1
+    dt_util.now = ur
+    assert {(True, 'varsel'), (True, 'vejrudsigt'), (False, '')} <= udfald, udfald
+    print(f'Stormen i Python = skabelonen fra 0.9.0 ({ens} sammenligninger): OK')
 
     # ---------------- prisniveau og Problem ----------------
     nul = dt_util.start_of_local_day()

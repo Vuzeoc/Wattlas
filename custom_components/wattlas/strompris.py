@@ -208,6 +208,7 @@ class Beskrivelse:
     hvert: str | None = None  # med minut: sekundmønster (fx "/10" = hvert 10. sekund) i stedet for hvert minut
     kl: tuple[int, int, int] | None = None  # regnes på et tidspunkt hver dag (trigger: time at), fx (23, 59, 30)
     husk: bool = False
+    klasse: str | None = None  # en særlig entitetsklasse ("storm": henter vejrudsigten) i stedet for Beregnet
     start: bool = False  # husk-sensor, der også regner ved opstart (skabelonens homeassistant start-udløser)  # trigger-skabelon med `this`: tilstand og egenskaber gendannes, og der regnes først ved næste udløser
     haendelse: str | None = None  # en hændelse (trigger: event): beregn(hændelsens data) i stedet for kilder; det sidste gendannes ved opstart
 

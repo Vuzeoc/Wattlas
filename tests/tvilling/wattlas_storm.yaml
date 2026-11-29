@@ -3,21 +3,25 @@
 # Storm = et alvorligt varsel om vind eller torden fra Meteoalarm (dækker DMI) inden for 36 timer, eller vindstød på mindst
 # 25 m/s i vejrudsigten inden for 36 timer. En fundet storm holdes til sit eget slut, dog højst 3 døgn frem, så et hængende varsel
 # aldrig holder batteriet fuldt. Planen (emhass_forbindelse.yaml) læser kun binary_sensor.wattlas_storm.
+input_boolean:
+  wattlas_storm:
+    name: Wattlas · stormvarsel
+    icon: mdi:weather-windy
 
 template:
   - triggers:
       - trigger: time_pattern
         minutes: /15
       - trigger: state
-        entity_id: switch.wattlas_storm
+        entity_id: input_boolean.wattlas_storm
       - trigger: homeassistant
         event: start
     actions:
       - variables:
-          vejr_id: "{{ states('text.wattlas_vejr_entitet') }}"
+          vejr_id: "{{ states('input_text.wattlas_vejr_entitet') }}"
       - if:
           - condition: template
-            value_template: "{{ is_state('switch.wattlas_storm', 'on') and vejr_id.startswith('weather.') }}"
+            value_template: "{{ is_state('input_boolean.wattlas_storm', 'on') and vejr_id.startswith('weather.') }}"
         then:
           - action: weather.get_forecasts
             continue_on_error: true
@@ -30,7 +34,7 @@ template:
           storm: >-
             {% set t = as_timestamp(now()) %}
             {% set ns = namespace(fra=none, til=none, kilde='', tekst='') %}
-            {% if is_state('switch.wattlas_storm', 'on') %}
+            {% if is_state('input_boolean.wattlas_storm', 'on') %}
               {# Meteoalarm: kun orange og rødt (alvorligt), kun vind, storm og torden, med start inden for 36 timer og et udløb #}
               {% for e in integration_entities('meteoalarm') if is_state(e, 'on') %}
                 {% set a = states[e].attributes %}
