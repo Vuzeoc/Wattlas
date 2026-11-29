@@ -68,7 +68,8 @@ async def main():
             for a, sk in (s.get('attributes') or {}).items():
                 assert attr.get(a) == render(sk, v), (runde, b.noegle, a, attr.get(a), render(sk, v))
             ens += 1
-    assert ens > 1500 and all(len(x) == 2 for x in udfald.values()), (ens, udfald)
+    # (antallet afhænger af klokken: sent på dagen er der færre timer tilbage, og uden morgendagens priser er flere utilgængelige)
+    assert ens > 1000 and all(len(x) == 2 for x in udfald.values()), (ens, udfald)
     print(f'Overblikkets prognoser i Python = trigger-skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
 
     # den time, der lige er startet, holdes 1 minut (så en tidspunkt-udløser på sensoren når at køre); derefter regnes fra næste hele time

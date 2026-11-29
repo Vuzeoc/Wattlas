@@ -15,6 +15,9 @@ async def main():
     beskrivelser(RG.SENSORER, alle)
     rnd = random.Random(17)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    # alle ugedage og tider (begge sider bruger dt_util.now): med det rigtige ur fangedes en fejl i "weekend" kun om lørdagen
+    ur, forskyd = dt_util.now, [0.0]
+    dt_util.now = lambda tz=None: ur(tz) + timedelta(seconds=forskyd[0])
 
     def kl():
         return vaelg(f'{rnd.randint(0, 23):02d}:{vaelg(0, 15, 30, 45):02d}', dt_util.now().strftime('%H:%M'), '00:00', '24:00', 7, None, '7:00')
@@ -28,6 +31,7 @@ async def main():
     def tilfaeldig():
         for e in list(hass.states.async_entity_ids()):
             hass.states.async_remove(e)
+        forskyd[0] = rnd.randint(0, 6) * 86400 + rnd.uniform(-43200, 43200)
         S(RG.REGLER, '1', {'regler': vaelg([regel() for _ in range(rnd.randint(0, 5))], None, 'x')})
         S(RG.ARBEJDSDAG, vaelg('on', 'off', 'unavailable'))
         t = time.time()
@@ -45,6 +49,7 @@ async def main():
     this = lambda b: {'this': hass.states.get(RG.FERIE_EID)} if b.noegle == 'wattlas_ferie' else {}  # noqa: E731
     ens, udfald = sammenlign(hass, alle, RG.SENSORER, RG.Laeser, tilfaeldig, 3000, this)
     assert ens > 5500 and len(udfald['wattlas_aktiv_regel']) >= 4 and {'True', 'False'} <= udfald['wattlas_ferie'], (ens, udfald)
+    dt_util.now = ur
     print(f'Tidsreglerne og ferien i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
 
     # efter en genstart husker ferien den sidste udelukkelse (skabelonen gendanner egenskaberne, før den regner – `this`)

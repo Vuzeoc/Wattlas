@@ -163,6 +163,27 @@ async def rigtige_scripts():
     assert not any(e.endswith('_power') for e, _ in kald), ('0 W/ukendt effekt skrives aldrig', kald)
     assert hass.states.get('input_boolean.emhass_har_overtaget').state == 'off', kald
     print('Med de rigtige scripts og en Deye-agtig kanal: netladning fra, programmerne i selvforbrug, givet tilbage: OK')
+
+    # Wattlas havde sat programmerne på 0 W (batteriet holdes). Uden den spejlede afladegrænse ville de blive stående: batteriet aflader ikke,
+    # og ved fuldt batteri lukker Deye for solen. Spejlet lærte grænsen, mens integrationen kørte, og husker den, når alt er "unavailable"
+    K = 'sensor.wattlas_styrede_kontakter'
+    S('switch.emhass_styring_aktiv', 'on'); S('sensor.emhass_ui_afladegraense_w', '9240'); S('number.wattlas_reserve', '30'); S('text.wattlas_forbruger1_entitet', 'switch.x')
+    await hass.async_block_till_done()
+    assert float(hass.states.get(K).attributes['aflad_w']) == 9240, hass.states.get(K)
+    for e in ('switch.emhass_styring_aktiv', 'sensor.emhass_ui_afladegraense_w', 'number.wattlas_reserve', 'text.wattlas_forbruger1_entitet'):
+        S(e, 'unavailable', DOED)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(K).attributes['aflad_w']) == 9240, ('grænsen huskes, når integrationen er død', hass.states.get(K))
+    for i in range(1, 7):
+        S(f'number.wattlas_program_{i}_power', '0', {'min': 0, 'max': 12000}); S(f'switch.emhass_netladning_p{i}', 'on' if i == 1 else 'off')
+    S('switch.wattlas_netladning', 'on'); kald.clear()
+    await hass.services.async_call('input_boolean', 'turn_on', {'entity_id': 'input_boolean.emhass_har_overtaget'}, blocking=True)
+    await hass.services.async_call('automation', 'trigger', {'entity_id': aut, 'skip_condition': False, 'variables': {'vent_s': 0.1}}, blocking=True)
+    await asyncio.sleep(0.5); await hass.async_block_till_done()
+    assert all(float(hass.states.get(f'number.wattlas_program_{i}_power').state) == 9000 for i in range(1, 7)), ('sidste kendte grænse (hele 500 W)', kald)
+    assert all(float(hass.states.get(f'number.wattlas_program_{i}_soc').state) == 30 for i in range(1, 7)), ('brugerens reserve 30 %, ikke 15', kald)
+    assert hass.states.get('input_boolean.emhass_har_overtaget').state == 'off', kald
+    print('Programmerne stod på 0 W: den sidste kendte afladegrænse og brugerens reserve skrives: OK')
     await hass.async_stop(force=True)
 
 

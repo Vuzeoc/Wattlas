@@ -37,8 +37,10 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 
 - **Nødstop, når Wattlas' kode ikke kan indlæses** (fx en fejl efter en opdatering), mens Wattlas styrer: efter 90 sekunder sættes
   inverteren i selvforbrug og gives tilbage, de fleksible forbrugere, Wattlas styrer, slukkes, og varmtvandet sættes tilbage – som når
-  styringen slås fra – og du får en besked. Wattlas husker selv navnene på kontakterne (`sensor.wattlas_styrede_kontakter`)
-  (de læres, når 0.10.0 har kørt én gang: fejler den allerede ved den allerførste opstart, gives inverteren tilbage, men forbrugerne slukkes ikke)
+  styringen slås fra – og du får en besked. Wattlas husker selv navnene på kontakterne, din reserve og batteriets sidste kendte
+  afladegrænse (`sensor.wattlas_styrede_kontakter`), så programmer, Wattlas havde sat på 0 W, ikke bliver stående sådan (batteriet holdt,
+  og ved fuldt batteri lukkede Deye for solen). Det læres, når 0.10.0 har kørt én gang: fejler den allerede ved den allerførste opstart,
+  gives inverteren tilbage med 15 % reserve og uden ny effekt, og forbrugerne slukkes ikke. Solsalg sættes ikke tilbage under et nødstop.
 
 ## 0.9.0
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er
