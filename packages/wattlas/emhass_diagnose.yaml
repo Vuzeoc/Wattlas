@@ -140,15 +140,3 @@ template:
          {% if 'snapshot' not in e %}{% set ns.old=ns.old+[e] %}{% endif %}
         {% endfor %}
         {{ ([summary]+ns.old)[:8] }}
-- triggers:
-  - trigger: event
-    event_type: emhass_plan_record
-  sensor:
-  - name: EMHASS planarkiv
-    unique_id: emhass_planarkiv
-    default_entity_id: sensor.emhass_planarkiv
-    state: '{{ trigger.event.data.time }}'
-    attributes:
-      input: '{{ trigger.event.data.input }}'
-      output: '{{ trigger.event.data.output }}'
-      settings: '{{ trigger.event.data.settings }}'

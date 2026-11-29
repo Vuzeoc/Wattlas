@@ -8,17 +8,13 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .indstilling import tilfoej
-from .sensor import Beregnet, _nye
+from .sensor import _HA_EGNE, Beregnet, _nye
 from .strompris import Laeser
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
     if discovery_info is not None:
         tilfoej(hass, "binary_sensor", add, lav=lambda: _nye(hass, "binary_sensor", BinaerSensor))
-
-
-_HA_EGNE = {"friendly_name", "icon", "device_class", "restored", "supported_features", "unit_of_measurement", "entity_picture", "assumed_state",
-            "attribution"}  # HA's egne egenskaber (sættes af entiteten selv)
 
 
 class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):

@@ -204,6 +204,7 @@ class Beskrivelse:
     domaene: str = "sensor"  # eller binary_sensor (binary_sensor.py)
     til_s: float = 0  # binary_sensor: delay_on – sand så længe uden afbrydelse, før den slår til
     fra_s: float = 0  # binary_sensor: delay_off
+    haendelse: str | None = None  # en hændelse (trigger: event): beregn(hændelsens data) i stedet for kilder; det sidste gendannes ved opstart
 
 
 _PLAN = ("sensor.p_batt_forecast", "sensor.p_grid_forecast", "sensor.unit_load_cost", "sensor.unit_prod_price", "binary_sensor.emhass_ui_plan_frisk",

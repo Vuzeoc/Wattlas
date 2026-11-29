@@ -5,16 +5,17 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import Event, HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
+from homeassistant.helpers.restore_state import RestoreEntity
 
 import logging
 
-from . import beskeder, fasevagt, inddata, kilder, noedstop, okonomi, overblik, plan, prognoser, regler, strompris
+from . import beskeder, diagnose, fasevagt, inddata, kilder, noedstop, okonomi, overblik, plan, prognoser, regler, strompris
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -35,7 +36,11 @@ def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
     venter = [b.noegle for b in mine if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
-    return [(klasse or BeregnetSensor)(b) for b in mine if b.noegle not in venter]
+    return [(klasse or (HaendelseSensor if b.haendelse else BeregnetSensor))(b) for b in mine if b.noegle not in venter]
+
+
+_HA_EGNE = {"friendly_name", "icon", "device_class", "restored", "supported_features", "unit_of_measurement", "entity_picture", "assumed_state",
+            "attribution", "state_class"}  # HA's egne egenskaber (sættes af entiteten selv) – gendannes ikke som data
 
 
 class Beregnet:
@@ -107,3 +112,25 @@ class BeregnetSensor(Beregnet, SensorEntity):
         super().__init__(b)
         # enhed og klasse som skabelonen: langtidsstatistikken fortsætter på samme entity_id
         self._attr_native_unit_of_measurement, self._attr_state_class = b.enhed, b.state_class
+
+
+class HaendelseSensor(SensorEntity, RestoreEntity):
+    """Som en trigger-skabelon på en hændelse: tilstand og egenskaber kommer fra hændelsens data, og det sidste gendannes ved opstart (de
+    gemmer data, som ikke kan regnes igen)."""
+    _attr_should_poll = False
+
+    def __init__(self, b: Beskrivelse) -> None:
+        self._b = b
+        self._attr_unique_id, self._attr_name, self._attr_icon = b.noegle, b.navn, b.ikon
+        self.entity_id = f"sensor.{b.noegle}"
+
+    async def async_added_to_hass(self) -> None:
+        if (s := await self.async_get_last_state()) is not None and s.state not in ("unknown", "unavailable"):
+            self._attr_native_value = s.state
+            self._attr_extra_state_attributes = {k: v for k, v in s.attributes.items() if k not in _HA_EGNE}
+        self.async_on_remove(self.hass.bus.async_listen(self._b.haendelse, self._modtag))
+
+    @callback
+    def _modtag(self, ev: Event) -> None:
+        self._attr_native_value, self._attr_extra_state_attributes, _ = self._b.beregn(ev.data)
+        self.async_write_ha_state()
