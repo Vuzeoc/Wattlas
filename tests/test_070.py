@@ -611,6 +611,19 @@ console.log(JSON.stringify([vvKandidater(S, ''), vvKandidater(S, 'button.pumpe_x
     assert json.loads(p.stdout) == [['select.vp_hot_water_boost', 'switch.relae_3', 'water_heater.tank'],
                                     ['button.pumpe_x', 'select.vp_hot_water_boost', 'switch.relae_3', 'water_heater.tank'], True, False], p.stdout
     print('Varmt vand-liste: OK')
+    # Økonomi: målet fordelt efter årstid giver stadig investeringen ÷ 15 over et år, mere om sommeren end om vinteren, aldrig under 1 kr.
+    fn = re.search(r"\n  const SOL_MD = .*?\n  const maalDag = .*?\n  // din pris.*?\n  const dinPris = .*?\n.*?\n", kort, re.S)
+    assert fn, 'maalDag/dinPris findes ikke i kortet'
+    js = fn.group(0) + """let aar = 0; for (let d = new Date(2027, 0, 1); d.getFullYear() === 2027; d.setDate(d.getDate() + 1)) aar += maalDag(150000, d);
+const pi = [0, 1, 2, 3].map(h => ({h, buy: [1, 2, 3, 4][h]}));
+console.log(JSON.stringify([Math.round(aar), +maalDag(150000, new Date(2027, 10, 15)).toFixed(2), +maalDag(150000, new Date(2027, 5, 15)).toFixed(2), maalDag(0, new Date()),
+  dinPris(pi, {0: 3, 2: 1}, 3), dinPris(pi, {}, 3).din, dinPris(pi, {0: 1}, 1).gns]));"""
+    p = subprocess.run([node, '-'], input=js, capture_output=True, text=True, encoding='utf-8')
+    assert p.returncode == 0, p.stderr
+    aar, nov, jun, nul, dp, ingen, gns = json.loads(p.stdout)
+    assert aar == 10000 and nov == 18.72 and jun == 37.39 and nul == 1, ('mål pr. år/nov/jun', aar, nov, jun, nul)
+    assert dp == {'kwh': 4, 'din': 1.5, 'gns': 2.5} and ingen is None and gns == 1.5, ('din pris: (3×1 + 1×3)/4 mod (1+2+3+4)/4', dp, ingen, gns)
+    print('Økonomi-mål efter årstid og din pris i dag: OK')
 
 
 asyncio.run(main())

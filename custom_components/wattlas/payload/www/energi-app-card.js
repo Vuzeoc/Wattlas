@@ -24,6 +24,13 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const pd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const SOL_MD = [2.1, 4.1, 8.1, 11.9, 14.0, 14.1, 14.0, 11.9, 8.9, 6.0, 2.9, 2.0]; // % af årets solproduktion pr. måned (sum 100)
+  // Mål pr. dag: investeringen tjent hjem på 15 år, fordelt efter årstid – halvt jævnt (batteri og priser sparer hele året), halvt efter solen.
+  // shortcut: fast solfordeling for et sydvendt anlæg i Danmark (PVGIS-skøn); brug anlæggets egen historik, når der er et helt år
+  const maalDag = (inv, d) => { const m = d.getMonth(); return Math.max(1, inv / 15 * (0.5 / 12 + 0.5 * SOL_MD[m] / 100) / new Date(d.getFullYear(), m + 1, 0).getDate()); };
+  // din pris i dag: hver times købte kWh (kt[time]) × timens købspris, mod det enkle gennemsnit af timerne indtil nu (det, timingen gav)
+  const dinPris = (pi, kt, nuH) => { const kp = pi.filter(p => kt[p.h] > 0), kwh = kp.reduce((a, p) => a + kt[p.h], 0), hidtil = pi.filter(p => p.h <= nuH);
+    return {kwh, din: kwh > 0.05 ? kp.reduce((a, p) => a + kt[p.h] * p.buy, 0) / kwh : null, gns: hidtil.length ? hidtil.reduce((a, p) => a + p.buy, 0) / hidtil.length : null}; };
   // varmt vand: mål (water_heater/number) eller boost (kontakt/valgliste/knap)
   const vvBoost = dom => ['select', 'input_select', 'switch', 'input_boolean', 'button'].includes(dom);
   const vvGyldig = e => /^(water_heater|number|select|input_select|switch|input_boolean|button)[.][a-z0-9_]+$/.test(e);
@@ -195,7 +202,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       this._idagHenter = true;
       try { const m0 = new Date(); m0.setHours(0, 0, 0, 0);
         this._idag = await this._hass.callWS({type: 'recorder/statistics_during_period', start_time: m0.toISOString(),
-          statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower'], period: '5minute', types: ['mean']});
+          statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower', 'sensor.wattlas_i_dag_koebt'], period: '5minute', types: ['mean', 'change']});
       } catch (e) { /* prøver igen om 5 min */ }
       this._idagT = Date.now(); this._idagHenter = false; this._last = 0; this._render();
     }
@@ -205,7 +212,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         this._dage = await this._sql(SQL_DAGE(START));
         const nu = new Date(), m0 = new Date(nu); m0.setHours(0, 0, 0, 0);
         const st = await this._hass.callWS({type: 'recorder/statistics_during_period', start_time: m0.toISOString(),
-          statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower'], period: '5minute', types: ['mean']});
+          statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower', 'sensor.wattlas_i_dag_koebt'], period: '5minute', types: ['mean', 'change']});
         this._idag = st; this._idagT = Date.now(); this._fejl = null;
       } catch (e) { this._fejl = String(e?.message || e); this._dage = this._dage || []; }
       this._loading = false; this._last = 0; this._render();
@@ -219,7 +226,8 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       const i = this.n('sensor.solcelle_sparet_i_dag'); if (i !== null) m[ymd(new Date())] = i;
       return m;
     }
-    maal() { return Math.max(1, (this.n('number.solcelle_investering') || 0) / (15 * 365)); }
+    maal(d = new Date()) { return maalDag(this.n('number.solcelle_investering') || 0, d); }
+    maalSum(fra, n) { let s = 0; for (let k = 0; k < n; k++) s += this.maal(addD(fra, k)); return s; }
 
     _klik(e) {
       const t = e.target.closest('[data-a]'); if (!t) return;
@@ -800,12 +808,12 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       const dageAar = START >= aarFra ? dageAlt : Math.max(1, Math.round((nu - pd(aarFra)) / 864e5));
       // ingen investering sat (0): ingen procenter eller tilbagebetaling, ikke "1 kr." og titusinder af procent
       const harInv = inv > 1, rate = total / dageAlt, rest = Math.max(0, inv - total), aar = harInv && rate > 0 ? rest / rate / 365 : null;
-      const i = S[idag];
+      const i = S[idag], mUge = this.maalSum(man, dageIUge), mMd = this.maalSum(pd(mFra), dageIMd), mAar = this.maalSum(addD(nu, 1 - dageAar), dageAar);
       let h = `<div class="grid kpis">
         ${this.kpi('Sparet i dag', i !== undefined ? kr(i) : '–', 'mdi:calendar-today', i >= maal ? C.ok : C.err, {bar: (i || 0) / maal, sub: `mål ${kr(maal)}`})}
-        ${this.kpi('Sparet denne uge', kr(uge), 'mdi:chart-line', uge >= maal * dageIUge ? C.ok : C.err, {bar: uge / (maal * dageIUge), sub: `mål ${kr(maal * dageIUge)}`})}
-        ${this.kpi('Sparet denne måned', kr(md), 'mdi:trending-up', md >= maal * dageIMd ? C.ok : C.err, {bar: md / (maal * dageIMd), sub: `mål ${kr(maal * dageIMd)}`})}
-        ${this.kpi('Sparet i år', kr(iAar), 'mdi:rocket-launch', C.ok, {bar: iAar / (maal * dageAar), sub: START >= aarFra ? 'anlægget startede ' + pdFmt(pd(START)) : 'siden 1. januar'})}
+        ${this.kpi('Sparet denne uge', kr(uge), 'mdi:chart-line', uge >= mUge ? C.ok : C.err, {bar: uge / mUge, sub: `mål ${kr(mUge)}`})}
+        ${this.kpi('Sparet denne måned', kr(md), 'mdi:trending-up', md >= mMd ? C.ok : C.err, {bar: md / mMd, sub: `mål ${kr(mMd)}`})}
+        ${this.kpi('Sparet i år', kr(iAar), 'mdi:rocket-launch', C.ok, {bar: iAar / mAar, sub: START >= aarFra ? 'anlægget startede ' + pdFmt(pd(START)) : 'siden 1. januar'})}
         ${this.kpi('Samlede besparelser', kr(total), 'mdi:piggy-bank', C.warn, {bar: harInv ? total / inv : 0, sub: harInv ? `${nf(100 * total / inv, 1)} % af investeringen` : 'investeringen er ikke sat'})}
         ${this.kpi('Samlet investering', harInv ? kr(inv) : 'ikke sat', 'mdi:briefcase', C.blue, {info: 'number.solcelle_investering', sub: 'tryk for at rette'})}
         ${this.kpi('Tjent hjem', harInv ? nf(100 * total / inv, 1) + ' %' : '–', 'mdi:calendar-check', C.goal, {bar: harInv ? total / inv : 0, sub: aar !== null ? `${nf(aar, 1)} år tilbage · ${pdFmt(addD(nu, rest / rate))}` : ''})}
@@ -825,15 +833,15 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       const uv = ugeDage.map(d => { const v = S[ymd(d)]; return v === undefined ? null : v; });
       const ugeNr = isoUge(m0);
       h += this.card(`Uge ${ugeNr}`, bars({labels: ugeDage.map(d => UGEDAG[d.getDay()]), series: [
-          {name: 'Faktisk', color: v => v >= maal ? C.ok : v >= 0 ? C.warn : C.err, values: uv}, {name: 'Mål', color: '#64748b', values: ugeDage.map(() => maal)}], unit: 'kr.', W: this.w('side'), height: 260})
+          {name: 'Faktisk', color: v => v >= maal ? C.ok : v >= 0 ? C.warn : C.err, values: uv}, {name: 'Mål', color: '#64748b', values: ugeDage.map(d => this.maal(d))}], unit: 'kr.', W: this.w('side'), height: 260})
         + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]),
         {icon: 'mdi:calendar-week', right: `<button class="lnk" data-a="uge" data-v="-1">‹</button><button class="lnk" data-a="uge" data-v="1" ${this._ugeOffset >= 0 ? 'disabled' : ''}>›</button>`}) + '</div>';
       // Resultater pr. dag + årsstatus
       const mk = this._maaned || idag.slice(0, 7), [yy, mm] = mk.split('-').map(Number);
       const dimd = new Date(yy, mm, 0).getDate(), rows = [];
       for (let d = dimd; d >= 1; d--) { const k = `${mk}-${String(d).padStart(2, '0')}`; if (k > idag) continue; const v = S[k]; if (v === undefined) continue;
-        const p = v / maal, c = p >= 1 ? C.ok : p >= 0.8 ? C.warn : C.err;
-        rows.push(`<tr><td>${UGEDAG[pd(k).getDay()]}. ${d}. ${MDK[mm - 1]} ${yy}</td><td>${kr(maal, 2)}</td><td><span class="cell" style="background:${c}">${kr(v, 2)}</span></td><td>${nf(p * 100, 1)} %</td></tr>`); }
+        const md0 = this.maal(pd(k)), p = v / md0, c = p >= 1 ? C.ok : p >= 0.8 ? C.warn : C.err;
+        rows.push(`<tr><td>${UGEDAG[pd(k).getDay()]}. ${d}. ${MDK[mm - 1]} ${yy}</td><td>${kr(md0, 2)}</td><td><span class="cell" style="background:${c}">${kr(v, 2)}</span></td><td>${nf(p * 100, 1)} %</td></tr>`); }
       const mOpts = [...Array(12)].map((_, k) => ymd(new Date(nu.getFullYear(), nu.getMonth() - 11 + k, 1)).slice(0, 7)).filter(x => x >= START.slice(0, 7))
         .filter((x, k, a) => a.indexOf(x) === k).map(x => [x, MAANED[Number(x.slice(5)) - 1] + ' ' + x.slice(0, 4)]);
       const res = `<table class="tbl"><thead><tr><th>Dato</th><th>Mål</th><th>Faktisk</th><th>Faktisk %</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="4">Ingen dage endnu</td></tr>'}</tbody></table>`;
@@ -842,13 +850,13 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         if (key < START.slice(0, 7) || key > idag.slice(0, 7)) continue;
         const dd = new Date(nu.getFullYear(), k + 1, 0).getDate();
         const v = sum(key + '-01', key + '-31');
-        maaneder.push({lb: MDK[k], v, maal: maal * ((key === idag.slice(0, 7) ? nu.getDate() : dd) - (key === START.slice(0, 7) ? pd(START).getDate() - 1 : 0))}); }
+        maaneder.push({lb: MDK[k], v, maal: this.maal(d) * ((key === idag.slice(0, 7) ? nu.getDate() : dd) - (key === START.slice(0, 7) ? pd(START).getDate() - 1 : 0))}); }
       const efter = maaneder;
       const aarLabels = efter.map(x => x.lb);
       const aarF = efter.map(x => x.v), aarM = efter.map(x => x.maal);
       h += `<div class="grid g21">${this.card('Resultater', res, {icon: 'mdi:table', right: `<div class="seg">${mOpts.map(([v, l]) => `<button data-a="maaned" data-v="${v}" class="${mk === v ? 'on' : ''}">${l}</button>`).join('')}</div>`})}
         ${this.card('År status ' + nu.getFullYear(), bars({labels: aarLabels, series: [{name: 'Faktisk', color: C.ok, values: aarF}, {name: 'Mål', color: '#64748b', values: aarM}], unit: 'kr.', height: 280, W: this.w('side')})
-          + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]) + `<p class="note">${FOER_NOV ? `Startsaldo før Wattlas: ${kr(FOER_NOV)} (indgår i totalen). ` : ''}Mål = investering fordelt over 15 år (${kr(maal, 2)} pr. dag).</p>`, {icon: 'mdi:chart-bar'})}</div>`;
+          + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]) + `<p class="note">${FOER_NOV ? `Startsaldo før Wattlas: ${kr(FOER_NOV)} (indgår i totalen). ` : ''}Mål = investeringen tjent hjem på 15 år, fordelt efter årstid: halvt jævnt, halvt efter solen (i dag ${kr(maal, 2)}).</p>`, {icon: 'mdi:chart-bar'})}</div>`;
       return h;
     }
 
@@ -939,8 +947,15 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         {name: 'Lav tarif (00-06)', color: C.lav, values: sidste.map(r => r.bl)}, {name: 'Høj tarif', color: C.hoej, values: sidste.map(r => r.bh)},
         {name: 'Spidslast (17-21)', color: C.spids, values: sidste.map(r => r.bs)}], height: 280, W: this.w('half')});
       const ind = this.n('sensor.wattlas_i_dag_koebt');
+      const tz = this._hass?.config?.time_zone, kt = {};
+      ((this._idag || {})['sensor.wattlas_i_dag_koebt'] || []).forEach(r => {
+        const h = Number(new Date(r.start).toLocaleString('en-GB', {hour: '2-digit', hour12: false, timeZone: tz})) % 24; kt[h] = (kt[h] || 0) + Math.max(0, r.change || 0); });
+      const {kwh, din, gns: gnsH} = dinPris(pi, kt, nuH);
+      const dinLinje = mode === 'koeb' && din !== null && gnsH ? `<div class="prices big"><div><span>Din pris i dag</span><b style="color:${din <= gnsH ? C.ok : C.err}">${nf(din, 2)}</b><small>for ${nf(kwh, 1)} kWh købt</small></div>
+        <div><span>Gennemsnit indtil nu</span><b>${nf(gnsH, 2)}</b><small>timerne <span style="white-space:nowrap">00–${String(nuH).padStart(2, '0')}</span></small></div>
+        <div><span>${din <= gnsH ? 'Sparet ved timing' : 'Dyrere end gennemsnit'}</span><b style="color:${din <= gnsH ? C.ok : C.err}">${nf(100 * Math.abs(gnsH - din) / gnsH, 0)} %</b><small>${kr(Math.abs(gnsH - din) * kwh, 2)} i dag</small></div></div>` : '';
       return `<div class="toolbar">${this.seg('pris', [['koeb', 'Købspris'], ['salg', 'Salgspris']], mode)}<span class="muted">kr./kWh ${mode === 'koeb' ? 'inkl. tariffer, afgifter og moms' : 'efter fradrag'}</span></div>
-        <div class="grid g2">${this.card('Strømpris i dag', head + liste(pi, true), {icon: 'mdi:currency-usd'})}
+        <div class="grid g2">${this.card('Strømpris i dag', head + dinLinje + liste(pi, true), {icon: 'mdi:currency-usd'})}
         <div class="stack">${this.card('I morgen', liste(pm, false), {icon: 'mdi:calendar-arrow-right'})}
         ${this.card('Købt strøm pr. tarif', forbrug + this.legend([['Lav', C.lav], ['Høj', C.hoej], ['Spidslast', C.spids]]), {icon: 'mdi:transmission-tower-import', right: `<span class="muted">købt i dag <b>${nf(ind, 1)} kWh</b></span>`})}</div></div>`;
     }

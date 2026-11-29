@@ -27,7 +27,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   energi over reserven, aktiv periode, faseestimater, planens batterieffekt, købs- og salgspris), driftsbeskederne og problem-sensorerne
   og **nødstop-kæden** (friske målinger, plan i aktuel halvtime, data- og planfejl, batteriets lade-/afladegrænser) samt kilderne
   (spotpris, udetemperatur, arbejdsdag, Solcast-prognose), "problem" og styringens inddata (elbilens og forbrugernes effekt, "kun fra
-  elnettet", tilsidesættelse, stoppet solsalg, fuldt batteri), planens gyldighed, de fleksible forbrugeres fasevagter, den aktive regel, ferien, overblikkets prognoser (batteriet rækker til, billigste time) og prisniveauet i stedet for skabeloner i
+  elnettet", tilsidesættelse, stoppet solsalg, fuldt batteri), planens gyldighed, de fleksible forbrugeres fasevagter, den aktive regel, ferien, overblikkets prognoser (batteriet rækker til, billigste time) og prisniveauet samt EMHASS' planarkiv i stedet for skabeloner i
   YAML. Samme navne, enheder, forsinkelser og historik, og navne/områder, du selv har givet dem, følger med – du mærker ingen forskel. Fejlretningen er den samme: mangler en måling, er målingerne
   ikke friske, og styringen går i selvforbrug
 - **Hovedafbryderen, skygge, ferie og anlæggets startdato er integrationens egne:** `input_boolean.emhass_styring_aktiv` → `switch.…`,
@@ -41,6 +41,11 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   afladegrænse (`sensor.wattlas_styrede_kontakter`), så programmer, Wattlas havde sat på 0 W, ikke bliver stående sådan (batteriet holdt,
   og ved fuldt batteri lukkede Deye for solen). Det læres, når 0.10.0 har kørt én gang: fejler den allerede ved den allerførste opstart,
   gives inverteren tilbage med 15 % reserve og uden ny effekt, og forbrugerne slukkes ikke. Solsalg sættes ikke tilbage under et nødstop.
+- **Økonomi: målet følger årstiden.** Før var dagens mål det samme hele året (investeringen ÷ 15 år ÷ 365). Nu fordeles årets mål
+  halvt jævnt (batteri og priser sparer hele året) og halvt efter solen (fast fordeling for et sydvendt anlæg i Danmark): fx ca. 21 kr.
+  pr. dag i november og 43 kr. i juni ved en investering på 172.000 kr. Årets samlede mål er det samme som før.
+- **Elpris: din pris i dag.** Den pris, du faktisk har betalt pr. kWh i dag (hver times køb × timens pris), mod gennemsnittet af dagens
+  timer indtil nu – og hvad timingen har sparet. Kun under *Købspris*.
 
 ## 0.9.0
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er
