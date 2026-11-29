@@ -71,7 +71,7 @@ def _ferie_kilder(L: Laeser) -> tuple[str, ...]:
 
 
 
-def regler_gemt(d: Mapping) -> Resultat:
+def regler_gemt(d: Mapping, *_) -> Resultat:
     """Reglerne, kortet gemmer (hændelsen wattlas_regler_gem): højst 8; andet end en liste giver ingen regler. Gendannes ved opstart."""
     r = d.get("regler")
     liste = r[:8] if isinstance(r, list) else []

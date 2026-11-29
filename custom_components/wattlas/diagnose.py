@@ -13,7 +13,7 @@ def _som(d: Mapping, k: str) -> Any:
     return som_skabelon(str(d[k])) if k in d else ""  # en manglende nøgle giver tom tekst (Jinja's undefined)
 
 
-def planarkiv(d: Mapping):
+def planarkiv(d: Mapping, *_):
     return (str(d["time"]) if "time" in d else ""), {k: _som(d, k) for k in ("input", "output", "settings")}, True
 
 

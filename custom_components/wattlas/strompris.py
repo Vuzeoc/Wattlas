@@ -204,6 +204,7 @@ class Beskrivelse:
     domaene: str = "sensor"  # eller binary_sensor (binary_sensor.py)
     til_s: float = 0  # binary_sensor: delay_on – sand så længe uden afbrydelse, før den slår til
     fra_s: float = 0  # binary_sensor: delay_off
+    hvert: str | None = None  # med minut: sekundmønster (fx "/10" = hvert 10. sekund) i stedet for hvert minut
     haendelse: str | None = None  # en hændelse (trigger: event): beregn(hændelsens data) i stedet for kilder; det sidste gendannes ved opstart
 
 

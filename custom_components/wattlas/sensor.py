@@ -79,7 +79,7 @@ class Beregnet:
         self._abonner()
         self.async_on_remove(self._stop)
         if self._b.minut:
-            self.async_on_remove(async_track_time_change(self.hass, self._aendret, second=0))
+            self.async_on_remove(async_track_time_change(self.hass, self._aendret, second=self._b.hvert or 0))
         self._beregn()
 
     async def async_update(self) -> None:
@@ -132,5 +132,10 @@ class HaendelseSensor(SensorEntity, RestoreEntity):
 
     @callback
     def _modtag(self, ev: Event) -> None:
-        self._attr_native_value, self._attr_extra_state_attributes, _ = self._b.beregn(ev.data)
+        try:
+            v, attr, _ = self._b.beregn(ev.data, Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None)), getattr(self, "_attr_native_value", None))
+        except (TypeError, ValueError, KeyError, AttributeError, IndexError, OverflowError):  # en hændelse, skabelonen ikke kunne regne på: intet ændres
+            _LOGGER.warning("Wattlas: %s kunne ikke bruge hændelsen %s", self.entity_id, self._b.haendelse)
+            return
+        self._attr_native_value, self._attr_extra_state_attributes = v, attr
         self.async_write_ha_state()
