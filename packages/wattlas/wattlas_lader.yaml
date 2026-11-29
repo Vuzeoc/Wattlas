@@ -26,33 +26,3 @@ input_number:
 
   # "100 % til næste tur": målet er 100 %, til bilen kobles fra (så slår den fra af sig selv)
 
-
-template:
-  - triggers:
-      - trigger: event
-        event_type: wattlas_lader
-    sensor:
-      - name: Wattlas lader
-        unique_id: wattlas_lader
-        default_entity_id: sensor.wattlas_lader
-        icon: mdi:ev-station
-        state: "{{ trigger.event.data.grund }}"
-        attributes:
-          ordre_a: "{{ trigger.event.data.ordre_a }}"
-          effekt_w: "{{ trigger.event.data.effekt_w }}"
-          plads_a: "{{ trigger.event.data.plads_a }}"
-          tilsluttet: "{{ trigger.event.data.tilsluttet }}"
-          rest_kwh: "{{ trigger.event.data.rest_kwh }}"
-          p_maks_w: "{{ trigger.event.data.p_maks_w }}"
-          min_a: "{{ trigger.event.data.min_a }}"
-          graense_a: "{{ trigger.event.data.graense_a }}"
-          w_pr_a: "{{ trigger.event.data.w_pr_a }}"
-          klar: "{{ trigger.event.data.klar }}"
-          noed: "{{ trigger.event.data.noed }}"
-          bil_soc: "{{ trigger.event.data.bil_soc }}"
-          bil_km: "{{ trigger.event.data.bil_km }}"
-          skygge: "{{ trigger.event.data.skygge }}"
-          fejl: "{{ trigger.event.data.fejl }}"
-          fast_a: "{{ trigger.event.data.fast_a }}"
-          hold_kan: "{{ trigger.event.data.hold_kan }}"
-          tid: "{{ now().isoformat() }}"

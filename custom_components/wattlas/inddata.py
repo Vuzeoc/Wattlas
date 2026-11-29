@@ -5,7 +5,7 @@ Tilsidesættelsen og solsalgs-stoppet læser Wattlas' driftsflag, som stadig er 
 from __future__ import annotations
 
 from .kilder import as_timestamp, rund
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
+from .strompris import som_skabelon, Beskrivelse, Laeser, Resultat, er_tal, tal
 
 ELBIL, LOAD, HOLD = "text.wattlas_elbil_entitet", "sensor.emhass_m_load_w_totalpower", "switch.wattlas_elbil_hold"
 EFFEKT = "sensor.wattlas_elbil_effekt"
@@ -70,6 +70,16 @@ def batteri_fuldt(L: Laeser) -> Resultat:
 
 
 SKYGGE_K = "switch.wattlas_skygge"
+_LADER_FELTER = ("bil_km", "bil_soc", "effekt_w", "fast_a", "fejl", "graense_a", "hold_kan", "klar", "min_a", "noed", "ordre_a", "p_maks_w", "plads_a",
+                 "rest_kwh", "skygge", "tilsluttet", "w_pr_a")
+
+
+def lader(d, L: Laeser, *_) -> Resultat:
+    """Laderens seneste melding (hændelsen wattlas_lader fra lader.py): grund, ordre, plads … til appen og planen. Laderen læser selv `tid`
+    efter en genstart (gendannet). Som trigger-skabelonen i wattlas_lader.yaml: hver værdi tolkes som et skabelonresultat, en manglende
+    er tom tekst."""
+    som = lambda k: som_skabelon(str(d[k])) if k in d else ""  # noqa: E731
+    return (str(d["grund"]) if "grund" in d else ""), {**{k: som(k) for k in _LADER_FELTER}, "tid": L.nu().isoformat()}, True
 
 
 def skygge(d, L: Laeser, _tilstand) -> Resultat:
@@ -89,6 +99,7 @@ def skygge(d, L: Laeser, _tilstand) -> Resultat:
 _W = {"enhed": "W", "device_class": "power", "state_class": "measurement"}
 _BIN = {"domaene": "binary_sensor", "enhed": None}
 SENSORER = (
+    Beskrivelse("wattlas_lader", "Wattlas lader", "mdi:ev-station", lader, (), enhed=None, haendelse="wattlas_lader"),
     Beskrivelse("wattlas_skygge", "Wattlas skygge", "mdi:ghost-outline", skygge, (SKYGGE_K,), enhed=None, haendelse="wattlas_skygge"),
     Beskrivelse("wattlas_elbil_effekt", "Wattlas elbil effekt", "mdi:car-electric", elbil_effekt, lambda L: (ELBIL, LOAD, L.st(ELBIL)), **_W),
     Beskrivelse("wattlas_elbil_hold", "Wattlas elbil hold", "mdi:battery-lock", elbil_hold, (HOLD, EFFEKT), **_BIN, til_s=15, fra_s=300),

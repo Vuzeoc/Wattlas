@@ -141,7 +141,7 @@ async def skygge():
     hass = await ny_hass()
     S = hass.states.async_set
     blok = next(x for x in yaml.safe_load((REPO / 'tests/tvilling/wattlas_skygge.yaml').read_text(encoding='utf-8'))['template'] if 'triggers' in x)
-    g, b = blok['sensor'][0], next(x for x in ID.SENSORER if x.haendelse)
+    g, b = blok['sensor'][0], next(x for x in ID.SENSORER if x.haendelse == 'wattlas_skygge')
     tr = blok['triggers']
     assert (b.noegle, b.navn, b.ikon, b.haendelse) == (g['unique_id'], g['name'], g['icon'], tr[0]['event_type'])
     assert tr[1]['entity_id'].replace('input_boolean.', 'switch.') == b.kilder[0] and tr[2]['event'] == 'start'
@@ -184,5 +184,53 @@ async def skygge():
     await hass.async_stop(force=True)
 
 
+
+async def lader():
+    """Laderens seneste melding (trigger-skabelon på hændelsen wattlas_lader) = 0.9.0, og `tid` gendannes (laderen læser den efter genstart)."""
+    import logging, random
+    from datetime import timedelta
+    import yaml
+    from homeassistant import core
+    from homeassistant.helpers import entity_registry as er, restore_state as rs
+    from homeassistant.helpers import template as T
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from homeassistant.util import dt as dt_util
+    from custom_components.wattlas.sensor import HaendelseSensor
+    hass = await ny_hass()
+    blok = next(x for x in yaml.safe_load((REPO / 'tests/tvilling/wattlas_lader.yaml').read_text(encoding='utf-8'))['template'] if 'triggers' in x)
+    g, b = blok['sensor'][0], next(x for x in ID.SENSORER if x.haendelse == 'wattlas_lader')
+    assert (b.noegle, b.navn, b.ikon) == (g['unique_id'], g['name'], g['icon']) and set(ID._LADER_FELTER) | {'tid'} == set(g['attributes'])
+    rnd = random.Random(61)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    for _ in range(2000):
+        nu[0] = ur()
+        d = {k: vaelg(6, 0, 16.0, True, False, None, 'stop', '12', 'x', [1, 2]) for k in ID._LADER_FELTER if rnd.random() < .9}
+        if rnd.random() < .9:
+            d['grund'] = vaelg('klar', 'sol', 'stop', 'nødstop', 7)
+        v = {'trigger': {'event': {'data': d}}}
+        tilstand, attr, ok = b.beregn(d, ID.Laeser(hass))
+        assert ok and tilstand == T.Template(g['state'], hass).async_render(v, parse_result=False), (d, tilstand)
+        for a_, sk in g['attributes'].items():
+            assert attr[a_] == T.Template(sk, hass).async_render(v), (a_, attr[a_], T.Template(sk, hass).async_render(v))
+    dt_util.now = ur
+    print('Laderens melding i Python = trigger-skabelonen fra 0.9.0 (2000 hændelser): OK')
+    post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'wattlas_lader', suggested_object_id='wattlas_lader')
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State('sensor.wattlas_lader', 'klar', {
+        'tid': '2026-11-29T23:00:00+01:00', 'ordre_a': 6, 'tilsluttet': True}), None, dt_util.utcnow(), post.id)
+    plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
+                          scan_interval=timedelta(seconds=30), entity_namespace=None)
+    await plat.async_add_entities([HaendelseSensor(b)]); await hass.async_block_till_done()
+    st = hass.states.get('sensor.wattlas_lader')
+    assert st.state == 'klar' and st.attributes['tid'] == '2026-11-29T23:00:00+01:00' and st.attributes['ordre_a'] == 6, ('gendannet', st)
+    hass.bus.async_fire('wattlas_lader', {'grund': 'sol', 'ordre_a': 8, 'tilsluttet': True}); await hass.async_block_till_done()
+    st = hass.states.get('sensor.wattlas_lader')
+    assert st.state == 'sol' and st.attributes['ordre_a'] == 8 and st.attributes['tid'] != '2026-11-29T23:00:00+01:00', st
+    print('Laderens melding gendannes (tid til laderen efter genstart) og opdateres af hændelsen: OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
 asyncio.run(skygge())
+asyncio.run(lader())
