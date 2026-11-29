@@ -1,4 +1,5 @@
-# Omskrivningen fase 3: overblikkets prognoser i Python (prognoser.py) = trigger-skabelonerne fra 0.9.0 (tests/tvilling/wattlas_prognoser.yaml):
+# Omskrivningen fase 3: overblikkets prognoser og prisniveauet i Python (prognoser.py) = trigger-skabelonerne fra 0.9.0
+# (tests/tvilling/wattlas_prognoser.yaml og wattlas_status.yaml):
 # skabelonens variabler regnes først (som når den udløses), så tilstand, tilgængelighed og egenskaber – på tilfældige planer og priser,
 # også over sommertid og med kvarterpriser. Kør: python tests/test_prognoser.py
 import asyncio, random, time
@@ -14,10 +15,12 @@ from homeassistant.util import dt as dt_util
 async def main():
     hass = await ny_hass()
     S = hass.states.async_set
-    tekst = (REPO / 'tests/tvilling/wattlas_prognoser.yaml').read_text(encoding='utf-8')
-    for h in HJAELPERE:
-        tekst = tekst.replace(h.gammel, h.entity_id)
-    blokke = {b['sensor'][0]['unique_id']: b for b in yaml.safe_load(tekst)['template']}
+    blokke = {}
+    for fil in ('wattlas_prognoser', 'wattlas_status'):  # (prisniveauet lå i wattlas_status.yaml)
+        tekst = (REPO / f'tests/tvilling/{fil}.yaml').read_text(encoding='utf-8')
+        for h in HJAELPERE:
+            tekst = tekst.replace(h.gammel, h.entity_id)
+        blokke |= {b['sensor'][0]['unique_id']: b for b in yaml.safe_load(tekst)['template'] if 'triggers' in b and b.get('sensor')}
     for b in PG.SENSORER:
         s = blokke[b.noegle]['sensor'][0]
         assert (b.navn, b.ikon, b.device_class, b.enhed, b.minut) == (s['name'], s.get('icon'), s.get('device_class'), s.get('unit_of_measurement'), True), b.noegle
@@ -48,7 +51,7 @@ async def main():
         except TemplateError:
             return None
 
-    ens, udfald = 0, {}
+    ens, udfald, niveauer = 0, {}, set()
     for runde in range(1500):
         tilfaeldig()
         L = PG.Laeser(hass)
@@ -68,9 +71,11 @@ async def main():
             for a, sk in (s.get('attributes') or {}).items():
                 assert attr.get(a) == render(sk, v), (runde, b.noegle, a, attr.get(a), render(sk, v))
             ens += 1
+            if b.noegle == 'wattlas_prisniveau':
+                niveauer.add(vaerdi)
     # (antallet afhænger af klokken: sent på dagen er der færre timer tilbage, og uden morgendagens priser er flere utilgængelige)
-    assert ens > 1000 and all(len(x) == 2 for x in udfald.values()), (ens, udfald)
-    print(f'Overblikkets prognoser i Python = trigger-skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
+    assert ens > 1000 and all(len(x) == 2 for x in udfald.values()) and niveauer == {'billig', 'normal', 'dyr'}, (ens, udfald, niveauer)
+    print(f'Overblikkets prognoser i Python = trigger-skabelonerne fra 0.9.0 og prisniveauet ({ens} sammenligninger): OK')
 
     # den time, der lige er startet, holdes 1 minut (så en tidspunkt-udløser på sensoren når at køre); derefter regnes fra næste hele time
     from datetime import timedelta

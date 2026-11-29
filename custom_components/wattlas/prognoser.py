@@ -1,4 +1,4 @@
-"""Overblikkets to prognoser som egne sensorer (før: trigger-skabeloner i wattlas_prognoser.yaml, omskrivningen fase 3 – første trigger-
+"""Overblikkets to prognoser og prisniveauet som egne sensorer (før: trigger-skabeloner i wattlas_prognoser.yaml og wattlas_status.yaml, omskrivningen fase 3 – første trigger-
 skabelon): hvor længe batteriet rækker (ud fra den godkendte plan) og den billigste hele time fremover. Begge styrer intet; appen og
 brugerens egne automationer læser dem. Skabelonerne regnede hvert minut og ved ændringer i deres kilder – det gør sensorerne også (via
 alle kilderne, så de kan være op til et minut hurtigere). Rene beregninger som 0.9.0 – tests/test_prognoser.py."""
@@ -72,9 +72,7 @@ def _billigst(L: Laeser) -> tuple:
     for h, s in t.items():
         if n[h] != fuld:
             continue
-        time_ = int(_lokal(int(h)).strftime("%H"))
-        net = tal(L.st(LAV), 0) if time_ < 6 else tal(L.st(SPIDS), 0) if 17 <= time_ < 21 else tal(L.st(HOEJ), 0)
-        p = s / fuld + (net + tal(L.st(AFGIFT), 0)) * 1.25 + tal(L.st(TILLAEG), 0)
+        p = s / fuld + (_net(L, int(h)) + tal(L.st(AFGIFT), 0)) * 1.25 + tal(L.st(TILLAEG), 0)
         if pris is None or p < pris:
             start, pris = int(h), p
     return start, pris
@@ -86,9 +84,36 @@ def billigste_time(L: Laeser) -> Resultat:
         "pris": rund(pris, 2) if pris is not None else None, "slut": str(_lokal(start + 3600)) if start is not None else None}, start is not None
 
 
+def _net(L: Laeser, ts: float) -> float:
+    time_ = int(_lokal(ts).strftime("%H"))
+    return tal(L.st(LAV), 0) if time_ < 6 else tal(L.st(SPIDS), 0) if 17 <= time_ < 21 else tal(L.st(HOEJ), 0)
+
+
+def prisniveau(L: Laeser) -> Resultat:
+    """Billig/normal/dyr: timens købspris mod tredjedelene af alle kendte priser i dag og i morgen (som skabelonen i wattlas_status.yaml)."""
+    t = L.nu().timestamp()
+    alle, nu = [], None
+    for p in (L.attr(SPOT, "raw_today") or []) + (L.attr(SPOT, "raw_tomorrow") or []):
+        if not (isinstance(p, Mapping) and er_tal(p.get("price")) and as_timestamp(p.get("hour"), 0) > 0):
+            continue
+        s = as_timestamp(p.get("hour"), 0)
+        pris = float(p["price"]) + (_net(L, s) + tal(L.st(AFGIFT), 0)) * 1.25 + tal(L.st(TILLAEG), 0)
+        alle.append(pris)
+        if s <= t and (nu is None or s >= nu[0]):
+            nu = (s, pris)
+    srt, n = sorted(alle), len(alle)
+    if not (n >= 3 and nu is not None and t - nu[0] < 3600):
+        return None, {"pris": None, "billig_til": None, "dyr_over": None}, False
+    lav, hoej = srt[int(n / 3)], srt[int(2 * n / 3)]
+    niveau = "normal" if hoej - lav < 0.005 else "billig" if nu[1] <= lav else "normal" if nu[1] <= hoej else "dyr"  # (næsten) ens priser: normal
+    return niveau, {"pris": rund(nu[1], 2), "billig_til": rund(lav, 2), "dyr_over": rund(hoej, 2)}, True
+
+
 SENSORER = (
     Beskrivelse("wattlas_batteri_raekker_til", "Wattlas batteriet rækker til", "mdi:battery-clock", batteri_raekker_til,
                 (PLAN, RESERVE, MAKS, STORM, OVERTAGET), enhed=None, device_class="timestamp", minut=True),
     Beskrivelse("wattlas_billigste_time", "Wattlas billigste time", "mdi:clock-check-outline", billigste_time, (SPOT, LAV, HOEJ, SPIDS, AFGIFT, TILLAEG),
                 enhed=None, device_class="timestamp", minut=True),
+    Beskrivelse("wattlas_prisniveau", "Wattlas prisniveau", "mdi:cash-clock", prisniveau, (SPOT, LAV, HOEJ, SPIDS, AFGIFT, TILLAEG),
+                enhed=None, minut=True),
 )

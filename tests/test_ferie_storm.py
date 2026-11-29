@@ -28,7 +28,7 @@ def variabel(navn):
 async def main():
     hass, _ = await ny_hass('')
     S = hass.states.async_set
-    pakker = {f: load_yaml(str(REPO / f'packages/wattlas/{f}')) for f in ('wattlas_ferie.yaml', 'wattlas_storm.yaml', 'wattlas_status.yaml')}
+    pakker = {f: load_yaml(str(REPO / f'packages/wattlas/{f}')) for f in ('wattlas_ferie.yaml', 'wattlas_storm.yaml')}  # (prisniveau og Problem er integrationens egne)
     await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
     for dom in ('input_boolean', 'input_datetime'):
         assert await async_setup_component(hass, dom, {dom: {k: v for p in pakker.values() for k, v in (p.get(dom) or {}).items()}}), dom
