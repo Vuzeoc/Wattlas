@@ -30,7 +30,7 @@ async def main():
     for h in HJAELPERE:  # den gamle skabelon med de nye navne (omskrivningen fase 1) – ellers uændret
         tekst = tekst.replace(h.gammel, h.entity_id)
     gammel = {s['unique_id']: s for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for s in b['sensor']}
-    BER = [b for b in OK.SENSORER if not b.husk]  # (dagsloggen er en trigger-skabelon: dagslog() nedenfor)
+    BER = [b for b in OK.SENSORER if not b.husk]  # (dagsloggen og regnskabet er trigger-skabeloner: dagslog() og regnskab() nedenfor)
     assert set(gammel) == {b.noegle for b in BER}, 'hver gammel skabelon har sin Python-tvilling'
     for b in BER:  # samme enhed og klasser: historik og langtidsstatistik fortsætter på samme entity_id
         g = gammel[b.noegle]
@@ -134,7 +134,7 @@ async def dagslog():
     S = hass.states.async_set
     blok = next(x for x in yaml.safe_load((REPO / 'tests/tvilling/energi_okonomi.yaml').read_text(encoding='utf-8'))['template']
                 if 'triggers' in x and x['sensor'][0]['unique_id'] == 'energi_dagslog')
-    g, b = blok['sensor'][0], next(x for x in OK.SENSORER if x.husk)
+    g, b = blok['sensor'][0], next(x for x in OK.SENSORER if x.noegle == 'energi_dagslog')
     kl = blok['triggers'][0]['at']
     assert (b.noegle, b.navn, b.ikon, b.kl, b.kilder) == (g['unique_id'], g['name'], g['icon'], tuple(int(x) for x in kl.split(':')), ()), b
     rnd = random.Random(41)
@@ -194,5 +194,75 @@ async def dagslog():
     await hass.async_stop(force=True)
 
 
+async def regnskab():
+    """Besparelsesregnskabet (trigger-skabelon hvert 30. s og ved start, med `this`) = 0.9.0: forløb i 30-sekunders skridt med tilfældige
+    målinger, priser og tariffer, datahuller, ugyldige målinger og midnat – hvert skridt bygger på det forrige, som i drift."""
+    import random
+    hass = core.HomeAssistant(tempfile.mkdtemp())
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    loader.async_setup(hass)
+    assert await bootstrap.async_load_base_functionality(hass)
+    await hass.config.async_set_time_zone('Europe/Copenhagen')
+    hass.set_state(core.CoreState.running)
+    S = hass.states.async_set
+    tekst = (REPO / 'tests/tvilling/emhass_besparelse.yaml').read_text(encoding='utf-8')
+    for h in HJAELPERE:
+        tekst = tekst.replace(h.gammel, h.entity_id)
+    blok = next(x for x in yaml.safe_load(tekst)['template'] if 'triggers' in x and x['sensor'][0]['unique_id'] == 'emhass_besparelse_regnskab')
+    g, b = blok['sensor'][0], next(x for x in OK.SENSORER if x.noegle == 'emhass_besparelse_regnskab')
+    assert (b.navn, b.ikon, b.husk, b.start, b.hvert) == (g['name'], g['icon'], True, True, blok['triggers'][0]['seconds'])
+    rnd = random.Random(53)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    for k, v in (('nettarif_lav', 0.12), ('nettarif_hoej', 0.36), ('nettarif_spids', 0.9), ('elafgift', 0.76), ('tillaeg', 0.05), ('salg_nettarif', 0.01),
+                 ('salg_gebyr', 0.02), ('batteri_kwh', 20)):
+        S(f'number.wattlas_{k}', str(v))
+    ens, daekning = 0, {'gyldig': 0, 'pulje': 0, 'arbitrage': 0, 'i_gaar': 0}
+    for forloeb in range(12):
+        nu[0] = ur().replace(hour=vaelg(23, 23, 12, 5, 16), minute=vaelg(40, 50, 58), second=0, microsecond=0) + timedelta(days=rnd.randint(-120, 120))
+        forrige, tilstand = vaelg({}, {}, {'regnskab': None}), None
+        soc = rnd.uniform(20, 90)
+        for skridt in range(120):
+            nu[0] = nu[0] + timedelta(seconds=vaelg(30, 30, 30, 30, 30, 31, 29, 120, 3600, 86400 * 2) if skridt else 0)
+            t = nu[0].timestamp()
+            fra = dt_util.start_of_local_day(nu[0].date()).timestamp()
+            S('sensor.wattlas_spotpris', '1', {'raw_today': [{'hour': dt_util.utc_from_timestamp(fra + 3600 * i).isoformat(), 'price': round(rnd.uniform(-0.3, 3), 3) if rnd.random() > .02 else 'x'}
+                                                            for i in range(24) if rnd.random() > .03], 'raw_tomorrow': vaelg([], None)})
+            pb = vaelg(rnd.uniform(-6000, -150), rnd.uniform(150, 6000), rnd.uniform(-90, 90))
+            soc = min(100, max(0, soc - pb / 20000 * 0.5))
+            stoej = rnd.random() < .06  # af og til en ugyldig måling (negativ last/sol, SOC over 100, utilgængelig, tekst)
+            for e, v in zip(OK._MAAL, (rnd.uniform(200, 4000), rnd.uniform(-5000, 8000), vaelg(rnd.uniform(0, 9000), 0), pb, round(soc, 1))):
+                S(e, str(round(v, 1)))
+            if stoej:
+                S(vaelg(*OK._MAAL), vaelg('-5', '120', 'unavailable', 'x'))
+            S('binary_sensor.emhass_ui_netdata_ok', 'on' if rnd.random() > .03 else 'off')
+            v = {'this': core.State('sensor.emhass_besparelse_regnskab', tilstand or 'unknown', forrige)}
+            try:
+                gl = Template(g['attributes']['regnskab'], hass).async_render(v)
+            except TemplateError:  # (et ødelagt gammelt regnskab: skabelonen fejler – Python skal også, og i drift står det gamle)
+                try:
+                    b.beregn(OK.Laeser(hass, forrige, tilstand))
+                    raise AssertionError(('skabelonen fejlede, Python ikke', forrige))
+                except (TypeError, ValueError, KeyError, AttributeError):
+                    forrige, tilstand = {}, None
+                    continue
+            ny_t, attr, ok = b.beregn(OK.Laeser(hass, forrige, tilstand))
+            assert ok and ny_t == Template(g['state'], hass).async_render(v, parse_result=False), (ny_t,)
+            assert attr['regnskab'] == gl, (forloeb, skridt, {k: (attr['regnskab'].get(k), gl.get(k)) for k in gl if attr['regnskab'].get(k) != gl.get(k)})
+            r = attr['regnskab']
+            daekning['gyldig'] += r['valid'] and forrige.get('regnskab', {}).get('valid', False) if isinstance(forrige.get('regnskab'), dict) else 0
+            daekning['pulje'] += r['grid_kwh'] > 0.01
+            daekning['arbitrage'] += r['current']['arb_avoid'] > 0
+            daekning['i_gaar'] += bool(r['yesterday'])
+            forrige, tilstand = attr, ny_t
+            ens += 1
+    dt_util.now = ur
+    assert all(x > 20 for x in daekning.values()), ('alle veje gennem regnskabet prøvet', daekning)
+    print(f'Besparelsesregnskabet i Python = trigger-skabelonen fra 0.9.0 ({ens} skridt i 12 forløb, {daekning}): OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
 asyncio.run(dagslog())
+asyncio.run(regnskab())

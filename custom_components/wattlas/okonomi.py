@@ -7,7 +7,9 @@ from datetime import datetime, timedelta
 
 from collections.abc import Mapping
 
-from .kilder import rund
+from homeassistant.util import dt as dt_util
+
+from .kilder import as_timestamp, rund
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
 REGNSKAB = "sensor.emhass_besparelse_regnskab"
@@ -85,6 +87,88 @@ def egetforbrug_i_alt(L: Laeser) -> Resultat:
     return _andel(L, "sensor.wattlas_total_solgt", "sensor.wattlas_total_produktion", 0, False)
 
 
+_MAAL = ("sensor.emhass_m_load_w_totalpower", "sensor.emhass_m_grid_out_total_power", "sensor.emhass_solproduktion_samlet",
+         "sensor.emhass_m_battery_output_w_power", "sensor.emhass_m_battery_soc")
+_NUL = {"import_cost": 0.0, "import_coverage": 0.0, "base": 0.0, "actual": 0.0, "solar": 0.0, "coverage": 0.0, "arb": 0.0, "arb_buy": 0.0, "arb_avoid": 0.0,
+        "kwh": 0.0}
+_TARIF = {k: f"number.wattlas_{k}" for k in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr", "batteri_kwh")}
+
+
+def regnskab(L: Laeser) -> Resultat:
+    """Hvert 30. s: hvad strømmen havde kostet uden anlæg (base), hvad den kostede (actual), solens andel og batteriets arbitrage – med en
+    pulje for netstrøm i batteriet (kWh og pris), så strøm købt i går og brugt i dag tælles rigtigt. Et datahul (> 90 s) tilpasser puljerne
+    til batteriets niveau i stedet for at nulstille. Ved midnat flyttes dagen til `yesterday`. Som trigger-skabelonen i emhass_besparelse.yaml
+    (husk-sensor: bygger på sin egen forrige værdi; fejler noget, står det gamle)."""
+    nu = L.nu()
+    t, day, midnight = nu.timestamp(), nu.strftime("%Y-%m-%d"), dt_util.start_of_local_day(nu.date()).timestamp()
+    yesterday = str(nu.date() - timedelta(days=1))
+    old = (L.forrige or {}).get("regnskab", {})
+    ok = all(er_tal(L.st(e)) for e in _MAAL) and L.st("binary_sensor.emhass_ui_netdata_ok") == "on"
+    priser = [(rt, float(r["price"])) for r in (L.attr("sensor.wattlas_spotpris", "raw_today") or []) + (L.attr("sensor.wattlas_spotpris", "raw_tomorrow") or [])
+              if (rt := as_timestamp(r.get("hour"), 0)) <= t < rt + 3600 and er_tal(r.get("price"))]
+    ok = ok and bool(priser)
+    l, g, pv, b, soc = (tal(L.st(e), 0) for e in _MAAL)
+    ok = ok and not (l < 0 or pv < 0 or not 0 <= soc <= 100)
+    spot = sorted(priser, key=lambda x: x[0])[-1][1] if priser else 0
+    T = {k: tal(L.st(e), 0) for k, e in _TARIF.items()}
+    net = T["nettarif_lav"] if nu.hour < 6 else T["nettarif_spids"] if 17 <= nu.hour < 21 else T["nettarif_hoej"]
+    buy = spot + (net + T["elafgift"]) * 1.25 + T["tillaeg"]
+    sell = spot / 1.25 - T["salg_nettarif"] * 1.25 - T["salg_gebyr"]
+    dt = t - old.get("t", t)
+    valid = ok and old.get("valid", False) and 0 < dt <= 90
+    kap = T["batteri_kwh"]
+    cur, prev, d, start = old.get("current", _NUL), old.get("yesterday", {}), old.get("day", day), old.get("day_start", midnight)
+    q, cost, other = old.get("grid_kwh", 0.0), old.get("grid_cost", 0.0), old.get("other_kwh", max(0, (soc - 15) * kap / 100))
+    if valid and "other_kwh" in old and old.get("reserve_soc", 20) > 15:
+        other = other + max(0, min(soc, old.get("reserve_soc", 20)) - 15) * kap / 100
+    if not valid and ok:  # datahul: puljerne følger batteriets niveau (forholdsmæssigt ned, eller op som sol/ukendt)
+        e, tot = max(0, (soc - 15) * kap / 100), q + other
+        if tot > e and tot > 0:
+            f = e / tot
+            q, cost, other = q * f, cost * f, other * f
+        else:
+            other = other + e - tot
+    prior = old.get("sample", {})
+    dele = ([{"day": d, "seconds": dt}] if d == day else
+            [{"day": d, "seconds": max(0, midnight - old.get("t", t))}, {"day": day, "seconds": max(0, t - midnight)}])
+    for del_ in dele:
+        if del_["day"] != d:  # midnat: dagen flyttes til `yesterday` (kun hvis det var i går), ny dag med batteriets netstrøm som start
+            prev = ({"date": d, "import_cost": cur.get("import_cost", 0), "import_coverage": cur.get("import_coverage", 0), "base": cur["base"],
+                     "actual": cur["actual"], "solar": cur["solar"], "coverage": cur["coverage"], "day_seconds": midnight - start, "arb": cur["arb"],
+                     "arb_buy": cur["arb_buy"], "arb_avoid": cur["arb_avoid"], "kwh": cur["kwh"], "stock_start": cur.get("stock_start", 0.0),
+                     "stock_end": cost} if d == yesterday else {})
+            cur, d, start = dict(_NUL, stock_start=cost), day, midnight
+        if valid and del_["seconds"] > 0:
+            h = del_["seconds"] / 3600
+            pl, pg, pp, pb, cb, cs = prior["l"], prior["g"], prior["pv"], prior["b"], prior["buy"], prior["sell"]
+            base = pl * h / 1000 * cb
+            actual = pg * h / 1000 * (cb if pg >= 0 else cs)
+            uden_batt = pl - pp
+            solar = uden_batt * h / 1000 * (cb if uden_batt >= 0 else cs)
+            betalt = undgaaet = kwh = 0.0
+            if pb < -100:  # lader: netstrøm i batteriet går i puljen med sin pris
+                dc = -pb * h / 1000
+                grid_ac = max(0, pg - max(0, pl - pp))
+                grid_dc = min(dc, grid_ac * h / 1000 * 0.95)
+                q, cost, other = q + grid_dc, cost + grid_dc / 0.95 * cb, other + dc - grid_dc
+            elif pb > 100 and q + other > 0:  # aflader: puljens netstrøm bruges i huset (arbitrage)
+                total = q + other
+                take = min(pb * h / 1000, total)
+                grid_take = take * q / total
+                home_fraction = min(1, max(0, pl - pp) / (pb * 0.95))
+                consumed_cost = cost * grid_take / q if q > 0 else 0
+                betalt, kwh = consumed_cost * home_fraction, grid_take * 0.95 * home_fraction
+                undgaaet = kwh * cb
+                q, cost, other = max(0, q - grid_take), cost - consumed_cost, max(0, other - (take - grid_take))
+            cur = {"import_cost": cur.get("import_cost", 0) + max(0, pg) * h / 1000 * cb, "import_coverage": cur.get("import_coverage", 0) + del_["seconds"],
+                   "base": cur["base"] + base, "actual": cur["actual"] + actual, "solar": cur["solar"] + solar, "coverage": cur["coverage"] + del_["seconds"],
+                   "arb": cur["arb"] + undgaaet - betalt, "arb_buy": cur["arb_buy"] + betalt, "arb_avoid": cur["arb_avoid"] + undgaaet, "kwh": cur["kwh"] + kwh,
+                   "stock_start": cur.get("stock_start", 0.0)}
+    return nu.isoformat(), {"regnskab": {"schema_version": 2, "reserve_soc": 15, "day": day, "day_start": start, "t": t, "valid": ok,
+                                         "sample": {"l": l, "g": g, "pv": pv, "b": b, "buy": buy, "sell": sell}, "current": cur, "yesterday": prev,
+                                         "grid_kwh": q, "grid_cost": cost, "other_kwh": other}}, True
+
+
 _I_DAG = {k: f"sensor.wattlas_i_dag_{v}" for k, v in (("pv", "produktion"), ("last", "forbrug"), ("ind", "koebt"), ("ud", "solgt"), ("bat", "ladet"))}
 
 
@@ -109,6 +193,8 @@ def dagslog(L: Laeser) -> Resultat:
 _KR = {"enhed": "kr.", "device_class": "monetary"}
 _PCT = {"enhed": "%"}
 SENSORER = (
+    Beskrivelse("emhass_besparelse_regnskab", "EMHASS besparelse regnskab", "mdi:cash-clock", regnskab, (), enhed=None, minut=True, hvert="/30",
+                husk=True, start=True),
     Beskrivelse("energi_dagslog", "Energi dagslog", "mdi:notebook-outline", dagslog, (), enhed=None, husk=True, kl=(23, 59, 30)),
     Beskrivelse("solcelle_sparet_i_dag", "Solceller sparet i dag", "mdi:piggy-bank-outline", sparet_i_dag, (REGNSKAB,), **_KR, minut=True),
     Beskrivelse("solcelle_sparet_i_alt", "Solceller sparet i alt", "mdi:piggy-bank", sparet_i_alt, (REGNSKAB, BOGFOERT, BOGFOERT_DATO),

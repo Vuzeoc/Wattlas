@@ -83,7 +83,7 @@ class Beregnet:
         if self._b.kl:
             h, m, s = self._b.kl
             self.async_on_remove(async_track_time_change(self.hass, self._aendret, hour=h, minute=m, second=s))
-        if not self._b.husk:  # (en husk-sensor står med det gendannede til næste udløser – som trigger-skabelonen uden start-udløser)
+        if not self._b.husk or self._b.start:  # (en husk-sensor står med det gendannede til næste udløser – som trigger-skabelonen uden start-udløser)
             self._beregn()
 
     async def async_update(self) -> None:
