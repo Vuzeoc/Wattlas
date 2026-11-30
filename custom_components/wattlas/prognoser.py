@@ -124,7 +124,7 @@ def _serie(L: Laeser, eid: str, attr: str, noegle: str) -> dict:
     s, pv = L.hass.states.get(eid), L.hass.states.get(_PV)
     if s is None or pv is None or abs(pv.last_reported.timestamp() - s.last_reported.timestamp()) >= 720:
         return {}
-    return {str(x["date"]): x[noegle] for x in (s.attributes.get(attr) or [])}
+    return {str(x["date"]): x.get(noegle) for x in (s.attributes.get(attr) or [])}  # (et manglende felt tæller som 0, som skabelonen)
 
 
 def dagsplan(L: Laeser) -> Resultat:
@@ -134,7 +134,7 @@ def dagsplan(L: Laeser) -> Resultat:
     d = (L.nu() + timedelta(days=1)).date().isoformat()
     S = {n: _serie(L, *x) for n, *x in _SERIER}
     v = lambda n, t: tal(S[n].get(t, 0), 0)  # noqa: E731
-    plan = [[int(as_timestamp(x["date"], None)), rund(tal(x["p_pv_forecast"], 0), 0), rund(v("L", t) + v("D0", t) + v("D1", t) + v("D2", t) + v("D3", t), 0),
+    plan = [[int(as_timestamp(x["date"], None)), rund(tal(x.get("p_pv_forecast"), 0), 0), rund(v("L", t) + v("D0", t) + v("D1", t) + v("D2", t) + v("D3", t), 0),
              rund(v("G", t), 0), rund(v("K", t), 3), rund(v("S", t), 3)]
             for x in (L.attr(_PV, "forecasts") or []) if (t := str(x["date"]))[:10] == d]
     return d, {"forrige_dag": L.tilstand if L.tilstand not in (None, "unknown", "unavailable") else None, "forrige": (L.forrige or {}).get("plan"), "plan": plan}, True

@@ -10,6 +10,7 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.core import Event, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import entity_sources
 from homeassistant.util import dt as dt_util
@@ -28,9 +29,9 @@ def _integration_entities(hass, navn: str) -> list[str]:
     return ud or [e for e, info in entity_sources(hass).items() if info["domain"] == navn]
 
 
-def storm(L: Laeser, vejr: dict | None) -> dict[str, Any]:
+def storm(L: Laeser, vejr: dict | None, gl: dict | None) -> dict[str, Any]:
     """{fra, til, kilde, tekst} (fra/til som Unix-sekunder eller None) – som skabelonens variabel `storm`. vejr = svaret fra
-    weather.get_forecasts (eller None)."""
+    weather.get_forecasts (eller None); gl = sensorens egne forrige egenskaber (skabelonens states.binary_sensor.wattlas_storm)."""
     t = L.nu().timestamp()
     fra = til = None
     kilde = tekst = ""
@@ -57,10 +58,10 @@ def storm(L: Laeser, vejr: dict | None) -> dict[str, Any]:
                 fra, til = min(fra or 9e12, max(xt, t)), max(til or 0, xt + 3600)
                 if kilde == "":
                     kilde, tekst = "vejrudsigt", f"Vindstød på {int(rund(float(x['wind_gust_speed']) * f, 0))} m/s i vejrudsigten"
-        gl = L.hass.states.get(EID)  # en fundet storm holdes til sit eget slut (højst 3 døgn), selv om vindstødene dykker
-        if til is None and gl is not None and tal(gl.attributes.get("til_ts"), 0) > t:
-            fra, til = tal(gl.attributes.get("fra_ts"), t), float(gl.attributes.get("til_ts"))
-            kilde, tekst = gl.attributes.get("kilde") or "", gl.attributes.get("tekst") or ""
+        # en fundet storm holdes til sit eget slut (højst 3 døgn), selv om vindstødene dykker – også efter en genstart (gendannet)
+        if til is None and gl is not None and tal(gl.get("til_ts"), 0) > t:
+            fra, til = tal(gl.get("fra_ts"), t), float(gl.get("til_ts"))
+            kilde, tekst = gl.get("kilde") or "", gl.get("tekst") or ""
     return {"fra": fra, "til": til, "kilde": kilde, "tekst": tekst}
 
 
@@ -83,7 +84,7 @@ class StormSensor(BinarySensorEntity, RestoreEntity):
             self._attr_extra_state_attributes = {k: s.attributes.get(k) for k in ("kilde", "tekst", "fra", "til", "fra_ts", "til_ts")}
         self.async_on_remove(async_track_time_change(self.hass, self._tik, minute="/15", second=0))
         self.async_on_remove(async_track_state_change_event(self.hass, [STORM_K], self._tik))
-        self.hass.async_create_task(self._opdater())
+        self.async_on_remove(async_at_started(self.hass, self._tik))  # (som skabelonens start-udløser: kontakten og vejret er indlæst)
 
     @callback
     def _tik(self, _x=None) -> None:
@@ -99,7 +100,7 @@ class StormSensor(BinarySensorEntity, RestoreEntity):
             except Exception:  # noqa: BLE001  (som continue_on_error: uden udsigt regnes kun varsler og en fundet storm)
                 vejr = None
         try:
-            s = storm(L, vejr)
+            s = storm(L, vejr, getattr(self, "_attr_extra_state_attributes", None))
         except (TypeError, ValueError, KeyError, AttributeError):
             return  # (et vejr- eller varselssvar, der ikke kan læses: den gamle tilstand står)
         self._attr_is_on = s["til"] is not None

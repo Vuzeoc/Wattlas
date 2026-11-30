@@ -186,7 +186,7 @@ async def main():
     # en fundet storm holdes til sit slut, selv om varslet forsvinder, eller vejret ikke svarer et øjeblik – men ikke, når kontakten slås fra
     from custom_components.wattlas import storm as ST
     from custom_components.wattlas.hjaelpere import HJAELPERE
-    sv = lambda: ST.storm(ST.Laeser(hass), None)  # noqa: E731  (vejret svarer ikke)
+    sv = lambda: ST.storm(ST.Laeser(hass), None, dict(hass.states.get('binary_sensor.wattlas_storm').attributes))  # noqa: E731  (vejret svarer ikke)
     S(e, 'off', {})
     r = sv()
     assert r['til'] == s.attributes['til_ts'] and r['kilde'] == 'varsel', ('holdes', r)
@@ -289,7 +289,7 @@ async def main():
                                                           for h in range(-2, 48)]}})
         v = {'vejr_id': 'weather.test', **({'vejr': vejr} if vejr is not None else {})}
         gl = Template(sk, hass).async_render(v)
-        py = ST.storm(ST.Laeser(hass), vejr)
+        py = ST.storm(ST.Laeser(hass), vejr, dict(hass.states.get('binary_sensor.wattlas_storm').attributes))
         assert py == gl, (py, gl)
         for a, x in g['attributes'].items():  # egenskaberne, som StormSensor skriver dem
             mine = {'kilde': py['kilde'], 'tekst': py['tekst'], 'fra': ST._tid(py['fra']), 'til': ST._tid(py['til']), 'fra_ts': py['fra'], 'til_ts': py['til']}

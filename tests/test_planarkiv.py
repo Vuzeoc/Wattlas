@@ -32,7 +32,7 @@ async def main():
     for _ in range(3000):
         d = {k: vaerdi() for k in ('input', 'output', 'settings') if rnd.random() < .9}
         if rnd.random() < .9:
-            d['time'] = vaelg(dt_util.now().isoformat(), '2026-11-29T12:00:00+01:00', 'x')
+            d['time'] = vaelg(dt_util.now().isoformat(), '2030-01-15T12:00:00+01:00', 'x')
         v = {'trigger': {'event': {'data': d}}}
         tilstand, attr, ok = b.beregn(d)
         assert ok and tilstand == T.Template(s['state'], hass).async_render(v, parse_result=False), (d, tilstand)
@@ -46,9 +46,9 @@ async def main():
     blok = next(x for x in alle if 'triggers' in x and x.get('sensor') and x['sensor'][0]['unique_id'] == 'emhass_diagnose_seneste')
     g, b2 = blok['sensor'][0], DG.SENSORER[1]
     assert (b2.noegle, b2.navn, b2.ikon, b2.haendelse) == (g['unique_id'], g['name'], g.get('icon'), blok['triggers'][0]['event_type'])
-    resume = lambda n: {'time': f'2026-11-2{n % 10}T10:00:00+01:00', 'cause': 'x', 'source': 'Deye', 'plan': 'Frisk', 'control': 'ok', 'alarms': []}  # noqa: E731
+    resume = lambda n: {'time': f'2030-01-2{n % 10}T10:00:00+01:00', 'cause': 'x', 'source': 'Deye', 'plan': 'Frisk', 'control': 'ok', 'alarms': []}  # noqa: E731
     for _ in range(2000):
-        snap = {'time': vaelg(dt_util.now().isoformat(), '2026-11-29T12:00:00+01:00'), 'source': vaelg('Deye', 'Huawei', None), 'plan_mode': vaelg('Frisk', 'Ingen'),
+        snap = {'time': vaelg(dt_util.now().isoformat(), '2030-01-15T12:00:00+01:00'), 'source': vaelg('Deye', 'Huawei', None), 'plan_mode': vaelg('Frisk', 'Ingen'),
                 'control_channel': vaelg('ok', 'fejl', 1), 'alarms': vaelg([], ['Mangler plan'], ['a', 'b']), 'raw': vaelg({'x': 1.5}, [1, 2], '7')}
         d = {'snapshot': snap, 'cause': vaelg('planfejl', 'datafejl', 'manuel', 15)}
         forrige = vaelg({}, {'seneste_haendelser': None}, {'seneste_haendelser': [resume(k) for k in range(rnd.randint(0, 10))]},
@@ -65,17 +65,17 @@ async def main():
     post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'emhass_planarkiv', suggested_object_id='emhass_planarkiv')
     gemt = {'input': {'pv': [1.0]}, 'output': {'p_batt_forecast': [[1, 2]]}, 'settings': {'minimum_soc': 15}}
     rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(
-        core.State(E, '2026-11-29T12:00:00+01:00', {**gemt, 'friendly_name': 'x', 'restored': True}), None, dt_util.utcnow(), post.id)
+        core.State(E, '2030-01-15T12:00:00+01:00', {**gemt, 'friendly_name': 'x', 'restored': True}), None, dt_util.utcnow(), post.id)
     plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
                           scan_interval=timedelta(seconds=30), entity_namespace=None)
     await plat.async_add_entities([HaendelseSensor(b)]); await hass.async_block_till_done()
     st = hass.states.get(E)
-    assert st.state == '2026-11-29T12:00:00+01:00' and {k: st.attributes[k] for k in gemt} == gemt, ('den sidste plan gendannes', st)
+    assert st.state == '2030-01-15T12:00:00+01:00' and {k: st.attributes[k] for k in gemt} == gemt, ('den sidste plan gendannes', st)
     assert st.attributes['friendly_name'] == 'EMHASS planarkiv' and 'restored' not in st.attributes, st
-    hass.bus.async_fire('emhass_plan_record', {'time': '2026-11-29T13:00:00+01:00', 'input': {'pv': [2.0]}, 'output': {}, 'settings': {}})
+    hass.bus.async_fire('emhass_plan_record', {'time': '2030-01-15T13:00:00+01:00', 'input': {'pv': [2.0]}, 'output': {}, 'settings': {}})
     await hass.async_block_till_done()
     st = hass.states.get(E)
-    assert st.state == '2026-11-29T13:00:00+01:00' and st.attributes['input'] == {'pv': [2.0]}, ('hændelsen opdaterer', st)
+    assert st.state == '2030-01-15T13:00:00+01:00' and st.attributes['input'] == {'pv': [2.0]}, ('hændelsen opdaterer', st)
     print('Planarkivet gendannes efter genstart og opdateres af hændelsen: OK')
     await hass.async_stop(force=True)
 

@@ -152,7 +152,7 @@ async def dagslog():
             S(eid, str(vaelg(round(rnd.uniform(0, 60), 3), 0, 'unknown', 'x')))
         gamle = [{'d': (nu[0] - timedelta(days=k)).date().isoformat(), 'sparet': rnd.uniform(-5, 90), 'koeb': 1.0, 'pv': 2.0, 'last': 3.0, 'ind': 4.0, 'ud': 5.0, 'bat': 6.0}
                  for k in range(vaelg(0, 3, 401, 1))] + vaelg([], ['tekst'], [{'x': 1}])
-        forrige = vaelg({}, {'dage': None}, {'dage': gamle, 'rekorder': vaelg({}, {'produktion': {'v': 30.5, 'd': '2026-06-01'}, 'sparet': {'v': 150.0, 'd': '2026-07-01'}})})
+        forrige = vaelg({}, {'dage': None}, {'dage': gamle, 'rekorder': vaelg({}, {'produktion': {'v': 30.5, 'd': '2030-06-01'}, 'sparet': {'v': 150.0, 'd': '2030-07-01'}})})
         v = {'this': core.State('sensor.energi_dagslog', 'x', forrige)}
         try:
             tilstand, attr, ok = b.beregn(OK.Laeser(hass, forrige, 'x'))
@@ -171,15 +171,15 @@ async def dagslog():
     print(f'Dagsloggen i Python = trigger-skabelonen fra 0.9.0 ({ens} sammenligninger): OK')
     # gendannelse og fejlsikring
     post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'energi_dagslog', suggested_object_id='energi_dagslog')
-    gemt = {'dage': [{'d': '2026-11-01', 'sparet': 100.22, 'koeb': 1.0, 'pv': 2.0, 'last': 3.0, 'ind': 4.0, 'ud': 5.0, 'bat': 6.0}], 'rekorder': {'sparet': {'v': 160.46, 'd': '2026-11-05'}}}
-    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State('sensor.energi_dagslog', '2026-11-01', {**gemt, 'icon': 'mdi:x'}),
+    gemt = {'dage': [{'d': '2030-01-01', 'sparet': 100.22, 'koeb': 1.0, 'pv': 2.0, 'last': 3.0, 'ind': 4.0, 'ud': 5.0, 'bat': 6.0}], 'rekorder': {'sparet': {'v': 160.46, 'd': '2030-01-05'}}}
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State('sensor.energi_dagslog', '2030-01-01', {**gemt, 'icon': 'mdi:x'}),
                                                                                    None, dt_util.utcnow(), post.id)
     plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
                           scan_interval=timedelta(seconds=30), entity_namespace=None)
     s = HuskendeSensor(b)
     await plat.async_add_entities([s]); await hass.async_block_till_done()
     st = hass.states.get('sensor.energi_dagslog')
-    assert st.state == '2026-11-01' and st.attributes['dage'] == gemt['dage'] and st.attributes['rekorder'] == gemt['rekorder'], ('gendannet, ikke regnet', st)
+    assert st.state == '2030-01-01' and st.attributes['dage'] == gemt['dage'] and st.attributes['rekorder'] == gemt['rekorder'], ('gendannet, ikke regnet', st)
     S(OK.REGNSKAB, 'x', {'regnskab': {'day': dt_util.now().date().isoformat(), 'current': {'base': 'x', 'actual': 1}}})  # kan ikke regnes
     s._aendret(None); await hass.async_block_till_done()
     assert hass.states.get('sensor.energi_dagslog').attributes['dage'] == gemt['dage'], 'historikken står, når dagen ikke kan regnes'
@@ -188,8 +188,8 @@ async def dagslog():
     st = hass.states.get('sensor.energi_dagslog')
     assert len(st.attributes['dage']) == 2 and st.attributes['dage'][-1]['sparet'] == 50 and st.attributes['dage'][0] == gemt['dage'][0], st.attributes['dage']
     S(OK._I_DAG['pv'], '30')
-    _, attr, _ = b.beregn(OK.Laeser(hass, {'rekorder': {'produktion': {'v': 30.0, 'd': '2026-06-01'}}}))
-    assert attr['rekorder']['produktion'] == {'v': 30.0, 'd': '2026-06-01'}, ('en lige så god dag slår ikke rekorden', attr['rekorder'])
+    _, attr, _ = b.beregn(OK.Laeser(hass, {'rekorder': {'produktion': {'v': 30.0, 'd': '2030-06-01'}}}))
+    assert attr['rekorder']['produktion'] == {'v': 30.0, 'd': '2030-06-01'}, ('en lige så god dag slår ikke rekorden', attr['rekorder'])
     print('Dagsloggen gendannes, beholder historikken ved fejl og føjer dagen til: OK')
     await hass.async_stop(force=True)
 

@@ -87,8 +87,8 @@ async def main():
         start = vaelg(slot, slot, slot, slot + 1800, slot + 900)
         d = {'time': dt_util.as_local(dt_util.utc_from_timestamp(t - vaelg(1, 5, 30, 59, 61, -5, 3000, 800, 1200, 1700))).isoformat(),
              'input': vaelg({'start_ts': start}, {'start_ts': str(start)}, {}), 'output': plan(start, vaelg(4, 8, 48, 3, 49, rnd.randint(4, 12)))}
-        forrige = vaelg({}, {'schema': 1, 'rows': [[int(slot), 100.0, 0.0, 50.0]], 'seneste_afvisning': '2026-11-29T10:00:00+01:00'}, {'schema': 0})
-        this = core.State('sensor.emhass_gemt_plan', vaelg('unknown', '2026-11-29T10:00:00+01:00'), forrige)
+        forrige = vaelg({}, {'schema': 1, 'rows': [[int(slot), 100.0, 0.0, 50.0]], 'seneste_afvisning': '2030-01-15T10:00:00+01:00'}, {'schema': 0})
+        this = core.State('sensor.emhass_gemt_plan', vaelg('unknown', '2030-01-15T10:00:00+01:00'), forrige)
         v = {'trigger': {'event': {'data': d}}, 'this': this}
         blok = blokke['emhass_gemt_plan']
         v['candidate'] = render(blok['actions'][0]['variables']['candidate'], v)
@@ -123,20 +123,20 @@ async def main():
     slot = int(dt_util.now().timestamp() // 1800 * 1800)
     gammel = [[slot, 500.0, 0.0, 60.0]]
     post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'emhass_gemt_plan', suggested_object_id='emhass_gemt_plan')
-    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State(PL.GEMT, '2026-11-29T10:00:00+01:00', {
+    rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State(PL.GEMT, '2030-01-15T10:00:00+01:00', {
         'schema': 1, 'rows': gammel, 'seneste_afvisning': '', 'maks_alder_timer': 2, 'friendly_name': 'x'}), None, dt_util.utcnow(), post.id)
     plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
                           scan_interval=timedelta(seconds=30), entity_namespace=None)
     await plat.async_add_entities([HaendelseSensor(gemt)]); await hass.async_block_till_done()
     st = hass.states.get(PL.GEMT)
-    assert st.state == '2026-11-29T10:00:00+01:00' and st.attributes['rows'] == gammel and st.attributes['schema'] == 1, ('gendannet', st)
+    assert st.state == '2030-01-15T10:00:00+01:00' and st.attributes['rows'] == gammel and st.attributes['schema'] == 1, ('gendannet', st)
     par = lambda v: [[slot + i * 1800, v] for i in range(8)]  # noqa: E731
     nu_ = dt_util.now().isoformat()
     hass.bus.async_fire('emhass_plan_record', {'time': nu_, 'input': {'start_ts': slot}, 'output': {'p_batt_forecast': par(99999), 'p_grid_forecast': par(0),
                                                                                                     'soc_batt_forecast': par(50)}})
     await hass.async_block_till_done()
     st = hass.states.get(PL.GEMT)
-    assert st.state == '2026-11-29T10:00:00+01:00' and st.attributes['rows'] == gammel and st.attributes['seneste_afvisning'], ('afvist: den gamle står', st)
+    assert st.state == '2030-01-15T10:00:00+01:00' and st.attributes['rows'] == gammel and st.attributes['seneste_afvisning'], ('afvist: den gamle står', st)
     hass.bus.async_fire('emhass_plan_record', {'time': nu_, 'output': None})  # en hændelse, skabelonen ikke kunne regne på: intet ændres
     await hass.async_block_till_done()
     assert hass.states.get(PL.GEMT).attributes['rows'] == gammel

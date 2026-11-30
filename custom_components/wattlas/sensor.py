@@ -5,6 +5,7 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import Event, HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.restore_state import RestoreEntity
 
 import logging
@@ -84,8 +85,15 @@ class Beregnet:
         if self._b.kl:
             h, m, s = self._b.kl
             self.async_on_remove(async_track_time_change(self.hass, self._aendret, hour=h, minute=m, second=s))
-        if not self._b.husk or self._b.start:  # (en husk-sensor står med det gendannede til næste udløser – som trigger-skabelonen uden start-udløser)
+        if not self._b.husk:
             self._beregn()
+        elif self._b.start:  # som trigger-skabelonens start-udløser: når HA er startet (alt indlæst – fx batteriets kapacitet i regnskabet)
+            self.async_on_remove(async_at_started(self.hass, self._ved_start))
+        # (ellers står en husk-sensor med det gendannede til næste udløser – som trigger-skabelonen uden start-udløser)
+
+    @callback
+    def _ved_start(self, _hass) -> None:
+        self._aendret(None)
 
     async def async_update(self) -> None:
         """homeassistant.update_entity genberegner (som for en skabelon)."""
@@ -93,7 +101,9 @@ class Beregnet:
         self._beregn()
 
     def _spor(self) -> tuple:
-        return (self._attr_available, self._attr_extra_state_attributes, getattr(self, "_attr_native_value", None), getattr(self, "_attr_is_on", None))
+        # (en husk-sensor uden gemt tilstand har endnu ingen egenskaber)
+        return (self._attr_available, getattr(self, "_attr_extra_state_attributes", None), getattr(self, "_attr_native_value", None),
+                getattr(self, "_attr_is_on", None))
 
     @callback
     def _aendret(self, _ev: Event) -> None:
@@ -149,7 +159,11 @@ class HaendelseSensor(SensorEntity, RestoreEntity):
         self.async_on_remove(self.hass.bus.async_listen(self._b.haendelse, self._modtag))
         if self._b.kilder:  # også udløst af kilderne og ved start (som skygge-skabelonen): beregn(None, …)
             self.async_on_remove(async_track_state_change_event(self.hass, list(self._b.kilder), self._kilde))
-            self._opdater(None, skriv=False)  # (HA skriver selv tilstanden, når entiteten er tilføjet)
+            self.async_on_remove(async_at_started(self.hass, self._ved_start))  # (som skabelonens start-udløser: kilderne er indlæst)
+
+    @callback
+    def _ved_start(self, _hass) -> None:
+        self._opdater(None)
 
     @callback
     def _modtag(self, ev: Event) -> None:

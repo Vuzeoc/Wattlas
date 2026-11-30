@@ -9,6 +9,8 @@ import math
 from datetime import timedelta
 
 from homeassistant.components.sensor import SensorEntity
+from homeassistant.core import callback
+from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
 from .strompris import Beskrivelse
@@ -61,6 +63,13 @@ class HistorikSensor(SensorEntity):
         self._attr_unique_id, self._attr_name, self._attr_icon = b.noegle, b.navn, b.ikon
         self.entity_id = f"sensor.{b.noegle}"
         self._attr_extra_state_attributes = {}
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_at_started(self.hass, self._ved_start))  # straks efter start (ellers først efter 30 s)
+
+    @callback
+    def _ved_start(self, _hass) -> None:
+        self.async_schedule_update_ha_state(True)
 
     async def async_update(self) -> None:
         if "recorder" not in self.hass.config.components:

@@ -155,7 +155,7 @@ async def skygge():
         S('switch.wattlas_skygge', vaelg('on', 'on', 'off', 'unavailable'))
         haendelse = rnd.random() < .6
         d = {'entitet': vaelg(*E), 'vaerdi': vaelg('on', 'off', 10.0, 16, 7.9, True, '12')} if haendelse else None
-        forrige = vaelg({}, {'ville': None, 'tid': None}, {'ville': {vaelg(*E): vaelg('on', 'off', 10.0, 16) for _ in range(rnd.randint(0, 4))}, 'tid': '2026-11-29T10:00:00+01:00'})
+        forrige = vaelg({}, {'ville': None, 'tid': None}, {'ville': {vaelg(*E): vaelg('on', 'off', 10.0, 16) for _ in range(rnd.randint(0, 4))}, 'tid': '2030-01-15T10:00:00+01:00'})
         v = {'this': core.State('sensor.wattlas_skygge', 'x', forrige), 'trigger': {'platform': 'event', 'event': {'data': d}} if haendelse else {'platform': vaelg('state', 'homeassistant')}}
         tilstand, attr, ok = b.beregn(d, ID.Laeser(hass, forrige), 'x')
         varer = {k: T.Template(tekst(x), hass).async_render(v) for k, x in blok['actions'][0]['variables'].items()}
@@ -168,7 +168,7 @@ async def skygge():
     # som entitet: gendannet, hændelsen meldes, kontakten fra tømmer
     post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'wattlas_skygge', suggested_object_id='wattlas_skygge')
     rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State('sensor.wattlas_skygge', 'Ville lade fra nettet med ca. 10 A', {
-        'ville': {'switch.wattlas_netladning': 'on', 'number.wattlas_netladestroem': 10.0}, 'tid': '2026-11-29T10:00:00+01:00'}), None, dt_util.utcnow(), post.id)
+        'ville': {'switch.wattlas_netladning': 'on', 'number.wattlas_netladestroem': 10.0}, 'tid': '2030-01-15T10:00:00+01:00'}), None, dt_util.utcnow(), post.id)
     S('switch.wattlas_skygge', 'on')
     plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
                           scan_interval=timedelta(seconds=30), entity_namespace=None)
@@ -218,15 +218,15 @@ async def lader():
     print('Laderens melding i Python = trigger-skabelonen fra 0.9.0 (2000 hændelser): OK')
     post = er.async_get(hass).async_get_or_create('sensor', 'wattlas', 'wattlas_lader', suggested_object_id='wattlas_lader')
     rs.async_get(hass).last_states_by_entity_registry_id[post.id] = rs.StoredState(core.State('sensor.wattlas_lader', 'klar', {
-        'tid': '2026-11-29T23:00:00+01:00', 'ordre_a': 6, 'tilsluttet': True}), None, dt_util.utcnow(), post.id)
+        'tid': '2030-01-15T23:00:00+01:00', 'ordre_a': 6, 'tilsluttet': True}), None, dt_util.utcnow(), post.id)
     plat = EntityPlatform(hass=hass, logger=logging.getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
                           scan_interval=timedelta(seconds=30), entity_namespace=None)
     await plat.async_add_entities([HaendelseSensor(b)]); await hass.async_block_till_done()
     st = hass.states.get('sensor.wattlas_lader')
-    assert st.state == 'klar' and st.attributes['tid'] == '2026-11-29T23:00:00+01:00' and st.attributes['ordre_a'] == 6, ('gendannet', st)
+    assert st.state == 'klar' and st.attributes['tid'] == '2030-01-15T23:00:00+01:00' and st.attributes['ordre_a'] == 6, ('gendannet', st)
     hass.bus.async_fire('wattlas_lader', {'grund': 'sol', 'ordre_a': 8, 'tilsluttet': True}); await hass.async_block_till_done()
     st = hass.states.get('sensor.wattlas_lader')
-    assert st.state == 'sol' and st.attributes['ordre_a'] == 8 and st.attributes['tid'] != '2026-11-29T23:00:00+01:00', st
+    assert st.state == 'sol' and st.attributes['ordre_a'] == 8 and st.attributes['tid'] != '2030-01-15T23:00:00+01:00', st
     print('Laderens melding gendannes (tid til laderen efter genstart) og opdateres af hændelsen: OK')
     await hass.async_stop(force=True)
 

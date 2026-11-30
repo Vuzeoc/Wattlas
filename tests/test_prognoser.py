@@ -125,7 +125,7 @@ async def dagsplan():
         start = dt_util.start_of_local_day(nu[0] + timedelta(days=1))
         trin = vaelg(1800, 900)
         tider = [start + timedelta(seconds=trin * i) for i in range(int(86400 / trin) + vaelg(0, 4, -4))]
-        tekst = lambda t: str(t).replace('T', ' ')  # noqa: E731  (som EMHASS: '2026-11-30 00:00:00+01:00')
+        tekst = lambda t: str(t).replace('T', ' ')  # noqa: E731  (som EMHASS: '2030-01-16 00:00:00+01:00')
         pub = nu[0].timestamp() - 300
         S('sensor.p_pv_forecast', '1', {'forecasts': [{'date': tekst(t), 'p_pv_forecast': vaelg(round(rnd.uniform(0, 9000), 1), '120', None, 'x')} for t in tider]}, timestamp=pub)
         for n, eid, attr, key in PG._SERIER:
@@ -133,7 +133,7 @@ async def dagsplan():
                 S(eid, '1', {attr: [{'date': tekst(t), key: vaelg(round(rnd.uniform(-5000, 5000), 2), 0, '1.5', None)} for t in tider if rnd.random() < .95]},
                   timestamp=pub + vaelg(0, 10, 700, 800, -900))
         forrige = vaelg({}, {'plan': [[1, 2, 3, 4, 0.5, 0.2]]})
-        tidl = vaelg('unknown', '2026-11-29', 'unavailable')
+        tidl = vaelg('unknown', '2030-01-15', 'unavailable')
         v = {'this': core.State('sensor.wattlas_dagsplan', tidl, forrige)}
         tilstand, attr, ok = b.beregn(PG.Laeser(hass, forrige, None if tidl == 'unknown' else tidl))
         assert ok and tilstand == T.Template(g['state'], hass).async_render(v, parse_result=False), (tilstand,)
