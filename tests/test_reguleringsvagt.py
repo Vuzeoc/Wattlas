@@ -30,7 +30,10 @@ async def main():
     ib = {k: F['input_boolean'][k] for k in ('emhass_har_overtaget', 'emhass_opstart_klar')} | N['input_boolean']
     assert await async_setup_component(hass, 'input_boolean', {'input_boolean': ib})
     assert await async_setup_component(hass, 'script', {'script': {'emhass_reguler': F['script']['emhass_reguler']}})
-    assert await async_setup_component(hass, 'automation', {'automation': [VAGT | {'variables': {'vagt_s': 1}}]})
+    # (udløseren kl. :50 hvert minut skiftes ud med en, der aldrig kommer af sig selv: ellers kørte vagten midt i testen, når den varede
+    # over et :50 under fuld last, og brugte sin ene besked pr. stop – testen udløser selv)
+    assert await async_setup_component(hass, 'automation', {'automation': [VAGT | {'variables': {'vagt_s': 1},
+                                                                                   'triggers': [{'trigger': 'event', 'event_type': 'test_aldrig'}]}]})
     await hass.async_block_till_done()
     vagt = next(e for e in hass.states.async_entity_ids('automation'))
     kald, koer = [], {'fejl': False}

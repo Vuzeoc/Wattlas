@@ -131,8 +131,14 @@ SCENARIER = {
 
 
 async def main():
+    ur = dt_util.now
     for navn, sc in SCENARIER.items():
-        gl, py = await koer(sc, False, 7), await koer(sc, True, 7)
+        fast = ur()  # (samme ur for begge veje: under fuld last kunne de to kørsler ellers ligge på hver sin side af et minut/halvtime-skel)
+        dt_util.now = lambda tz=None, f=fast: f.astimezone(tz) if tz else f
+        try:
+            gl, py = await koer(sc, False, 7), await koer(sc, True, 7)
+        finally:
+            dt_util.now = ur
         assert gl == py, (navn, {k: (gl[k], py[k]) for k in gl if gl[k] != py[k]})
         print(f'  {navn}: {len(gl["kald"])} EMHASS-kald, fejl={bool(gl["fejl"])}, beskeder={sorted(gl["beskeder"])}: ens')
     print(f'Forløbet i Python = script.emhass_test_helios ({len(SCENARIER)} scenarier, hvert kald byte for byte): OK')
