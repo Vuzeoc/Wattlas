@@ -18,8 +18,9 @@ def _kører(L: Laeser, n: int) -> bool:
 
 
 def _over(L: Laeser, graense_a: float, import_faktor: float) -> bool:
-    return tal(L.st(NET), 0) > tal(L.st(IMPORT), 0) * import_faktor or any(
-        tal(L.st(CT[i]), 0) > graense_a * tal(L.st(V[i]), 230) for i in range(3))
+    # vendt ("ikke under grænsen"): et tal, der ikke kan sammenlignes (nan), tæller som over – vagten slår til (ens for alle almindelige tal)
+    return not tal(L.st(NET), 0) <= tal(L.st(IMPORT), 0) * import_faktor or any(
+        not tal(L.st(CT[i]), 0) <= graense_a * tal(L.st(V[i]), 230) for i in range(3))
 
 
 def overbelaster(n: int):

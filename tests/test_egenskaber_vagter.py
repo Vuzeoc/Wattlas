@@ -46,6 +46,15 @@ async def main():
             S(FV.CT[i], str(ct[i] + u(0, 5000))); S(FV.NET, str(net + u(0, 5000)))
             assert FV.overbelaster(1)(Laeser(hass))[0] is True, (runde, 'monotoni')
             n['monoton'] += 1
+    # en måling, der ikke kan sammenlignes (nan), tæller som over – vagten slår til
+    for e, x in ((FV.FRISK, 'on'), ('switch.wattlas_forbruger1_aktiv', 'on'), ('switch.vp', 'on'), (FV.FASE, 16), (FV.SIKRING, 0), (FV.IMPORT, 11000),
+                 (FV.NET, 0), *((FV.CT[i], 100) for i in range(3)), *((FV.V[i], 230) for i in range(3))):
+        S(e, str(x))
+    assert FV.overbelaster(1)(Laeser(hass))[0] is False
+    for e in (FV.CT[1], FV.V[2], FV.NET):
+        S(e, 'nan')
+        assert FV.overbelaster(1)(Laeser(hass))[0] is True, e
+        S(e, '100' if e != FV.V[2] else '230')
     # planvalg
     ur = dt_util.now
     for runde in range(20000):
