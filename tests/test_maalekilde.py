@@ -88,6 +88,56 @@ async def main():
             tilstande['start'] += platform == 'homeassistant'
         assert all(x > 5 for x in tilstande.values()), (kanal, tilstande)
         n[kanal] = tilstande
+    # Huawei og Huawei med EMMA: én kilde, fortegn vendt, den ældste meldetid, regnestykke-tjek med 2 min respit
+    import re
+    for kanal in ('huawei', 'huawei_emma'):
+        b = blok(kanal)
+        assert b['triggers'] == [{'trigger': 'time_pattern', 'seconds': '/10'}, {'trigger': 'homeassistant', 'event': 'start'}], b['triggers']
+        sample, sensor = b['actions'][0]['variables']['sample'], b['sensor'][0]
+        MA._mappe = lambda h, k=kanal: k
+        hass.states.async_remove(MK.MK)
+        kilder = sorted(set(re.findall(r"sensor\.[a-z0-9_]*[a-z0-9]", sample)) - {MK.MK})
+        tilstande = {'Huawei': 0, 'Ingen': 0, 'balancefejl': 0, 'respit': 0}
+        for tik in range(700):
+            nu[0] += timedelta(seconds=v(10, 10, 10, 30, 70))
+            t = nu[0].timestamp()
+            god = rnd.random() < .85
+            pv, bat, hus = v(0, 3000, 6000), v(-2000, 0, 1500), v(500, 2500)
+            f = hus + bat - pv  # (EMMA: køb + sol − ladning = hus)
+            skaev = 1 if rnd.random() < .85 else v(3, -1)  # (et regnestykke, der ikke passer)
+            tal_ = {'sensor.min_huawei_input_power': pv, 'sensor.min_luna_charge_discharge_power': bat, 'sensor.min_huawei_active_power': (pv - bat) * skaev,
+                    'sensor.min_emma_feed_in_power': f * skaev, 'sensor.min_emma_pv_output_power': pv, 'sensor.min_emma_load_power': hus,
+                    'sensor.min_hmaaler_active_power': -f, 'sensor.min_luna_state_of_capacity': v(20, 55.5, 100)}
+            for e in kilder:
+                if rnd.random() < (.01 if god else .2):
+                    hass.states.async_remove(e); continue
+                if e in tal_:
+                    x = str(tal_[e])
+                elif 'phase_' in e and e.endswith('active_power'):
+                    x = str(round(f / 3, 2))
+                elif e.endswith('device_status'):
+                    x = v('On-grid', 'On-grid: …', 'Grid Connection', 'Grid scheduling', 'Standby: no irradiation', 'Shutdown: ESS end-of-discharge', 'Fejl', 'unavailable')
+                else:
+                    x = v('230', '25.5', '52.1', 'x', 'unknown') if not god else v('230', '25.5', '52.1')
+                if not god and rnd.random() < .3:
+                    x = v('x', 'unavailable', '')
+                hass.states.async_set(e, x, {}, timestamp=t - ((v(1, 5, 30, 85) if rnd.random() < .95 else v(95, -5)) if god else v(1, 95, 600)))
+            platform = v('time_pattern', 'time_pattern', 'homeassistant')
+            s = T.Template(sample, hass).async_render({'trigger': {'platform': platform}})
+            tilstand = T.Template(sensor['state'], hass).async_render({'sample': s})
+            egenskaber = {a: T.Template(x, hass).async_render({'sample': s}) for a, x in sensor['attributes'].items()}
+            gl = hass.states.get(MK.MK)
+            L = Laeser(hass, dict(gl.attributes) if gl else None, gl.state if gl else None)
+            L.start = platform == 'homeassistant'
+            py, py_attr, ok = MK.BEREGN[kanal](L)
+            assert ok and py == tilstand and py_attr == egenskaber, (kanal, tik, py, tilstand, {k: (py_attr.get(k), egenskaber.get(k)) for k in egenskaber
+                                                                                       if py_attr.get(k) != egenskaber.get(k)})
+            hass.states.async_set(MK.MK, tilstand, egenskaber)
+            tilstande[tilstand] += 1
+            tilstande['balancefejl'] += not egenskaber['balance_ok']
+            tilstande['respit'] += tilstand == 'Huawei' and not egenskaber['balance_ok']
+        assert all(x > 5 for x in tilstande.values()), (kanal, tilstande)
+        n[kanal] = tilstande
     # selve sensoren: HA's start når frem til beregningen (L.start), så "Deye siden" begynder forfra som i skabelonen
     from custom_components.wattlas import sensor as SE
     MA._mappe = lambda h: 'deye_solarman'
@@ -103,15 +153,15 @@ async def main():
         assert ent._attr_extra_state_attributes['deye_siden'] == ventet, (start, ent._attr_extra_state_attributes['deye_siden'], ventet)
     ent._start_nu = False
     # kun de flyttede kanaler får målekilden i Python (de andre har stadig deres trigger-skabelon – ellers to med samme navn)
-    for mappe, med in (('deye_solarman', True), ('sunmate', True), ('huawei', False), ('sonnen', False), (None, False)):
+    for mappe, med in (('deye_solarman', True), ('sunmate', True), ('huawei', True), ('huawei_emma', True), ('sonnen', False), ('growatt', False), (None, False)):
         MA._mappe = lambda h, m=mappe: m
         assert any(getattr(x, '_b', None) and x._b.noegle == 'emhass_maalekilde' for x in SE._nye(hass)) is med, mappe
     dt_util.now = ur
     # opsætningens tjek af inverterens entiteter (installer.entiteter_i_kanal) kender præcis de navne, den gamle skabelon læste
     import re
     from custom_components.wattlas import kanaldata
-    for kanal in MK.KANALER:
-        gl = {m.group(0) for m in re.finditer(r"\b(sensor|binary_sensor|switch|number|select|button)\.(min_inverter|min_sunmate|min_slave)_[a-z0-9_]+",
+    for kanal in MK.BEREGN:
+        gl = {m.group(0) for m in re.finditer(r"\b(sensor|binary_sensor|switch|number|select|button)\.(min_inverter|min_sunmate|min_slave|min_huawei|min_luna|min_hmaaler|min_emma)_[a-z0-9_]+",
                                                yaml.safe_dump(blok(kanal), allow_unicode=True, width=10000)) if not m.group(0).endswith('_')}
         assert gl <= set(kanaldata.LAESER[kanal]) and (kanal == 'sunmate' or gl == set(kanaldata.LAESER[kanal])), (kanal, gl ^ set(kanaldata.LAESER[kanal]))
         # (SunMate: skabelonen byggede navnene ('sensor.min_sunmate_' ~ k), så det gamle tjek så dem ikke – bevidst forbedring)

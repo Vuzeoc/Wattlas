@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import kanaldata
 from .kanaldata import ESPHOME, MAPPING, SOLARMAN
 from .strompris import Beskrivelse, Laeser, er_tal, som_skabelon, tal
 
@@ -128,14 +129,62 @@ def to_kilder(L: Laeser, kanal: ToKilder):
                    f"{kanal.attr}_ok": s, "deye_siden": S(siden), f"{kanal.attr}_heartbeat": S(sh), "sample_time": S(t)}, True
 
 
+_NORMAL = ("Standby: no irradiation", "Shutdown: ESS end-of-discharge")
+
+
+def huawei(L: Laeser, emma: bool):
+    """Huawei (og Huawei med EMMA): målinger fra Huawei Solar – inverter, LUNA-batterier og elmåler, alle med kanalens fortegn vendt
+    til kernens (net positiv = køb, batteri positiv = afladning); batterispændingen er kanalens faste 50 V. Brugt kun, når alle kilder er
+    tal, den ældste højst 90 s gammel, og regnestykket passer (et skævt øjeblik tåles i 2 min – Huawei Solar læser enhederne hver for sig)."""
+    erst = erstatninger(L.hass)
+    N = lambda e: navn(erst, e)  # noqa: E731
+    st = lambda e: L.st(N(e))  # noqa: E731
+    t = L.nu().timestamp()
+    status = st("sensor.min_huawei_device_status")
+    normal = status.startswith(("On-grid", "Grid Connection", "Grid scheduling")) or status in _NORMAL
+    bt = [float(x) for x in (L.st("sensor.battery_1_bms_temperature"), L.st("sensor.battery_2_bms_temperature")) if er_tal(x)]
+    fase = lambda x: tal(st(f"sensor.min_hmaaler_phase_{x}_active_power"), 0)  # noqa: E731
+    m = {"load_w_totalpower": L.st("sensor.wattlas_huawei_husforbrug"),
+         "grid_out_total_power": tal(st("sensor.min_emma_feed_in_power"), 0) if emma else -tal(st("sensor.min_hmaaler_active_power"), 0),
+         "battery_output_w_power": -tal(st("sensor.min_luna_charge_discharge_power"), 0), "battery_soc": st("sensor.min_luna_state_of_capacity"),
+         "battery_voltage": 50, "inverter_status": "Normal" if normal else status, "battery_temperature": max(bt) if bt else "unavailable",
+         "inverter_temperature": st("sensor.min_huawei_internal_temperature"),
+         "external_ct_w_l1": fase("a") if emma else -fase("a"), "external_ct_w_l2": fase("b") if emma else -fase("b"),
+         "external_ct_w_l3": fase("c") if emma else -fase("c"), "grid_current_v_l1": st("sensor.min_hmaaler_phase_a_voltage"),
+         "grid_current_v_l2": st("sensor.min_hmaaler_phase_b_voltage"), "grid_current_v_l3": st("sensor.min_hmaaler_phase_c_voltage")}
+    ok, aeldst = _har(L, N("sensor.min_huawei_device_status")), t
+    for e in kanaldata.HUAWEI_KILDER["huawei_emma" if emma else "huawei"]:
+        if (s := L.hass.states.get(N(e))) is None or not er_tal(s.state):
+            ok = False
+        else:
+            aeldst = min(aeldst, s.last_reported.timestamp())
+    b = tal(st("sensor.min_luna_charge_discharge_power"), 0)
+    if emma:
+        f, pv, hus = tal(st("sensor.min_emma_feed_in_power"), 0), tal(st("sensor.min_emma_pv_output_power"), 0), tal(st("sensor.min_emma_load_power"), 0)
+        balance_ok = abs(f + pv - b - hus) <= 300 + 0.15 * (pv + hus) and abs(fase("a") + fase("b") + fase("c") - f) <= 300 + 0.1 * abs(f)
+    else:
+        pv, ac = tal(st("sensor.min_huawei_input_power"), 0), tal(st("sensor.min_huawei_active_power"), 0)
+        balance_ok = abs(pv - b - ac) <= 300 + 0.1 * (pv + abs(b))
+    fejl_siden = 0 if balance_ok else (tal((L.forrige or {}).get("balance_fejl_siden"), 0) or t)
+    ok = ok and (balance_ok or t - fejl_siden < 120) and 0 <= t - aeldst <= 90
+    S = lambda x: som_skabelon(str(x))  # noqa: E731
+    return "Huawei" if ok else "Ingen", {"values": S(m if ok else {}), "raw_reported": S({k: aeldst for k in m} if ok else {}), "huawei_ok": ok,
+                                         "balance_ok": balance_ok, "balance_fejl_siden": S(fejl_siden), "sample_time": S(t)}, True
+
+
+BEREGN = {**{k: (lambda L, c=c: to_kilder(L, c)) for k, c in KANALER.items()}, "huawei": lambda L: huawei(L, False), "huawei_emma": lambda L: huawei(L, True)}
+FLYTTET = ("deye_solarman", "deye_esphome", "deye_parallel", "sunmate", "huawei", "huawei_emma")  # (bygget fjerner trigger-skabelonen fra netop disse)
+assert set(FLYTTET) == set(BEREGN)
+
+
 def _beregn(L: Laeser):
     from .maalinger import _mappe
-    return to_kilder(L, KANALER[_mappe(L.hass)])
+    return BEREGN[_mappe(L.hass)](L)
 
 
 def _flyttet(hass) -> bool:
     from .maalinger import _mappe
-    return _mappe(hass) in KANALER
+    return _mappe(hass) in BEREGN
 
 
 SENSORER = (Beskrivelse("emhass_maalekilde", "EMHASS målekilde", None, _beregn, (), enhed=None, minut=True, hvert="/10", husk=True, start=True,

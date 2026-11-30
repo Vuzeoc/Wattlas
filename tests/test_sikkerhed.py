@@ -98,6 +98,8 @@ async def main():
     # Huawei: et omvendt fortegn må aldrig få regnestykket til at gå op (ellers er fasegrænsen sat ud af kraft)
     def balance(kanal, **tal):
         tekst = (REPO / 'styrekanaler' / kanal / 'emhass_maalinger.yaml').read_text(encoding='utf-8')
+        if 'balance_ok' not in tekst:  # flyttet til maalekilde.py; test_maalekilde beviser Python = denne skabelon
+            tekst = (REPO / 'tests/tvilling/kanaler_fase7' / f'{kanal}.yaml').read_text(encoding='utf-8')
         linje = re.search(r'\{% set balance_ok = .*? %\}', tekst).group(0)
         return Template(''.join(f'{{% set {k} = {v} %}}' for k, v in tal.items()) + linje + '{{ balance_ok }}', hass).async_render()
 

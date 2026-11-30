@@ -82,10 +82,11 @@ hx = {'min_luna': 'batteries', 'min_hmaaler': 'power_meter'}
 I.installer(str(h), 'huawei', 'inverter', None, 't5', hx)
 hk = ''.join(f.read_text(encoding='utf-8') for f in (h / 'packages/wattlas_kanal').glob('*.yaml'))
 assert not any(p in hk for p in ('min_huawei_', 'min_luna_', 'min_hmaaler_')), 'en pladsholder blev ikke erstattet'
-for e_id in ('sensor.inverter_input_power', 'sensor.batteries_state_of_capacity', 'number.batteries_maximum_discharging_power',
+assert 'number.batteries_maximum_discharging_power' in hk
+alle = I.entiteter_i_kanal('huawei', 'inverter', hx)  # målekildens navne er i Python (kanaldata.LAESER)
+for e_id in ('sensor.inverter_input_power', 'sensor.batteries_state_of_capacity',
              'sensor.power_meter_phase_a_active_power', 'sensor.power_meter_phase_c_voltage'):
-    assert e_id in hk, e_id
-alle = I.entiteter_i_kanal('huawei', 'inverter', hx)
+    assert e_id in alle, e_id
 assert 'sensor.inverter_input_power' in alle and 'sensor.batteries_charge_discharge_power' in alle and 'sensor.power_meter_active_power' in alle
 assert not [x for x in alle if 'min_' in x], 'entitetstjekket skal kende alle tre enheder'
 # andre enhedsnavne (fx en omdøbt inverter) erstattes også
@@ -98,12 +99,14 @@ ex = {'min_luna': 'batteries', 'min_hmaaler': 'emma|_2', 'min_emma': 'emma'}
 I.installer(str(h), 'huawei_emma', 'inverter', None, 't7', ex)
 hk = ''.join(f.read_text(encoding='utf-8') for f in (h / 'packages/wattlas_kanal').glob('*.yaml'))
 assert not any(p in hk for p in ('min_huawei_', 'min_luna_', 'min_hmaaler_', 'min_emma_')), 'en pladsholder blev ikke erstattet'
-for e_id in ('sensor.emma_phase_a_active_power_2', 'sensor.emma_phase_c_voltage_2', 'sensor.emma_feed_in_power',
-             'sensor.emma_total_supply_from_grid', "device_id('sensor.emma_feed_in_power')", 'select.emma_ess_control_mode',
-             'number.batteries_maximum_discharging_power', 'balance_ok'):
+for e_id in ('sensor.emma_total_supply_from_grid', "device_id('sensor.emma_feed_in_power')", 'select.emma_ess_control_mode',
+             'number.batteries_maximum_discharging_power'):
     assert e_id in hk, e_id
 assert 'sensor.emma_feed_in_power_2' not in hk and 'sensor.power_meter_' not in hk
 alle = I.entiteter_i_kanal('huawei_emma', 'inverter', ex)
+for e_id in ('sensor.emma_phase_a_active_power_2', 'sensor.emma_phase_c_voltage_2', 'sensor.emma_feed_in_power'):
+    assert e_id in alle, e_id
+assert 'sensor.emma_feed_in_power_2' not in alle and not [x for x in alle if 'power_meter' in x]
 assert 'sensor.emma_phase_b_active_power_2' in alle and 'sensor.emma_load_power' in alle and not [x for x in alle if 'min_' in x]
 for forkert in ({'min_luna': 'b', 'min_hmaaler': 'emma|2', 'min_emma': 'emma'}, {'min_luna': 'b', 'min_hmaaler': 'emma'}):
     try:

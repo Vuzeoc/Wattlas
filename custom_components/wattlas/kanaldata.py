@@ -24,4 +24,16 @@ LAESER = {  # kanalens mappe → de inverter-entiteter (med pladsholder), målek
     "deye_parallel": tuple("sensor.min_inverter_" + v for v in SOLARMAN.values()) + (
         "sensor.min_slave_battery_power", "sensor.min_slave_device_state", "sensor.min_slave_temperature"),
     "sunmate": tuple("sensor.min_sunmate_" + k for k in MAPPING),
+    "huawei": None, "huawei_emma": None,  # (sættes nedenfor: kilderne + det, der kun vises)
 }
+HUAWEI_KILDER = {  # skal være tal og højst 90 s gamle (den ældste tæller)
+    "huawei": ("sensor.min_hmaaler_active_power", "sensor.min_luna_charge_discharge_power", "sensor.min_luna_state_of_capacity", "sensor.min_huawei_active_power",
+               "sensor.min_hmaaler_phase_a_active_power", "sensor.min_hmaaler_phase_b_active_power", "sensor.min_hmaaler_phase_c_active_power",
+               "sensor.min_hmaaler_phase_a_voltage", "sensor.min_hmaaler_phase_b_voltage", "sensor.min_hmaaler_phase_c_voltage"),
+    "huawei_emma": ("sensor.min_emma_feed_in_power", "sensor.min_luna_charge_discharge_power", "sensor.min_luna_state_of_capacity", "sensor.min_emma_load_power",
+                    "sensor.min_emma_pv_output_power", "sensor.min_hmaaler_phase_a_active_power", "sensor.min_hmaaler_phase_b_active_power",
+                    "sensor.min_hmaaler_phase_c_active_power", "sensor.min_hmaaler_phase_a_voltage", "sensor.min_hmaaler_phase_b_voltage",
+                    "sensor.min_hmaaler_phase_c_voltage"),
+}
+LAESER["huawei"] = HUAWEI_KILDER["huawei"] + ("sensor.min_huawei_device_status", "sensor.min_huawei_internal_temperature", "sensor.min_huawei_input_power")
+LAESER["huawei_emma"] = HUAWEI_KILDER["huawei_emma"] + ("sensor.min_huawei_device_status", "sensor.min_huawei_internal_temperature")

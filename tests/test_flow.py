@@ -317,7 +317,7 @@ async def main():
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None, 'opdateringen skal kende batteri og elmåler'
     assert entry.data['version'] != '0.0.1' and 'sensor.power_meter_active_power' in \
-        (cfg / 'packages/wattlas_kanal/emhass_maalinger.yaml').read_text(encoding='utf-8')
+        (cfg / 'packages/wattlas_kanal/wattlas_kanal_huawei.yaml').read_text(encoding='utf-8')
     print('D Huawei opdatering: OK')
     await hass.async_stop(force=True)
 
@@ -350,7 +350,8 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['kanal'] == 'huawei_emma' and entry.data['ekstra'] == {'min_luna': 'batteries', 'min_hmaaler': 'emma|_2', 'min_emma': 'emma'}, entry.data
     assert entry.data['tal']['maks_ladestroem_a'] == 200
-    assert 'sensor.emma_phase_a_active_power_2' in (cfg / 'packages/wattlas_kanal/emhass_maalinger.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import maalekilde as MK  # målekildens navne er i Python: samme erstatning som installeren
+    assert MK.navn(MK.erstatninger(hass), 'sensor.min_hmaaler_phase_a_active_power') == 'sensor.emma_phase_a_active_power_2'
     print('E Huawei med EMMA: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
