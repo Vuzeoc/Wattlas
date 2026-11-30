@@ -134,7 +134,7 @@ async def main():
     print('Klemmen i reguleringen: OK')
 
     # --- husprognosen uden elbilen ---
-    sql = next(q['query'] for q in load_yaml(str(PK / 'emhass_husprognose.yaml'))['sql'] if q['unique_id'] == 'emhass_husforbrug_historik')
+    sql = next(q['query'] for q in load_yaml(str(REPO / 'tests/tvilling/emhass_husprognose.yaml'))['sql'] if q['unique_id'] == 'emhass_husforbrug_historik')  # (0.9.0's SQL; historik.py = den, test_historik)
 
     def prognose(hus, bil=None, sql=sql, fb=None):
         c = sqlite3.connect(':memory:')

@@ -9,13 +9,13 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 import logging
 
-from . import beskeder, diagnose, fasevagt, storm, inddata, kilder, noedstop, okonomi, overblik, plan, prognoser, regler, strompris
+from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kilder, noedstop, okonomi, overblik, plan, prognoser, regler, strompris
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -36,7 +36,7 @@ def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
     venter = [b.noegle for b in mine if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
-    return [(storm.StormSensor if b.klasse == "storm" else klasse or (HaendelseSensor if b.haendelse else HuskendeSensor if b.husk else BeregnetSensor))(b)
+    return [(storm.StormSensor if b.klasse == "storm" else historik.HistorikSensor if b.klasse == "historik" else klasse or (HaendelseSensor if b.haendelse else HuskendeSensor if b.husk else BeregnetSensor))(b)
             for b in mine if b.noegle not in venter]
 
 

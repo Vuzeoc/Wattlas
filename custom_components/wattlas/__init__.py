@@ -136,12 +136,13 @@ def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 def _fra_skabeloner(hass: HomeAssistant) -> None:
-    """Sensorer, der er flyttet fra YAML-skabeloner til integrationen: den gamle registrering (platform template, samme unique_id) fjernes,
+    """Sensorer, der er flyttet fra YAML-skabeloner (eller SQL) til integrationen: den gamle registrering (platform template/sql, samme unique_id) fjernes,
     så Wattlas' egen sensor får samme entity_id – historik, statistik og brugerens automationer bevares. En skabelon, der stadig kører
     (gamle pakker i hukommelsen før genstarten), røres ikke."""
     reg = er.async_get(hass)
     for b in sensor.SENSORER:
-        if (eid := reg.async_get_entity_id(b.domaene, "template", b.noegle)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+        eid = reg.async_get_entity_id(b.domaene, "template", b.noegle) or reg.async_get_entity_id(b.domaene, "sql", b.noegle)  # (husprognosens historik var SQL)
+        if eid and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
             try:  # samme registrering flyttes til Wattlas: den gemte tilstand (fx datafejl) og brugerens navn/område følger med
                 if reg.async_get_entity_id(b.domaene, DOMAIN, b.noegle) is None:
                     reg.async_update_entity_platform(eid, DOMAIN)
