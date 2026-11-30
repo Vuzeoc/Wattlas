@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from . import emhass, indstilling, installer, lader, sensor, tariffer, vagt
+from . import emhass, forbrugere, indstilling, installer, lader, sensor, tariffer, vagt
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -202,6 +202,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     indstilling.genopret(hass)
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
+    entry.async_on_unload(forbrugere.opret(hass))  # de fleksible forbrugere hvert 30. s (fase 5; før automationer – nødstoppet slukker dem, hvis integrationen er død)
     await _kort(hass)
     await _paneler(hass, entry.data)
     d = entry.data

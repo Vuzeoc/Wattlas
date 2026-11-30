@@ -35,7 +35,7 @@ async def main():
     await indstillinger.opret(hass)  # forbrugernes indstillinger er integrationens egne entiteter
     f, st = load_yaml(str(PK / 'wattlas_forbruger.yaml')), load_yaml(str(PK / 'wattlas_styring.yaml'))
     for dom, conf in {'input_number': {**f['input_number'], **st['input_number']}, 'input_boolean': {'vand': None},
-                      'input_text': st['input_text'], 'template': f.get('template') or [], 'automation': f['automation'], 'logbook': {}, 'homeassistant': {}}.items():
+                      'input_text': st['input_text'], 'template': f.get('template') or [], 'automation': f.get('automation') or [], 'logbook': {}, 'homeassistant': {}}.items():
         assert await async_setup_component(hass, dom, {dom: conf}) or dom == 'logbook', dom
     await hass.async_block_till_done()
 
@@ -53,7 +53,8 @@ async def main():
         sæt('switch.wattlas_netladning', 'on' if lader else 'off')
 
     async def kør():
-        await hass.services.async_call('automation', 'trigger', {'entity_id': AUTO, 'skip_condition': False}, blocking=True)
+        from custom_components.wattlas import forbrugere as FB  # (fase 5: styringen er integrationens; = automationen, test_forbrugere_py)
+        await FB.trin(hass, 1)
         await hass.async_block_till_done()
         return hass.states.get(VAND).state, float(hass.states.get(RES).state)
 
@@ -62,7 +63,8 @@ async def main():
         sæt('binary_sensor.emhass_ui_datafejl', 'off'); sæt('binary_sensor.emhass_ui_data_frisk', 'on')
         hus()
 
-    assert hass.states.get(AUTO), [s.entity_id for s in hass.states.async_all('automation')]
+    if not hass.services.has_service('logbook', 'log'):  # (logbog kan ikke sættes op i testen; i HA findes den altid)
+        hass.services.async_register('logbook', 'log', lambda call: None)
     for e in ('switch.wattlas_forbruger1_aktiv', 'switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'):
         sæt(e, 'on')
     sæt('binary_sensor.emhass_ui_planfejl', 'off')

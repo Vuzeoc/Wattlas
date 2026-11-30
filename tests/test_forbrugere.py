@@ -45,18 +45,18 @@ async def main():
     conf = {'input_number': saml('input_number', f[1]['input_number'], st['input_number']),
             'input_text': saml('input_text', st['input_text']),
             'input_boolean': saml('input_boolean', {'vand1': None, 'vand2': None, 'vand3': None}),
-            'template': [b for n in (1, 2, 3) for b in f[n].get('template') or []], 'automation': [a for n in (1, 2, 3) for a in f[n]['automation']],
+            'template': [b for n in (1, 2, 3) for b in f[n].get('template') or []], 'automation': [a for n in (1, 2, 3) for a in f[n].get('automation') or []],
             'logbook': {}, 'homeassistant': {}}
     for dom, c in conf.items():
         assert await async_setup_component(hass, dom, {dom: c}) or dom == 'logbook', dom
     await hass.async_block_till_done()
-    for n in (1, 2, 3):
-        assert hass.states.get(AUTO[n]), (n, [s.entity_id for s in hass.states.async_all('automation')])
-    # hver sin egen fil: 2 og 3 har egne hjælpere og egen plan, og kører forskudt (højst én start pr. tik)
-    t = {n: [x['seconds'] for x in f[n]['automation'][0]['triggers']] for n in (1, 2, 3)}
-    assert t == {1: ['/30'], 2: [10, 40], 3: [20, 50]}, t
+    from custom_components.wattlas import forbrugere as FB  # (fase 5: styringen er integrationens; = automationerne, test_forbrugere_py)
+    if not hass.services.has_service('logbook', 'log'):  # (logbog kan ikke sættes op i testen; i HA findes den altid)
+        hass.services.async_register('logbook', 'log', lambda call: None)
+    # hver sin egen plan og hjælpere, og de kører forskudt (højst én start pr. tik)
+    assert FB._SEKUNDER == {1: (0, 30), 2: (10, 40), 3: (20, 50)}, FB._SEKUNDER
     assert not any('sensor' in b for b in f[2].get('template') or []) and 'forbruger1' not in str(f[3]), 'summen står kun i forbruger 1s fil'
-    assert "'sensor.' ~ 'wattlas_forbruger2_plan'" in str(f[2]['automation'][0]), 'egen plan'
+    assert FB._plan_eid(2) == 'sensor.wattlas_forbruger2_plan', 'egen plan'
 
     def sæt(e, s, gammel=0, **attr):
         hass.states.async_remove(e)
@@ -72,7 +72,7 @@ async def main():
         sæt('switch.wattlas_netladning', 'on' if lader else 'off')
 
     async def kør(n):
-        await hass.services.async_call('automation', 'trigger', {'entity_id': AUTO[n], 'skip_condition': False}, blocking=True)
+        await FB.trin(hass, n)
         await hass.async_block_till_done()
         return hass.states.get(f'input_boolean.vand{n}').state
 
@@ -242,7 +242,7 @@ async def main():
         await hass.services.async_call('automation', 'trigger', {'entity_id': NUL, 'skip_condition': False}, blocking=True)
         await hass.async_block_till_done()
         return float(hass.states.get(KOERT).state)
-    trig = {x.get('trigger') for x in f[2]['automation'][1]['triggers']}
+    trig = {x.get('trigger') for x in f[2]['automation'][0]['triggers']}
     assert trig == {'template', 'homeassistant', 'time_pattern'}, trig  # time-entiteter kan ikke bruges i `at:` – en skabelon i stedet
     # (trin 6's "om 6 timer" er efter kl. 18 i morgen tidlig, som today_at() læser som i morges: så er den allerede udløst – start forfra)
     a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
@@ -261,7 +261,7 @@ async def main():
     a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
     assert await nulstil() == 0, 'sidste nulstilling ligger før det seneste færdig-tidspunkt (fx genstart over tidspunktet)'
     # udløseren: sand fra færdig-tidspunktet til midnat (fyrer én gang, når den bliver sand)
-    vt = next(x['value_template'] for x in f[2]['automation'][1]['triggers'] if x.get('trigger') == 'template')
+    vt = next(x['value_template'] for x in f[2]['automation'][0]['triggers'] if x.get('trigger') == 'template')
     for minutter, ventet in ((-1, True), (1, False)):
         sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() + timedelta(minutes=minutter)).strftime('%H:%M:%S'))
         assert Template(vt, hass).async_render() is ventet, (minutter, vt)

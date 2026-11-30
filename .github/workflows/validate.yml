@@ -61,6 +61,7 @@ jobs:
       - run: python tests/test_bestilling.py
       - run: python tests/test_opstart.py
       - run: python tests/test_planlaeg.py
+      - run: python tests/test_forbrugere_py.py
       - run: python tests/test_tariffer.py
       - run: python tests/test_elbil.py
       - run: python tests/test_lader.py
