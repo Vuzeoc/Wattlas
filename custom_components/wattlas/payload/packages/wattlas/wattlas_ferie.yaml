@@ -4,39 +4,9 @@
 # binary_sensor.wattlas_ferie og dens attributter.
 
 input_datetime:
-  # hvornår den sidste gik (sættes af automationen nedenfor): personernes last_changed nulstilles ved hver genstart af HA, så
+  # hvornår den sidste gik (sættes af integrationen, fravaer.py): personernes last_changed nulstilles ved hver genstart af HA, så
   # "væk et døgn" ville ellers starte forfra. shortcut: installeres Wattlas, mens alle er væk, gælder personernes tid den første gang
   wattlas_alle_vaek_siden:
     name: Wattlas · alle væk siden
     has_date: true
     has_time: true
-
-automation:
-  - id: wattlas_alle_vaek
-    alias: Wattlas · alle væk siden
-    mode: queued
-    max: 5
-    triggers:
-      - trigger: template
-        value_template: >-
-          {{ states.person | rejectattr('state', 'in', ['unknown', 'unavailable']) | list | count > 0
-             and states.person | selectattr('state', 'eq', 'home') | list | count == 0 }}
-        id: vaek
-      - trigger: template
-        value_template: "{{ states.person | selectattr('state', 'eq', 'home') | list | count > 0 }}"
-        id: hjemme
-      - trigger: homeassistant
-        event: start
-        id: hjemme
-    actions:
-      - choose:
-          - conditions: "{{ trigger.id == 'vaek' and (state_attr('input_datetime.wattlas_alle_vaek_siden', 'timestamp') or 0) <= 0 }}"
-            sequence:
-              - action: input_datetime.set_datetime
-                target: {entity_id: input_datetime.wattlas_alle_vaek_siden}
-                data: {timestamp: "{{ as_timestamp(now()) }}"}
-          - conditions: "{{ states.person | selectattr('state', 'eq', 'home') | list | count > 0 }}"
-            sequence:
-              - action: input_datetime.set_datetime
-                target: {entity_id: input_datetime.wattlas_alle_vaek_siden}
-                data: {timestamp: 0}

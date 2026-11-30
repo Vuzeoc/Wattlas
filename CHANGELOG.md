@@ -47,6 +47,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **De fleksible forbrugeres styring er integrationens egen** (før automationerne *følger planen*): tænd/sluk, fasevagten, pladsen til
   netladningen og de kørte timer regnes i Python, præcis som før – også forskudt, så højst én forbruger starter ad gangen. Er integrationen
   stoppet, slukker nødstoppet forbrugerne.
+- **"Alle væk siden" (ferie/ingen hjemme) regnes af integrationen** (før en automation) – samme tidspunkt som før. Efter opdateringen
+  fjernes de flyttede automationers gamle registreringer, så de ikke står som utilgængelige.
 - **Økonomi: målet følger årstiden.** Før var dagens mål det samme hele året (investeringen ÷ 15 år ÷ 365). Nu fordeles årets mål
   halvt jævnt (batteri og priser sparer hele året) og halvt efter solen (fast fordeling for et sydvendt anlæg i Danmark): fx ca. 21 kr.
   pr. dag i november og 43 kr. i juni ved en investering på 172.000 kr. Årets samlede mål er det samme som før.
