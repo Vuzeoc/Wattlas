@@ -23,7 +23,8 @@ assert len(KANALER) == 12, KANALER
 
 def skabeloner(kanal):
     d = yaml.load((REPO / f'tests/tvilling/kanaler_fase7/{kanal}.yaml').read_text(encoding='utf-8'), L_)
-    return {s['unique_id']: ('sensor', s) for b in d['template'] if 'triggers' not in b for s in (b.get('sensor') or [])}
+    return {s['unique_id']: (k, s) for b in d['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor') for s in (b.get(k) or [])
+            if k == 'sensor' or s['unique_id'] == 'emhass_ui_styrekanalfejl'}  # (styrekanalen selv er stadig kanalens YAML)
 
 
 async def main():
@@ -45,10 +46,13 @@ async def main():
         assert sorted(alle) == sorted(b.noegle for b in MA.SENSORER), (kanal, sorted(alle))
         for b in MA.SENSORER:  # navn, enhed og klasser som skabelonen; tilgængeligheden bruger now() → genberegnes hvert minut
             g = alle[b.noegle][1]
+            if b.domaene == 'binary_sensor':
+                assert (b.navn, b.device_class, b.til_s, b.fra_s, b.minut) == (g['name'], g['device_class'], g['delay_on']['seconds'], g['delay_off']['seconds'], False), b
+                continue
             assert (b.navn, b.ikon, b.enhed, b.device_class, b.state_class) == (g['name'], g.get('icon'), g.get('unit_of_measurement'), g.get('device_class'),
                                                                                g.get('state_class')), (kanal, b.noegle)
             assert b.minut and 'now()' in g['availability'], (kanal, b.noegle)
-        egne = sorted({n for s in alle.values() for l in re.findall(r"maalekilde'\) in \[([^\]]*)\]", s[1]['availability']) for n in re.findall(r"'(\w+)'", l)})
+        egne = sorted({n for s in alle.values() for l in re.findall(r"maalekilde'\) in \[([^\]]*)\]", s[1].get('availability', '')) for n in re.findall(r"'(\w+)'", l)})
         assert sorted(MA.KILDER[kanal]) == egne, (kanal, egne)
         MA._mappe = lambda h, k=kanal: k  # (den installerede kanal)
         andre = sorted({x for l in MA.KILDER.values() for x in l} - set(egne))
@@ -62,8 +66,11 @@ async def main():
             attr = {'values': v(vaerdier, vaerdier, vaerdier, {}, None, 'x'), 'raw_reported': v({k: t - 3 for k in vaerdier}, {}, None, {'load_w_totalpower': 'x'}),
                     'sample_time': v(t - 5, t - 24.9, t - 25.1, t + 3, t - 600, None, 'x')}
             hass.states.async_set(MA.MK, kilde, {k: x for k, x in attr.items() if x is not None or rnd.random() < .5})
+            for e, x in (('switch.emhass_styring_aktiv', v('on', 'off', 'unavailable')), ('binary_sensor.emhass_styrekanal_ok', v('on', 'off', 'unavailable'))):
+                hass.states.async_set(e, x) if rnd.random() < .9 else hass.states.async_remove(e)
         ens, udfald = sammenlign(hass, alle, MA.SENSORER, Laeser, tilfaeldig, 300)
-        assert all(len(u) >= 2 and 'utilgængelig' in u for u in udfald.values()), (kanal, {k: sorted(u) for k, u in udfald.items() if len(u) < 2 or 'utilgængelig' not in u})
+        mangler = {k: sorted(u) for k, u in udfald.items() if len(u) < 2 or ('utilgængelig' not in u and k.startswith('emhass_m_'))}  # (styrekanalfejlen er altid tilgængelig)
+        assert not mangler, (kanal, mangler)
         i_alt += ens
     dt_util.now = ur
     await hass.async_stop(force=True)

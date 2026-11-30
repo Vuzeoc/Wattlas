@@ -92,17 +92,3 @@ template:
        and has_value('select.min_sofar_energy_storage_mode') and states.button.min_sofar_passive_update_timeout is not none
        and states.button.min_sofar_passive_update_battery_charge_discharge is not none
        and states('number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: >-
-        Sofar-styrekanalen er ikke klar – målinger mangler eller er gamle, regnestykket mellem sol, batteri, net og
-        husforbrug passer ikke (fortegn), eller "Energy Storage Mode" og Passive-entiteterne mangler i solax_modbus. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.

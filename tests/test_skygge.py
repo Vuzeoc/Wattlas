@@ -252,7 +252,7 @@ async def main():
     # b) inverteren svarer igen: oprydningen (hvert minut) giver den tilbage og slukker først derefter flaget
     svarer['ja'] = True
     await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.emhass_oprydning_efter_genstart_eller_afbrudt_stop'}, blocking=False)
-    assert await vent(OVERTAGET, 'off', 10), 'oprydningen gav ikke inverteren tilbage'
+    assert await vent(OVERTAGET, 'off', 30), 'oprydningen gav ikke inverteren tilbage'  # (30 s: under fuld last i suiten var 10 s for lidt)
     assert hass.states.get('switch.wattlas_netladning').state == 'off' and float(hass.states.get('number.wattlas_program_1_soc').state) == 15
     print('Tilbagelevering: flaget slukkes kun, når inverteren er givet tilbage: OK')
     # c) skygge slås til, mens Wattlas styrer, og inverteren svarer ikke: styringen bliver slukket, og Wattlas går IKKE i skygge-drift

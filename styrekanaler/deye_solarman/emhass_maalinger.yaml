@@ -129,16 +129,3 @@ template:
        and has_value('sensor.min_inverter_device_state')
        and has_value('switch.min_inverter_battery_grid_charging')
        and (has_value('select.min_inverter_time_of_use') and not is_state('select.min_inverter_time_of_use','Disabled')) }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: Deye-styrekanalen eller driftsindstillingerne er ikke klar. Deye kan levere målinger, men kan
-        ikke overtage skriveadgangen. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.

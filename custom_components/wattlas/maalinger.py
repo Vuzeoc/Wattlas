@@ -41,3 +41,29 @@ def _maaling(k: str):
 SENSORER = tuple(Beskrivelse(f"emhass_m_{k}", f"EMHASS måling {k}", None, _maaling(k), (MK,), enhed=e, device_class=d,
                              state_class="measurement" if e else None, minut=True)  # (tilgængeligheden bruger now())
                  for k, e, d in MAAL)
+
+FORKLARING = {  # styrekanalfejlens forklaring pr. kanal (ordret fra kanalernes skabeloner)
+    'deye_esphome': 'Deye-styrekanalen eller driftsindstillingerne er ikke klar. Deye kan levere målinger, men kan ikke overtage skriveadgangen. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'deye_parallel': 'Deye-styrekanalen eller driftsindstillingerne er ikke klar. Deye kan levere målinger, men kan ikke overtage skriveadgangen. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'deye_solarman': 'Deye-styrekanalen eller driftsindstillingerne er ikke klar. Deye kan levere målinger, men kan ikke overtage skriveadgangen. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'growatt': 'Growatt-styrekanalen er ikke klar – målinger mangler eller er gamle, VPP Status står ikke på "Enabled", VPP-indstillingerne findes ikke i solax_modbus, eller batteriet gjorde det modsatte af, hvad Wattlas bad om. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'growatt_spf': 'SPF-styrekanalen er ikke klar – der kommer ingen målinger fra Solar Assistant over MQTT, regnestykket mellem sol, batteri, net og forbrug passer ikke, eller Solar Assistant tog ikke imod en indstilling (er "Allow setting changes" slået til under MQTT Broker? Se sensor.min_spf_svar). Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'huawei': 'Huawei-styrekanalen er ikke klar – målinger, skriveadgang (Huawei Solar med elevate permissions), batteriets indstillinger mangler, eller batteriets Working Mode er ikke "Maximise self consumption". Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'huawei_emma': "Huawei-styrekanalen er ikke klar – målinger, skriveadgang (Huawei Solar med elevate permissions), batteriets indstillinger mangler, EMMA's ESS Control Mode er forkert, eller regnestykket mellem sol, batteri, salg og husforbrug passer ikke (fortegn). Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.",
+    'sofar': 'Sofar-styrekanalen er ikke klar – målinger mangler eller er gamle, regnestykket mellem sol, batteri, net og husforbrug passer ikke (fortegn), eller "Energy Storage Mode" og Passive-entiteterne mangler i solax_modbus. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'solax': 'SolaX-styrekanalen er ikke klar – målinger mangler eller er gamle, fjernstyringen (Remotecontrol, mode 1) findes ikke i solax_modbus (kræver en G4 eller nyere), eller batteriet gjorde det modsatte af, hvad Wattlas bad om. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'solis': 'Solis-styrekanalen er ikke klar – målinger mangler eller er gamle, regnestykket mellem sol, batteri, net og husforbrug passer ikke (fortegn), Remote Dispatch findes ikke (kræver plugin "Solis FB00" og "Remote Dispatch Function Version" 1 eller mere), eller batteriet gjorde det modsatte af, hvad Wattlas bad om. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'sonnen': 'Sonnen-styrekanalen er ikke klar. Kontrollér at batteriet svarer, at "JSON API for Writing" er slået til i Software-Integration, og at tokenet virker. Netopladning er forsøgt stoppet; faktisk batteridrift skal kontrolleres i batteriets eget dashboard.',
+    'sunmate': 'SunMate-styrekanalen eller driftsindstillingerne er ikke klar. Deye kan levere målinger, men kan ikke overtage skriveadgangen. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+}
+
+
+def styrekanalfejl(L: Laeser) -> Resultat:
+    """Styringen er slået til, men styrekanalen er ikke klar (efter 120 s; væk igen efter 30 s)."""
+    return (L.st("switch.emhass_styring_aktiv") == "on" and L.st("binary_sensor.emhass_styrekanal_ok") != "on"), {
+        "forklaring": FORKLARING.get(_mappe(L.hass), "")}, True
+
+
+SENSORER += (Beskrivelse("emhass_ui_styrekanalfejl", "EMHASS mangler inverterstyring", None, styrekanalfejl,
+                         ("switch.emhass_styring_aktiv", "binary_sensor.emhass_styrekanal_ok"), enhed=None, device_class="problem",
+                         domaene="binary_sensor", til_s=120, fra_s=30),)

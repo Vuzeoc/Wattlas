@@ -90,18 +90,3 @@ template:
       {% endfor %}
       {{ ns.ok and is_state_attr('sensor.emhass_maalekilde','spf_ok',true)
        and 0<=t-(state_attr('sensor.emhass_maalekilde','sample_time')|float(0))<=90 }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: >-
-        SPF-styrekanalen er ikke klar – der kommer ingen målinger fra Solar Assistant over MQTT, regnestykket mellem sol, batteri, net og
-        forbrug passer ikke, eller Solar Assistant tog ikke imod en indstilling (er "Allow setting changes" slået til under MQTT Broker?
-        Se sensor.min_spf_svar). Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.

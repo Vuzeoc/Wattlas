@@ -93,16 +93,3 @@ template:
        and is_state('select.min_luna_working_mode','maximise_self_consumption')
        and device_id('sensor.min_luna_state_of_capacity') is not none
        and device_id('sensor.min_huawei_input_power') is not none }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: Huawei-styrekanalen er ikke klar – målinger, skriveadgang (Huawei Solar med elevate permissions),
-        batteriets indstillinger mangler, eller batteriets Working Mode er ikke "Maximise self consumption". Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.

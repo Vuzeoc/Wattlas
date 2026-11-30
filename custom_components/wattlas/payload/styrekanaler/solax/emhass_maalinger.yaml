@@ -101,17 +101,3 @@ template:
        and has_value('select.min_solax_remotecontrol_power_control_mode_1')
        and states.button.min_solax_remotecontrol_trigger_mode_1_7 is not none
        and states('number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: SolaX-styrekanalen er ikke klar – målinger mangler eller er gamle, fjernstyringen (Remotecontrol, mode 1) findes
-        ikke i solax_modbus (kræver en G4 eller nyere), eller batteriet gjorde det modsatte af, hvad Wattlas bad om. Netopladning er
-        forsøgt stoppet; faktisk inverterdrift skal kontrolleres.

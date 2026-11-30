@@ -197,17 +197,3 @@ template:
       {% endfor %}
       {{ ns.ok and is_state_attr('sensor.emhass_maalekilde','sonnen_ok',true)
        and 0<=t-(state_attr('sensor.emhass_maalekilde','sample_time')|float(0))<=25 }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: Sonnen-styrekanalen er ikke klar. Kontrollér at batteriet svarer, at "JSON API for Writing"
-        er slået til i Software-Integration, og at tokenet virker. Netopladning er forsøgt stoppet; faktisk
-        batteridrift skal kontrolleres i batteriets eget dashboard.

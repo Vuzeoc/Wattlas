@@ -113,19 +113,3 @@ template:
        and states.button.min_solis_prepare_remote_dispatch is not none and states.button.min_solis_apply_remote_dispatch is not none
        and states.button.min_solis_disable_remote_dispatch is not none
        and states('number.wattlas_maks_ladeeffekt_w')|float(0) > 0 }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: >-
-        Solis-styrekanalen er ikke klar – målinger mangler eller er gamle, regnestykket mellem sol, batteri, net og husforbrug
-        passer ikke (fortegn), Remote Dispatch findes ikke (kræver plugin "Solis FB00" og "Remote Dispatch Function Version" 1
-        eller mere), eller batteriet gjorde det modsatte af, hvad Wattlas bad om. Netopladning er forsøgt stoppet; faktisk
-        inverterdrift skal kontrolleres.

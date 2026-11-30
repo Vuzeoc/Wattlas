@@ -97,17 +97,3 @@ template:
        and states('select.min_emma_ess_control_mode') in ['maximum_self_consumption', 'third_party_dispatch']
        and device_id('sensor.min_luna_state_of_capacity') is not none
        and device_id('sensor.min_huawei_input_power') is not none }}
-  - name: EMHASS mangler inverterstyring
-    unique_id: emhass_ui_styrekanalfejl
-    default_entity_id: binary_sensor.emhass_ui_styrekanalfejl
-    state: '{{ is_state(''switch.emhass_styring_aktiv'',''on'') and not is_state(''binary_sensor.emhass_styrekanal_ok'',''on'')
-      }}'
-    device_class: problem
-    delay_on:
-      seconds: 120
-    delay_off:
-      seconds: 30
-    attributes:
-      forklaring: Huawei-styrekanalen er ikke klar – målinger, skriveadgang (Huawei Solar med elevate permissions),
-        batteriets indstillinger mangler, EMMA's ESS Control Mode er forkert, eller regnestykket mellem sol, batteri,
-        salg og husforbrug passer ikke (fortegn). Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.
