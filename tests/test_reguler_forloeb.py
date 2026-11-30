@@ -139,9 +139,38 @@ async def main():
     print(f'Reguleringen i Python = scriptet over forløb (60 × 30 tik, {n}): OK')
     for seed in range(0, 60, 5):  # det byggede script (tynd indpakning om wattlas.reguler) = det gamle
         y, i = await koer('yaml', seed), await koer('indpakning', seed)
-        assert [x for x in y if x[3] != 'reguler'] == [x for x in i if x[3] != 'reguler'], (seed, next(((a, b) for a, b in zip(y, i) if a != b), None))
+        eget = lambda x: x[3] == 'reguler' or 'wattlas_reguleret' in str(x[4])  # noqa: E731 (indpakningens egne kald: tjenesten og mærket for en gennemført runde)
+        assert [x for x in y if not eget(x)] == [x for x in i if not eget(x)], (seed, next(((a, b) for a, b in zip(y, i) if a != b), None))
+        assert sum(x[3] == 'turn_on' and 'wattlas_reguleret' in str(x[4]) for x in i) == 30, 'mærket sat efter hver runde'
     print('Det byggede script.emhass_reguler (indpakning) = det gamle script: OK')
     await stop_og_doed()
+    await fejl_under_netladning()
+
+
+async def fejl_under_netladning():
+    """Bevidst forskel: fejler en skrivning midt i netladningen (fx inverterens integration), slås netladningen fra, før fejlen sendes videre
+    – scriptet stoppede blot, og en for høj ladestrøm kunne blive stående."""
+    from homeassistant.exceptions import HomeAssistantError
+    hass = await ny_hass()
+    kald = []
+
+    async def falsk(call):
+        kald.append((call.domain, call.service))
+        if call.service == 'emhass_skriv_tal' and call.data['entitet'] == 'number.wattlas_program_1_soc':
+            raise HomeAssistantError('inverteren svarer ikke')
+    for dom, tj in (('script', 'emhass_skriv_tal'), ('script', 'emhass_netopladning_fra'), ('switch', 'turn_on'), ('switch', 'turn_off'),
+                    ('input_boolean', 'turn_on'), ('input_boolean', 'turn_off'), ('input_number', 'set_value')):
+        hass.services.async_register(dom, tj, falsk)
+    v = {'drift_ok': True, 'p_batt': -3000, 'p_net': 3000, 'maal': 80, 'periode': 1, 'soc': 50, 'netladning': True, 'ladeamp': 40}
+    try:
+        await RG.koer(hass, v)
+        raise AssertionError('fejlen skulle sendes videre')
+    except HomeAssistantError:
+        pass
+    assert kald[-2:] == [('script', 'emhass_skriv_tal'), ('script', 'emhass_netopladning_fra')], kald
+    assert ('switch', 'turn_on') not in kald, kald
+    await hass.async_stop(force=True)
+    print('En fejl midt i netladningen slår netladningen fra: OK')
 
 
 async def stop_og_doed():

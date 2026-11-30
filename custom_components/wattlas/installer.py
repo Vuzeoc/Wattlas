@@ -202,11 +202,23 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
     return kvit
 
 
+FOERSTE_MED_TJENESTER = (0, 10, 0)  # fra 0.10.0 kalder YAML'en integrationens tjenester (fx script.emhass_reguler → wattlas.reguler)
+
+
+def _version(v) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:3]) or (0,)
+
+
 def opdater(config_dir: str, data: dict, version: str) -> dict:
     """Fast indgang til opdateringer. Tager hele opsætningen (config entry-data), så en ældre, kørende version kan kalde en
     nyere versions installer fra disken uden at kende dens parametre. Skift ikke navn eller parametre på denne funktion.
     Den gamle version kalder også ny.rul_tilbage(kvit) og ny.skjul_token(kvit["backup"]) (0.4.2–): de navne og nøglen "backup" er
-    lige så faste (tests/test_installer.py kalder dem præcis sådan)."""
+    lige så faste (tests/test_installer.py kalder dem præcis sådan).
+    Kaldt af en kørende version fra før 0.10.0 (den læser denne fil som "wattlas_installer_paa_disk") lægges intet på plads før genstarten:
+    genindlæser brugeren YAML'en i mellemtiden (fx ved at gemme en automation), ville den nye regulering kalde tjenester, den gamle kode
+    ikke har – og intet regulerede. Den gamle version lægger så filerne på plads efter genstarten (to genstarter denne ene gang)."""
+    if __name__ == "wattlas_installer_paa_disk" and _version(data.get("version")) < FOERSTE_MED_TJENESTER:
+        raise InstallFejl(f"Wattlas {version} lægges på plads efter genstarten: den kørende version kender ikke de nye tjenester")
     return installer(config_dir, data["kanal"], data["prefix"], data.get("inverter2"), version, data.get("ekstra"), data.get("sonnen"))
 
 

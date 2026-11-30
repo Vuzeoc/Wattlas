@@ -72,6 +72,11 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Reguleringen regnes af integrationen** (før ca. 260 linjer i `script.emhass_reguler`): samme plan, grænser, fasevagt, ladebudget og
   netladning – gennem de samme skrivere. Scriptet findes stadig som en tynd indpakning (`wattlas.reguler`), så hovedafbryderen kan stoppe et
   løb midt i. Kan integrationen ikke indlæses, regulerer intet, og nødstoppet giver inverteren tilbage efter 90 s
+- **Reguleringsvagt:** har Wattlas overtaget, men er der ikke gennemført en regulering i 3 minutter (en fejl i koden, eller den nye YAML
+  er indlæst før genstarten), sættes inverteren i selvforbrug, og du får besked – én gang pr. stop. Vagten er en automation og virker
+  uden integrationen. Fejler en skrivning midt i netladningen, slås netladningen fra, før fejlen meldes
+- **Opdatering fra 0.9.x eller ældre kræver to genstarter** (som før 0.7.3): den nye version lægges først på plads efter den første
+  genstart, så en genindlæsning af YAML'en i mellemtiden (fx når du gemmer en automation) ikke kan efterlade en regulering uden kode
 - **Reguleringen hvert 30. s, genberegningen hvert 5. min, den automatiske genoptagelse, solsalget efter prisen og tilsidesættelsens udløb**
   er integrationens (før fem automationer) – samme tider og betingelser. Udløber en tilsidesættelse, men lykkes skiftet ikke, prøves der igen
   næste minut. Stop, tilbagelevering og nødstop er stadig automationer (de må ikke afhænge af integrationen)

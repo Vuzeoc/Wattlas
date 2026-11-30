@@ -181,6 +181,9 @@ script:
     # reguleringen regnes af integrationen (reguler.py): plan, fuldladning, tilsidesættelse, storm, elbil, fasevagt, ladebudget,
     # ladestrøm og netladning – gennem de samme skrivere (emhass_skriv_tal, emhass_selvforbrug, emhass_netopladning_fra)
     - action: wattlas.reguler
+    # en gennemført runde: reguleringsvagten (wattlas_noedstop.yaml) holder øje med, at det sker
+    - action: input_boolean.turn_on
+      target: {entity_id: input_boolean.wattlas_reguleret}
   emhass_start:
     alias: EMHASS – klargør og start
     mode: single

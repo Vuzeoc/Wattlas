@@ -210,5 +210,20 @@ assert b and not (d / 'www/wattlas').exists() and (pathlib.Path(b) / 'www_wattla
 # afinstallation flytter til backup
 b = I.afinstaller(str(d))
 assert b and not (d / 'packages/wattlas').exists() and (pathlib.Path(b) / 'packages_wattlas').exists()
+# kaldt af en kørende version fra før 0.10.0 (læst fra disken): intet lægges på plads før genstarten – en genindlæsning af YAML'en imens ville
+# give en regulering, der kalder tjenester, den gamle kode ikke har. Den gamle version lægger så filerne efter genstarten (to genstarter)
+import importlib.util
+_s = importlib.util.spec_from_file_location('wattlas_installer_paa_disk', I.__file__); PD = importlib.util.module_from_spec(_s); _s.loader.exec_module(PD)
+pd = ny('paa_disk'); foer = sorted(str(x) for x in pd.rglob('*'))
+for gl in ('0.9.0', '0.8.0', None):
+    try:
+        PD.opdater(str(pd), {'kanal': 'deye', 'prefix': 'min_inverter', 'version': gl}, '0.10.0')
+        raise AssertionError(('lagt på plads før genstarten', gl))
+    except PD.InstallFejl:
+        pass
+assert sorted(str(x) for x in pd.rglob('*')) == foer, 'intet ændret'
+PD.opdater(str(pd), {'kanal': 'deye', 'prefix': 'min_inverter', 'version': '0.10.0'}, '0.10.1')  # (fra 0.10.0: som før, én genstart)
+I.opdater(str(pd), {'kanal': 'deye', 'prefix': 'min_inverter', 'version': '0.9.0'}, '0.10.0')  # (den nye kode selv efter genstarten: som før)
+shutil.rmtree(pd, ignore_errors=True)
 print('installer: alle tjek OK')
 for x in (d, e, h): shutil.rmtree(x, ignore_errors=True)

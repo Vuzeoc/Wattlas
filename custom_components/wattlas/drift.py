@@ -35,7 +35,8 @@ async def reguler(hass: HomeAssistant) -> None:
 
 
 async def genberegn(hass: HomeAssistant) -> None:
-    """emhass_genberegn (hvert 5. min): ny plan (en fejl i planen stopper ikke reguleringen), så regulering."""
+    """emhass_genberegn (hvert 5. min): ny plan (en fejl i planen stopper ikke reguleringen), så regulering. Bevidst forskel: også en
+    skabelon- eller betingelsesfejl i planen lader reguleringen køre videre (scriptets continue_on_error stoppede dér) – den sikre vej."""
     if not _klar(Laeser(hass)):
         return
     try:
@@ -98,7 +99,7 @@ def opret(hass: HomeAssistant):
     def enkelt(navn, f):
         @callback
         def udloes(*_a) -> None:
-            if navn in koerer:
+            if navn in koerer or hass.is_stopping:  # (HA lukker: ingen nye skrivninger – som automationerne)
                 return
             koerer.add(navn)
 

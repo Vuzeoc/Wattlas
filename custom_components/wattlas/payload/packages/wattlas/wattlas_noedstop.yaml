@@ -7,6 +7,13 @@
 # shortcut: de læres først, når denne fil og integrationen har kørt én gang. Fejler koden allerede ved den første opstart efter
 # opdateringen, gives inverteren tilbage (15 % reserve, ingen ny effekt), men forbrugere/varmtvand kendes ikke (de bliver stående).
 # Bedre: installeren skriver dem.
+# Mærket for en gennemført regulering: script.emhass_reguler slår det "til" efter hver runde (tilstanden ændres ikke, så intet skrives i
+# databasen – kun last_reported). Reguleringsvagten nederst læser det.
+input_boolean:
+  wattlas_reguleret:
+    name: Wattlas · reguleringen gennemført
+    icon: mdi:check-network-outline
+
 template:
   - triggers:
       - trigger: homeassistant
@@ -88,3 +95,51 @@ automation:
           message: >-
             Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage, de fleksible
             forbrugere er slukket, og varmtvandet er sat tilbage. Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet.
+
+  # Vagt: integrationen kører, men reguleringen gennemfører ikke en runde (en fejl i koden – eller den nye YAML er indlæst, før Home Assistant
+  # er genstartet efter en opdatering). script.emhass_reguler slår input_boolean.wattlas_reguleret til efter hver gennemført runde (hvert 30. s);
+  # er det 3 min siden, sættes inverteren i selvforbrug, og brugeren får besked – én gang pr. stop. Reguleringen tager over igen, når den
+  # virker. Afhænger ikke af integrationen.
+  - id: wattlas_reguleringsvagt
+    alias: Wattlas · vagt, når reguleringen står stille
+    mode: single
+    max_exceeded: silent
+    variables:
+      vagt_s: 180
+    triggers:
+      - trigger: time_pattern
+        minutes: /1
+        seconds: "50"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.emhass_har_overtaget
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.emhass_opstart_klar
+        state: "on"
+      - condition: state
+        entity_id: script.emhass_start
+        state: "off"
+      - condition: template
+        value_template: >-
+          {% set g = states.input_boolean.wattlas_reguleret %}
+          {{ g is not none and as_timestamp(now()) - as_timestamp(g.last_reported) > vagt_s
+             and as_timestamp(this.attributes.last_triggered, 0) < as_timestamp(g.last_reported) }}
+    actions:
+      - action: script.emhass_selvforbrug
+      - action: persistent_notification.create
+        data:
+          notification_id: wattlas_reguleringsvagt
+          title: Wattlas regulerer ikke
+          message: >-
+            Wattlas har ikke kunnet regulere batteriet i 3 minutter, så inverteren er sat i selvforbrug. Reguleringen tager over igen, når den
+            virker. Er Wattlas lige opdateret, så genstart Home Assistant – ellers se Indstillinger → System → Logfiler.
+      - action: script.wattlas_besked
+        continue_on_error: true
+        data:
+          title: Wattlas regulerer ikke
+          message: Inverteren er sat i selvforbrug, fordi reguleringen har stået stille i 3 minutter. Se Overvågning i Wattlas Styring.
+          data:
+            tag: wattlas_reguleringsvagt
+            group: emhass
+            url: /wattlas-styring/app#overvaagning
