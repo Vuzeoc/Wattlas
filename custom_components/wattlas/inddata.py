@@ -110,3 +110,64 @@ SENSORER = (
                 **_BIN, minut=True),
     Beskrivelse("emhass_batteri_fuldt", "EMHASS batteri fuldt", "mdi:battery", batteri_fuldt, (SOC,), **_BIN),
 )
+
+
+SIDST_FULD, FULDT, VENT_FULD = "input_datetime.emhass_sidst_fuld", "binary_sensor.emhass_batteri_fuldt", 3600
+
+
+async def sidst_fuld(hass, udloeser: str) -> None:
+    """Automationen emhass_sidst_fuld_registrer (fase 5): datoen gemmes, når batteriet har stået fuldt i 1 time – og ved start, hvis der ingen
+    gyldig dato er (første start = installationsdagen). Reguleringen læser den til fuldladningen (cellebalancering)."""
+    from homeassistant.util import dt as dt_util
+
+    from .kilder import as_datetime
+    s = hass.states.get(SIDST_FULD)
+    st = s.state if s else "unknown"
+    if not (udloeser == "fuldt" or as_datetime(st) is None or st < "2000"):
+        return
+    await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": SIDST_FULD, "date": dt_util.now().date().isoformat()}, blocking=True)
+    await hass.services.async_call("system_log", "write", {"logger": "emhass.fuldt", "level": "info", "message": f"Batteri registreret som fuldt: {udloeser}"},
+                                   blocking=True)
+
+
+def opret_sidst_fuld(hass):
+    """Som automationens udløsere: "fuldt" efter 1 time i træk på "on", og "start"; ét løb ad gangen (mode: single). Giver en afmelding tilbage."""
+    from homeassistant.core import callback
+    from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+
+    from .udloesere import efter_start
+    venter, koerer = [None], [False]
+
+    async def koer(udloeser: str) -> None:
+        if koerer[0]:
+            return
+        koerer[0] = True
+        try:
+            await sidst_fuld(hass, udloeser)
+        finally:
+            koerer[0] = False
+
+    @callback
+    def skift(e) -> None:
+        g, n = (e.data["old_state"].state if e.data["old_state"] else None), (e.data["new_state"].state if e.data["new_state"] else None)
+        if g == n:
+            return
+        if venter[0] is not None:  # (ikke "on" mere: timen gælder ikke)
+            venter[0]()
+            venter[0] = None
+        if n == "on":
+            @callback
+            def fuldt(_t) -> None:
+                venter[0] = None
+                hass.async_create_task(koer("fuldt"))
+            venter[0] = async_call_later(hass, VENT_FULD, fuldt)
+
+    def tilmeld() -> list:
+        hass.async_create_task(koer("start"))
+
+        @callback
+        def stop() -> None:
+            if venter[0] is not None:
+                venter[0]()
+        return [async_track_state_change_event(hass, FULDT, skift), stop]
+    return efter_start(hass, ("emhass_sidst_fuld_registrer",), tilmeld)

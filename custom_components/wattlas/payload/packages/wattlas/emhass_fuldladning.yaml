@@ -9,32 +9,3 @@ input_datetime:
     has_date: true
     has_time: false
     icon: mdi:battery-check
-
-automation:
-  - id: emhass_sidst_fuld_registrer
-    alias: EMHASS – registrér fuldt batteri
-    description: Gemmer datoen, når batteriet har stået fuldt i 1 time. Første start bruger installationsdagen.
-    triggers:
-      - trigger: state
-        entity_id: binary_sensor.emhass_batteri_fuldt
-        to: 'on'
-        for: '01:00:00'
-        id: fuldt
-      - trigger: homeassistant
-        event: start
-        id: start
-    conditions:
-      - condition: template
-        value_template: "{{ trigger.id == 'fuldt' or states('input_datetime.emhass_sidst_fuld') | as_datetime is none or states('input_datetime.emhass_sidst_fuld') < '2000' }}"
-    actions:
-      - action: input_datetime.set_datetime
-        target:
-          entity_id: input_datetime.emhass_sidst_fuld
-        data:
-          date: "{{ now().date().isoformat() }}"
-      - action: system_log.write
-        data:
-          logger: emhass.fuldt
-          level: info
-          message: "Batteri registreret som fuldt: {{ trigger.id }}"
-    mode: single

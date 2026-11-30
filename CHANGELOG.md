@@ -54,6 +54,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **"Inverteren svarer ikke" sendes af integrationen** (før en automation) – samme 10 minutter, og "tilbage" kun efter et længere udfald.
 - **Søndagens energirapport sendes af integrationen** (før en automation) – samme tekst.
 - **Påmindelsen om nettarifferne sendes af integrationen** (før en automation) – samme dage og tekst.
+- **"Batteriet sidst fuldt i 1 time" registreres af integrationen** (før en automation) – fuldladningen til cellebalancering følger samme dato.
 - **Økonomi: målet følger årstiden.** Før var dagens mål det samme hele året (investeringen ÷ 15 år ÷ 365). Nu fordeles årets mål
   halvt jævnt (batteri og priser sparer hele året) og halvt efter solen (fast fordeling for et sydvendt anlæg i Danmark): fx ca. 21 kr.
   pr. dag i november og 43 kr. i juni ved en investering på 172.000 kr. Årets samlede mål er det samme som før.
