@@ -158,7 +158,7 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
 
 FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_styring" for n in (1, 2, 3)), "wattlas_alle_vaek", "emhass_ui_problem_beskeder",
                          "emhass_ui_soc_afvigelse_besked", "solcelle_bogfoer_sparet",
-                         "deye_forbindelse_tabt")  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
+                         "deye_forbindelse_tabt", "energi_ugerapport")  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
 
 
 @callback
@@ -223,6 +223,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(statusbeskeder.opret(hass))  # driftsbeskederne (fase 5; før automationer i emhass_overblik.yaml)
     entry.async_on_unload(statusbeskeder.opret_forbindelse(hass))  # "inverteren svarer ikke" (fase 5; før en automation)
     entry.async_on_unload(okonomi.opret_bogfoering(hass))  # gårsdagens besparelse bogføres (fase 5; før en automation)
+    entry.async_on_unload(okonomi.opret_ugerapport(hass))  # søndagens energirapport (fase 5; før en automation)
     await _kort(hass)
     await _paneler(hass, entry.data)
     d = entry.data

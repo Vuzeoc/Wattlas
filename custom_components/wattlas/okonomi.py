@@ -260,3 +260,47 @@ def opret_bogfoering(hass):
         tik()  # (udløseren "homeassistant start")
         return [async_track_time_change(hass, tik, minute=5, second=0)]
     return efter_start(hass, ("solcelle_bogfoer_sparet",), tilmeld)
+
+
+_UGEDAGE = ("mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag")
+
+
+async def ugerapport(hass) -> None:
+    """Automationen energi_ugerapport (fase 5): søndag kl. 19.30 en opsummering af de sidste 7 dage (inkl. i dag). Mangler et tal i regnskabet
+    eller dagsloggen, sendes intet (som automationen, der fejlede)."""
+    L = Laeser(hass)
+    nu = L.nu()
+    if nu.weekday() != 6:
+        return
+    try:
+        fra, dag = str(nu.date() - timedelta(days=6)), str(nu.date())
+        log = [x for x in (L.attr("sensor.energi_dagslog", "dage") or []) if x["d"] >= fra and x["d"] != dag]
+        g = L.attr(REGNSKAB, "regnskab") or {}
+        c = g.get("current") or {}
+        uge = log + [{"d": dag, "sparet": tal(L.st("sensor.solcelle_sparet_i_dag"), 0), "koeb": tal(c.get("import_cost", 0), 0),
+                      "pv": tal(L.st("sensor.wattlas_i_dag_produktion"), 0)}]
+        dyr = sorted(uge, key=lambda x: x["koeb"], reverse=True)[0]
+        dd = _UGEDAGE[datetime.strptime(dyr["d"], "%Y-%m-%d").weekday()]
+        tekst = (f"Ugens energi: solcellerne producerede {int(round(sum(x['pv'] for x in uge)))} kWh og sparede {int(round(sum(x['sparet'] for x in uge)))} kr. "
+                 f"Strømkøbet var {int(round(sum(x['koeb'] for x in uge)))} kr., dyreste dag {dd} med {int(round(dyr['koeb']))} kr.")
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return
+    pct = L.attr("sensor.solcelle_tilbagebetaling", "tjent_hjem_pct")
+    if L.st("sensor.solcelle_tilbagebetaling") not in ("unknown", "unavailable") and isinstance(pct, (int, float)):
+        tekst += f" Anlægget er {int(round(pct))} procent tjent hjem."
+    await hass.services.async_call("script", "wattlas_besked", {"title": "⚡ Wattlas · ugens energi", "message": tekst,
+                                                                "data": {"tag": "energi_uge", "group": "energi", "url": "/wattlas-energi/app#okonomi"}},
+                                   blocking=True)
+
+
+def opret_ugerapport(hass):
+    """Kl. 19.30 hver dag (rapporten selv tjekker søndag), som automationen. Giver en afmelding tilbage."""
+    from homeassistant.core import callback
+    from homeassistant.helpers.event import async_track_time_change
+
+    from .udloesere import efter_start
+
+    @callback
+    def tik(_nu) -> None:
+        hass.async_create_task(ugerapport(hass))
+    return efter_start(hass, ("energi_ugerapport",), lambda: [async_track_time_change(hass, tik, hour=19, minute=30, second=0)])
