@@ -115,4 +115,4 @@ rest:
     - EM_USOC
     - EM_ToU_Schedule
 
-# Sonnen kanalen har én målekilde – batteriet selv. Alderstjekket svarer til de andre kanaler.
+# Målekilden og styrekanalen er integrationens (maalekilde.py, styrekanal.py); her er kun batteriets REST-sensorer.

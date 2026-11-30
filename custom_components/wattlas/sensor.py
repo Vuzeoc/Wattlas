@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.core import Event, HomeAssistant, callback, valid_entity_id
+from homeassistant.core import CoreState, Event, HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.start import async_at_started
@@ -111,6 +111,10 @@ class Beregnet:
 
     @callback
     def _aendret(self, _ev: Event) -> None:
+        if self._b.husk and self.hass.state is not CoreState.running:
+            # som en trigger-skabelon: udløserne kobles først på, når HA er startet – ellers regnede fx målekilden under opstarten på de
+            # gendannede egenskaber, mens kilderne endnu mangler (og nulstillede en kendt fortegnsfejl, før inverteren var indlæst)
+            return
         foer = self._spor()
         self._abonner()
         self._beregn()

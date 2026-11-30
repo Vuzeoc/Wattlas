@@ -2,7 +2,7 @@
 Tænd = Wattlas kan styre inverteren: kanalens skrive-entiteter findes (og har tal, hvor de skal), de seks programmer og deres netladnings-
 kontakter findes, og kanalens målekilde er frisk. Et led i failsafe-kæden: alt, der starter eller genoptager styring, kræver "on" – er
 integrationen død, er den utilgængelig, og intet startes (stop og nødstop læser den ikke). Facit: tests/tvilling/kanaler_fase7/<kanal>.yaml,
-tvilling: tests/test_styrekanal.py."""
+tvilling: tests/test_styrekanal.py. Som i maalekilde.py: er_tal() afviser sand/falsk (HA's is_number gør ikke) – bevidst, sikker retning."""
 from __future__ import annotations
 
 from collections.abc import Callable

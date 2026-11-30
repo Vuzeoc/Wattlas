@@ -104,6 +104,8 @@ async def main():
     SK.erstatninger = lambda h: {'min_inverter': 'mit_anlaeg'}
     MA._mappe = lambda h: 'deye_solarman'
     assert 'number.mit_anlaeg_program_1_soc' in SK._kilder(Laeser(hass)) and 'select.mit_anlaeg_time_of_use' in SK._kilder(Laeser(hass))
+    # binær, og regnes også hvert minut: friskheden og slavens 3 min bruger now() – uden det kunne den stå "on", når målekilden går i stå
+    assert (SK.SENSORER[0].domaene, SK.SENSORER[0].minut, SK.SENSORER[0].husk) == ('binary_sensor', True, False), SK.SENSORER[0]
     # kun en kendt kanal får sensoren (ellers ingen styrekanal – som uden kanalens YAML)
     for mappe, med in (('deye_solarman', True), ('sonnen', True), (None, False), ('emaldo', False)):
         MA._mappe = lambda h, m=mappe: m

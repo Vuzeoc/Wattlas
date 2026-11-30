@@ -1,5 +1,5 @@
 """Kanalernes 14 målinger som egne sensorer (omskrivningen fase 7 – før: skabeloner i hver kanals emhass_maalinger.yaml, ens på nær
-kildernes navne). De læser målekilden (sensor.emhass_maalekilde – kanalens trigger-skabelon, stadig YAML: hver kanal har sit eget
+kildernes navne). De læser målekilden (sensor.emhass_maalekilde – maalekilde.py: hver kanal har sit eget
 fortegn, sin reserve og sit regnestykke-tjek) og er kun tilgængelige, når kilden er den installerede kanals måling, prøven højst er 25 s gammel, og
 værdien er et tal. Tvilling mod alle 12 kanaler: tests/test_maalinger.py."""
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Omskrivningen fase 7: målekilden for Deye-familien i Python (maalekilde.to_kilder) = trigger-skabelonen i kanalernes emhass_maalinger.yaml
+# Omskrivningen fase 7: målekilden for alle 12 kanaler i Python (maalekilde.py) = trigger-skabelonen i kanalernes emhass_maalinger.yaml
 # fra før flytningen (tests/tvilling/kanaler_fase7/<kanal>.yaml: deye_solarman, deye_esphome, deye_parallel, sunmate). Hvert tik får begge
 # samme tilfældige kilder (tal, tekst, ukendt, manglende, gamle/friske/fremtidige meldetider), samme forrige tilstand (den sidste værdi
 # skabelonen gav: "Deye siden", fortegnsfejl) og samme udløser (tid eller HA's start). Tilstand og alle egenskaber skal være ens.
@@ -269,6 +269,38 @@ async def main():
         assert ent._attr_extra_state_attributes['deye_siden'] == ventet and ent._attr_native_value == 'Deye' if not start else True, (start, ent._attr_extra_state_attributes)
         assert ent._attr_extra_state_attributes['deye_siden'] == ventet, (start, ent._attr_extra_state_attributes['deye_siden'], ventet)
     ent._start_nu = False
+    # som skabelonen: hvert 10. s og ved HA-start, husker sine egenskaber – og regner ikke under opstarten (udløserne kobles først på, når HA
+    # er startet; før regnede den med de gendannede egenskaber, mens kilderne manglede, og glemte fx en kendt fortegnsfejl)
+    b = MK.SENSORER[0]
+    assert (b.minut, b.hvert, b.husk, b.start) == (True, '/10', True, True), b
+    from homeassistant.core import CoreState
+    gemt = {'deye_siden': t - 30, 'fortegn_fejl_siden': t - 600, 'fortegn_sidst': t - 5, 'deye_ok': True}
+    ent._attr_extra_state_attributes = dict(gemt); ent.async_write_ha_state = lambda: None
+    hass.set_state(CoreState.starting)
+    ent._aendret(None)
+    assert ent._attr_extra_state_attributes == gemt, 'under opstarten regnes der ikke'
+    hass.set_state(CoreState.running)
+    ent._aendret(None)
+    assert ent._attr_extra_state_attributes != gemt, 'efter starten regnes der'
+    # en uventet værdi i en kilde ("nan" giver en fejl i afrundingen): ingen kilde, intet godkendt – den gamle kilde må ikke blive stående
+    MA._mappe = lambda h: 'sofar'
+    for e in MK.kanaldata.KILDER['sofar'] + ('sensor.min_sofar_system_state',):
+        hass.states.async_set(e, 'nan' if e.endswith('load_sys') else 'Grid-connected' if e.endswith('state') else '1')
+    L = Laeser(hass, {'sofar_ok': True, 'balance_ok': True, 'balance_fejl_siden': t - 50, 'values': {'battery_soc': '50'}}, 'Sofar')
+    v, a, tilg = MK._beregn(L)
+    assert (v, a['sofar_ok'], a['values'], a['balance_fejl_siden'], tilg) == ('Ingen', False, {}, t - 50, True), (v, a)
+    MA._mappe = lambda h: 'deye_solarman'
+    L = Laeser(hass, {'solarman_ok': True, 'deye_ok': True, 'solarman_heartbeat': t, 'values': {'a': 1}}, 'Deye')
+    MK.BEREGN['deye_solarman'], gl = (lambda L: 1 / 0), MK.BEREGN['deye_solarman']
+    v, a, _ = MK._beregn(L)
+    MK.BEREGN['deye_solarman'] = gl
+    assert (v, a['solarman_ok'], a['deye_ok'], a['solarman_heartbeat']) == ('Ingen', False, False, 0), a
+    # kommando-tjekket præcis på grænserne (skabelonen: dis > 300, fra_net > 1000 and imp < 200, fra_net > bedt × 1,25 + 300)
+    kf = MK._kommandofejl  # (chg, dis, pv, load, imp, bedt)
+    assert not kf(0, 300, 0, 0, 0, 0) and kf(0, 301, 0, 0, 0, 0)
+    assert not kf(1000, 0, 0, 0, 0, 10000) and kf(1001, 0, 0, 0, 199, 10000) and not kf(1001, 0, 0, 0, 200, 10000)
+    assert not kf(925, 0, 0, 0, 500, 500) and kf(926, 0, 0, 0, 500, 500)
+    assert not kf(1400, 0, 900, 500, 0, 5000) and kf(1401, 0, 900, 500, 0, 5000), 'solen ind i batteriet tæller ikke som fra nettet'
     # kun de flyttede kanaler får målekilden i Python (de andre har stadig deres trigger-skabelon – ellers to med samme navn)
     for mappe, med in (('deye_solarman', True), ('sunmate', True), ('huawei', True), ('huawei_emma', True), ('sonnen', True), ('growatt', True), (None, False)):
         MA._mappe = lambda h, m=mappe: m

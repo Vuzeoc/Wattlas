@@ -36,9 +36,10 @@ Tidsprogrammerne skifter kl. 01, 05, 09, 13, 17 og 21 (program 1 = 01–05 … p
 | `sensor.wattlas_i_dag_produktion` / `_koebt` / `_solgt` / `_forbrug` / `_ladet` / `_afladet` | dagstællere (kWh, `total_increasing`) |
 | `sensor.wattlas_total_produktion` / `_koebt` / `_solgt` / `_forbrug` | totaler (kWh) |
 
-**Målinger** (`emhass_maalinger.yaml`): `sensor.emhass_m_*` for last, net, batteri (W, SOC, V, °C), inverter-status og
+**Målinger** (integrationens egne sensorer – ingen YAML): `sensor.emhass_m_*` for last, net, batteri (W, SOC, V, °C), inverter-status og
 temperatur, eksterne CT pr. fase (W) og netspænding pr. fase (V), plus `sensor.emhass_maalekilde` (`Deye`, `Solarman`,
 `SunMate`, `Huawei`, `Growatt`, `ESPHome`, `Sonnen`, `SolaX`, `Sofar`, `Solis` eller `SPF`). Hvert sæt kontrolleres for alder (højst 90 s), før det bruges.
+`binary_sensor.emhass_styrekanal_ok` er også integrationens; begge læser kanalens entiteter med dit prefix.
 
 ## Deye via Solarman (`styrekanaler/deye_solarman`)
 
@@ -338,7 +339,8 @@ hver opdatering. Får batteriet en ny adresse eller et nyt token, rettes det und
 1. Kopiér `styrekanaler/deye_solarman/` til en ny mappe.
 2. I `wattlas_kanal_*.yaml`: peg hver template-switch og -number på din inverters entiteter (`state`, `turn_on`/`turn_off`,
    `set_value`, `min`/`max`/`step`).
-3. I `emhass_maalinger.yaml`: ret `smap` til dine sensorer (samme enheder: W, %, V, °C; net positiv = køb, batteri positiv = afladning).
-4. Ret `binary_sensor.emhass_styrekanal_ok`, så den kun er on, når alle skrive-entiteter har en værdi.
-5. Test først med styringen **slået fra**. Tjek i Udviklerværktøjer → Tilstande, at alle Wattlas-entiteter har værdier,
+3. Målingerne og styrekanalen er en del af integrationen (`kanaldata.py`, `maalekilde.py`, `styrekanal.py`): en ny inverter kræver en
+   kanal dér (målingernes navne og fortegn – net positiv = køb, batteri positiv = afladning – og de skrive-entiteter, der skal have en værdi).
+   Bed om det som et ønske på GitHub med inverterens entiteter.
+4. Test først med styringen **slået fra**. Tjek i Udviklerværktøjer → Tilstande, at alle Wattlas-entiteter har værdier,
    og at fortegnene er rigtige.

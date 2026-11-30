@@ -2,8 +2,12 @@
 emhass_maalinger.yaml). Hvert 10. s og ved start vælges kilden, og målingerne lægges i egenskaben `values`, som de 14 målesensorer
 (maalinger.py) læser. Alle 12 kanaler: Deye-familien (Deye via Solarman, Deye ESPHome, Deye parallel og SunMate) har to kilder –
 Deyes egen hjemmemåler først, når den har været frisk i 60 s, ellers reservekilden; en husforbrug under −200 W (omvendt strømtang) afviser
-kilden efter 2 min (også Sonnen). De øvrige har én kilde med kanalens eget regnestykke/kommando-tjek (_en_kilde). Facit: tests/tvilling/kanaler_fase7/<kanal>.yaml, tvilling: tests/test_maalekilde.py."""
+kilden efter 2 min (også Sonnen). De øvrige har én kilde med kanalens eget regnestykke/kommando-tjek (_en_kilde).
+Bevidst forskel: er_tal() afviser sand/falsk, HA's is_number() gør ikke (True = 1) – et tal, der er en bool, er en fejl i kilden; det giver
+her ingen kilde (mindre styring), i skabelonen en gyldig. Ret det ikke tilbage. Facit: tests/tvilling/kanaler_fase7/<kanal>.yaml, tvilling: tests/test_maalekilde.py."""
 from __future__ import annotations
+
+import logging
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -13,6 +17,7 @@ from . import kanaldata
 from .kanaldata import ESPHOME, MAPPING, SOLARMAN
 from .strompris import Beskrivelse, Laeser, er_tal, som_skabelon, tal
 
+_LOGGER = logging.getLogger(__name__)
 MK = "sensor.emhass_maalekilde"
 DEYE = "sensor.deye_home_monitor_"  # Deyes hjemmemåler (kilden "Deye")
 REQUIRED = ("load_w_totalpower", "grid_out_total_power", "external_ct_w_l1", "external_ct_w_l2", "external_ct_w_l3", "grid_current_v_l1",
@@ -200,9 +205,9 @@ def huawei(L: Laeser, emma: bool):
     return _en_kilde(L, N, t, "Huawei", "sensor.min_huawei_device_status", kanaldata.KILDER["huawei_emma" if emma else "huawei"], m, balance_ok)
 
 
-def _ct_kw(f, navn: str) -> tuple[list[float], dict]:
+def _ct_kw(f, stamme: str) -> tuple[list[float], dict]:
     """Elmålerens tre faser i kW, positiv ved salg → (faserne, kernens W positiv ved køb)."""
-    faser = [f(f"{navn}{i}") for i in (1, 2, 3)]
+    faser = [f(f"{stamme}{i}") for i in (1, 2, 3)]
     return faser, {f"external_ct_w_l{i + 1}": _r(-x * 1000) for i, x in enumerate(faser)}
 
 
@@ -332,7 +337,15 @@ assert set(FLYTTET) == set(BEREGN)
 
 def _beregn(L: Laeser):
     from .maalinger import _mappe
-    return BEREGN[_mappe(L.hass)](L)
+    try:
+        return BEREGN[_mappe(L.hass)](L)
+    except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError) as e:
+        # En uventet værdi (fx "nan" i en kilde): ingen kilde – målingerne bliver utilgængelige, og styrekanalen er ikke klar. Skabelonen lod
+        # den gamle kilde stå (scriptet stoppede); fejl skal give mindre styring. Fejl- og spærretider beholdes, så en kendt fejl ikke glemmes.
+        _LOGGER.warning("Wattlas: målekilden kunne ikke regnes (%s) – ingen kilde", e)
+        f = dict(L.forrige or {})
+        return "Ingen", {**f, **{k: False for k in f if k.endswith("_ok")}, **{k: 0 for k in f if k.endswith("_heartbeat")},
+                         "values": {}, "raw_reported": {}, "sample_time": L.nu().timestamp()}, True
 
 
 def _flyttet(hass) -> bool:
@@ -341,4 +354,4 @@ def _flyttet(hass) -> bool:
 
 
 SENSORER = (Beskrivelse("emhass_maalekilde", "EMHASS målekilde", None, _beregn, (), enhed=None, minut=True, hvert="/10", husk=True, start=True,
-                        kun=_flyttet),)  # (de andre kanaler har stadig deres trigger-skabelon)
+                        kun=_flyttet),)  # (kun for en kendt kanal)
