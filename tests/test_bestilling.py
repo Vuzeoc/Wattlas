@@ -174,6 +174,63 @@ async def basis_storm():
     await hass.async_stop(force=True)
 
 
+
+async def laster():
+    """De udskydelige laster (forbrugerne og elbilen) og hvad-hvis-felterne = scriptet (0.9.0 med fase 1's nye navne på forbrugernes
+    indstillinger – sammenlignes derfor med det byggede script)."""
+    hass = await ny_hass()
+    S = hass.states.async_set
+
+    class L_(yaml.SafeLoader):
+        pass
+    L_.add_multi_constructor('!', lambda loader, s, n: None)
+    seq = yaml.load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_test_helios']['sequence']
+    var = {k: v for trin in seq if isinstance(trin, dict) and 'variables' in trin for k, v in trin['variables'].items()}
+    rnd = random.Random(83)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    ens, udfald = 0, {'forbruger': 0, 'elbil': 0, 'hh': 0, 'tom': 0}
+    for _ in range(2500):
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        nu[0] = ur() + timedelta(minutes=rnd.uniform(-3000, 3000))
+        for i in (1, 2, 3):
+            f = f'wattlas_forbruger{i}'
+            S(f'switch.{f}_aktiv', vaelg('on', 'on', 'off')); S(f'number.{f}_effekt', str(vaelg(2000, 50, 1500.5, 'x')))
+            S(f'number.{f}_timer', str(vaelg(3, 1.5, 0, 'x'))); S(f'input_number.{f}_koert', str(vaelg(0, 1.2, 4)))
+            S(f'time.{f}_faerdig', vaelg('06:00:00', '23:30:00', (nu[0] + timedelta(minutes=rnd.randint(-90, 90))).strftime('%H:%M:%S')))
+        S('select.wattlas_lader_tilstand', vaelg('klar', 'klar', 'sol', 'stop'))
+        S('sensor.wattlas_lader', 'klar', {'tilsluttet': vaelg(True, None, False), 'rest_kwh': vaelg(20, 0.05, 7.3), 'p_maks_w': vaelg(11000, 4000, 1000),
+                                           'klar': vaelg('07:00', None, (nu[0] + timedelta(minutes=rnd.randint(-60, 600))).strftime('%H:%M'))},
+          timestamp=nu[0].timestamp() - vaelg(10, 200, 400))
+        S('number.wattlas_batteri_kwh', str(vaelg(10, 20, 0))); S('number.wattlas_maks_netimport_w', str(vaelg(11000, 4000)))
+        prog = {'intervaller': vaelg(48, 72, 6), 'pv': [1.0] * 4, 'koeb': [1.0] * 4, 'salg': [0.5] * 4}
+        hus = vaelg({'ok': True, 'liste': [vaelg(400, 2500.0, 6000) for _ in range(4)]}, {'ok': False, 'liste': []})
+        hh = vaelg(None, None, {'forbruger': vaelg(True, False), 'batteri_kwh': vaelg(15, 0, 0.5, 'x'), 'reserve': vaelg(20, 'x'), 'slut_soc': 50, 'max_net_kw': vaelg(9, 0), 'slid': 0.4})
+        soc, maks = vaelg(55.0, 3.0, 99.5), vaelg(90, 100, 50)
+        basis = {'maximum_power_from_grid': vaelg(11000, 9000, 1000)}
+        v = {'prognose': prog, 'hus': hus, 'hh': hh, 'beregning_basis': basis, 'soc': soc, 'maks_soc': maks}
+        L = BE.Laeser(hass)
+        gl = T.Template(var['fb_ekstra'], hass).async_render(v)
+        py = BE.fb_ekstra(L, hh, prog, hus, basis)
+        assert py == gl, (py, gl)
+        gh = T.Template(var['hh_ekstra'], hass).async_render(v)
+        ph = BE.hh_ekstra(L, hh, soc, maks)
+        assert ph == gh and all(type(ph[k]) is type(gh[k]) for k in gh), (ph, gh)
+        navne = [x['friendly_name'] for x in py.get('custom_deferrable_forecast_id', [])]
+        udfald['forbruger'] += any('forbruger' in x for x in navne)
+        udfald['elbil'] += 'Wattlas elbil' in navne
+        udfald['hh'] += bool(ph)
+        udfald['tom'] += not py
+        ens += 1
+    dt_util.now = ur
+    assert all(x > 100 for x in udfald.values()), udfald
+    print(f'Bestillingens udskydelige laster og hvad-hvis = scriptet ({ens} sammenligninger, {udfald}): OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
 asyncio.run(hus())
 asyncio.run(basis_storm())
+asyncio.run(laster())

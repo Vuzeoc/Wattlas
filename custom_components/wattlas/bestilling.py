@@ -4,8 +4,9 @@ bestillingen er flyttet; indtil da er de kun tvillinger."""
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -189,3 +190,71 @@ def storm_ekstra(L: Laeser, hh: Any, soc: float, maks: float, charge_limit: floa
     fart = min(tal(charge_limit, 0), tal(basis_["maximum_power_from_grid"], 0) - (max(tal(x, 0) for x in hus_["liste"]) if hus_["ok"] else 3000))
     naa = tal(soc, 0) + (max(0, fart) * 0.95 * heltal(prognose_["intervaller"], 0) / 2 / kap * 100 if kap > 0 else 0) - 5
     return {"battery_minimum_state_of_charge": r / 100, "soc_final": max(r, min(tal(maks, 100), naa)) / 100}
+
+
+def _today_at(L: Laeser, tid: Any):
+    """Som skabelonernes today_at(): i dag kl. tid (lokal); en ugyldig tid fejler (som skabelonen – scriptet stopper)."""
+    if not tid:
+        return dt_util.start_of_local_day(L.nu())
+    t = dt_util.parse_time(str(tid))
+    if t is None:
+        raise ValueError(f"ugyldig tid {tid!r}")
+    return datetime.combine(dt_util.start_of_local_day(L.nu()).date(), t, tzinfo=dt_util.get_default_time_zone())
+
+
+def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> dict:
+    """De udskydelige laster i prioritetsorden: de fleksible forbrugere (timer klippet til fristen) og elbilen, når den skal være klar til
+    et klokkeslæt (effekten under det, importloftet har plads til oven på husets højeste forbrug – en last, der ikke kan nås, gør hele
+    planen uløselig). Som variablen `fb_ekstra`."""
+    nu, n_int = L.nu(), heltal(prognose_["intervaller"], 0)
+    laster = []
+    for i in range(1, 4):
+        f = f"wattlas_forbruger{i}"
+        aktiv = L.st(f"switch.{f}_aktiv") == "on"
+        med = aktiv if hh is None else (hh.get("forbruger", aktiv) and (aktiv or i == 1))
+        P = tal(L.st(f"number.{f}_effekt"), 0)
+        rest = rund(max(0, tal(L.st(f"number.{f}_timer"), 0) - tal(L.st(f"input_number.{f}_koert"), 0)) * 2, 0) / 2
+        if med and P >= 100 and rest > 0:
+            dl = _today_at(L, L.st(f"time.{f}_faerdig"))
+            if dl <= nu:
+                dl += timedelta(days=1)
+            slut = max(1, min(int((dl.timestamp() - nu.timestamp()) / 1800), n_int))
+            laster.append([P, min(rest, slut / 2), slut, "p_deferrable0" if i == 1 else f"{f}_plan", "Wattlas fleksibel forbruger" + ("" if i == 1 else f" {i}")])
+    ev = L.hass.states.get("sensor.wattlas_lader")
+    if (L.st("select.wattlas_lader_tilstand") == "klar" and ev is not None and (nu - ev.last_reported).total_seconds() < 300
+            and ev.attributes.get("tilsluttet") != False and tal(ev.attributes.get("rest_kwh"), 0) > 0.1):  # noqa: E712
+        hp = max(tal(x, 0) for x in hus_["liste"]) if hus_["ok"] else 3000
+        ep = int(math.floor(min(tal(ev.attributes.get("p_maks_w"), 0), tal(basis_["maximum_power_from_grid"], 0) - hp)))
+        ed = _today_at(L, ev.attributes.get("klar") or "07:00")
+        if ed <= nu:
+            ed += timedelta(days=1)
+        es = max(1, min(int((ed.timestamp() - nu.timestamp()) / 1800), n_int))
+        et = min(int(math.ceil(tal(ev.attributes.get("rest_kwh"), 0) * 2000 / ep)) / 2, es / 2) if ep >= 1300 else 0
+        if et > 0:
+            laster.append([ep, et, es, "wattlas_lader_plan", "Wattlas elbil"])
+    n = len(laster)
+    if not n:
+        return {}
+    return {"number_of_deferrable_loads": n, "nominal_power_of_deferrable_loads": [x[0] for x in laster], "minimum_power_of_deferrable_loads": [0] * n,
+            "operating_hours_of_each_deferrable_load": [x[1] for x in laster], "start_timesteps_of_each_deferrable_load": [0] * n,
+            "end_timesteps_of_each_deferrable_load": [x[2] for x in laster], "treat_deferrable_load_as_semi_cont": [True] * n,
+            "set_deferrable_load_single_constant": [False] * n, "set_deferrable_startup_penalty": [0] * n, "set_deferrable_max_startups": [0] * n,
+            "custom_deferrable_forecast_id": [{"entity_id": f"sensor.{x[3]}", "unit_of_measurement": "W", "friendly_name": x[4]} for x in laster]}
+
+
+def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float) -> dict:
+    """Hvad-hvis (et andet batteri, reserve, importloft, slid): felterne, der afviger fra den rigtige plan; resultatet publiceres som hh_*.
+    Som variablen `hh_ekstra`."""
+    if hh is None:
+        return {}
+    r = max(5, min(tal(hh.get("reserve", 15), 15), tal(soc, 15)))
+    ka = _n(L, "batteri_kwh", 0)
+    kn = tal(hh.get("batteri_kwh", ka), ka)
+    f = ka / kn if kn >= 1 and ka > 0 else 1
+    slut = max(min(tal(hh.get("slut_soc", 30), 30), maks), r)
+    batt = ({"battery_charge_power_max": 0, "battery_discharge_power_max": 0, "soc_final": tal(soc, 15) / 100} if kn < 1
+            else {"battery_nominal_energy_capacity": int(kn * 1000), "soc_init": min(tal(maks, 100), tal(soc, 15) * f) / 100,
+                  "battery_minimum_state_of_charge": min(tal(maks, 100) - 5, r * f) / 100, "soc_final": min(tal(maks, 100), slut * f) / 100} if f != 1 else {})
+    return {"battery_minimum_state_of_charge": r / 100, "soc_final": slut / 100,
+            "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), tal(hh.get("max_net_kw", 0), 0) * 1000 or 99999))),
+            "weight_battery_discharge": max(0, min(1, tal(hh.get("slid", 0.25), 0.25))), "publish_prefix": "hh_", **batt}
