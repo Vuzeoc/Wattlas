@@ -10,13 +10,13 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 import logging
 
-from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kilder, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris
+from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalinger.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalekilde.SENSORER + maalinger.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -33,7 +33,7 @@ def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
         – ellers fik den et andet navn ("_2"), og brugerens historik og automationer pegede på den forkerte."""
         e = reg.async_get(f"{b.domaene}.{b.noegle}")
         return e is not None and e.platform != DOMAIN
-    mine = [b for b in SENSORER if b.domaene == domaene]
+    mine = [b for b in SENSORER if b.domaene == domaene and (b.kun is None or b.kun(hass))]
     venter = [b.noegle for b in mine if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
@@ -93,7 +93,11 @@ class Beregnet:
 
     @callback
     def _ved_start(self, _hass) -> None:
-        self._aendret(None)
+        self._start_nu = True  # (L.start: som skabelonens trigger.platform == "homeassistant")
+        try:
+            self._aendret(None)
+        finally:
+            self._start_nu = False
 
     async def async_update(self) -> None:
         """homeassistant.update_entity genberegner (som for en skabelon)."""
@@ -115,8 +119,10 @@ class Beregnet:
 
     @callback
     def _beregn(self) -> None:
+        L = Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None), getattr(self, "_attr_native_value", None))
+        L.start = getattr(self, "_start_nu", False)
         try:
-            v, attr, ok = self._b.beregn(Laeser(self.hass, getattr(self, "_attr_extra_state_attributes", None), getattr(self, "_attr_native_value", None)))
+            v, attr, ok = self._b.beregn(L)
         except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError):  # en uventet værdi i en kilde: som en skabelon, der fejler – utilgængelig
             if self._b.husk:  # … men en sensor, der husker data (historik, rekorder), beholder det gamle i stedet for at miste det
                 _LOGGER.warning("Wattlas: %s kunne ikke regnes – det gamle står", self.entity_id)

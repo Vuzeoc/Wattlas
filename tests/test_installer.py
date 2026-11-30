@@ -131,9 +131,10 @@ I.installer(str(x), 'deye_esphome', 'sun12k', None, 't10')
 xk = ''.join(f.read_text(encoding='utf-8') for f in (x / 'packages/wattlas_kanal').glob('*.yaml'))
 assert 'min_inverter' not in xk and 'select.' not in xk.replace('select.select_option', ''), 'pladsholder eller valgmenu tilbage'
 for e_id in ('switch.sun12k_time_point_1_charge_enable', 'number.sun12k_maximum_battery_grid_charge_current', 'switch.sun12k_time_of_use',
-             'sensor.sun12k_battery_capacity', 'sensor.sun12k_external_ct_l3_power', 'sensor.sun12k_pv2_power', 'switch.sun12k_solar_sell'):
+             'sensor.sun12k_pv2_power', 'switch.sun12k_solar_sell'):
     assert e_id in xk, e_id
 alle = I.entiteter_i_kanal('deye_esphome', 'sun12k')
+assert 'sensor.sun12k_battery_capacity' in alle and 'sensor.sun12k_external_ct_l3_power' in alle, 'målekildens navne (Python, kanaldata) tjekkes også'
 assert 'sensor.sun12k_total_charge_of_the_battery' in alle and not [e for e in alle if 'microinverter' in e or 'min_' in e], alle
 shutil.rmtree(x, ignore_errors=True)
 # To Deye i parallel: masteren er hoved-prefixet, slaven en ekstra enhed – alle skrivninger går til begge
@@ -146,8 +147,9 @@ I.installer(str(pl), 'deye_parallel', 'deye_m', None, 't11', {'min_slave': 'deye
 pk = ''.join(f.read_text(encoding='utf-8') for f in (pl / 'packages/wattlas_kanal').glob('*.yaml'))
 assert 'min_slave' not in pk and 'min_inverter' not in pk, 'en pladsholder blev ikke erstattet'
 for e_id in ('number.deye_m_battery_grid_charging_current', 'number.deye_s_battery_grid_charging_current', 'select.deye_s_program_3_charging',
-             'switch.deye_s_export_surplus', 'sensor.deye_s_battery_power', 'sensor.deye_s_pv_power'):
+             'switch.deye_s_export_surplus', 'sensor.deye_s_pv_power'):
     assert e_id in pk, e_id
+assert 'sensor.deye_s_battery_power' in I.entiteter_i_kanal('deye_parallel', 'deye_m', {'min_slave': 'deye_s'}), 'slavens batteri (målekilden i Python)'
 alle = I.entiteter_i_kanal('deye_parallel', 'deye_m', {'min_slave': 'deye_s'})
 assert 'number.deye_s_program_6_power' in alle and 'binary_sensor.deye_s_connection' in alle and not [x for x in alle if 'min_' in x]
 shutil.rmtree(pl, ignore_errors=True)

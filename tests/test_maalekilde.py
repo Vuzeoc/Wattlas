@@ -1,0 +1,129 @@
+# Omskrivningen fase 7: målekilden for Deye-familien i Python (maalekilde.to_kilder) = trigger-skabelonen i kanalernes emhass_maalinger.yaml
+# fra før flytningen (tests/tvilling/kanaler_fase7/<kanal>.yaml: deye_solarman, deye_esphome, deye_parallel, sunmate). Hvert tik får begge
+# samme tilfældige kilder (tal, tekst, ukendt, manglende, gamle/friske/fremtidige meldetider), samme forrige tilstand (den sidste værdi
+# skabelonen gav: "Deye siden", fortegnsfejl) og samme udløser (tid eller HA's start). Tilstand og alle egenskaber skal være ens.
+# Derudover: brugerens navne (installerens prefix) bruges, som i YAML'en. Kør: python tests/test_maalekilde.py
+import asyncio, random
+from datetime import datetime, timedelta
+import yaml
+from tvillingtest import REPO, ny_hass
+from custom_components.wattlas import maalekilde as MK, maalinger as MA
+from custom_components.wattlas.strompris import Laeser
+from homeassistant.helpers import template as T
+from homeassistant.util import dt as dt_util
+
+
+class L_(yaml.SafeLoader):
+    pass
+
+
+L_.add_multi_constructor('!', lambda loader, s, n: None)
+
+
+def blok(kanal):
+    d = yaml.load((REPO / f'tests/tvilling/kanaler_fase7/{kanal}.yaml').read_text(encoding='utf-8'), L_)
+    return next(b for b in d['template'] if 'triggers' in b)
+
+
+async def main():
+    hass = await ny_hass()
+    rnd = random.Random(29)
+    v = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [datetime(2030, 3, 4, 10, 0, tzinfo=dt_util.get_default_time_zone())]
+    dt_util.now = lambda tz=None: nu[0]
+    n = {}
+    for kanal, cfg in MK.KANALER.items():
+        b = blok(kanal)
+        assert b['triggers'] == [{'trigger': 'time_pattern', 'seconds': '/10'}, {'trigger': 'homeassistant', 'event': 'start'}], b['triggers']
+        variabler = {}
+        for a in b['actions']:
+            variabler.update(a['variables'])
+        sample, sensor = variabler.pop('sample'), b['sensor'][0]
+        assert variabler.get('mapping', MK.MAPPING) == MK.MAPPING and list(variabler.get('required', MK.REQUIRED)) == list(MK.REQUIRED)
+        assert list(variabler.get('fast', MK.FAST)) == list(MK.FAST)
+        if 'smap' in variabler:
+            assert variabler['smap'] == {k: cfg.sensor(k) for k in MK.MAPPING}, kanal
+        assert (sensor['unique_id'], sensor['name']) == ('emhass_maalekilde', 'EMHASS målekilde')
+        MA._mappe = lambda h, k=kanal: k
+        hass.states.async_remove(MK.MK)
+        kilder = [MK.DEYE + s for s in MK.MAPPING.values()] + [cfg.sensor(k) for k in MK.MAPPING] + [
+            MK.DEYE + 'run_state', cfg.status, 'sensor.min_inverter_out_of_grid_total_power', 'sensor.min_slave_battery_power',
+            'sensor.min_slave_device_state', 'sensor.min_slave_temperature', 'sensor.min_inverter_grid_power', 'sensor.emhass_solproduktion_samlet',
+            'sensor.min_inverter_battery_power']
+        tilstande = {'Deye': 0, cfg.navn: 0, 'Ingen': 0, 'fortegnsfejl': 0, 'start': 0}
+        deye_god = solar_god = True
+        for tik in range(700):
+            nu[0] += timedelta(seconds=v(10, 10, 10, 30, 70))
+            t = nu[0].timestamp()
+            if rnd.random() < .1:
+                deye_god = not deye_god
+            if rnd.random() < .1:
+                solar_god = not solar_god
+            for e in dict.fromkeys(kilder):
+                god = deye_god if e.startswith(MK.DEYE) else solar_god
+                if rnd.random() < (.02 if god else .25):
+                    hass.states.async_remove(e); continue
+                x = v('1234.5', '-300', '52.1', '230', '0') if god or rnd.random() < .6 else v('x', 'unknown', 'unavailable', '')
+                if e.endswith(('run_state', 'device_state', 'running_status', 'inverter_status')):
+                    x = v('Normal', 'normal', 'Fejl', 'unavailable') if not god else v('Normal', 'normal')
+                if e.endswith('load_power') or e.endswith(('load_totalpower', 'load_w_totalpower')):
+                    x = ('-450' if rnd.random() < .01 else v('1234.5', '52.1', '230', '0', '-150')) if god else x  # (en sjælden omvendt strømtang)
+                alder = (v(1, 5, 30, 85) if rnd.random() < .95 else v(95, -5)) if god else v(1, 95, 600, -5)  # (også én enkelt gammel/fremtidig måling)
+                hass.states.async_set(e, x, {}, timestamp=t - alder)
+            platform = v('time_pattern', 'time_pattern', 'time_pattern', 'homeassistant')
+            # skabelonen
+            s = T.Template(sample, hass).async_render({**variabler, 'trigger': {'platform': platform}})
+            tilstand = T.Template(sensor['state'], hass).async_render({'sample': s})
+            egenskaber = {a: T.Template(x, hass).async_render({'sample': s}) for a, x in sensor['attributes'].items()}
+            # Python, med samme forrige tilstand (sensorens egne egenskaber)
+            gl = hass.states.get(MK.MK)
+            L = Laeser(hass, dict(gl.attributes) if gl else None, gl.state if gl else None)
+            L.start = platform == 'homeassistant'
+            py, py_attr, ok = MK.to_kilder(L, cfg)
+            assert ok and py == tilstand and py_attr == egenskaber, (kanal, tik, platform, py, tilstand, {k: (py_attr.get(k), egenskaber.get(k)) for k in egenskaber
+                                                                                                    if py_attr.get(k) != egenskaber.get(k)})
+            hass.states.async_set(MK.MK, tilstand, egenskaber)
+            tilstande[tilstand] = tilstande.get(tilstand, 0) + 1
+            tilstande['fortegnsfejl'] += bool(egenskaber['fortegn_fejl_siden'])
+            tilstande['start'] += platform == 'homeassistant'
+        assert all(x > 5 for x in tilstande.values()), (kanal, tilstande)
+        n[kanal] = tilstande
+    # selve sensoren: HA's start når frem til beregningen (L.start), så "Deye siden" begynder forfra som i skabelonen
+    from custom_components.wattlas import sensor as SE
+    MA._mappe = lambda h: 'deye_solarman'
+    t = nu[0].timestamp()
+    for e in [MK.DEYE + s for s in MK.MAPPING.values()] + [MK.DEYE + 'run_state']:
+        hass.states.async_set(e, 'Normal' if e.endswith('run_state') else '230', {}, timestamp=t - 2)
+    ent = SE.HuskendeSensor(MK.SENSORER[0]); ent.hass = hass
+    for start, ventet in ((False, t - 30), (True, t)):
+        ent._attr_extra_state_attributes = {'deye_siden': t - 30, 'fortegn_fejl_siden': 0, 'fortegn_sidst': 0}
+        ent._start_nu = start
+        ent._beregn()
+        assert ent._attr_extra_state_attributes['deye_siden'] == ventet and ent._attr_native_value == 'Deye' if not start else True, (start, ent._attr_extra_state_attributes)
+        assert ent._attr_extra_state_attributes['deye_siden'] == ventet, (start, ent._attr_extra_state_attributes['deye_siden'], ventet)
+    ent._start_nu = False
+    # kun de flyttede kanaler får målekilden i Python (de andre har stadig deres trigger-skabelon – ellers to med samme navn)
+    for mappe, med in (('deye_solarman', True), ('sunmate', True), ('huawei', False), ('sonnen', False), (None, False)):
+        MA._mappe = lambda h, m=mappe: m
+        assert any(getattr(x, '_b', None) and x._b.noegle == 'emhass_maalekilde' for x in SE._nye(hass)) is med, mappe
+    dt_util.now = ur
+    # opsætningens tjek af inverterens entiteter (installer.entiteter_i_kanal) kender præcis de navne, den gamle skabelon læste
+    import re
+    from custom_components.wattlas import kanaldata
+    for kanal in MK.KANALER:
+        gl = {m.group(0) for m in re.finditer(r"\b(sensor|binary_sensor|switch|number|select|button)\.(min_inverter|min_sunmate|min_slave)_[a-z0-9_]+",
+                                               yaml.safe_dump(blok(kanal), allow_unicode=True, width=10000)) if not m.group(0).endswith('_')}
+        assert gl <= set(kanaldata.LAESER[kanal]) and (kanal == 'sunmate' or gl == set(kanaldata.LAESER[kanal])), (kanal, gl ^ set(kanaldata.LAESER[kanal]))
+        # (SunMate: skabelonen byggede navnene ('sensor.min_sunmate_' ~ k), så det gamle tjek så dem ikke – bevidst forbedring)
+    # brugerens navne: installerens prefix (og ekstra prefixer) bruges, som i YAML'en
+    falsk = type('H', (), {'config_entries': type('C', (), {'async_entries': lambda self, d: [type('E', (), {'data': {
+        'kanal': 'deye_parallel', 'prefix': 'mit_anlaeg', 'ekstra': {'min_slave': 'mit_slave'}}})()]})()})()
+    erst = MK.erstatninger(falsk)
+    assert MK.navn(erst, 'sensor.min_inverter_load_power') == 'sensor.mit_anlaeg_load_power'
+    assert MK.navn(erst, 'sensor.min_slave_battery_power') == 'sensor.mit_slave_battery_power'
+    assert MK.navn(erst, MK.DEYE + 'load_power') == MK.DEYE + 'load_power', 'hjemmemåleren har faste navne'
+    await hass.async_stop(force=True)
+    print(f'Målekilden for Deye-familien i Python = trigger-skabelonen ({n}): OK')
+
+
+asyncio.run(main())

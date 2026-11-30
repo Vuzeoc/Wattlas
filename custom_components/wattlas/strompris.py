@@ -56,6 +56,7 @@ class Laeser:
         self.hass = hass
         self.forrige = forrige  # sensorens egne egenskaber fra sidst (skabelonens `this.attributes`; også de gendannede ved opstart)
         self.tilstand = tilstand  # og dens tilstand (`this.state`)
+        self.start = False  # udløst af HA's start (skabelonens trigger.platform == "homeassistant")
 
     def st(self, e: str) -> str:
         s = self.hass.states.get(e)
@@ -211,6 +212,7 @@ class Beskrivelse:
     klasse: str | None = None  # en særlig entitetsklasse ("storm": henter vejrudsigten) i stedet for Beregnet
     start: bool = False  # husk-sensor, der også regner ved opstart (skabelonens homeassistant start-udløser)  # trigger-skabelon med `this`: tilstand og egenskaber gendannes, og der regnes først ved næste udløser
     haendelse: str | None = None  # en hændelse (trigger: event): beregn(hændelsens data) i stedet for kilder; det sidste gendannes ved opstart
+    kun: Callable[[Any], bool] | None = None  # oprettes kun, når kun(hass) er sand (fx kun for de kanaler, der er flyttet til Python)
 
 
 _PLAN = ("sensor.p_batt_forecast", "sensor.p_grid_forecast", "sensor.unit_load_cost", "sensor.unit_prod_price", "binary_sensor.emhass_ui_plan_frisk",

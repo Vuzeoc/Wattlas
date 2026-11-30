@@ -114,6 +114,14 @@ def entiteter_i_kanal(kanal: str, prefix: str, ekstra: dict | None = None) -> li
                     for p, ny in erstat.items():  # samme erstatninger i samme rækkefølge som installer() i filerne
                         e = _erstat(e, p, ny)
                     ids.add(e)
+    try:  # … og dem, kanalens målekilde læser i Python (fase 7) – kun data, uden Home Assistant
+        from . import kanaldata
+    except ImportError:
+        import kanaldata
+    for e in kanaldata.LAESER.get(mappe, ()):
+        for p, ny in erstat.items():
+            e = _erstat(e, p, ny)
+        ids.add(e)
     return sorted(ids)
 
 

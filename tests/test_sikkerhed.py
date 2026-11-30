@@ -174,6 +174,8 @@ async def main():
     # Hele målelaget (sample-skabelonen) gengives med HA's egen motor, som triggeren gør hvert 10. sekund
     def sample(kanal):
         doc = yaml.safe_load((REPO / 'styrekanaler' / kanal / 'emhass_maalinger.yaml').read_text(encoding='utf-8'))
+        if not any('actions' in b for b in doc['template']):  # (målekilden er Python – Deye-familien: facit, test_maalekilde beviser den ens)
+            doc = yaml.safe_load((REPO / f'tests/tvilling/kanaler_fase7/{kanal}.yaml').read_text(encoding='utf-8'))
         var = {}
         for blok in doc['template'][0]['actions']:
             for k, v in blok['variables'].items():
