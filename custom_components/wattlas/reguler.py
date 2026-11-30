@@ -156,3 +156,58 @@ def beslut(L: Laeser) -> dict | None:
                        and 45 <= vb <= 58 and soc < min(100, _ceil5(maal)))
     v["fuld_kraevet"], v["fuld_aktiv"], v["fuld_hvile"] = _v(fk), _v(fa), _v(fh)
     return v
+
+
+def _kap(maal: float, op: bool) -> Any:
+    """Programmets SOC i hele 5 %: [100, [5, (maal / 5) | round(0, 'ceil'/'floor') * 5] | max] | min."""
+    return min(100, max(5, (math.ceil(maal / 5) if op else math.floor(maal / 5)) / 1 * 5))
+
+
+async def koer(hass, vente: dict | None = None) -> str | None:
+    """Scriptets handlinger (trin 13–19): plan gyldig/ugyldig, planens tal, og så netladning eller program-SOC og -effekt – gennem de samme
+    YAML-skrivere (emhass_skriv_tal, emhass_selvforbrug, emhass_netopladning_fra), som nødstoppet også bruger. Giver scriptets stop-tekst."""
+    L = Laeser(hass)
+    v = vente if vente is not None else beslut(L)
+    if v is None:
+        return "betingelse"
+    kald = hass.services.async_call
+
+    async def skriv(entitet: str, vaerdi: Any) -> None:
+        await kald("script", "emhass_skriv_tal", {"entitet": entitet, "vaerdi": _v(vaerdi)}, blocking=True)
+    if not v["drift_ok"]:
+        await kald("input_boolean", "turn_off", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
+        await kald("script", "emhass_selvforbrug", {}, blocking=True)
+        return "Ingen brugbar tidsplan, målinger eller styrekanal. Selvforbrug forsøgt."
+    await kald("input_boolean", "turn_on", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
+    for e, x in (("input_number.emhass_plan_batteri_w", v["p_batt"]), ("input_number.emhass_plan_net_w", v["p_net"]), ("input_number.emhass_plan_soc", v["maal"])):
+        await kald("input_number", "set_value", {"entity_id": e, "value": x}, blocking=True)
+    periode, soc, maal, p_batt = v["periode"], v["soc"], v["maal"], v["p_batt"]
+    if v["netladning"]:
+        await skriv("number.wattlas_netladestroem", int(float(v["ladeamp"])))
+        await skriv(f"number.wattlas_program_{periode}_soc", _kap(maal, True))
+        if L.st("switch.wattlas_skygge") == "on" and L.st("input_boolean.emhass_har_overtaget") != "on":
+            if (L.attr("sensor.wattlas_skygge", "ville") or {}).get("switch.wattlas_netladning") != "on":
+                hass.bus.async_fire("wattlas_skygge", {"entitet": "switch.wattlas_netladning", "vaerdi": "on"})
+            return "Skygge – netladningen slås ikke til."
+        for i in range(1, 7):
+            if i != int(periode) and L.st(f"switch.emhass_netladning_p{i}") != "off":
+                await kald("switch", "turn_off", {"entity_id": f"switch.emhass_netladning_p{i}"}, blocking=True)
+        if not tal(L.st("number.wattlas_netladestroem"), 9999) <= tal(v["ladeamp"], 0) + 0.5:
+            await kald("script", "emhass_netopladning_fra", {}, blocking=True)
+            return "Ladestrømmen blev ikke sat – netladningen slås ikke til (prøves igen næste runde)."
+        if L.st("switch.emhass_styring_aktiv") != "on":
+            return "betingelse"
+        await kald("switch", "turn_on", {"entity_id": ["switch.wattlas_netladning", f"switch.emhass_netladning_p{periode}"]}, blocking=True)
+        return None
+    await kald("script", "emhass_netopladning_fra", {}, blocking=True)
+    await skriv(f"number.wattlas_program_{periode}_soc", 100 if soc >= 99 and p_batt <= 150 else _kap(maal, False))
+    cap = math.floor(tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) / 500) / 1 * 500  # hele 500 W: Deyes tidsplan skrives ikke om for småting
+    kap = _kap(maal, False)
+    if p_batt > 150 and v["p_net"] is not None and abs(v["p_net"]) <= 50:
+        effekt = cap
+    elif kap >= 100 or soc <= kap or (soc >= 99 and p_batt <= 150):
+        effekt = cap  # batteriet kan ikke aflade under kapaciteten alligevel; 0 W her får Deye til at lukke for solen
+    else:
+        effekt = min(cap, max(0, math.floor(p_batt / 100) / 1 * 100))
+    await skriv(f"number.wattlas_program_{periode}_power", effekt)
+    return None
