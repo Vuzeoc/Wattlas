@@ -71,3 +71,4 @@ historik:
       required: true
       selector:
         date:
+reguler:

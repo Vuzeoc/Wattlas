@@ -219,7 +219,7 @@ async def main():
     assert abs(r['soc_final'] - (20 + 2180 * 0.95 * 5.5 / 40000 * 100 - 5) / 100) < 1e-9, ('importloftet', r)
     S('number.wattlas_batteri_kwh', '10')
     # reguleringen: lad fra nettet nu, når planen ikke når 80 % før stormen; en tidsstyret "brug" springes over; manuel vinder
-    reg = load_yaml(str(REPO / 'packages/wattlas/emhass_forbindelse.yaml'))['script']['emhass_reguler']['sequence']
+    reg = load_yaml(str(REPO / 'tests/tvilling/emhass_forbindelse_fase5.yaml'))['script']['emhass_reguler']['sequence']  # (Python = den, test_reguler)
     blok = [x['variables'] for x in reg if isinstance(x, dict) and 'variables' in x]
     i = next(n for n, b in enumerate(blok) if 'storm' in b)
     S('number.wattlas_maks_netladeeffekt_w', '5000'); S('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'off')

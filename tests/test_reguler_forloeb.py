@@ -7,7 +7,7 @@ import asyncio, random
 from datetime import timedelta
 import yaml
 from tvillingtest import REPO, ny_hass
-from custom_components.wattlas import reguler as RG
+from custom_components.wattlas import reguler as RG, tjenester as TJ
 from homeassistant import core
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import callback
@@ -22,6 +22,7 @@ class L_(yaml.SafeLoader):
 
 L_.add_multi_constructor('!', lambda loader, s, n: None)
 SEQ = yaml.load((REPO / 'tests/tvilling/emhass_forbindelse_fase5.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_reguler']['sequence']
+INDPAKNING = yaml.load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_reguler']  # (den byggede)
 SKREVNE = ('number.wattlas_netladestroem', 'switch.wattlas_netladning', *(f'switch.emhass_netladning_p{i}' for i in range(1, 7)))
 
 
@@ -95,7 +96,9 @@ async def koer(vej, seed):
     S('number.wattlas_netladestroem', 60 if seed % 5 == 1 else rnd.choice((0, 0, 60)), {'max': 160, 'step': 1}); S('switch.wattlas_netladning', 'off')  # (en rest i registeret)
     for i in range(1, 7):
         S(f'switch.emhass_netladning_p{i}', rnd.choice(('off', 'off', 'on')))  # (en anden periodes kontakt kan stå tændt)
-    script = Script(hass, cv.SCRIPT_SCHEMA(SEQ), 'test', 'wattlas') if vej == 'yaml' else None
+    script = Script(hass, cv.SCRIPT_SCHEMA(SEQ if vej == 'yaml' else INDPAKNING['sequence']), 'test', 'wattlas') if vej != 'python' else None
+    if vej == 'indpakning':  # (fase 6: det byggede script.emhass_reguler kalder wattlas.reguler)
+        TJ.opret(hass)
     nu[0] = ur_start - timedelta(minutes=15)  # (netladningen har været slukket et kvarter: pausen er overstået)
     S('switch.wattlas_netladning', 'off')
     for n in range(30):
@@ -109,7 +112,7 @@ async def koer(vej, seed):
                 S('sensor.wattlas_skygge', 'ok', {'ville': {}})
         doev[0] = rnd.random() < .15 or seed % 5 == 1  # (hvert femte forløb: en skriver, der ikke sætter strømmen)
         afbryd[0] = rnd.random() < .08
-        if vej == 'yaml':
+        if vej != 'python':
             await script.async_run(context=core.Context())
         else:
             await RG.koer(hass)
@@ -134,6 +137,70 @@ async def main():
             n['skygge'] += typ == 'wattlas_skygge'
     assert all(x > (5 if k == 'skygge' else 10) for k, x in n.items()), n
     print(f'Reguleringen i Python = scriptet over forløb (60 × 30 tik, {n}): OK')
+    for seed in range(0, 60, 5):  # det byggede script (tynd indpakning om wattlas.reguler) = det gamle
+        y, i = await koer('yaml', seed), await koer('indpakning', seed)
+        assert [x for x in y if x[3] != 'reguler'] == [x for x in i if x[3] != 'reguler'], (seed, next(((a, b) for a, b in zip(y, i) if a != b), None))
+    print('Det byggede script.emhass_reguler (indpakning) = det gamle script: OK')
+    await stop_og_doed()
+
+
+async def stop_og_doed():
+    """Hovedafbryderen (script.turn_off) stopper et løb midt i, også i Python; scriptet kører kun ét løb ad gangen; og er integrationen død,
+    skrives intet (nødstoppet tager over efter 90 s)."""
+    from homeassistant.setup import async_setup_component
+    for doed in (False, True):
+        hass = await ny_hass()
+        assert await async_setup_component(hass, 'script', {'script': {'emhass_reguler': INDPAKNING}})
+        if not doed:
+            TJ.opret(hass)
+        skrevet, kald = [], []
+
+        async def skriv_tal(call, s=skrevet):
+            s.append(call.data['entitet']); await asyncio.sleep(.3)  # (inverteren svarer langsomt)
+        for dom, tj, f in (('script', 'emhass_skriv_tal', skriv_tal), ('script', 'emhass_netopladning_fra', None), ('script', 'emhass_selvforbrug', None),
+                           ('switch', 'turn_on', None), ('switch', 'turn_off', None), ('input_boolean', 'turn_on', None), ('input_boolean', 'turn_off', None),
+                           ('input_number', 'set_value', None)):
+            async def falsk(call, _f=f, k=kald):
+                k.append((call.domain, call.service))
+                if _f:
+                    await _f(call)
+            hass.services.async_register(dom, tj, falsk)
+        ur = dt_util.now
+        nu = ur().replace(second=10, microsecond=0)
+        dt_util.now = lambda tz=None: nu
+        for e, (x, a) in tilstande(random.Random(3), nu, 0).items():
+            hass.states.async_set(e, x, a, timestamp=nu.timestamp())
+        for e, x in (('input_boolean.emhass_har_overtaget', 'on'), ('switch.emhass_styring_aktiv', 'on'), ('switch.wattlas_skygge', 'off'),
+                     ('binary_sensor.emhass_ui_data_frisk', 'on'), ('binary_sensor.wattlas_pv_maaling_ok', 'on')):
+            hass.states.async_set(e, x, timestamp=nu.timestamp())
+        hass.states.async_set('number.wattlas_netladestroem', '0', {'max': 160, 'step': 1}); hass.states.async_set('switch.wattlas_netladning', 'off')
+        t = hass.async_create_task(hass.services.async_call('script', 'emhass_reguler', {}, blocking=True))
+        await asyncio.sleep(.1)
+        if doed:
+            try:
+                await t
+                raise AssertionError('scriptet skulle fejle uden integrationen')
+            except AssertionError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                assert type(e).__name__ == 'ServiceNotFound', repr(e)
+            assert not kald and not skrevet, (kald, skrevet)
+        else:
+            assert skrevet, ('reguleringen skriver', kald)
+            await hass.services.async_call('script', 'emhass_reguler', {}, blocking=True)  # (single: et andet kald imens ignoreres)
+            foer = list(kald)
+            await hass.services.async_call('script', 'turn_off', {'entity_id': 'script.emhass_reguler'}, blocking=True)
+            await asyncio.sleep(1)
+            await hass.async_block_till_done()
+            assert kald == foer and len(skrevet) == 1, ('intet efter stop', foer, kald, skrevet)
+            assert hass.states.get('script.emhass_reguler').state == 'off'
+            try:
+                await t
+            except BaseException:  # noqa: BLE001 (det stoppede løb)
+                pass
+        dt_util.now = ur
+        await hass.async_stop(force=True)
+    print('Hovedafbryderen stopper et løb midt i, ét løb ad gangen, intet skrives uden integrationen: OK')
 
 
 asyncio.run(main())

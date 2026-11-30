@@ -93,7 +93,7 @@ async def main():
     await tal('effekt', 3000)
     # 4) netladningen fylder fasen: pladsen holdes fri, og kernens ladebudget falder med præcis det
     await forfra(); hus((4000, 3000, 3000), batteri=-7600, lader=True)
-    V = find(load_yaml(str(PK / 'emhass_forbindelse.yaml')), 'ladebudget_w')['ladebudget_w']
+    V = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase5.yaml')), 'ladebudget_w')['ladebudget_w']  # (Python = den, test_reguler)
     for e, v in (('number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
         sæt(e, v)
     budget = lambda: Template(V, hass).async_render({'p_batt': -20000})  # noqa: E731

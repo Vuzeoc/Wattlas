@@ -24,7 +24,7 @@ def find(o, key):
     return None
 
 
-V = find(yaml.safe_load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8')), 'ladebudget_w')
+V = find(yaml.safe_load((REPO / 'tests/tvilling/emhass_forbindelse_fase5.yaml').read_text(encoding='utf-8')), 'ladebudget_w')  # (Python = den, test_reguler)
 
 
 async def main():

@@ -162,7 +162,7 @@ async def main():
     print('Prioritet, fælles fasevagt og rækkefølge ved for lidt plads: OK')
 
     # 4) netladningen viger for den første friske reserve i prioritetsorden
-    fb = load_yaml(str(PK / 'emhass_forbindelse.yaml'))
+    fb = load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase5.yaml'))  # (reguleringen: Python = den, test_reguler)
     V = find(fb, lambda o: isinstance(o, dict) and 'ladebudget_w' in o)['ladebudget_w']
     for e, v in (('number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
         sæt(e, v)

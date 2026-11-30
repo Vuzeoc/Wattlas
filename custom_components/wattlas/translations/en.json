@@ -404,6 +404,10 @@
         }
       }
     },
+    "reguler": {
+      "name": "Regulér nu",
+      "description": "Bruges af Wattlas selv (script.emhass_reguler): regulerer batteriet efter den gemte plan og alle grænser. Kald scriptet, ikke tjenesten."
+    },
     "historik": {
       "name": "Daglig historik",
       "description": "Bruges af Wattlas-appen: dag for dag produktion, køb, salg og batteriets ladning fra langtidsstatistikken siden startdatoen.",

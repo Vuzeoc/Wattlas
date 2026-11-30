@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
 import indstillinger  # noqa: E402
+from custom_components.wattlas import tjenester as TJ  # noqa: E402 (efter indstillinger: den lægger repoet på stien)
 
 PK = pathlib.Path(__file__).parent.parent / 'packages/wattlas'
 SKYGGE, OVERTAGET = 'switch.wattlas_skygge', 'input_boolean.emhass_har_overtaget'
@@ -31,6 +32,7 @@ async def main():
     for dom, conf in {'input_boolean': {**(f.get('input_boolean') or {}), **(s.get('input_boolean') or {})}, 'input_number': f.get('input_number') or {},
                       'script': f['script'], 'template': (s.get('template') or []) + (p.get('template') or [])}.items():
         assert await async_setup_component(hass, dom, {dom: conf}), dom
+    TJ.opret(hass)  # (reguleringen er integrationens: script.emhass_reguler kalder wattlas.reguler)
     assert await async_setup_component(hass, 'system_log', {})
     # solsalg-automationen (den eneste automation, der skriver til styrekanalen)
     solsalg = next(a for a in f['automation'] if a['id'] == 'emhass_solsalg_efter_netto_salgspris')
@@ -196,6 +198,7 @@ async def main():
     for dom, conf in {'input_boolean': {**(f.get('input_boolean') or {}), **(s.get('input_boolean') or {})}, 'input_number': f.get('input_number') or {},
                       'script': f['script'], 'automation': auto}.items():
         assert await async_setup_component(hass, dom, {dom: conf}), dom
+    TJ.opret(hass)  # (reguleringen er integrationens: script.emhass_reguler kalder wattlas.reguler)
     svarer = {'ja': False}
     doede = set()  # entiteter, der er utilgængelige og ikke reagerer
     skrevet = []  # ikke "kald": den første HA kører stadig og ville skrive i samme liste hvert 30. sekund

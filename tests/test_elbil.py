@@ -101,7 +101,7 @@ async def main():
             for x in o.values(): yield from blokke(x)
         elif isinstance(o, list):
             for x in o: yield from blokke(x)
-    alle = list(blokke(load_yaml(str(PK / 'emhass_forbindelse.yaml'))['script']['emhass_reguler']['sequence']))
+    alle = list(blokke(load_yaml(str(REPO / 'tests/tvilling/emhass_forbindelse_fase5.yaml'))['script']['emhass_reguler']['sequence']))  # (Python = den, test_reguler)
     i = next(n for n, b in enumerate(alle) if 'elbil' in b)
     assert 'ts' in alle[i - 2] and 'p_batt' in alle[i - 1] and 'fase_ok' in alle[i + 2], 'efter tilsidesættelserne, før grænserne'
     rend = lambda t, vs: Template(t, hass).async_render(vs)  # noqa: E731

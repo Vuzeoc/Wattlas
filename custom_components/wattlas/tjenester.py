@@ -20,7 +20,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from . import diagnose, historik
+from . import diagnose, historik, reguler
 from .const import DOMAIN
 from .strompris import som_skabelon, tal
 
@@ -238,6 +238,9 @@ def opret(hass: HomeAssistant) -> None:
     async def _tilsidesaet(call: ServiceCall) -> None:
         await tilsidesaet(hass, call.data["tilstand"], call.data.get("minutter", 120), call.data.get("soc", 80))
 
+    async def _reguler(_call: ServiceCall) -> None:  # fase 6: kun script.emhass_reguler kalder den (scriptets single og script.turn_off står)
+        await reguler.koer(hass)
+
     async def _historik(call: ServiceCall) -> dict:  # kortets daglige historik (før sql.query, som krævede HA's SQL-integration)
         return {"dage": await historik.hent_dage(hass, call.data["start"].isoformat())}
 
@@ -250,6 +253,7 @@ def opret(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "hvadhvis", _enkelt(hass, "hvadhvis", _hvadhvis))
     hass.services.async_register(DOMAIN, "tilsidesaet", _tilsidesaet,  # (en ukendt tilstand: intet sker – scriptet fejlede først i logbogen)
                                  schema=vol.Schema({vol.Required("tilstand"): vol.In(TILSTANDE)}, extra=vol.ALLOW_EXTRA))
+    hass.services.async_register(DOMAIN, "reguler", _reguler)
     hass.services.async_register(DOMAIN, "historik", _historik, schema=vol.Schema({vol.Required("start"): cv.date}),
                                  supports_response=SupportsResponse.ONLY)
     hass.services.async_register(DOMAIN, "systemtest", _enkelt(hass, "systemtest", _systemtest, stille=True),
