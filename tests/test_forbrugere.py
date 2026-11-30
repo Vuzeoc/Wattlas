@@ -195,7 +195,7 @@ async def main():
     print('Summen af forbrugerne: OK')
 
     # 6) EMHASS-kaldet: forbrugerne i prioritetsorden med egne planer; hvad-hvis-knappen gælder dem alle
-    fbx = find(fb, lambda o: isinstance(o, dict) and 'fb_ekstra' in o and isinstance(o['fb_ekstra'], str) and 'range(1, 4)' in o['fb_ekstra'])['fb_ekstra']
+    fbx = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase3.yaml')), lambda o: isinstance(o, dict) and 'fb_ekstra' in o and isinstance(o['fb_ekstra'], str) and 'range(1, 4)' in o['fb_ekstra'])['fb_ekstra']
     for n in (1, 2, 3):
         sæt(f'time.wattlas_forbruger{n}_faerdig', (dt_util.now() + timedelta(hours=6)).strftime('%H:%M:%S'))
     await tal('number.wattlas_forbruger2_effekt', 1000)
@@ -213,7 +213,7 @@ async def main():
     print('EMHASS-kaldet med flere forbrugere: OK')
 
     # 7) kan planen ikke løses: forbrugerne tages ud én ad gangen (laveste prioritet først), elbilen sidst – højst fire genforsøg
-    trin = find(fb, lambda o: isinstance(o, dict) and 'repeat' in o and 'fb_ekstra' in str(o['repeat'].get('while')))
+    trin = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase3.yaml')), lambda o: isinstance(o, dict) and 'repeat' in o and 'fb_ekstra' in str(o['repeat'].get('while')))
     kald, beholdt = [], []
 
     async def emhass(call):

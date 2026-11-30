@@ -3,16 +3,26 @@ beregninger, der giver det samme som skabelonerne på samme tilstand – tests/t
 bestillingen er flyttet; indtil da er de kun tvillinger."""
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
+from homeassistant.components import persistent_notification
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
 
 from .inddata import heltal
 from .kilder import as_timestamp, rund
+from .plan import kandidat
 from .strompris import Laeser, er_tal, tal
 
 SPOT, SOL = "sensor.wattlas_spotpris", "text.wattlas_solprognose_entitet"
@@ -294,3 +304,127 @@ def plan_ud(L: Laeser) -> dict:
     `candidate_event.output`."""
     return {k: [[int(as_timestamp(_g(p, "date"), 0)), tal(_g(p, k) if isinstance(p, Mapping) else None, None)] for p in (L.attr(e, a) or [])[:48]]
             for e, a, k in _UD}
+
+
+# ---------------- forløbet (før: script.emhass_test_helios; scriptet kalder nu wattlas.planlaeg) ----------------
+class Stop(HomeAssistantError):
+    """Planen blev ikke lavet (scriptets `stop … error: true`): den seneste godkendte plan bevares. Som i scriptet når den ikke den, der
+    kaldte (tjenesten logger den og slutter roligt – en automation, der bestiller en plan, kører videre)."""
+
+
+def _besked(hass: HomeAssistant, tekst: str, titel: str, nid: str) -> None:
+    persistent_notification.async_create(hass, tekst.strip(), titel, nid)  # (en skabelons resultat trimmes)
+
+
+def _status(svar: Any) -> int:
+    return heltal(svar.get("status") if isinstance(svar, Mapping) else None, 0)
+
+
+async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
+    """Bestil en plan hos EMHASS (eller den lette hjerne), prøv igen uden stormtillæg og uden den laveste prioritet, publicér, kontrollér og
+    gem den – præcis som script.emhass_test_helios i 0.9.0 (tests/test_planlaeg.py kører begge mod de samme falske tjenester)."""
+    L = Laeser(hass)
+    if L.st("binary_sensor.wattlas_konfigureret") != "on":
+        return  # (scriptets første betingelse: ingen plan, ingen fejl)
+    soc = tal(L.st("sensor.emhass_m_battery_soc"), -1)
+    start_ts = (L.nu().timestamp() // 1800) * 1800
+    cl, dl = tal(L.st("sensor.emhass_ui_plan_ladegraense_w"), 0), tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0)
+    if not 0 <= soc <= 100:
+        raise Stop("SOC mangler eller er uden for 0–100 procent.")
+    if cl <= 0 or dl <= 0:
+        raise Stop("Inverterens lade- eller afladegrænse mangler. Ingen ny plan.")
+    p = prognose(L, start_ts)
+    if p["intervaller"] < 4 or p["fejl"] or len(p["pv"]) != p["intervaller"]:
+        _besked(hass, f"Ingen ny plan. {p['intervaller']} halvtimer med prisdækning (mindst 4 kræves). Manglende eller tvetydige "
+                                             f"data: {', '.join(p['fejl'])}", "EMHASS – prognosedata mangler", "emhass_planfejl")
+        raise Stop("Mindst to timers sammenhængende, komplette pris- og solprognosedata kræves.")
+    try:
+        vejr = await hass.services.async_call("weather", "get_forecasts", {"type": "hourly"}, target={"entity_id": L.st("text.wattlas_vejr_entitet")},
+                                              blocking=True, return_response=True)
+    except Exception:  # noqa: BLE001  (continue_on_error: uden vejrudsigt regnes uden kuldejustering fra udsigten)
+        vejr = None
+    maks = maks_soc(L)
+    h = hus(L, p, start_ts, vejr)
+    b = basis(L, p, soc, maks, cl, dl)
+    hh = hvadhvis if isinstance(hvadhvis, Mapping) else None
+    fb, udeladt = fb_ekstra(L, hh, p, h, b), False
+    hhx = hh_ekstra(L, hh, soc, maks)
+    se = storm_ekstra(L, hh, soc, maks, cl, b, h, p)
+
+    async def emhass(handling: str, data: dict) -> Any:
+        return await hass.services.async_call(DOMAIN, "emhass", {"handling": handling, "data": data}, blocking=True, return_response=True)
+
+    def bestilling(se_: dict) -> dict:
+        bb = {**b, "load_forecast_method": "list", "load_power_forecast": h["liste"]} if h["ok"] else b
+        return {**bb, **fb, **se_, **hhx}
+
+    svar = await emhass("naive-mpc-optim", bestilling(se))
+    if _status(svar) != 200 and se:  # stormen: først med målet = bunden
+        se = {**se, "soc_final": se["battery_minimum_state_of_charge"]}
+        svar = await emhass("naive-mpc-optim", bestilling(se))
+    for k in range(1, 5):  # uløselig med de udskydelige laster: den laveste prioritet ud (højst 4 gange)
+        if not (_status(svar) != 200 and fb):
+            break
+        fb, udeladt = uden_laveste(fb), True
+        svar = await emhass("naive-mpc-optim", bestilling(se))
+    if udeladt and hh is None and _status(svar) == 200:
+        _besked(hass, "Planen kunne ikke regnes med alle fleksible forbrugere (fx for lidt plads under importloftet, eller for få "
+                                             "timer til fristen). " + ("Planen er regnet uden dem." if not fb else "Den laveste prioritet er taget ud."),
+                                             "Wattlas – fleksible forbrugere", "wattlas_forbruger_udeladt")
+    if _status(svar) != 200 and se:  # til sidst uden stormen (reguleringen holder stadig 80 % og lader op)
+        se = {}
+        svar = await emhass("naive-mpc-optim", bestilling(se))
+        if _status(svar) == 200 and hh is None:
+            _besked(hass, "Planen kunne ikke regnes med stormvarslet, så den er regnet uden. Reguleringen holder stadig batteriet på "
+                                                 "80 % og lader op før stormen.", "Wattlas – stormvarsel", "wattlas_storm_droppet")
+    if (_status(svar) == 200 and se) or L.st("binary_sensor.wattlas_storm") != "on":
+        persistent_notification.async_dismiss(hass, "wattlas_storm_droppet")
+    publ = {"method_ts_round": "first", "continual_publish": False, "set_use_battery": True}
+    laster = {"number_of_deferrable_loads": fb["number_of_deferrable_loads"], "custom_deferrable_forecast_id": fb["custom_deferrable_forecast_id"]} if fb else {}
+    if hh is not None:  # hvad-hvis: kun status og hh_-sensorerne – den rigtige plan røres ikke
+        st = svar.get("status") if isinstance(svar, Mapping) else None
+        tekst = "ok (uden forbruger) " if _status(svar) == 200 and udeladt else "ok " if _status(svar) == 200 else f"fejl {st} "
+        await hass.services.async_call("input_text", "set_value", {"entity_id": "input_text.wattlas_hvadhvis_status", "value": tekst + L.nu().strftime("%H:%M")},
+                                       blocking=True)
+        if _status(svar) == 200:
+            await emhass("publish-data", {**publ, "publish_prefix": "hh_", "number_of_deferrable_loads": 0, **laster})
+        return
+    if _status(svar) != 200:
+        st, indhold = (svar.get("status"), svar.get("content")) if isinstance(svar, Mapping) else (None, None)
+        _besked(hass, f"HTTP {st}: {str(indhold)[:1500]}", "EMHASS – beregning fejlede", "emhass_planfejl")
+        raise Stop("EMHASS returnerede en fejl. Seneste godkendte tidsplan bevares.")
+    publiceret_fra = L.nu().timestamp()
+    publicering = await emhass("publish-data", {**publ, "number_of_deferrable_loads": 0, **laster})
+    await asyncio.sleep(2)
+    if not resultater_ok(L, publiceret_fra, publicering.get("status") if isinstance(publicering, Mapping) else None, cl, dl, start_ts):
+        raise Stop("Publicerede data er manglende, forældede eller ikke Optimal. Kør igen.")
+    ud = plan_ud(L)
+    if not kandidat({"input": {"start_ts": start_ts}, "output": ud, "time": L.nu().isoformat()}, L)[0]:
+        raise Stop("Den publicerede tidsplan er ufuldstændig eller ugyldig. Den gemte plan bevares.")
+    for e, kilde in (("input_number.emhass_plan_batteri_w", "sensor.p_batt_forecast"), ("input_number.emhass_plan_soc", "sensor.soc_batt_forecast"),
+                     ("input_number.emhass_plan_net_w", "sensor.p_grid_forecast")):
+        await hass.services.async_call("input_number", "set_value", {"entity_id": e, "value": float(L.st(kilde))}, blocking=True)
+    await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": "input_datetime.emhass_plan_tid", "timestamp": L.nu().timestamp()}, blocking=True)
+    await hass.services.async_call("input_boolean", "turn_on", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
+    persistent_notification.async_dismiss(hass, "emhass_planfejl")
+    hass.bus.async_fire("emhass_plan_record", {
+        "input": {"pv": p["pv"], "buy": p["koeb"], "sell": p["salg"], "soc_init": soc / 100, "charge_limit": cl, "discharge_limit": dl, "start_ts": start_ts},
+        "output": ud,
+        "settings": {"max_charge": L.st("sensor.wattlas_maks_ladestroem"), "max_discharge": L.st("sensor.wattlas_maks_afladestroem"),  # (tekst, som i skabelonens dict)
+                     "grid_charge": L.st("number.wattlas_netladestroem"), "minimum_soc": 15, "capacity_wh": int(_n(L, "batteri_kwh", 0) * 1000),
+                     "efficiency": 0.95, "grid_limit_w": _n(L, "maks_netimport_w", 0), "phase_estimate_limit_a": _n(L, "fase_graense_a", 0),
+                     "version": "wattlas-0.1.0"},
+        "time": L.nu().isoformat()})
+    for _ in range(60):  # den gemte plan har taget den (og den er brugbar) – ellers en fejl, som scriptets wait_template
+        if as_timestamp(L.st("sensor.emhass_gemt_plan"), 0) >= publiceret_fra and L.st("binary_sensor.emhass_plan_brugbar") == "on":
+            return
+        await asyncio.sleep(0.25)
+    raise Stop("Den gemte plan blev ikke opdateret inden for 15 s.")
+
+
+async def planlaeg_tjeneste(call) -> None:
+    """wattlas.planlaeg (kaldes af script.emhass_test_helios, så scriptets tilstand og navn bevares)."""
+    try:
+        await planlaeg(call.hass, call.data.get("hvadhvis"))
+    except Stop as e:
+        _LOGGER.warning("Wattlas: ingen ny plan – %s", e)

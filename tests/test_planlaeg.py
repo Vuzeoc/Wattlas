@@ -1,0 +1,141 @@
+# Omskrivningen fase 4: forløbet i bestilling.planlaeg = script.emhass_test_helios fra før flytningen (tests/tvilling/emhass_forbindelse_fase3.yaml).
+# Begge køres i samme scenarier mod den samme falske EMHASS: hvert kald (byte for byte som JSON), beskederne, de gemte tal, hændelsen og
+# om det ender med en fejl skal være ens. Kør: python tests/test_planlaeg.py
+import asyncio, copy, json, random
+from datetime import timedelta
+import yaml
+from tvillingtest import REPO, ny_hass
+from custom_components.wattlas import bestilling as BE
+from homeassistant.components import persistent_notification as pn
+from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+
+class L_(yaml.SafeLoader):
+    pass
+
+
+L_.add_multi_constructor('!', lambda loader, s, n: None)
+GAMMEL = yaml.load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8'), L_)
+STYRING = yaml.load((REPO / 'packages/wattlas/wattlas_styring.yaml').read_text(encoding='utf-8'), L_)
+
+
+async def ny(scenarie, rnd):
+    hass = await ny_hass()
+    S = hass.states.async_set
+    for dom in ('input_boolean', 'input_number', 'input_datetime'):
+        assert await async_setup_component(hass, dom, {dom: GAMMEL.get(dom) or {}}), dom
+    assert await async_setup_component(hass, 'input_text', {'input_text': STYRING['input_text']})
+    assert await async_setup_component(hass, 'persistent_notification', {})
+    assert await async_setup_component(hass, 'script', {'script': {'emhass_test_helios': GAMMEL['script']['emhass_test_helios']}})
+    log = []
+    nu = dt_util.now()
+    start = (nu.timestamp() // 1800) * 1800
+
+    async def emhass(call):
+        d = json.loads(json.dumps(call.data['data'], sort_keys=True))
+        log.append((call.data['handling'], json.dumps(d, sort_keys=True)))
+        if call.data['handling'] == 'publish-data':
+            if 'publish_prefix' not in d:  # den rigtige plan: EMHASS' sensorer
+                t = dt_util.now().timestamp()
+                rk = lambda k, f: [{'date': dt_util.utc_from_timestamp(start + 1800 * i).isoformat(), k: f(i)} for i in range(48)]  # noqa: E731
+                S('sensor.optim_status', scenarie.get('optim', 'Optimal'), timestamp=t)
+                S('sensor.p_batt_forecast', '1500', {'battery_scheduled_power': rk('p_batt_forecast', lambda i: 1500)}, timestamp=t)
+                S('sensor.soc_batt_forecast', '55', {'battery_scheduled_soc': rk('soc_batt_forecast', lambda i: 55)}, timestamp=t)
+                S('sensor.p_grid_forecast', '200', {'forecasts': rk('p_grid_forecast', lambda i: scenarie.get('net', 200))}, timestamp=t)
+                S('sensor.p_load_forecast', '900', {'forecasts': rk('p_load_forecast', lambda i: 900)}, timestamp=t)
+                S('sensor.p_pv_forecast', '0', {'forecasts': rk('p_pv_forecast', lambda i: 0)}, timestamp=t)
+            return {'status': 200, 'content': 'ok'}
+        return {'status': scenarie['svar'](d), 'content': 'svar ' * 400}
+    hass.services.async_register('wattlas', 'emhass', emhass, supports_response=SupportsResponse.OPTIONAL)
+
+    async def vejr(call):
+        return {call.data['entity_id'][0] if isinstance(call.data['entity_id'], list) else call.data['entity_id']:
+                {'forecast': [{'datetime': dt_util.utc_from_timestamp(start + 3600 * h).isoformat(), 'temperature': 2.0} for h in range(30)]}}
+    hass.services.async_register('weather', 'get_forecasts', vejr, supports_response=SupportsResponse.ONLY)
+
+    def gemt(ev):  # den gemte plan tager hændelsen (som sensoren)
+        S('sensor.emhass_gemt_plan', dt_util.now().isoformat()); S('binary_sensor.emhass_plan_brugbar', 'on')
+    hass.bus.async_listen('emhass_plan_record', gemt)
+    haendelser = []
+    hass.bus.async_listen('emhass_plan_record', lambda ev: haendelser.append(copy.deepcopy(dict(ev.data))))
+    # tilstanden
+    S('binary_sensor.wattlas_konfigureret', scenarie.get('konfigureret', 'on'))
+    S('sensor.emhass_m_battery_soc', str(scenarie.get('soc', 55)))
+    S('sensor.emhass_ui_plan_ladegraense_w', '5000'); S('sensor.emhass_ui_plan_afladegraense_w', '6000')
+    S('text.wattlas_solprognose_entitet', 'sensor.helios'); S('text.wattlas_vejr_entitet', 'weather.test')
+    fra = start - 3600
+    S('sensor.helios', '1', {'forecast': [{'datetime': dt_util.utc_from_timestamp(fra + 900 * k).isoformat(), 'watts': round(rnd.uniform(0, 5000), 1)} for k in range(4 * 40)]})
+    if scenarie.get('priser', True):
+        S('sensor.wattlas_spotpris', '1', {'raw_today': [{'hour': dt_util.utc_from_timestamp(fra + 3600 * k).isoformat(), 'price': round(rnd.uniform(0, 3), 3)} for k in range(30)]})
+    for k, v in (('nettarif_lav', 0.1), ('nettarif_hoej', 0.3), ('nettarif_spids', 0.8), ('elafgift', 0.7), ('tillaeg', 0.05), ('salg_nettarif', 0.01), ('salg_gebyr', 0.02),
+                 ('reserve', 20), ('maks_soc', 90), ('maks_eksport_w', 9000), ('slut_soc', 30), ('batteri_kwh', 20), ('maks_netimport_w', 11000), ('max_net_kw', 0),
+                 ('slid', 0.25), ('kulde_w_pr_grad', 100), ('maks_ladeeffekt_w', 8000), ('maks_afladeeffekt_w', 9000), ('netladestroem', 10), ('fase_graense_a', 25)):
+        S(f'number.wattlas_{k}', str(v))
+    S('sensor.emhass_husforbrug_historik', '1', {'data': [[int(x), 800.0] for x in range(int(start - 10 * 86400), int(start), 1800)]})
+    S('sensor.emhass_udetemperatur_historik', '1', {'data': [[int(x), 5.0] for x in range(int(start - 10 * 86400) // 3600 * 3600, int(start), 3600)]})
+    S('sensor.wattlas_udetemperatur', '3'); S('sensor.wattlas_maks_ladestroem', '100'); S('sensor.wattlas_maks_afladestroem', '120')
+    S('binary_sensor.wattlas_storm', scenarie.get('storm', 'off'))
+    for i in (1, 2):
+        f = f'wattlas_forbruger{i}'
+        S(f'switch.{f}_aktiv', 'on' if scenarie.get('forbrugere') else 'off'); S(f'number.{f}_effekt', '2000'); S(f'number.{f}_timer', '2')
+        S(f'input_number.{f}_koert', '0'); S(f'time.{f}_faerdig', (nu + timedelta(hours=5)).strftime('%H:%M:00'))
+    await hass.async_block_till_done()
+    return hass, log, haendelser
+
+
+def facit(hass, log, haendelser, fejl):
+    notes = {k: (v.get('title'), v.get('message')) for k, v in pn._async_get_or_create_notifications(hass).items()}
+    tal = {e: hass.states.get(e).state for e in ('input_number.emhass_plan_batteri_w', 'input_number.emhass_plan_soc', 'input_number.emhass_plan_net_w',
+                                                 'input_boolean.emhass_plan_gyldig', 'input_text.wattlas_hvadhvis_status')}
+    h = [{k: v for k, v in x.items() if k != 'time'} for x in haendelser]
+    for x in h:
+        x['input'] = json.dumps(x['input'], sort_keys=True); x['output'] = json.dumps(x['output'], sort_keys=True); x['settings'] = json.dumps(x['settings'], sort_keys=True)
+    hh = tal.pop('input_text.wattlas_hvadhvis_status')
+    return {'kald': log, 'beskeder': notes, 'tal': tal, 'hændelser': h, 'fejl': fejl, 'hh_status': hh[:-5]}
+
+
+async def koer(scenarie, ny_vej, frø):
+    hass, log, haendelser = await ny(scenarie, random.Random(frø))
+    fejl = None
+    try:
+        if ny_vej:
+            await BE.planlaeg_tjeneste(type('Kald', (), {'hass': hass, 'data': {'hvadhvis': scenarie.get('hvadhvis')}})())
+        else:
+            await hass.services.async_call('script', 'emhass_test_helios', {'hvadhvis': scenarie['hvadhvis']} if 'hvadhvis' in scenarie else {}, blocking=True)
+    except HomeAssistantError:
+        fejl = True
+    await hass.async_block_till_done()
+    f = facit(hass, log, haendelser, fejl)
+    await hass.async_stop(force=True)
+    return f
+
+
+SCENARIER = {
+    'alt ok': {'svar': lambda d: 200},
+    'storm: først uløselig, så med målet = bunden': {'storm': 'on', 'svar': lambda d: 500 if d.get('soc_final') != d.get('battery_minimum_state_of_charge') else 200},
+    'storm: kun uden stormen': {'storm': 'on', 'svar': lambda d: 500 if d.get('battery_minimum_state_of_charge', 0) >= 0.8 else 200},
+    'forbrugerne: uløselig, til de er taget ud': {'forbrugere': True, 'svar': lambda d: 500 if d.get('number_of_deferrable_loads', 0) > 0 else 200},
+    'forbrugerne: den laveste ud': {'forbrugere': True, 'svar': lambda d: 500 if d.get('number_of_deferrable_loads', 0) > 1 else 200},
+    'alt fejler': {'forbrugere': True, 'storm': 'on', 'svar': lambda d: 500},
+    'hvad-hvis': {'hvadhvis': {'reserve': 30, 'slut_soc': 40, 'max_net_kw': 9, 'slid': 0.3, 'forbruger': True, 'batteri_kwh': 15}, 'forbrugere': True, 'svar': lambda d: 200},
+    'hvad-hvis fejler': {'hvadhvis': {'reserve': 30}, 'svar': lambda d: 400},
+    'publiceret plan ikke Optimal': {'svar': lambda d: 200, 'optim': 'Infeasible'},
+    'publiceret plan over importloftet': {'svar': lambda d: 200, 'net': 20000},
+    'ingen priser': {'priser': False, 'svar': lambda d: 200},
+    'SOC mangler': {'soc': 'unknown', 'svar': lambda d: 200},
+    'startspærren nede': {'konfigureret': 'off', 'svar': lambda d: 200},
+}
+
+
+async def main():
+    for navn, sc in SCENARIER.items():
+        gl, py = await koer(sc, False, 7), await koer(sc, True, 7)
+        assert gl == py, (navn, {k: (gl[k], py[k]) for k in gl if gl[k] != py[k]})
+        print(f'  {navn}: {len(gl["kald"])} EMHASS-kald, fejl={bool(gl["fejl"])}, beskeder={sorted(gl["beskeder"])}: ens')
+    print(f'Forløbet i Python = script.emhass_test_helios ({len(SCENARIER)} scenarier, hvert kald byte for byte): OK')
+
+
+asyncio.run(main())

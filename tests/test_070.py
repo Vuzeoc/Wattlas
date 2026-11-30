@@ -10,7 +10,7 @@ import indstillinger  # noqa: E402
 
 def variabel(navn):
     """Skabelonen for en variabel i planens script (som i den udgivne pakke)."""
-    for trin in load_yaml(str(REPO / 'packages/wattlas/emhass_forbindelse.yaml'))['script']['emhass_test_helios']['sequence']:
+    for trin in load_yaml(str(REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml'))['script']['emhass_test_helios']['sequence']:  # (Python = dem, test_bestilling)
         if isinstance(trin, dict) and navn in (trin.get('variables') or {}):
             return trin['variables'][navn]
     raise AssertionError(navn)

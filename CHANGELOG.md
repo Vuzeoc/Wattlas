@@ -41,6 +41,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   afladegrænse (`sensor.wattlas_styrede_kontakter`), så programmer, Wattlas havde sat på 0 W, ikke bliver stående sådan (batteriet holdt,
   og ved fuldt batteri lukkede Deye for solen). Det læres, når 0.10.0 har kørt én gang: fejler den allerede ved den allerførste opstart,
   gives inverteren tilbage med 15 % reserve og uden ny effekt, og forbrugerne slukkes ikke. Solsalg sættes ikke tilbage under et nødstop.
+- **Planens bestilling er integrationens egen** (før `script.emhass_test_helios` i YAML, ca. 500 linjer): prognosen, husforbruget, de
+  fleksible forbrugere og elbilen, stormen, genforsøgene, publiceringen og kontrollen regnes i Python og giver præcis samme bestilling
+  til EMHASS som før. Scriptet findes stadig (som en indpakning), så dine automationer og hvad-hvis virker uændret.
 - **Økonomi: målet følger årstiden.** Før var dagens mål det samme hele året (investeringen ÷ 15 år ÷ 365). Nu fordeles årets mål
   halvt jævnt (batteri og priser sparer hele året) og halvt efter solen (fast fordeling for et sydvendt anlæg i Danmark): fx ca. 21 kr.
   pr. dag i november og 43 kr. i juni ved en investering på 172.000 kr. Årets samlede mål er det samme som før.

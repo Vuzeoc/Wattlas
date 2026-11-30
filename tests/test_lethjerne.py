@@ -190,7 +190,7 @@ async def ha():
     assert lp.attributes['friendly_name'] == 'Wattlas elbil' and 'wattlas_lader_plan' in lp.attributes['deferrables_schedule'][0], lp.attributes
     assert 'p_deferrable0' in hass.states.get('sensor.p_deferrable0').attributes['deferrables_schedule'][0]
     # Wattlas' egen kontrol (samme skabeloner som emhass_forbindelse.yaml): resultater_ok og candidate skal godkende planen
-    seq = load_yaml(str(pathlib.Path(__file__).parent.parent / 'packages/wattlas/emhass_forbindelse.yaml'))['script']['emhass_test_helios']['sequence']
+    seq = load_yaml(str(pathlib.Path(__file__).parent.parent / 'tests/tvilling/emhass_forbindelse_fase3.yaml'))['script']['emhass_test_helios']['sequence']  # (Python = dem)
     var = {k: v for blok in seq if 'variables' in blok for k, v in blok['variables'].items()}
     v = dict(publiceret_fra=t_foer, publicering={'status': 200}, charge_limit=5000, discharge_limit=5000, start_ts=start_ts)
     assert Template(var['resultater_ok'], hass).async_render(v) is True, 'Wattlas\' kontrol (resultater_ok) afviste planen'

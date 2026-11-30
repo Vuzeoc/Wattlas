@@ -212,7 +212,7 @@ async def main():
     print('Opsætningen (på listen, ikke på listen, prøve, uden prøve, fjern): OK')
 
     # --- planens anden last ---
-    y = load_yaml(str(REPO / 'packages/wattlas/emhass_forbindelse.yaml'))
+    y = load_yaml(str(REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml'))  # (Python = den, test_bestilling)
 
     def find(o, key):
         if isinstance(o, dict):

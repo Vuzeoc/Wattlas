@@ -20,9 +20,9 @@ def _inden_for(L: Laeser, b, g, s) -> bool:
             and 5 <= float(s) <= 100)
 
 
-def gemt_plan(d: Mapping, L: Laeser, tilstand) -> Resultat:
-    """Hændelsen emhass_plan_record: gemmes kun, når hele planen er gyldig (4–48 halve timer i træk fra start, med tal inden for grænserne,
-    højst 60 s gammel). Ellers beholdes den sidste godkendte (også den gendannede efter en genstart), og afvisningen noteres."""
+def kandidat(d: Mapping, L: Laeser) -> tuple[bool, list]:
+    """Er en plan (hændelsens data: time, input.start_ts, output) gyldig i hele sin længde? 4–48 halve timer i træk fra start, med tal
+    inden for de hårde grænser, højst 60 s gammel. Samme regel for bestillingen (`candidate`) og den gemte plan."""
     out = d.get("output", {})
     b, g, s = out.get("p_batt_forecast", []), out.get("p_grid_forecast", []), out.get("soc_batt_forecast", [])
     ct, start = as_timestamp(d.get("time"), 0), tal(d.get("input", {}).get("start_ts", 0), 0)
@@ -38,6 +38,13 @@ def gemt_plan(d: Mapping, L: Laeser, tilstand) -> Resultat:
             rows.append([int(ts), float(b[i][1]), float(g[i][1]), float(s[i][1])])
         else:
             ok = False
+    return ok, rows
+
+
+def gemt_plan(d: Mapping, L: Laeser, tilstand) -> Resultat:
+    """Hændelsen emhass_plan_record: gemmes kun, når hele planen er gyldig (kandidat). Ellers beholdes den sidste godkendte (også den
+    gendannede efter en genstart), og afvisningen noteres."""
+    ok, rows = kandidat(d, L)
     gl = L.forrige or {}
     if ok:
         return str(d["time"]), {"schema": 1, "rows": rows, "seneste_afvisning": gl.get("seneste_afvisning", ""), "maks_alder_timer": 2}, True

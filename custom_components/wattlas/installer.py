@@ -54,9 +54,12 @@ def installeret_tekst(config_dir: str) -> str:
     return "".join(f.read_text(encoding="utf-8") for m in mapper for f in sorted(m.glob("*.yaml")))
 
 
-def kendt_tekst() -> str:
-    """Teksten i alle Wattlas' egne pakker og styrekanaler – alt, hvad Wattlas selv kan have oprettet."""
-    return "".join(f.read_text(encoding="utf-8") for d in ("packages", "styrekanaler") for f in sorted((PAYLOAD / d).rglob("*.yaml")))
+def kendt_tekst(python: bool = False) -> str:
+    """Teksten i alle Wattlas' egne pakker og styrekanaler – alt, hvad Wattlas selv kan have oprettet. Med python=True også integrationens
+    Python-filer (diagnostikken: efterhånden som omskrivningen flytter YAML ind, står navnene kun i Python – fx tarifferne, som kun planens
+    bestilling læser). Vagten og oprydningen læser kun YAML (de genkender navne og id'er i YAML-form)."""
+    yaml_ = "".join(f.read_text(encoding="utf-8") for d in ("packages", "styrekanaler") for f in sorted((PAYLOAD / d).rglob("*.yaml")))
+    return yaml_ + ("".join(f.read_text(encoding="utf-8") for f in sorted(PAYLOAD.parent.glob("*.py"))) if python else "")
 
 
 def tilfoej_packages(tekst: str) -> str | None:

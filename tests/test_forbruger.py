@@ -189,7 +189,7 @@ async def main():
     print('Fleksibel forbruger: plads, reserve, frisk plan, pause og overbelastning: OK')
 
     # 13) timerne klippes til det, der kan nås inden fristen (ellers kan EMHASS ikke løse opgaven, og batteriet får ingen plan)
-    fb = find(load_yaml(str(PK / 'emhass_forbindelse.yaml')), 'fb_ekstra')['fb_ekstra']
+    fb = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase3.yaml')), 'fb_ekstra')['fb_ekstra']  # (Python = den, test_bestilling)
     from homeassistant.util import dt as dt_util
     from datetime import timedelta
     for minutter, timer, forventet in ((65, 5, 1.0), (600, 2, 2.0), (25, 3, .5)):

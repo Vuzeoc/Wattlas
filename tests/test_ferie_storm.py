@@ -20,7 +20,7 @@ import indstillinger  # noqa: E402
 
 def variabel(navn):
     """Skabelonen for en variabel i planens script (som i den udgivne pakke)."""
-    y = load_yaml(str(REPO / 'packages/wattlas/emhass_forbindelse.yaml'))
+    y = load_yaml(str(REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml'))  # (scriptets skabeloner; Python = dem, test_bestilling)
     for trin in y['script']['emhass_test_helios']['sequence']:
         if isinstance(trin, dict) and navn in (trin.get('variables') or {}):
             return trin['variables'][navn]
@@ -209,7 +209,7 @@ async def main():
     assert r['battery_minimum_state_of_charge'] == 0.8 and abs(r['soc_final'] - 0.945) < 1e-9, ('klippet', r)
     assert se.async_render({**p, 'hh': {'reserve': 20}}) == {}, 'ikke i hvad-hvis'
     # genforsøget "hold niveauet": målet bliver det, batteriet holdes på
-    hold = next(x['then'][0]['variables']['storm_ekstra'] for x in load_yaml(str(REPO / 'packages/wattlas/emhass_forbindelse.yaml'))['script']['emhass_test_helios']['sequence']
+    hold = next(x['then'][0]['variables']['storm_ekstra'] for x in load_yaml(str(REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml'))['script']['emhass_test_helios']['sequence']
                 if isinstance(x, dict) and 'then' in x and isinstance(x['then'][0], dict) and 'dict(storm_ekstra' in str(x['then'][0].get('variables', {}).get('storm_ekstra', '')))
     assert Template(hold, hass).async_render({'storm_ekstra': {'battery_minimum_state_of_charge': 0.8, 'soc_final': 1.0}}) == {'battery_minimum_state_of_charge': 0.8, 'soc_final': 0.8}
     # importloftet minus husets højeste forbrug begrænser også: 3680 − 1500 W i 5,5 time på 40 kWh fra 20 % = 48,5 % (−5)

@@ -226,7 +226,7 @@ async def main():
     # EMHASS-prisprognosen: timepriser giver begge halvtimer timens pris; kvarterpriser giver halvtimens gennemsnit.
     # (Før krævedes præcis én timepris pr. halvtime – med 96 kvarterpriser faldt hele planen ud.)
     from datetime import datetime, timedelta
-    PROG = find(yaml.safe_load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8')), 'prognose')['prognose']
+    PROG = find(yaml.safe_load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8')), 'prognose')['prognose']  # (Python = den, test_bestilling)
     t0 = (datetime.now().astimezone() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
     for k in ('nettarif_lav', 'nettarif_hoej', 'nettarif_spids', 'elafgift', 'tillaeg', 'salg_nettarif', 'salg_gebyr'):
         sæt(f'number.wattlas_{k}', '0')
@@ -518,7 +518,7 @@ async def main():
     print('Sonnen: fasegrænse (enfaset), fortegn og status: OK')
 
     # planens grænser: EMHASS' egne standarder (90 % batteri, 9000 W salg) må aldrig gælde
-    F = yaml.safe_load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8'))
+    F = yaml.safe_load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8'))  # (Python = den, test_bestilling)
     BB = find(F, 'beregning_basis')['beregning_basis']
     MAKS = find(F, 'maks_soc')['maks_soc']
     basis = lambda navn, soc=50, **v: Template(BB[navn], hass).async_render({'soc': soc, 'maks_soc': Template(MAKS, hass).async_render(), **v})  # noqa: E731

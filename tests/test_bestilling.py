@@ -184,7 +184,7 @@ async def laster():
     class L_(yaml.SafeLoader):
         pass
     L_.add_multi_constructor('!', lambda loader, s, n: None)
-    seq = yaml.load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_test_helios']['sequence']
+    seq = yaml.load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_test_helios']['sequence']
     var = {k: v for trin in seq if isinstance(trin, dict) and 'variables' in trin for k, v in trin['variables'].items()}
     rnd = random.Random(83)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
@@ -239,7 +239,7 @@ async def efter_emhass():
     class L_(yaml.SafeLoader):
         pass
     L_.add_multi_constructor('!', lambda loader, s, n: None)
-    seq = yaml.load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_test_helios']['sequence']
+    seq = yaml.load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_test_helios']['sequence']
     drop = next(t for t in seq if isinstance(t, dict) and 'repeat' in t)['repeat']['sequence'][0]['variables']['fb_ekstra']
     var = {k: v for trin in seq if isinstance(trin, dict) and 'variables' in trin for k, v in trin['variables'].items()}
     rnd = random.Random(89)

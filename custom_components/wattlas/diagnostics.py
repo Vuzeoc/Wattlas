@@ -20,7 +20,7 @@ ATTRIBUTTER = ("mangler", "forklaring", "kilde", "min", "max", "step")  # resten
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict:
     nu = dt_util.utcnow()
-    kendt = await hass.async_add_executor_job(installer.kendt_tekst)  # kun navne fra Wattlas' egne filer
+    kendt = await hass.async_add_executor_job(installer.kendt_tekst, True)  # kun navne fra Wattlas' egne filer (også Python)
     tilstande = {s.entity_id: {"tilstand": s.state[:80], "alder_s": round((nu - s.last_reported).total_seconds()),
                                **{k: s.attributes[k] for k in ATTRIBUTTER if k in s.attributes}}
                  if s.object_id.removeprefix("wattlas_") not in tariffer.FELTER or s.domain not in ("number", "input_number") else {"sat": s.state not in ("0", "0.0", "unknown", "unavailable")}

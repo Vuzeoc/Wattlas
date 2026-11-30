@@ -847,7 +847,7 @@ async def main():
             for v in x.values(): find(v)
         elif isinstance(x, list):
             for v in x: find(v)
-    find(yaml.safe_load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8')))
+    find(yaml.safe_load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8')))  # (planens script før fase 4 – Python = det, test_planlaeg)
     assert [t['handling'] for t in trin] == ['naive-mpc-optim'] * 4 + ['publish-data'] * 2  # planen, storm som hold, uden storm, uden forbruger
     base = {'method_ts_round': 'first', 'continual_publish': False, 'set_use_battery': True, 'number_of_deferrable_loads': 0}
     forbr = {'number_of_deferrable_loads': 1, 'custom_deferrable_forecast_id': [{'entity_id': 'sensor.p_deferrable0', 'unit_of_measurement': 'W', 'friendly_name': 'Wattlas fleksibel forbruger'}]}

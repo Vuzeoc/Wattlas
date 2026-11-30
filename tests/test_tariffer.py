@@ -298,7 +298,7 @@ async def main():
     vælg(A); nu(.106175, .318524, .955573, .123)
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'tal': {**entry.data['tal'], 'nettarif_spids': .955573}})
     d = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
-    assert '"tariffer_hentes": true' in d and '"number.wattlas_nettarif_spids": {"sat": true}' in d and 'batteri_kwh' in d, d[:900]
+    assert '"tariffer_hentes": true' in d and '"number.wattlas_nettarif_spids": {"sat": true}' in d and 'batteri_kwh' in d, d[:900]  # (tarifferne står kun i bestilling.py efter fase 4: diagnostikken læser også Python)
     assert not any(x in d for x in (A, 'Radius', 'DT_C_01', '0.955573', '0.106175', '0.318524')), d[:900]
     # fjernelse: reparationen forsvinder
     svar(status=500); hass.data.pop(T.SIDST, None); hass.states.async_set(HENTET, ''); await T.opdater(hass, entry)
