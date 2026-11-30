@@ -1,0 +1,140 @@
+# Omskrivningen fase 4: EMHASS-bestillingen i Python (bestilling.py) = variablerne i script.emhass_test_helios fra 0.9.0
+# (tests/tvilling/emhass_forbindelse.yaml) på tilfældige solprognoser, priser og tariffer – også over sommer-/vintertid.
+# Kør: python tests/test_bestilling.py
+import asyncio, random
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+import yaml
+from tvillingtest import REPO, ny_hass
+from custom_components.wattlas import bestilling as BE
+from custom_components.wattlas.hjaelpere import HJAELPERE
+from homeassistant.helpers import template as T
+from homeassistant.util import dt as dt_util
+
+Z = ZoneInfo('Europe/Copenhagen')
+_l = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).strftime('%H:%M')  # noqa: E731
+
+
+def script():
+    tekst = (REPO / 'tests/tvilling/emhass_forbindelse.yaml').read_text(encoding='utf-8')
+    for h in HJAELPERE:
+        tekst = tekst.replace(h.gammel, h.entity_id)
+
+    class L(yaml.SafeLoader):
+        pass
+    L.add_multi_constructor('!', lambda loader, s, n: None)
+    seq = yaml.load(tekst, L)['script']['emhass_test_helios']['sequence']
+    return {k: v for trin in seq if isinstance(trin, dict) and 'variables' in trin for k, v in trin['variables'].items()}
+
+
+async def main():
+    hass = await ny_hass()
+    S = hass.states.async_set
+    var = script()
+    rnd = random.Random(71)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    ens, udfald = 0, {'fejl': 0, 'ok': 0, 'tom': 0}
+    for runde in range(1500):
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        nu[0] = vaelg(ur() + timedelta(hours=rnd.uniform(-200, 200)),
+                      datetime(2026, 10, 25, 1, rnd.choice((0, 15, 40)), tzinfo=Z) + timedelta(minutes=rnd.choice((0, 30, 60, 90, 120))),  # vintertid
+                      datetime(2026, 3, 29, 0, 30, tzinfo=Z) + timedelta(minutes=rnd.choice((0, 30, 60, 90))))  # sommertid
+        start_ts = (nu[0].timestamp() // 1800) * 1800
+        t0 = (start_ts // 3600) * 3600 - 3600 * rnd.randint(0, 3)
+        ren = rnd.random() < .5  # halvdelen af runderne uden støj: hele prognoser
+        sol = vaelg('sensor.helios', 'sensor.solcast')
+        S('text.wattlas_solprognose_entitet', sol)
+        pv = [{'datetime': dt_util.as_local(dt_util.utc_from_timestamp(t0 + 900 * k)).isoformat(),
+               'watts': round(rnd.uniform(0, 9000), 1) if ren else vaelg(round(rnd.uniform(0, 9000), 1), 0, 0, '120', 'x', None)}
+              for k in range(rnd.randint(150, 250) if ren else rnd.randint(0, 200)) if ren or rnd.random() > .03]
+        S(sol, '1', {'forecast': pv if ren else vaelg(pv, pv, pv, None, 'x')})
+        trin = vaelg(3600, 900)
+        priser = [{'hour': dt_util.as_local(dt_util.utc_from_timestamp(t0 + trin * k)).isoformat(), 'price': round(rnd.uniform(-0.5, 4), 4) if ren else vaelg(round(rnd.uniform(-0.5, 4), 4), 1.2, 'x', None)}
+                  for k in range(int(48 * 3600 / trin) if ren else rnd.randint(0, int(60 * 3600 / trin))) if ren or rnd.random() > .03] + ([] if ren else vaelg([], [], ['x'], [{'hour': None, 'price': 1}]))
+        halv = len(priser) // 2
+        S('sensor.wattlas_spotpris', '1', {'raw_today': priser[:halv], 'raw_tomorrow': vaelg(priser[halv:], None)})
+        for e in BE._T.values():
+            S(e, str(vaelg(round(rnd.uniform(0, 1), 3), 0, 'unknown')))
+        py = BE.prognose(BE.Laeser(hass), start_ts)
+        gl = T.Template(var['prognose'], hass).async_render({'start_ts': start_ts})
+        assert py == gl, (runde, nu[0], {k: (py[k], gl[k]) for k in py if py[k] != gl[k]})
+        udfald['tom' if not py['intervaller'] else 'fejl' if py['fejl'] else 'ok'] += 1
+        ens += 1
+    # vintertid: Helios udelader den gentagne kl. 02 – med 0 lige før og efter udfyldes den (ingen fejl), ellers er den en fejl
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    nu[0] = datetime(2026, 10, 25, 0, 0, tzinfo=Z)
+    start_ts = nu[0].timestamp()
+    t = [start_ts + 900 * k for k in range(4 * 8)]  # 00:00 … 07:00 lokal (8 timer: 02 forekommer to gange)
+    anden_02 = [x for x in t if _l(x)[:2] == '02' and _l(x) == _l(x - 3600)]
+    assert len(anden_02) == 4, [_l(x) for x in t]
+    S('text.wattlas_solprognose_entitet', 'sensor.helios')
+    S('sensor.wattlas_spotpris', '1', {'raw_today': [{'hour': dt_util.utc_from_timestamp(start_ts + 3600 * k).isoformat(), 'price': 1.0} for k in range(9)]})
+    for vaerdi, fejl in ((0, 0), (50, 2)):
+        S('sensor.helios', '1', {'forecast': [{'datetime': dt_util.utc_from_timestamp(x).isoformat(), 'watts': vaerdi if x in (anden_02[0] - 900, anden_02[-1] + 900) else 0}
+                                              for x in t if x not in anden_02]})
+        py = BE.prognose(BE.Laeser(hass), start_ts)
+        assert py == T.Template(var['prognose'], hass).async_render({'start_ts': start_ts}), py
+        assert len(py['fejl']) == fejl, ('gentaget kl. 02 udfyldes kun med 0 lige før og efter', vaerdi, py['fejl'])
+    print('Vintertidens gentagne kl. 02 (Helios udelader den): som 0.9.0: OK')
+    dt_util.now = ur
+    assert all(x > 50 for x in udfald.values()), udfald
+    print(f'Bestillingens prognose (sol, købs- og salgspris pr. halve time) = 0.9.0 ({ens} sammenligninger, {udfald}): OK')
+    await hass.async_stop(force=True)
+
+
+
+async def hus():
+    """Husets forbrug: historik pr. halve time og time, ferie (fra/til, udelukkelse, ingen hjemme), vejrudsigt og kulde = 0.9.0."""
+    import json
+    hass = await ny_hass()
+    S = hass.states.async_set
+    var = script()
+    rnd = random.Random(73)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    ens, udfald = 0, {'historik': 0, 'ferie': 0, 'fejl': 0, 'kulde': 0}
+    for runde in range(800):
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        nu[0] = vaelg(ur() + timedelta(hours=rnd.uniform(-500, 500)), datetime(2026, 10, 26, 9, 0, tzinfo=Z), datetime(2026, 3, 30, 21, 30, tzinfo=Z))
+        t = nu[0].timestamp()
+        start_ts = (t // 1800) * 1800
+        n = vaelg(48, 72, 4, 0)
+        hist = [[int(x), vaelg(round(rnd.uniform(100, 3000)), 800.0, 'x')] for x in range(int(start_ts - 10 * 86400), int(start_ts), 1800) if rnd.random() < vaelg(.95, .5, .1)]
+        S('sensor.emhass_husforbrug_historik', str(len(hist)), {'data': vaelg(json.dumps(hist), hist, None)})
+        temp = [[int(x), round(rnd.uniform(-10, 20), 1)] for x in range(int(start_ts - 10 * 86400) // 3600 * 3600, int(start_ts), 3600) if rnd.random() < .9]
+        S('sensor.emhass_udetemperatur_historik', str(len(temp)), {'data': vaelg(json.dumps(temp), temp, None)})
+        lang = [[int(x), round(rnd.uniform(100, 3000))] for x in range(int(start_ts - 61 * 86400) // 3600 * 3600, int(start_ts), 3600) if rnd.random() < .9]
+        S('sensor.wattlas_husforbrug_lang', str(len(lang)), {'data': json.dumps(lang)})
+        S('number.wattlas_kulde_w_pr_grad', str(vaelg(0, 120, 300)))
+        S('sensor.wattlas_udetemperatur', str(vaelg(round(rnd.uniform(-8, 22), 1), 'unknown')))
+        S('text.wattlas_vejr_entitet', 'weather.test')
+        S('sensor.emhass_m_load_w_totalpower', str(vaelg(1500, 'unavailable', 300))); S('sensor.wattlas_elbil_effekt', str(vaelg(0, 2000))); S('sensor.wattlas_forbrugere_effekt', '0')
+        fra = t + rnd.uniform(-6, 3) * 86400
+        S('binary_sensor.wattlas_ferie', vaelg('on', 'off'), vaelg({}, {'fra_ts': fra, 'til_ts': fra + rnd.uniform(0, 5) * 86400, 'udeluk_fra': fra - rnd.uniform(0, 2) * 86400,
+                                                                    'udeluk_til': fra + rnd.uniform(0, 4) * 86400, 'ingen_hjemme': vaelg(True, False)}))
+        vejr = vaelg(None, {'weather.test': {'forecast': [{'datetime': dt_util.as_local(dt_util.utc_from_timestamp(start_ts + 3600 * h)).isoformat(),
+                                                          'temperature': vaelg(round(rnd.uniform(-10, 10), 1), 'x')} for h in range(40)]}})
+        prog = {'intervaller': n}
+        v = {'prognose': prog, 'start_ts': start_ts, 'kulde_w_pr_grad': T.Template(var['kulde_w_pr_grad'], hass).async_render(), **({'vejr': vejr} if vejr else {})}
+        py = BE.hus(BE.Laeser(hass), prog, start_ts, vejr)
+        gl = T.Template(var['hus'], hass).async_render(v)
+        assert py == gl, (runde, nu[0], {k: (py[k], gl[k]) for k in py if py[k] != gl[k]})
+        udfald['historik'] += py['fejl'] == 0 and n > 0
+        udfald['ferie'] += py['ferie'] > 0
+        udfald['fejl'] += py['fejl'] > 0
+        udfald['kulde'] += py['kulde_kwh'] != 0
+        ens += 1
+    dt_util.now = ur
+    assert all(x > 30 for x in udfald.values()), udfald
+    print(f'Bestillingens husforbrug (historik, ferie, kulde, sommertid) = 0.9.0 ({ens} sammenligninger, {udfald}): OK')
+    await hass.async_stop(force=True)
+
+
+asyncio.run(main())
+asyncio.run(hus())

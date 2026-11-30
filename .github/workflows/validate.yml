@@ -58,6 +58,7 @@ jobs:
       - run: python tests/test_prognoser.py
       - run: python tests/test_planarkiv.py
       - run: python tests/test_historik.py
+      - run: python tests/test_bestilling.py
       - run: python tests/test_tariffer.py
       - run: python tests/test_elbil.py
       - run: python tests/test_lader.py

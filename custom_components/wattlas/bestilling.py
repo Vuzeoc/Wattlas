@@ -1,0 +1,151 @@
+"""EMHASS-bestillingen i Python (omskrivningen fase 4 – før: variablerne i script.emhass_test_helios i emhass_forbindelse.yaml). Rene
+beregninger, der giver det samme som skabelonerne på samme tilstand – tests/test_bestilling.py. Scriptet bruger dem først, når hele
+bestillingen er flyttet; indtil da er de kun tvillinger."""
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from datetime import timedelta
+from typing import Any
+
+from homeassistant.util import dt as dt_util
+
+from .inddata import heltal
+from .kilder import as_timestamp, rund
+from .strompris import Laeser, er_tal, tal
+
+SPOT, SOL = "sensor.wattlas_spotpris", "text.wattlas_solprognose_entitet"
+_T = {k: f"number.wattlas_{k}" for k in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr")}
+
+
+def _g(p: Any, k: str) -> Any:
+    """Som skabelonernes `p.k`: en nøgle i en ordbog, ellers udefineret (None)."""
+    return p.get(k) if isinstance(p, Mapping) else None
+
+
+def _lokal(ts: float, fmt: str) -> str:
+    return dt_util.as_local(dt_util.utc_from_timestamp(ts)).strftime(fmt)  # som timestamp_custom(fmt, true)
+
+
+def prognose(L: Laeser, start_ts: float) -> dict:
+    """Sol, købs- og salgspris pr. halve time fra nu: horisonten er alle kendte priser, men aldrig længere end solprognosen og højst 72
+    halvtimer. En halvtime uden to solværdier eller uden pris er en fejl (`fejl`); vintertidens gentagne kl. 02 udfyldes med 0, når
+    solprognosen er 0 lige før og efter. Som variablen `prognose` i script.emhass_test_helios."""
+    pv = L.attr(L.st(SOL), "forecast") or []
+    priser = (L.attr(SPOT, "raw_today") or []) + (L.attr(SPOT, "raw_tomorrow") or [])
+    start = float(start_ts)
+    trin = min(3600, max(900, as_timestamp(_g(priser[1], "hour"), 0) - as_timestamp(_g(priser[0], "hour"), 0))) if len(priser) > 1 else 3600
+    slut_pris = start
+    for p in priser:
+        pt = as_timestamp(_g(p, "hour"), 0)
+        if pt > 0 and er_tal(_g(p, "price")):
+            slut_pris = max(slut_pris, pt + trin)
+    slut_sol = start
+    for p in pv:
+        pt = as_timestamp(_g(p, "datetime"), 0)
+        if pt > 0 and er_tal(_g(p, "watts")):
+            slut_sol = max(slut_sol, pt + 900)
+    n = min(72, max(0, int((min(slut_pris, slut_sol) - start) / 1800)))
+    T = {k: tal(L.st(e), 0) for k, e in _T.items()}
+    ud: dict[str, list] = {"pv": [], "koeb": [], "salg": [], "fejl": []}
+    for i in range(n):
+        ts = start + i * 1800
+        watts = [float(_g(p, "watts")) for p in pv if ts <= as_timestamp(_g(p, "datetime"), 0) < ts + 1800 and er_tal(_g(p, "watts"))]
+        slot_priser, time_pt, time_pris = [], 0, None
+        for p in priser:
+            pt = as_timestamp(_g(p, "hour"), 0)
+            if ts <= pt < ts + 1800 and er_tal(_g(p, "price")):
+                slot_priser.append(float(_g(p, "price")))
+            elif pt <= ts < pt + 3600 and pt > time_pt and er_tal(_g(p, "price")):
+                time_pt, time_pris = pt, float(_g(p, "price"))
+        if not slot_priser and time_pris is not None:
+            slot_priser = [time_pris]
+        # Helios kan udelade den gentagne nattetime ved vintertid: kun tomme intervaller i anden kl. 02-time, med 0 lige før og efter
+        gentaget = (_lokal(ts, "%H") == "02" and _lokal(ts, "%Y-%m-%d %H:%M") == _lokal(ts - 3600, "%Y-%m-%d %H:%M")
+                    and _lokal(ts, "%z") != _lokal(ts - 3600, "%z"))
+        if not watts and gentaget:
+            time_start = ts - int(_lokal(ts, "%M")) * 60
+            foer = [tal(_g(p, "watts"), None) for p in pv if as_timestamp(_g(p, "datetime"), 0) == time_start - 900]
+            efter = [tal(_g(p, "watts"), None) for p in pv if as_timestamp(_g(p, "datetime"), 0) == time_start + 3600
+                     and as_timestamp(_g(p, "datetime"), 0) != time_start - 900]
+            if foer == [0.0] and efter == [0.0]:
+                watts = [0.0, 0.0]
+        if len(watts) == 2 and slot_priser:
+            h = int(_lokal(ts, "%H"))
+            net = T["nettarif_lav"] if h < 6 else T["nettarif_spids"] if 17 <= h < 21 else T["nettarif_hoej"]
+            spot = sum(slot_priser) / len(slot_priser)
+            ud["pv"].append(rund(sum(watts) / 2, 2))
+            ud["koeb"].append(rund(spot + (net + T["elafgift"]) * 1.25 + T["tillaeg"], 6))
+            ud["salg"].append(rund(spot / 1.25 - T["salg_nettarif"] * 1.25 - T["salg_gebyr"], 6))
+        else:
+            ud["fejl"].append(_lokal(ts, "%d/%m %H:%M %z"))
+    return {**ud, "intervaller": n}
+
+
+def _raekker(raw: Any) -> dict[str, float]:
+    """[[tidspunkt, værdi], …] (liste eller JSON-tekst) → {"tidspunkt": værdi} for rækker med to felter og et tal."""
+    rows = (json.loads(raw) if isinstance(raw, str) else raw) or []
+    return {str(heltal(r[0], 0)): float(r[1]) for r in rows if len(r) == 2 and er_tal(r[1])}
+
+
+def hus(L: Laeser, prognose_: dict, start_ts: float, vejr: dict | None) -> dict:
+    """Husets forbrug pr. halve time: gennemsnittet af samme klokkeslæt de sidste 7 døgn (lokal tid – over sommer-/vintertid er et døgn
+    23 eller 25 timer), justeret for kulde (vejrudsigten mod ugens temperatur), i ferien halvtimens laveste. Efter en ferie bruges dagene
+    uden for den og ellers langtidsstatistikken. Mangler historik, bruges det nuværende forbrug (eller 500 W). Som variablen `hus`."""
+    kulde = tal(L.st("number.wattlas_kulde_w_pr_grad"), 0)
+    Ld = _raekker(L.attr("sensor.emhass_husforbrug_historik", "data"))
+    Td = _raekker(L.attr("sensor.emhass_udetemperatur_historik", "data"))
+    vejr_id = L.st("text.wattlas_vejr_entitet")
+    fc = vejr[vejr_id]["forecast"] if isinstance(vejr, Mapping) and isinstance(vejr.get(vejr_id), Mapping) else []
+    Fd = {str(int((ft // 3600) * 3600)): float(_g(f, "temperature")) for f in fc
+          if (ft := as_timestamp(_g(f, "datetime"), 0)) > 0 and er_tal(_g(f, "temperature"))}
+    nu_temp = L.st("sensor.wattlas_udetemperatur")
+    fs = L.hass.states.get("binary_sensor.wattlas_ferie")
+    fe = fs.attributes if fs is not None else {}
+    ff, ft_, uf, ut = (tal(fe.get(k), 0) for k in ("fra_ts", "til_ts", "udeluk_fra", "udeluk_til"))
+    vaek = fe.get("ingen_hjemme") == True  # noqa: E712  (som skabelonens `== true`)
+    LLd = _raekker(L.attr("sensor.wattlas_husforbrug_lang", "data") if ut > uf and ut > L.nu().timestamp() - 9 * 86400 else None)
+    liste: list = []
+    fejl = ferie = 0
+    juster = 0
+    for i in range(heltal(prognose_["intervaller"], 0)):
+        ts = int(float(start_ts) + i * 1800)
+        lt = dt_util.as_local(dt_util.utc_from_timestamp(ts))
+        a, t, u = [], [], []
+        for k in range(1, 10):
+            kt = int((lt - timedelta(days=k)).timestamp())
+            if (key := str(kt)) in Ld:
+                if k < 8:
+                    a.append(Ld[key])
+                if not uf <= kt < ut:
+                    u.append(Ld[key])
+            if k < 8 and (tkey := str((kt // 3600) * 3600)) in Td:
+                t.append(Td[tkey])
+        nylig = ut > uf and uf < ts - 86400 and ut > ts - 9 * 86400
+        if nylig and len(u) < 3:
+            for k in range(10, 61):
+                if len(u) >= 7:
+                    continue
+                kt = int((lt - timedelta(days=k)).timestamp())
+                if (key := str((kt // 3600) * 3600)) in LLd and not uf <= kt < ut:
+                    u.append(LLd[key])
+        v = u[:7] if nylig and len(u) >= 3 else a
+        fer = vaek or ff <= ts < ft_
+        if len(v) >= 3:
+            base = sum(v) / len(v)
+            fkey = str((ts // 3600) * 3600)
+            tf = Fd[fkey] if fkey in Fd else (float(nu_temp) if er_tal(nu_temp) else None)
+            t7 = sum(t) / len(t) if len(t) >= 3 else None
+            adj = kulde * (t7 - tf) if (t7 is not None and tf is not None and min(t7, tf) < 15) else 0
+            adj = max(-1500, min(3000, adj))
+            juster += adj
+            ferie += fer
+            liste.append(max(150, rund((min(a + u) if fer else base) + adj, 0)))
+        else:  # for lidt historik: det nuværende forbrug (uden elbil og forbrugere), ellers 500 W
+            fejl += 1
+            nu = L.st("sensor.emhass_m_load_w_totalpower")
+            nu = max(0, float(nu) - tal(L.st("sensor.wattlas_elbil_effekt"), 0) - tal(L.st("sensor.wattlas_forbrugere_effekt"), 0)) if er_tal(nu) else nu
+            ferie += fer
+            liste.append(rund(max(150, min(a + u) if fer and a + u else (sum(v) / len(v)) if v else (float(nu) if er_tal(nu) else 500)), 0))
+    return {"ok": len(liste) == heltal(prognose_["intervaller"], 0), "liste": liste, "fejl": fejl, "kwh": rund(sum(liste) / 2000, 1),
+            "kulde_kwh": rund(juster / 2000, 1), "vejr_timer": len(Fd), "ferie": ferie}
