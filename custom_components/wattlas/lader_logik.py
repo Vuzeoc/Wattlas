@@ -107,6 +107,7 @@ def beslut(i: Ind, h: Husk) -> tuple[int | None, str]:
     if i.over_sikring and i.nu - h.over >= VENT_FASE_S:
         return _stop(i, h, "over sikring")
     if rum is None:
+        h.rum = None  # et hul i målingerne afbryder "plads i vent_op_s": ellers gik det op på den første friske måling bagefter
         if i.nu - h.blind >= VENT_DATA_S:
             return _stop(i, h, "målinger mangler")
         if i.over_sikring:
