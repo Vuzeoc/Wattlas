@@ -73,25 +73,3 @@ script:
               title: "{{ title | default('Wattlas') }}"
               message: "{{ message | default('') }}"
               data: "{{ data | default({}) }}"
-
-automation:
-  # netselskaberne skifter tariffer ved sommer, vinter og nytår – indtastede tal bliver stille forkerte
-  - id: wattlas_tarif_paamindelse
-    alias: Wattlas · tjek nettarifferne
-    triggers:
-      - trigger: time
-        at: "09:00:00"
-    conditions:
-      - condition: template
-        value_template: >-
-          {{ now().day == 1 and now().month in [1, 4, 10]
-             and as_timestamp(states('input_text.wattlas_tarif_hentet'), 0) < as_timestamp(now()) - 3 * 86400 }}
-    actions:
-      - action: script.wattlas_besked
-        data:
-          title: Wattlas · tjek nettarifferne
-          message: >-
-            Netselskaberne skifter typisk tariffer i dag. Sammenlign dine tal med netselskabets og Energinets, og ret dem under
-            Indstillinger → Enheder og tjenester → Wattlas → Konfigurer → Priser. Planen regner med de tal, der står der.
-          data:
-            tag: wattlas_tarif

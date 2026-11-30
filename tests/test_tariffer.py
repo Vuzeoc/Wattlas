@@ -331,14 +331,17 @@ async def main():
     print('Opsætning med netselskab: OK')
 
     # --- påmindelsen om at taste nye tariffer: kun, når de ikke hentes selv ---
-    from homeassistant.helpers.template import Template
-    ind = yaml.safe_load((REPO / 'packages/wattlas/wattlas_indstillinger.yaml').read_text(encoding='utf-8'))
-    skabelon = next(a for a in ind['automation'] if a['id'] == 'wattlas_tarif_paamindelse')['conditions'][0]['value_template']
+    from custom_components.wattlas import tariffer as TF  # (påmindelsen er integrationens, fase 5 – tvilling i test_tarif_paamindelse.py)
+    from homeassistant.util import dt as dt_util
+    sendt, ur = [], dt_util.now
+    hass.services.async_register('script', 'wattlas_besked', lambda call: sendt.append(call.data))
     for dag, hentet, ok in (('2031-01-01', '', True), ('2031-04-01', 'unknown', True), ('2031-10-01', '2031-09-20T08:00:00+02:00', True),
                             ('2031-10-01', '2031-09-30T08:00:00+02:00', False), ('2031-01-02', '', False), ('2031-02-01', '', False)):
-        t = skabelon.replace('now()', f"as_datetime('{dag}T09:00:00+01:00')")
-        hass.states.async_set(HENTET, hentet)
-        assert Template(t, hass).async_render() is ok, (dag, hentet)
+        dt_util.now = lambda tz=None, d=dag: dt_util.parse_datetime(f'{d}T09:00:00+01:00')
+        hass.states.async_set(HENTET, hentet); sendt.clear()
+        await TF.paamindelse(hass); await hass.async_block_till_done()
+        assert bool(sendt) is ok, (dag, hentet)
+    dt_util.now = ur
     print('Påmindelsen tier, når tarifferne hentes selv: OK')
 
 

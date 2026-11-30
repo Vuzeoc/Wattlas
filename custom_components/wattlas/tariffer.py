@@ -174,3 +174,31 @@ async def opdater(hass: HomeAssistant, entry: ConfigEntry) -> None:
         await hass.services.async_call("script", "wattlas_besked", {
             "title": "Wattlas · nye nettariffer", "message": f"Nu: {vis(tal)}.\n\nFør: {vis(gamle)}.\n\nKilde: Energinet (www.energidataservice.dk)",
             "data": {"tag": "wattlas_tarif"}})
+
+
+async def paamindelse(hass: HomeAssistant) -> None:
+    """Automationen wattlas_tarif_paamindelse (fase 5): kl. 9 på skiftedagene (1/1, 1/4, 1/10) en påmindelse om at tjekke tarifferne – kun når
+    de ikke er hentet automatisk inden for 3 døgn."""
+    from .kilder import as_timestamp
+    nu = dt_util.now()
+    s = hass.states.get(HENTET)
+    if not (nu.day == 1 and nu.month in (1, 4, 10) and as_timestamp(s.state if s else "unknown", 0) < nu.timestamp() - 3 * 86400):
+        return
+    await hass.services.async_call("script", "wattlas_besked", {
+        "title": "Wattlas · tjek nettarifferne",
+        "message": ("Netselskaberne skifter typisk tariffer i dag. Sammenlign dine tal med netselskabets og Energinets, og ret dem under "
+                    "Indstillinger → Enheder og tjenester → Wattlas → Konfigurer → Priser. Planen regner med de tal, der står der."),
+        "data": {"tag": "wattlas_tarif"}}, blocking=True)
+
+
+def opret_paamindelse(hass: HomeAssistant):
+    """Hver dag kl. 9 (påmindelsen tjekker selv dagen), som automationen. Giver en afmelding tilbage."""
+    from homeassistant.core import callback
+    from homeassistant.helpers.event import async_track_time_change
+
+    from .udloesere import efter_start
+
+    @callback
+    def tik(_nu) -> None:
+        hass.async_create_task(paamindelse(hass))
+    return efter_start(hass, ("wattlas_tarif_paamindelse",), lambda: [async_track_time_change(hass, tik, hour=9, minute=0, second=0)])
