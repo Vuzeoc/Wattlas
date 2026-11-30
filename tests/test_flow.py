@@ -585,6 +585,27 @@ async def main():
     assert entry.data['ekstra'] == {'min_slave': 'deye_s'} and entry.data['prefix'] == 'deye_m', entry.data
     assert 'number.deye_s_battery_grid_charging_current' in (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
     print('P Deye i parallel: OK')
+    # … og i drift (fase 7): målekilden, styrekanalen og målingerne er integrationens egne entiteter og læser brugerens navne
+    from custom_components.wattlas import installer as INST, kanaldata
+    for e in INST.entiteter_i_kanal('deye_parallel', 'deye_m', {'min_slave': 'deye_s'}):
+        x = ('Normal' if e.endswith('device_state') else 'Enabled' if e.endswith('time_of_use') else 'Disabled' if e.startswith('select.')
+             else 'off' if e.startswith('switch.') else '55' if e.endswith('_battery') else '230')
+        hass.states.async_set(e, x)
+    for e in [f'sensor.deye_home_monitor_{s}' for s in kanaldata.MAPPING.values()] + [f'switch.emhass_netladning_p{i}' for i in range(1, 7)]:
+        hass.states.async_set(e, 'off' if e.startswith('switch.') else 'Normal' if e.endswith('run_state') else '60' if 'state_of_charge' in e else '230')
+    sat = time.time()
+    for _ in range(30):  # (målekilden regnes hvert 10. s – vent på en beregning efter, at tallene er sat)
+        await asyncio.sleep(.5)
+        if (mk := hass.states.get('sensor.emhass_maalekilde')) and float(mk.attributes.get('sample_time') or 0) > sat:
+            break
+    mk, sk = hass.states.get('sensor.emhass_maalekilde'), hass.states.get('binary_sensor.emhass_styrekanal_ok')
+    assert mk.state == 'Solarman' and mk.attributes['values']['battery_soc'] == '55', mk  # (Deyes hjemmemåler først efter 60 s friske målinger)
+    assert sk is not None and sk.state == 'on', sk
+    await asyncio.sleep(1.5)  # (målingerne regnes igen, når målekilden skifter)
+    assert hass.states.get('sensor.emhass_m_battery_soc').state == '55', hass.states.get('sensor.emhass_m_battery_soc')
+    hass.states.async_set('switch.deye_s_battery_grid_charging', 'unavailable'); await hass.async_block_till_done()
+    assert hass.states.get('binary_sensor.emhass_styrekanal_ok').state == 'off', 'slavens netladning forsvandt: styrekanalen er ikke klar'
+    print('P Deye i parallel i drift (målekilde, styrekanal, målinger med brugerens navne): OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None and entry.data['version'] != '0.0.1', 'parallel-kanalen skal bestå konfigurationstjekket'

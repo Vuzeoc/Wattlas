@@ -10,6 +10,14 @@ from homeassistant import core
 from homeassistant.helpers.template import Template
 
 REPO = pathlib.Path(__file__).parent.parent
+# Kanalernes målekilde og styrekanal er integrationens (fase 7): deres skabeloner fra før flytningen ligger i facit, og
+# test_maalekilde/test_styrekanal beviser Python = skabelonen. Her prøves sikkerheds-scenarierne mod skabelonen.
+class FacitLoader(yaml.SafeLoader):  # (facit kan have !secret/!include)
+    pass
+
+
+FacitLoader.add_multi_constructor('!', lambda loader, s, n: None)
+KANAL_FACIT = lambda kanal: (REPO / f'tests/tvilling/kanaler_fase7/{kanal}.yaml').read_text(encoding='utf-8')  # noqa: E731
 
 
 def find(o, key):
@@ -97,9 +105,7 @@ async def main():
 
     # Huawei: et omvendt fortegn må aldrig få regnestykket til at gå op (ellers er fasegrænsen sat ud af kraft)
     def balance(kanal, **tal):
-        tekst = (REPO / 'styrekanaler' / kanal / 'emhass_maalinger.yaml').read_text(encoding='utf-8')
-        if 'balance_ok' not in tekst:  # flyttet til maalekilde.py; test_maalekilde beviser Python = denne skabelon
-            tekst = (REPO / 'tests/tvilling/kanaler_fase7' / f'{kanal}.yaml').read_text(encoding='utf-8')
+        tekst = KANAL_FACIT(kanal)
         linje = re.search(r'\{% set balance_ok = .*? %\}', tekst).group(0)
         return Template(''.join(f'{{% set {k} = {v} %}}' for k, v in tal.items()) + linje + '{{ balance_ok }}', hass).async_render()
 
@@ -117,9 +123,7 @@ async def main():
     # Growatt: ingen fasetal fra elmåleren – kanalen melder den værste fase (hele huset på én fase). Netladning må aldrig
     # kunne løfte den værste fase over grænsen, og sol ind i batteriet må ikke give mere plads end uden sol.
     def gw(navn, **tal):
-        tekst = (REPO / 'styrekanaler/growatt/emhass_maalinger.yaml').read_text(encoding='utf-8')
-        if '{% set ' + navn + ' = ' not in tekst:  # flyttet til maalekilde.py; test_maalekilde beviser Python = denne skabelon
-            tekst = (REPO / 'tests/tvilling/kanaler_fase7/growatt.yaml').read_text(encoding='utf-8')
+        tekst = KANAL_FACIT('growatt')
         linje = re.search(r'\{% set ' + navn + r' = .*? %\}', tekst).group(0)
         return Template(''.join(f'{{% set {k} = {v} %}}' for k, v in tal.items()) + linje + '{{ ' + navn + ' }}', hass).async_render()
 
@@ -177,9 +181,7 @@ async def main():
 
     # Hele målelaget (sample-skabelonen) gengives med HA's egen motor, som triggeren gør hvert 10. sekund
     def sample(kanal):
-        doc = yaml.safe_load((REPO / 'styrekanaler' / kanal / 'emhass_maalinger.yaml').read_text(encoding='utf-8'))
-        if not any('actions' in b for b in doc['template']):  # (målekilden er Python – Deye-familien: facit, test_maalekilde beviser den ens)
-            doc = yaml.safe_load((REPO / f'tests/tvilling/kanaler_fase7/{kanal}.yaml').read_text(encoding='utf-8'))
+        doc = yaml.load(KANAL_FACIT(kanal), FacitLoader)
         var = {}
         for blok in doc['template'][0]['actions']:
             for k, v in blok['variables'].items():
@@ -299,7 +301,7 @@ async def main():
     sæt('sensor.min_slave_device_state', 'Fault')
     assert sample('deye_parallel')['values']['inverter_status'] == 'Slave: Fault', 'en slave i fejl må ikke se normal ud'
     # vagten: følger slaven ikke masteren i over 3 min, er styrekanalen ikke klar
-    pm = yaml.safe_load((REPO / 'styrekanaler/deye_parallel/emhass_maalinger.yaml').read_text(encoding='utf-8'))
+    pm = yaml.load(KANAL_FACIT('deye_parallel'), FacitLoader)
     ok_tpl = next(b for blok in pm['template'] for b in blok.get('binary_sensor', []) if b['unique_id'] == 'emhass_styrekanal_ok')['state']
     vagt = ok_tpl[:ok_tpl.index('{% set ns=namespace(ok=true) %}')] + '{{ par.ok }}'
     sæt('switch.min_inverter_battery_grid_charging', 'on'); sæt('switch.min_slave_battery_grid_charging', 'on')
