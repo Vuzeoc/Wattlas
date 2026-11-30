@@ -338,7 +338,13 @@ assert set(FLYTTET) == set(BEREGN)
 def _beregn(L: Laeser):
     from .maalinger import _mappe
     try:
-        return BEREGN[_mappe(L.hass)](L)
+        kilde, attr, ok = BEREGN[_mappe(L.hass)](L)
+        v = attr.get("values")
+        if not isinstance(v, dict):
+            # et tal, der ikke er endeligt (fx en hjælpesensor, der melder 1e400), gør målingerne til tekst (som_skabelon kan ikke læse inf/nan),
+            # som i skabelonen – her ingen kilde ad samme vej som andre fejl (bevidst forskel, sikker retning; test_fuzz_kanal)
+            raise ValueError("et tal i målingerne er ikke endeligt")
+        return kilde, attr, ok
     except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError) as e:
         # En uventet værdi (fx "nan" i en kilde): ingen kilde – målingerne bliver utilgængelige, og styrekanalen er ikke klar. Skabelonen lod
         # den gamle kilde stå (scriptet stoppede); fejl skal give mindre styring. Fejl- og spærretider beholdes, så en kendt fejl ikke glemmes.
