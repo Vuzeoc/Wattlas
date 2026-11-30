@@ -65,6 +65,7 @@ jobs:
       - run: python tests/test_fravaer.py
       - run: python tests/test_statusbeskeder.py
       - run: python tests/test_bogfoering.py
+      - run: python tests/test_forbindelse.py
       - run: python tests/test_tariffer.py
       - run: python tests/test_elbil.py
       - run: python tests/test_lader.py

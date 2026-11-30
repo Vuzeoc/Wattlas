@@ -28,38 +28,6 @@ input_datetime:
 
   # Dagslog: én række pr. dag (sidste 400 dage) + rekorder. Rekorderne opdateres hver aften.
 automation:
-  - id: deye_forbindelse_tabt
-    alias: Wattlas · inverteren svarer ikke
-    description: >-
-      Inverteren (loggeren) har ikke svaret i 10 min (forbindelse off/unavailable): besked via EMHASS-beskedscriptet,
-      også når EMHASS-styringen er slået fra. Besked igen, når den er tilbage. Korte udfald (5 sek.) ignoreres.
-    mode: queued
-    triggers:
-      - trigger: state
-        entity_id: binary_sensor.wattlas_forbindelse
-        to: ["off", "unavailable"]
-        for:
-          minutes: 10
-        id: ned
-      - trigger: state
-        entity_id: binary_sensor.wattlas_forbindelse
-        from: ["off", "unavailable"]
-        to: "on"
-        id: op
-    conditions:
-      - condition: template
-        value_template: >-
-          {{ trigger.id == 'ned' or (as_timestamp(now()) - as_timestamp(trigger.from_state.last_changed, 0)) >= 600 }}
-    actions:
-      - action: script.emhass_ui_send_besked
-        data:
-          titel: "{{ 'Wattlas: inverteren svarer ikke' if trigger.id == 'ned' else 'Wattlas: inverteren er tilbage' }}"
-          besked: >-
-            {% if trigger.id == 'ned' %}Home Assistant har ikke haft forbindelse til inverteren i 10 min.
-            Målinger, besparelsesregnskab og EMHASS-styring står stille. Tjek loggeren og wifi.{% else %}Forbindelsen
-            til inverteren er tilbage efter {{ ((as_timestamp(now()) - as_timestamp(trigger.from_state.last_changed, 0)) / 60) | round(0) | int }} min.{% endif %}
-          tag: deye_forbindelse
-
   - id: energi_ugerapport
     alias: Energi · ugentlig rapport (søndag aften)
     description: >-
