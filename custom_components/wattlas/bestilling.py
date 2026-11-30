@@ -149,3 +149,43 @@ def hus(L: Laeser, prognose_: dict, start_ts: float, vejr: dict | None) -> dict:
             liste.append(rund(max(150, min(a + u) if fer and a + u else (sum(v) / len(v)) if v else (float(nu) if er_tal(nu) else 500)), 0))
     return {"ok": len(liste) == heltal(prognose_["intervaller"], 0), "liste": liste, "fejl": fejl, "kwh": rund(sum(liste) / 2000, 1),
             "kulde_kwh": rund(juster / 2000, 1), "vejr_timer": len(Fd), "ferie": ferie}
+
+
+def _n(L: Laeser, navn: str, std: float | None) -> float | None:
+    return tal(L.st(f"number.wattlas_{navn}"), std)
+
+
+def maks_soc(L: Laeser) -> float:
+    """Højeste batteriniveau i planen: brugerens (0 = 100 %), mindst reserven og 50 %. Som variablen `maks_soc`."""
+    return max(50, _n(L, "reserve", 15), min(100, _n(L, "maks_soc", 0) or 100))
+
+
+def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: float, discharge_limit: float) -> dict:
+    """EMHASS' faste felter (horisont, prognoser, batteri, net, slid) – EMHASS' egne standarder (90 %, 9 kW, ingen curtailment) sendes
+    altid eksplicit. Som variablen `beregning_basis`."""
+    bund = max(5, min(_n(L, "reserve", 15), soc))
+    return {"prediction_horizon": heltal(prognose_["intervaller"], 0), "optimization_time_step": 30, "method_ts_round": "first",
+            "weather_forecast_method": "list", "load_forecast_method": "naive", "load_cost_forecast_method": "list",
+            "production_price_forecast_method": "list", "pv_power_forecast": prognose_["pv"], "load_cost_forecast": prognose_["koeb"],
+            "prod_price_forecast": prognose_["salg"], "soc_init": soc / 100, "battery_minimum_state_of_charge": bund / 100,
+            "battery_maximum_state_of_charge": max(maks, soc) / 100, "maximum_power_to_grid": int(_n(L, "maks_eksport_w", 0)),
+            "compute_curtailment": max(prognose_["pv"]) > _n(L, "maks_eksport_w", 0),
+            "soc_final": max(min(_n(L, "slut_soc", 30), maks), bund) / 100, "battery_nominal_energy_capacity": int(_n(L, "batteri_kwh", 0) * 1000),
+            "battery_charge_power_max": int(charge_limit), "battery_discharge_power_max": int(discharge_limit),
+            "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), _n(L, "max_net_kw", 0) * 1000 or 99999))),
+            "number_of_deferrable_loads": 0, "set_use_battery": True, "set_nodischarge_to_grid": True, "continual_publish": False,
+            "battery_charge_efficiency": 0.95, "battery_discharge_efficiency": 0.95, "weight_battery_discharge": max(0, min(1, _n(L, "slid", 0.25))),
+            "weight_battery_charge": 0}
+
+
+def storm_ekstra(L: Laeser, hh: Any, soc: float, maks: float, charge_limit: float, basis_: dict, hus_: dict, prognose_: dict) -> dict:
+    """Stormvarsel (ikke i hvad-hvis): planen holder mindst 80 % (højst brugerens højeste og det, batteriet står på) og fylder op så langt,
+    laderen og importloftet kan nå over horisonten. Som variablen `storm_ekstra`."""
+    s = L.hass.states.get("binary_sensor.wattlas_storm")
+    if not (hh is None and s is not None and s.state == "on"):
+        return {}
+    r = max(5, min(max(_n(L, "reserve", 15), 80), tal(maks, 100), tal(soc, 15)))
+    kap = _n(L, "batteri_kwh", 0) * 1000
+    fart = min(tal(charge_limit, 0), tal(basis_["maximum_power_from_grid"], 0) - (max(tal(x, 0) for x in hus_["liste"]) if hus_["ok"] else 3000))
+    naa = tal(soc, 0) + (max(0, fart) * 0.95 * heltal(prognose_["intervaller"], 0) / 2 / kap * 100 if kap > 0 else 0) - 5
+    return {"battery_minimum_state_of_charge": r / 100, "soc_final": max(r, min(tal(maks, 100), naa)) / 100}

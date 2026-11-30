@@ -136,5 +136,44 @@ async def hus():
     await hass.async_stop(force=True)
 
 
+
+async def basis_storm():
+    """Højeste batteriniveau, EMHASS' faste felter og stormens tillæg = 0.9.0 på tilfældige indstillinger, SOC, grænser og storm."""
+    hass = await ny_hass()
+    S = hass.states.async_set
+    var = script()
+    rnd = random.Random(79)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ens, storme = 0, 0
+    for _ in range(3000):
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        for k, v in (('reserve', vaelg(15, 20, 5, 'unknown')), ('maks_soc', vaelg(0, 90, 100, 60, 'x')), ('maks_eksport_w', vaelg(9000, 0, 'unknown')),
+                     ('slut_soc', vaelg(30, 50, 'x')), ('batteri_kwh', vaelg(10, 20, 0, 'unknown')), ('maks_netimport_w', vaelg(11000, 0, 500, 'x')),
+                     ('max_net_kw', vaelg(9, 0, 'unknown')), ('slid', vaelg(0.25, 0, 2, -1, 'x'))):
+            S(f'number.wattlas_{k}', str(v))
+        S('binary_sensor.wattlas_storm', vaelg('on', 'on', 'off', 'unavailable'))
+        soc, cl, dl = vaelg(55.0, 3.0, 99.5, 0.0), vaelg(5000.0, 0.0, 120.5), vaelg(6000.0, 300.0)
+        prog = {'intervaller': vaelg(48, 4, 72), 'pv': [round(rnd.uniform(0, 12000), 2) for _ in range(4)], 'koeb': [1.0] * 4, 'salg': [0.5] * 4}
+        hus = vaelg({'ok': True, 'liste': [vaelg(400, 2500.0) for _ in range(4)]}, {'ok': False, 'liste': []})
+        hh = vaelg(None, None, None, {'batteri_kwh': 15})
+        v = {'prognose': prog, 'soc': soc, 'charge_limit': cl, 'discharge_limit': dl, 'hus': hus, 'hh': hh}
+        v['maks_soc'] = T.Template(var['maks_soc'], hass).async_render(v)
+        L = BE.Laeser(hass)
+        assert BE.maks_soc(L) == v['maks_soc'], (BE.maks_soc(L), v['maks_soc'])
+        gl = {k: (T.Template(x, hass).async_render(v) if isinstance(x, str) else x) for k, x in var['beregning_basis'].items()}
+        py = BE.basis(L, prog, soc, v['maks_soc'], cl, dl)
+        assert py == gl and all(type(py[k]) is type(gl[k]) for k in gl if not isinstance(gl[k], list)), {k: (py[k], gl[k], type(py[k]), type(gl[k])) for k in gl if py[k] != gl[k] or (type(py[k]) is not type(gl[k]) and not isinstance(gl[k], list))}  # (int og float sendes forskelligt til EMHASS)
+        v['beregning_basis'] = gl
+        se = T.Template(var['storm_ekstra'], hass).async_render(v)
+        assert BE.storm_ekstra(L, hh, soc, v['maks_soc'], cl, gl, hus, prog) == se, (BE.storm_ekstra(L, hh, soc, v['maks_soc'], cl, gl, hus, prog), se)
+        storme += bool(se)
+        ens += 1
+    assert storme > 500, storme
+    print(f'Bestillingens højeste niveau, faste felter og stormtillæg = 0.9.0 ({ens} sammenligninger, {storme} med storm): OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
 asyncio.run(hus())
+asyncio.run(basis_storm())
