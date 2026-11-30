@@ -172,23 +172,3 @@ automation:
         data: {option: ingen}
       - action: logbook.log
         data: {name: Wattlas, entity_id: input_select.wattlas_tilsidesaettelse, message: tilsidesættelse udløbet – følger planen igen}
-
-  - id: wattlas_forbruger1_nulstil
-    alias: Wattlas · fleksibel forbruger ny periode
-    description: Når færdig-tidspunktet er nået, starter en ny periode (kørte timer nulstilles).
-    triggers:
-      - trigger: template
-        value_template: "{{ has_value('time.wattlas_forbruger1_faerdig') and now() >= today_at(states('time.wattlas_forbruger1_faerdig')) }}"
-      - trigger: homeassistant
-        event: start
-      - trigger: time_pattern
-        minutes: /5
-    conditions:
-      - condition: template
-        value_template: >-
-          {% set f = today_at(states('time.wattlas_forbruger1_faerdig')) %}{% set f = f if f <= now() else f - timedelta(days=1) %}
-          {{ this.attributes.last_triggered is none or this.attributes.last_triggered < f }}
-    actions:
-      - action: input_number.set_value
-        target: {entity_id: input_number.wattlas_forbruger1_koert}
-        data: {value: 0}

@@ -236,37 +236,28 @@ async def main():
     print('Genforsøg: én forbruger ad gangen, elbilen sidst: OK')
 
     # 8) ny periode går ikke tabt: er det seneste færdig-tidspunkt passeret uden nulstilling (genstart, rettet tidspunkt), nulstilles "kørt"
-    NUL, KOERT = 'automation.wattlas_fleksibel_forbruger_2_ny_periode', 'input_number.wattlas_forbruger2_koert'
+    #    (integrationens egen, fase 5 – tvilling mod automationen i tests/test_forbrugere_periode.py)
+    from custom_components.wattlas import forbrugere as FB
+    KOERT = 'input_number.wattlas_forbruger2_koert'
 
-    async def nulstil():
-        await hass.services.async_call('automation', 'trigger', {'entity_id': NUL, 'skip_condition': False}, blocking=True)
-        await hass.async_block_till_done()
+    async def nulstil(sidst):
+        await FB.nulstil(hass, 2, sidst); await hass.async_block_till_done()
         return float(hass.states.get(KOERT).state)
-    trig = {x.get('trigger') for x in f[2]['automation'][0]['triggers']}
-    assert trig == {'template', 'homeassistant', 'time_pattern'}, trig  # time-entiteter kan ikke bruges i `at:` – en skabelon i stedet
-    # (trin 6's "om 6 timer" er efter kl. 18 i morgen tidlig, som today_at() læser som i morges: så er den allerede udløst – start forfra)
-    a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
-    await tal(KOERT, 2)
     sæt('time.wattlas_forbruger2_faerdig', max(dt_util.now() - timedelta(minutes=10), dt_util.start_of_local_day()).strftime('%H:%M:%S'))  # (efter midnat: ikke i går)
-    await hass.async_block_till_done()
-    assert float(hass.states.get(KOERT).state) == 0, 'udløseren nulstiller selv, når færdig-tidspunktet er nået'
-    a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})  # som om den blev misset
     await tal(KOERT, 2)
-    assert await nulstil() == 0, 'tidspunktet er passeret, perioden ikke nulstillet'
+    sidst = {'2': dt_util.now() - timedelta(days=1)}  # som om den blev misset
+    assert await nulstil(sidst) == 0, 'tidspunktet er passeret, perioden ikke nulstillet'
     await tal(KOERT, 2)
-    assert await nulstil() == 2, 'allerede nulstillet i denne periode'
+    assert await nulstil(sidst) == 2, 'allerede nulstillet i denne periode'
     sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() + timedelta(minutes=10)).strftime('%H:%M:%S'))
-    assert await nulstil() == 2, 'tidspunktet er ikke nået endnu'
-    sæt('time.wattlas_forbruger2_faerdig', max(dt_util.now() - timedelta(minutes=10), dt_util.start_of_local_day()).strftime('%H:%M:%S'))  # (efter midnat: ikke i går)
-    a = hass.states.get(NUL); hass.states.async_set(NUL, a.state, {**a.attributes, 'last_triggered': dt_util.now() - timedelta(days=1)})
-    assert await nulstil() == 0, 'sidste nulstilling ligger før det seneste færdig-tidspunkt (fx genstart over tidspunktet)'
-    # udløseren: sand fra færdig-tidspunktet til midnat (fyrer én gang, når den bliver sand)
-    vt = next(x['value_template'] for x in f[2]['automation'][0]['triggers'] if x.get('trigger') == 'template')
-    for minutter, ventet in ((-1, True), (1, False)):
-        sæt('time.wattlas_forbruger2_faerdig', (dt_util.now() + timedelta(minutes=minutter)).strftime('%H:%M:%S'))
-        assert Template(vt, hass).async_render() is ventet, (minutter, vt)
+    assert await nulstil(sidst) == 2, 'tidspunktet er ikke nået endnu'
+    sæt('time.wattlas_forbruger2_faerdig', max(dt_util.now() - timedelta(minutes=10), dt_util.start_of_local_day()).strftime('%H:%M:%S'))
+    sidst['2'] = dt_util.now() - timedelta(days=1)
+    assert await nulstil(sidst) == 0, 'sidste nulstilling ligger før det seneste færdig-tidspunkt (fx genstart over tidspunktet)'
+    await tal(KOERT, 2)
     sæt('time.wattlas_forbruger2_faerdig', 'unavailable')
-    assert Template(vt, hass).async_render() is False, 'uden indstilling (integrationen nede): ingen fejl, ingen udløsning'
+    sidst['2'] = None
+    assert await nulstil(sidst) == 2, 'uden indstilling (integrationen nede): ingen fejl, ingen nulstilling'
     print('Ny periode efter genstart eller rettet tidspunkt: OK')
 
     # 9) fjernes Wattlas, slukkes de forbrugere, Wattlas styrer (automationerne forsvinder ved genstarten) – en, brugeren selv styrer, røres ikke

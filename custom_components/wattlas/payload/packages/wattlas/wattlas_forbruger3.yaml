@@ -26,24 +26,3 @@ input_number:
       # Hovedsikringen er overskredet, mens forbrugeren kører. Netladningen viger først (inden for 30 s) – er det ikke nok efter et minut,
       # slukkes forbrugeren. Er hovedsikringen ikke sat, gælder fasegrænsen og importloftet.
       # Over reguleringsgrænsen, men under hovedsikringen: det tåler en sikring længe. Først efter 10 minutter slukkes forbrugeren.
-automation:
-  # Slukket, når planen ikke er frisk. Tændes kun med friske målinger og plads på hver fase.
-  - id: wattlas_forbruger3_nulstil
-    alias: Wattlas · fleksibel forbruger 3 ny periode
-    description: Når færdig-tidspunktet er nået, starter en ny periode (kørte timer nulstilles).
-    triggers:
-      - trigger: template
-        value_template: "{{ has_value('time.wattlas_forbruger3_faerdig') and now() >= today_at(states('time.wattlas_forbruger3_faerdig')) }}"
-      - trigger: homeassistant
-        event: start
-      - trigger: time_pattern
-        minutes: /5
-    conditions:
-      - condition: template
-        value_template: >-
-          {% set f = today_at(states('time.wattlas_forbruger3_faerdig')) %}{% set f = f if f <= now() else f - timedelta(days=1) %}
-          {{ this.attributes.last_triggered is none or this.attributes.last_triggered < f }}
-    actions:
-      - action: input_number.set_value
-        target: {entity_id: input_number.wattlas_forbruger3_koert}
-        data: {value: 0}

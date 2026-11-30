@@ -123,3 +123,68 @@ def opret(hass: HomeAssistant):
 async def _koer(hass: HomeAssistant, nr: int, laas: asyncio.Lock) -> None:
     async with laas:
         await trin(hass, nr)
+
+
+# --- ny periode (fase 5 – før: automationerne wattlas_forbrugerN_nulstil; tests/test_forbrugere_periode.py) ---
+def _seneste_faerdig(faerdig: str):
+    """Det seneste færdig-tidspunkt, der er passeret (som skabelonens today_at, i går hvis det ikke er nået i dag); None uden gyldigt tidspunkt."""
+    from datetime import datetime, timedelta
+
+    from homeassistant.util import dt as dt_util
+    t = dt_util.parse_time(faerdig) if isinstance(faerdig, str) and faerdig else None
+    if t is None:
+        return None
+    dag = dt_util.start_of_local_day()
+    f = datetime.combine(dag, t, dag.tzinfo)
+    return f if f <= dt_util.now() else f - timedelta(days=1)
+
+
+def _ny_periode(faerdig: str, sidst) -> bool:
+    """Automationens betingelse: er det seneste færdig-tidspunkt passeret siden sidste nulstilling?"""
+    f = _seneste_faerdig(faerdig)
+    return f is not None and (sidst is None or sidst < f)
+
+
+async def nulstil(hass: HomeAssistant, nr: int, sidst: dict) -> bool:
+    """Ny periode for forbruger nr: de kørte timer sættes til 0 én gang pr. periode. `sidst` = tidspunktet for den sidste nulstilling pr. forbruger."""
+    from homeassistant.util import dt as dt_util
+    faerdig = Laeser(hass).st(f"time.wattlas_forbruger{nr}_faerdig")
+    if str(nr) not in sidst:  # (første gang efter flytningen: automationens hukommelse er væk – regn med, at den nåede den seneste)
+        sidst[str(nr)] = _seneste_faerdig(faerdig)
+        return False
+    if not _ny_periode(faerdig, sidst[str(nr)]):
+        return False
+    nu = dt_util.now()
+    await hass.services.async_call("input_number", "set_value", {"entity_id": f"input_number.wattlas_forbruger{nr}_koert", "value": 0}, blocking=True)
+    sidst[str(nr)] = nu
+    return True
+
+
+def opret_perioder(hass: HomeAssistant):
+    """Hvert minut og ved start (automationen: når færdig-tidspunktet nås, ved start og hvert 5. min). Hukommelsen gemmes i HA's lager."""
+    from homeassistant.helpers.storage import Store
+    from homeassistant.util import dt as dt_util
+    lager: Store = Store(hass, 1, "wattlas.forbrugere_periode")
+    sidst: dict = {}
+    laas, indlaest = asyncio.Lock(), [False]
+
+    async def koer() -> None:
+        async with laas:
+            if not indlaest[0]:
+                gemt = await lager.async_load() or {}
+                sidst.update({k: dt_util.parse_datetime(v) if isinstance(v, str) else None for k, v in gemt.items()})
+                indlaest[0] = True
+            foer = dict(sidst)
+            for nr in _SEKUNDER:
+                await nulstil(hass, nr, sidst)
+            if sidst != foer:
+                await lager.async_save({k: v.isoformat() if v else None for k, v in sidst.items()})
+
+    @callback
+    def tik(_nu=None) -> None:
+        hass.async_create_task(koer())
+
+    def tilmeld() -> list:
+        tik()
+        return [async_track_time_change(hass, tik, second=0)]
+    return efter_start(hass, (f"wattlas_forbruger{n}_nulstil" for n in _SEKUNDER), tilmeld)

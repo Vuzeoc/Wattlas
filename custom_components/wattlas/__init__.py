@@ -156,7 +156,7 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
             reg.async_update_entity(egen, new_entity_id=rigtig)
 
 
-FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_styring" for n in (1, 2, 3)), "wattlas_alle_vaek", "emhass_ui_problem_beskeder",
+FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_{h}" for n in (1, 2, 3) for h in ("styring", "nulstil")), "wattlas_alle_vaek", "emhass_ui_problem_beskeder",
                          "emhass_ui_soc_afvigelse_besked", "solcelle_bogfoer_sparet",
                          "deye_forbindelse_tabt", "energi_ugerapport", "wattlas_tarif_paamindelse",
                          "emhass_sidst_fuld_registrer", "emhass_diagnose_capture", "emhass_limit_audit")  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
@@ -220,6 +220,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
     entry.async_on_unload(forbrugere.opret(hass))  # de fleksible forbrugere hvert 30. s (fase 5; før automationer – nødstoppet slukker dem, hvis integrationen er død)
+    entry.async_on_unload(forbrugere.opret_perioder(hass))  # ny periode: de kørte timer nulstilles ved færdig-tidspunktet (fase 5)
     entry.async_on_unload(fravaer.opret(hass))  # "alle væk siden" (fase 5; før automationen wattlas_alle_vaek)
     entry.async_on_unload(statusbeskeder.opret(hass))  # driftsbeskederne (fase 5; før automationer i emhass_overblik.yaml)
     entry.async_on_unload(statusbeskeder.opret_forbindelse(hass))  # "inverteren svarer ikke" (fase 5; før en automation)
