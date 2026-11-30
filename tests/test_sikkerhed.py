@@ -573,15 +573,14 @@ async def main():
         assert ok is False and len(mangler) == 1 and hvad in mangler[0], (e, mangler)
         hass.states.async_set(e, gemt.state, gemt.attributes)
     # beskeden om den: kun, når Wattlas styrer inverteren, og spærren er nede
-    O = yaml.safe_load((REPO / 'packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8'))
     A = lambda: BS.spaerre(BS.Laeser(hass))  # noqa: E731 – integrationens egen sensor (beskeder.py)
     for styring, overtaget, konf, forventet in (('on', 'on', 'off', True), ('on', 'on', 'on', False), ('off', 'on', 'off', False), ('on', 'off', 'off', False), ('on', 'on', 'unknown', False)):
         sæt('switch.emhass_styring_aktiv', styring); sæt('input_boolean.emhass_har_overtaget', overtaget)
         sæt('binary_sensor.wattlas_konfigureret', konf, {'mangler': ['noget']})
         assert A()[0] is forventet, (styring, overtaget, konf)
     assert 'noget' in A()[1]['forklaring']
-    besked = next(a for a in O['automation'] if a['id'] == 'emhass_ui_problem_beskeder')
-    assert all('binary_sensor.emhass_ui_spaerre' in tr['entity_id'] for tr in besked['triggers'])
+    from custom_components.wattlas import statusbeskeder  # (beskeden om spærren: driftsbeskederne er integrationens, fase 5)
+    assert 'binary_sensor.emhass_ui_spaerre' in statusbeskeder.PROBLEMER
     print('Startspærren og beskeden om den: OK')
 
     await hass.async_stop(force=True)

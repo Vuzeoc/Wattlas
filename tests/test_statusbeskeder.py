@@ -1,0 +1,90 @@
+# Omskrivningen fase 5: driftsbeskederne i Python (statusbeskeder.py) = automationerne emhass_ui_problem_beskeder og
+# emhass_ui_soc_afvigelse_besked fra før flytningen (tests/tvilling/emhass_overblik.yaml, med indstillingernes nye navne). To HA'er får samme
+# opstart og samme tilfældige forløb af problem-sensorer, SOC-afvigelse, "besked når fejl er væk" og målinger; hvert kald (beskedscriptet med
+# titel/tekst/tag, notifikation oprettet/fjernet) skal være ens og komme i samme rækkefølge. Kør: python tests/test_statusbeskeder.py
+import asyncio, random
+import yaml
+from tvillingtest import REPO, ny_hass
+from custom_components.wattlas import statusbeskeder as SB
+from custom_components.wattlas.hjaelpere import HJAELPERE
+from homeassistant import core
+from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_START, EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import callback
+from homeassistant.setup import async_setup_component
+
+
+class L_(yaml.SafeLoader):
+    pass
+
+
+L_.add_multi_constructor('!', lambda loader, s, n: None)
+tekst = (REPO / 'tests/tvilling/emhass_overblik.yaml').read_text(encoding='utf-8')
+for h in HJAELPERE:
+    tekst = tekst.replace(h.gammel, h.entity_id)
+AUT = yaml.load(tekst, L_)['automation']
+PROBLEMER = tuple(next(a for a in AUT if a['id'] == 'emhass_ui_problem_beskeder')['triggers'][0]['entity_id'])  # (fra automationen, ikke fra koden)
+MAAL = ('sensor.emhass_m_battery_soc', 'sensor.emhass_m_battery_output_w_power', 'sensor.emhass_m_grid_out_total_power',
+        'sensor.emhass_m_battery_temperature', 'sensor.emhass_ui_drift')
+
+
+async def koer(vej, seed):
+    rnd = random.Random(seed)
+    hass = await ny_hass()
+    hass.set_state(core.CoreState.starting)
+    S = hass.states.async_set
+    log = []
+
+    @callback
+    def spy(ev):
+        d = ev.data
+        if (d['domain'], d['service']) in (('script', 'emhass_ui_send_besked'), ('persistent_notification', 'create'), ('persistent_notification', 'dismiss')):
+            log.append((len(skridt), d['service'], sorted(d['service_data'].items())))
+    skridt = []
+    for dom, tj in (('script', 'emhass_ui_send_besked'), ('persistent_notification', 'create'), ('persistent_notification', 'dismiss')):
+        hass.services.async_register(dom, tj, lambda call: None)
+    hass.bus.async_listen(EVENT_CALL_SERVICE, spy)
+
+    def tilfaeldig(e):
+        if e in PROBLEMER or e == SB.SOC:
+            S(e, rnd.choice(('on', 'off', 'off', 'unavailable')), rnd.choice(({'friendly_name': 'EMHASS planfejl', 'forklaring': 'Planen er for gammel.'},
+                                                                             {'friendly_name': 'Lav SOC'}, {}, {'forklaring': '42'})))
+        elif e == 'switch.emhass_ui_recovery':
+            S(e, rnd.choice(('on', 'off')))
+        else:
+            S(e, rnd.choice(('51', '-1200.5', 'unavailable', 'Normal drift', '3')))
+    alle = (*PROBLEMER, SB.SOC, 'switch.emhass_ui_recovery', *MAAL)
+    for e in alle:
+        if rnd.random() < .8:
+            tilfaeldig(e)
+    if vej == 'yaml':
+        assert await async_setup_component(hass, 'automation', {'automation': AUT})
+    else:
+        SB.opret(hass)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_START); hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    hass.set_state(core.CoreState.running)
+    await hass.async_block_till_done()
+    for _ in range(30):
+        e = rnd.choice(alle)
+        if rnd.random() < .05:
+            hass.states.async_remove(e)
+        else:
+            tilfaeldig(e)
+        skridt.append(e)
+        await hass.async_block_till_done()
+    await hass.async_stop(force=True)
+    return log
+
+
+async def main():
+    n = {'emhass_ui_send_besked': 0, 'create': 0, 'dismiss': 0, 'normal': 0}
+    for seed in range(150):
+        y, p = await koer('yaml', seed), await koer('python', seed)
+        assert y == p, (seed, [x for x in y if x not in p][:2], [x for x in p if x not in y][:2])
+        for _s, tj, d in y:
+            n[tj] += 1
+            n['normal'] += tj == 'emhass_ui_send_besked' and dict(d)['titel'].startswith('Normal')
+    assert all(v > 30 for v in n.values()), n
+    print(f'Driftsbeskederne i Python = automationerne (150 forløb, kald {n}): OK')
+
+
+asyncio.run(main())

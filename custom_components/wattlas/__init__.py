@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from . import emhass, forbrugere, fravaer, indstilling, installer, lader, sensor, tariffer, vagt
+from . import emhass, forbrugere, fravaer, indstilling, installer, lader, sensor, statusbeskeder, tariffer, vagt
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -156,7 +156,8 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
             reg.async_update_entity(egen, new_entity_id=rigtig)
 
 
-FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_styring" for n in (1, 2, 3)), "wattlas_alle_vaek")  # fase 5: nu i Python (forbrugere.py, fravaer.py)
+FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_styring" for n in (1, 2, 3)), "wattlas_alle_vaek", "emhass_ui_problem_beskeder",
+                         "emhass_ui_soc_afvigelse_besked")  # fase 5: nu i Python (forbrugere.py, fravaer.py, statusbeskeder.py)
 
 
 @callback
@@ -218,6 +219,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     emhass.opret(hass)
     entry.async_on_unload(forbrugere.opret(hass))  # de fleksible forbrugere hvert 30. s (fase 5; før automationer – nødstoppet slukker dem, hvis integrationen er død)
     entry.async_on_unload(fravaer.opret(hass))  # "alle væk siden" (fase 5; før automationen wattlas_alle_vaek)
+    entry.async_on_unload(statusbeskeder.opret(hass))  # driftsbeskederne (fase 5; før automationer i emhass_overblik.yaml)
     await _kort(hass)
     await _paneler(hass, entry.data)
     d = entry.data
