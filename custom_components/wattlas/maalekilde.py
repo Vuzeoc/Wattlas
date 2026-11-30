@@ -351,7 +351,7 @@ def _beregn(L: Laeser):
         _LOGGER.warning("Wattlas: målekilden kunne ikke regnes (%s) – ingen kilde", e)
         f = dict(L.forrige or {})
         return "Ingen", {**f, **{k: False for k in f if k.endswith("_ok")}, **{k: 0 for k in f if k.endswith("_heartbeat")},
-                         "values": {}, "raw_reported": {}, "sample_time": L.nu().timestamp()}, True
+                         **({"deye_siden": 0} if "deye_siden" in f else {}), "values": {}, "raw_reported": {}, "sample_time": L.nu().timestamp()}, True
 
 
 def _flyttet(hass) -> bool:

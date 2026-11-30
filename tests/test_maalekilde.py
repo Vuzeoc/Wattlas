@@ -290,11 +290,11 @@ async def main():
     v, a, tilg = MK._beregn(L)
     assert (v, a['sofar_ok'], a['values'], a['balance_fejl_siden'], tilg) == ('Ingen', False, {}, t - 50, True), (v, a)
     MA._mappe = lambda h: 'deye_solarman'
-    L = Laeser(hass, {'solarman_ok': True, 'deye_ok': True, 'solarman_heartbeat': t, 'values': {'a': 1}}, 'Deye')
+    L = Laeser(hass, {'solarman_ok': True, 'deye_ok': True, 'solarman_heartbeat': t, 'deye_siden': t - 999, 'values': {'a': 1}}, 'Deye')
     MK.BEREGN['deye_solarman'], gl = (lambda L: 1 / 0), MK.BEREGN['deye_solarman']
     v, a, _ = MK._beregn(L)
     MK.BEREGN['deye_solarman'] = gl
-    assert (v, a['solarman_ok'], a['deye_ok'], a['solarman_heartbeat']) == ('Ingen', False, False, 0), a
+    assert (v, a['solarman_ok'], a['deye_ok'], a['solarman_heartbeat'], a['deye_siden']) == ('Ingen', False, False, 0, 0), a  # (Deye venter 60 s igen)
     # kommando-tjekket præcis på grænserne (skabelonen: dis > 300, fra_net > 1000 and imp < 200, fra_net > bedt × 1,25 + 300)
     kf = MK._kommandofejl  # (chg, dis, pv, load, imp, bedt)
     assert not kf(0, 300, 0, 0, 0, 0) and kf(0, 301, 0, 0, 0, 0)

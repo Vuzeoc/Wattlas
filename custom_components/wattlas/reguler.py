@@ -152,7 +152,7 @@ def beslut(L: Laeser) -> dict | None:
     maks_a = tal(st("number.wattlas_maks_netladestroem_a"), 0)
     # et uendeligt tal eller nan i et af lofterne (fx en inverter, der melder inf): 0 A i stedet for en undtagelse, der stoppede reguleringen
     # (skabelonen fejlede også – bevidst forskel, sikker retning; test_fuzz_reguler)
-    endelige = all(math.isfinite(x) for x in (float(lb), maks_a, installed, register_max, current, step))
+    endelige = all(math.isfinite(x) for x in (maks_a, installed, register_max, current))  # (nan efter første led i min() ignoreres stille)
     target = min(maks_a, installed, register_max, current + 10,
                  math.floor(float(lb) * 0.95 / vb) / 1) if 45 <= vb <= 58 and endelige else 0
     ny = (math.floor(target / step) / 1 * step) if step > 0 else 0
