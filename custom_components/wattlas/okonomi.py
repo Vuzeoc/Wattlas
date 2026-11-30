@@ -1,6 +1,6 @@
 """Solcelle-økonomi: sparet, tilbagebetaling, selvforsyning og egetforbrug (før: skabelonerne i packages/wattlas/energi_okonomi.yaml,
 omskrivningen fase 3). Rene beregninger som skabelonerne – tests/test_okonomi.py sammenligner dem med 0.9.0's skabeloner.
-Bogføringen (input_number.solcelle_sparet_bogfoert + dato), dagsloggen og automationerne ligger stadig i YAML."""
+Bogføringen kører her (bogfoer, fase 5 – tests/test_bogfoering.py); dens to hjælpere og de andre automationer ligger stadig i YAML."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -210,3 +210,53 @@ SENSORER = (
     Beskrivelse("egetforbrug_i_alt", "Egetforbrug af solstrøm i alt", "mdi:solar-power", egetforbrug_i_alt,
                 ("sensor.wattlas_total_solgt", "sensor.wattlas_total_produktion"), **_PCT),
 )
+
+
+def _tal_ja(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+async def bogfoer(hass) -> None:
+    """Automationen solcelle_bogfoer_sparet (fase 5): gårsdagens besparelse lægges til den bogførte total – én gang pr. dag (datovagt).
+    Mangler et tal, skrives intet (som automationen, der fejlede)."""
+    L = Laeser(hass)
+    g = L.attr(REGNSKAB, "regnskab")
+    if g is not None and not isinstance(g, Mapping):
+        return
+    y = (g or {}).get("yesterday") or {}
+    d = y.get("date", "") if isinstance(y, Mapping) else None
+    if not (isinstance(d, str) and d == str(L.nu().date() - timedelta(days=1)) and d > L.st(BOGFOERT_DATO)
+            and _tal_ja(y.get("coverage", 0)) and y.get("coverage", 0) > 0):
+        return
+    if not (er_tal(L.st(BOGFOERT)) and _tal_ja(y.get("base")) and _tal_ja(y.get("actual"))):
+        return
+    ny = round(float(L.st(BOGFOERT)) + y["base"] - y["actual"] + tal(y.get("stock_end", 0), 0) - tal(y.get("stock_start", 0), 0), 2)
+    await hass.services.async_call("input_number", "set_value", {"entity_id": BOGFOERT, "value": ny}, blocking=True)
+    await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": BOGFOERT_DATO, "date": d}, blocking=True)
+
+
+def opret_bogfoering(hass):
+    """Hver time kl. xx:05 (også 00:05) og ved start, som automationen (mode: single). Giver en afmelding tilbage."""
+    from homeassistant.core import callback
+    from homeassistant.helpers.event import async_track_time_change
+
+    from .udloesere import efter_start
+    koerer = [False]
+
+    async def koer() -> None:
+        if koerer[0]:
+            return
+        koerer[0] = True
+        try:
+            await bogfoer(hass)
+        finally:
+            koerer[0] = False
+
+    @callback
+    def tik(_nu=None) -> None:
+        hass.async_create_task(koer())
+
+    def tilmeld() -> list:
+        tik()  # (udløseren "homeassistant start")
+        return [async_track_time_change(hass, tik, minute=5, second=0)]
+    return efter_start(hass, ("solcelle_bogfoer_sparet",), tilmeld)

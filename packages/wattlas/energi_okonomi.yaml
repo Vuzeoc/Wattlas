@@ -28,41 +28,6 @@ input_datetime:
 
   # Dagslog: én række pr. dag (sidste 400 dage) + rekorder. Rekorderne opdateres hver aften.
 automation:
-  - id: solcelle_bogfoer_sparet
-    alias: Solceller · bogfør gårsdagens besparelse
-    description: >-
-      Hver nat lægges gårsdagens besparelse fra EMHASS-regnskabet til den bogførte total (input_number).
-      Datovagt: en dag bogføres kun én gang.
-    mode: single
-    triggers:
-      - trigger: time
-        at: "00:05:00"
-      - trigger: homeassistant
-        event: start
-      - trigger: time_pattern
-        minutes: 5
-    variables:
-      y: "{{ (state_attr('sensor.emhass_besparelse_regnskab', 'regnskab') or {}).get('yesterday') or {} }}"
-    conditions:
-      - condition: template
-        value_template: >-
-          {{ y.get('date', '') == (now().date() - timedelta(days=1)) | string
-             and y.get('date', '') > states('input_datetime.solcelle_sparet_bogfoert_dato')
-             and y.get('coverage', 0) > 0 }}
-    actions:
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.solcelle_sparet_bogfoert
-        data:
-          value: >-
-            {{ (states('input_number.solcelle_sparet_bogfoert') | float
-                + y.base - y.actual + (y.get('stock_end', 0) | float(0)) - (y.get('stock_start', 0) | float(0))) | round(2) }}
-      - action: input_datetime.set_datetime
-        target:
-          entity_id: input_datetime.solcelle_sparet_bogfoert_dato
-        data:
-          date: "{{ y.date }}"
-
   - id: deye_forbindelse_tabt
     alias: Wattlas · inverteren svarer ikke
     description: >-
