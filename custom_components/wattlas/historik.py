@@ -6,7 +6,8 @@ som SQL'en (SQLite: ROUND rundes væk fra nul) – tests/test_historik.py. Tilst
 from __future__ import annotations
 
 import math
-from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from datetime import datetime, timedelta
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
@@ -20,9 +21,11 @@ LAST, ELBIL, FORBRUGERE, UDE = ("sensor.emhass_m_load_w_totalpower", "sensor.wat
 
 
 def _rund(x: float, n: int = 0) -> float:
-    """Som SQLite's ROUND: halve rundes væk fra nul (Python runder til lige)."""
-    f = 10 ** n
-    return math.copysign(math.floor(abs(x) * f + 0.5), x) / f
+    """Som SQLite's ROUND: halve rundes væk fra nul (Python runder til lige). Med decimaler rundes det præcise binære tal (6.85 er
+    6.8499… og bliver 6.8) – uden decimaler som SQLite's (int)(x + 0.5)."""
+    if n == 0:
+        return math.copysign(math.floor(abs(x) + 0.5), x)
+    return float(Decimal(x).quantize(Decimal(1).scaleb(-n), rounding=ROUND_HALF_UP))
 
 
 def _start(r) -> float:
@@ -91,3 +94,49 @@ SENSORER = (
     Beskrivelse("emhass_udetemperatur_historik", "EMHASS udetemperatur historik", None, udetemperatur, (), **_H),
     Beskrivelse("wattlas_husforbrug_lang", "Wattlas husforbrug lang", None, husforbrug_lang, (), **_H),
 )
+
+
+# --- kortets daglige historik (tjenesten wattlas.historik – før sql.query med SQL i kortet; tests/test_historik_dage.py) ---
+PRODUKTION, KOEBT, SOLGT, LADET, AFLADET = ("sensor.wattlas_i_dag_produktion", "sensor.wattlas_total_koebt", "sensor.wattlas_total_solgt",
+                                            "sensor.wattlas_i_dag_ladet", "sensor.wattlas_i_dag_afladet")
+PRISER = ("sensor.energi_data_service", "sensor.wattlas_spotpris")
+DAGE_IDER = (PRODUKTION, KOEBT, SOLGT, LADET, AFLADET, *PRISER)
+_FELT = {PRODUKTION: "pv", KOEBT: "b", SOLGT: "s", LADET: "ch", AFLADET: "dis"}
+
+
+def _fra(start: str) -> datetime:
+    """Vinduets start som SQL'ens strftime('%s', start, '-1 day'): døgnet før startdatoen, kl. 0 UTC."""
+    return datetime.fromisoformat(start).replace(tzinfo=dt_util.UTC) - timedelta(days=1)
+
+
+def dage(rows: dict, start: str) -> list[dict]:
+    """Som kortets SQL: pr. time hver tællers stigning siden dens forrige time i vinduet (negativ eller ukendt = 0), lagt sammen pr. lokal
+    dag fra `start`; købet også delt i lav (kl. 0–6), spids (17–21) og høj (resten). En time med kun en pris giver en dag med nuller."""
+    fra = _fra(start).timestamp()
+    timer: dict[float, dict[str, float]] = {}
+    for e in DAGE_IDER:
+        sidst = None  # (den forrige times sum i vinduet – ingen for den første)
+        for r in sorted((r for r in rows.get(e, []) if _start(r) >= fra), key=_start):
+            t, s = _start(r), r.get("sum")
+            h = timer.setdefault(t, {})
+            if e in _FELT and s is not None and sidst is not None:
+                h[_FELT[e]] = max(0, s - sidst)
+            sidst = s
+    ud: dict[str, dict[str, list[float]]] = {}
+    for t in sorted(timer):
+        lokal = dt_util.as_local(dt_util.utc_from_timestamp(t))
+        if (d := lokal.date().isoformat()) < start:
+            continue
+        h, dag = timer[t], ud.setdefault(d, {k: [] for k in ("pv", "b", "s", "ch", "dis", "bl", "bs", "bh")})
+        for k in ("pv", "b", "s", "ch", "dis"):
+            dag[k].append(h.get(k, 0))
+        dag["bl" if lokal.hour < 6 else "bs" if 17 <= lokal.hour < 21 else "bh"].append(h.get("b", 0))
+    return [{"d": d, **{k: _rund(sum(v), 1) for k, v in x.items()}} for d, x in sorted(ud.items())]  # (sum() lægger sammen som SQLite's SUM)
+
+
+async def hent_dage(hass, start: str) -> list[dict]:
+    """Recorderens timestatistik for Wattlas' tællere og priserne fra døgnet før `start` (som SQL'en, men i alle databaser)."""
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.statistics import statistics_during_period
+    rows = await get_instance(hass).async_add_executor_job(statistics_during_period, hass, _fra(start), None, set(DAGE_IDER), "hour", None, {"sum"})
+    return dage(rows, start)

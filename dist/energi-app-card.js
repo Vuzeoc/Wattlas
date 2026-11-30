@@ -1,6 +1,6 @@
 // Wattlas – energi-app som "hjemmeside" i Home Assistant. Ét kort, egne SVG-grafer, ingen afhængigheder.
 // Faner: Live · Økonomi · Historik · Elpris · Solprognose.
-// Data: hass.states (live), sql.query (daglig historik fra langtidsstatistikken), recorder-statistik (i dag),
+// Data: hass.states (live), wattlas.historik (daglig historik fra langtidsstatistikken), recorder-statistik (i dag),
 // sensor.energi_dagslog (sparet kr. pr. dag).
 if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + new URL(import.meta.url).search).catch(e => console.warn('Wattlas: planens logik kunne ikke hentes', e));
 (() => {
@@ -66,19 +66,6 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
   const sell = spot => spot / 1.25 - tv('salg_net') * 1.25 - tv('salg_gebyr');
   const tarif = hr => hr < 6 ? 'lav' : (hr >= 17 && hr < 21 ? 'spids' : 'hoej');
 
-  const SQL_DAGE = start => `WITH r AS (SELECT sm.statistic_id id, st.start_ts ts, st.state sv, st.sum - LAG(st.sum) OVER (PARTITION BY sm.statistic_id ORDER BY st.start_ts) ds
- FROM statistics st JOIN statistics_meta sm ON st.metadata_id = sm.id
- WHERE sm.statistic_id IN ('sensor.wattlas_i_dag_produktion','sensor.wattlas_total_koebt','sensor.wattlas_total_solgt',
- 'sensor.wattlas_i_dag_ladet','sensor.wattlas_i_dag_afladet','sensor.energi_data_service','sensor.wattlas_spotpris')
- AND st.start_ts >= CAST(strftime('%s', '${start}', '-1 day') AS INTEGER)),
-h AS (SELECT ts, CAST(strftime('%H', ts, 'unixepoch', 'localtime') AS INTEGER) hr,
- MAX(0, COALESCE(SUM(CASE WHEN id = 'sensor.wattlas_i_dag_produktion' THEN ds END), 0)) pv, MAX(0, COALESCE(SUM(CASE WHEN id = 'sensor.wattlas_total_koebt' THEN ds END), 0)) b,
- MAX(0, COALESCE(SUM(CASE WHEN id = 'sensor.wattlas_total_solgt' THEN ds END), 0)) s, MAX(0, COALESCE(SUM(CASE WHEN id = 'sensor.wattlas_i_dag_ladet' THEN ds END), 0)) ch,
- MAX(0, COALESCE(SUM(CASE WHEN id = 'sensor.wattlas_i_dag_afladet' THEN ds END), 0)) dis, MAX(CASE WHEN id IN ('sensor.energi_data_service','sensor.wattlas_spotpris') THEN sv END) p FROM r GROUP BY ts)
-SELECT date(ts, 'unixepoch', 'localtime') d, ROUND(SUM(pv), 1) pv, ROUND(SUM(b), 1) b, ROUND(SUM(s), 1) s, ROUND(SUM(ch), 1) ch, ROUND(SUM(dis), 1) dis,
- ROUND(SUM(CASE WHEN hr < 6 THEN b ELSE 0 END), 1) bl, ROUND(SUM(CASE WHEN hr >= 17 AND hr < 21 THEN b ELSE 0 END), 1) bs,
- ROUND(SUM(CASE WHEN (hr >= 6 AND hr < 17) OR hr >= 21 THEN b ELSE 0 END), 1) bh
-FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER BY 1`;
 
   // ---------- SVG-grafer ----------
   const niceMax = v => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
@@ -194,9 +181,9 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
     n(id) { const s = this.st(id); const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? null : v; }
     a(id, k) { return this.st(id)?.attributes?.[k]; }
 
-    async _sql(q) {
-      const r = await this._hass.callWS({type: 'call_service', domain: 'sql', service: 'query', service_data: {query: q}, return_response: true});
-      return (r && r.response && r.response.result) || [];
+    async _historik(start) {  // dagene fra langtidsstatistikken (wattlas.historik)
+      const r = await this._hass.callWS({type: 'call_service', domain: 'wattlas', service: 'historik', service_data: {start}, return_response: true});
+      return (r && r.response && r.response.dage) || [];
     }
     async _hentIdag() {
       this._idagHenter = true;
@@ -209,7 +196,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
     async _hent() {
       this._loading = true;
       try {
-        this._dage = await this._sql(SQL_DAGE(START));
+        this._dage = await this._historik(START);
         const nu = new Date(), m0 = new Date(nu); m0.setHours(0, 0, 0, 0);
         const st = await this._hass.callWS({type: 'recorder/statistics_during_period', start_time: m0.toISOString(),
           statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower', 'sensor.wattlas_i_dag_koebt'], period: '5minute', types: ['mean', 'change']});

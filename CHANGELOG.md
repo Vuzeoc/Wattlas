@@ -69,6 +69,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   bruges som før. Bevidste forskelle: en ukendt tilstand i `wattlas.tilsidesaet` afvises (før blev der skrevet "til …" i logbogen og
   reguleret); en modtager, der fejler eller ikke svarer inden for 60 s, logges, uden at beskeden stopper det, der sendte den; og fejler
   systemtesten undervejs, stoppes tilsidesættelsen straks (før udløb den af sig selv efter højst 15 min)
+- **Appens daglige historik hentes af integrationen** (tjenesten `wattlas.historik`, recorderens statistik) i stedet for SQL i kortet,
+  som krævede Home Assistants SQL-integration og SQLite – samme tal dag for dag (MariaDB/PostgreSQL ikke prøvet). Husprognosens historik runder
+  nu præcis som SQLite (fx 6,85 °C, der i computeren er 6,8499…, bliver 6,8)
 - **Økonomi: målet følger årstiden.** Før var dagens mål det samme hele året (investeringen ÷ 15 år ÷ 365). Nu fordeles årets mål
   halvt jævnt (batteri og priser sparer hele året) og halvt efter solen (fast fordeling for et sydvendt anlæg i Danmark): fx ca. 21 kr.
   pr. dag i november og 43 kr. i juni ved en investering på 172.000 kr. Årets samlede mål er det samme som før.

@@ -65,3 +65,9 @@ tilsidesaet:
       selector:
         number: {min: 20, max: 100, step: 5}
 systemtest:
+historik:
+  fields:
+    start:
+      required: true
+      selector:
+        date:

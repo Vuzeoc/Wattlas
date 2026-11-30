@@ -404,6 +404,16 @@
         }
       }
     },
+    "historik": {
+      "name": "Daglig historik",
+      "description": "Bruges af Wattlas-appen: dag for dag produktion, køb, salg og batteriets ladning fra langtidsstatistikken siden startdatoen.",
+      "fields": {
+        "start": {
+          "name": "Fra",
+          "description": "Første dag."
+        }
+      }
+    },
     "systemtest": {
       "name": "Test dit system",
       "description": "Eksperimentel: lader et par minutter fra elnettet og bruger så batteriet til huset (gennem tilsidesættelsen, så alle grænser gælder). Resultatet står i input_text.wattlas_systemtest."
