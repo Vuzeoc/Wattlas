@@ -118,6 +118,8 @@ async def main():
     # kunne løfte den værste fase over grænsen, og sol ind i batteriet må ikke give mere plads end uden sol.
     def gw(navn, **tal):
         tekst = (REPO / 'styrekanaler/growatt/emhass_maalinger.yaml').read_text(encoding='utf-8')
+        if '{% set ' + navn + ' = ' not in tekst:  # flyttet til maalekilde.py; test_maalekilde beviser Python = denne skabelon
+            tekst = (REPO / 'tests/tvilling/kanaler_fase7/growatt.yaml').read_text(encoding='utf-8')
         linje = re.search(r'\{% set ' + navn + r' = .*? %\}', tekst).group(0)
         return Template(''.join(f'{{% set {k} = {v} %}}' for k, v in tal.items()) + linje + '{{ ' + navn + ' }}', hass).async_render()
 

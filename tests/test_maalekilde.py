@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import yaml
 from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import maalekilde as MK, maalinger as MA
-from custom_components.wattlas.strompris import Laeser
+from custom_components.wattlas.strompris import Laeser, tal
 from homeassistant.helpers import template as T
 from homeassistant.util import dt as dt_util
 
@@ -138,6 +138,123 @@ async def main():
             tilstande['respit'] += tilstand == 'Huawei' and not egenskaber['balance_ok']
         assert all(x > 5 for x in tilstande.values()), (kanal, tilstande)
         n[kanal] = tilstande
+    # Sofar, SolaX, Solis, Growatt, SPF og Sonnen: én kilde. Målingerne hænger sammen (sol + køb = hus + ladning), så regnestykket passer,
+    # undtagen når et tal skævvrides; kommando-tjekket (styret + lader + bedt), spærren i 1 time og SPF's ordrekontrol får samme tilfældige input.
+    def tal_for(kanal, pv, lad, hus, net, n3):
+        k = lambda x: x / 1000  # noqa: E731 (kW)
+        if kanal == 'sofar':
+            d = {'active_power_pcc_total': k(-net), 'active_power_load_sys': k(hus), 'battery_power_total': k(lad), 'pv_power_total': k(pv),
+                 **{f'active_power_pcc_l{i}': k(-n3[i - 1]) for i in (1, 2, 3)}}
+        elif kanal == 'solax':
+            d = {'grid_feed_in_power': -net, 'house_load': hus, 'battery_power_charge': lad, 'pv_power_total': pv,
+                 **{f'measured_power_l{i}': -n3[i - 1] for i in (1, 2, 3)}}
+        elif kanal == 'solis':
+            bp = v(0, 0, 150)
+            d = {'meter_active_power_total': k(-net), 'house_load': hus - bp, 'bypass_load': bp, 'battery_input_energy': max(0, lad) + 7,
+                 'battery_output_energy': max(0, -lad) + 7, 'pv_total_power': pv, **{f'meter_active_power_l{i}': k(-n3[i - 1]) for i in (1, 2, 3)}}
+        elif kanal == 'growatt':
+            d = {'total_import_power': max(0, net), 'total_export_power': max(0, -net), 'total_load_power': hus, 'battery_charge_power': max(0, lad),
+                 'battery_discharge_power': max(0, -lad), 'pv_power_total': pv}
+        elif kanal == 'growatt_spf':
+            d = {'net': net, 'forbrug': hus, 'batteri': lad, 'sol': pv, 'netstroem': v(5, 20, 40)}
+        else:
+            d = {f'maaler_w_l{i}': -n3[i - 1] for i in (1, 2, 3)}
+        return d
+    PRE = {'sofar': 'sofar', 'solax': 'solax', 'solis': 'solis', 'growatt': 'growatt', 'growatt_spf': 'spf', 'sonnen': 'sonnen'}
+    TEKST = {'system_state': ('Grid-connected', 'Self-Charging', 'Fault'), 'run_mode': ('Normal Mode', 'Normal (R)', 'Idle Mode', 'EPS Mode'),
+             'inverter_status': ('Normal Running', 'Generating', 'Fault'), 'machine_status': ('Normal', 'Standby', 'Fault'),
+             'tilstand': ('Solar/Battery', 'Fault mode', 'Fejl 03', 'Normal'), 'output': ('SBU', 'Utility first'),
+             'lader': ('Solar and utility simultaneously', 'Solar only'), 'remotecontrol_power_control_mode_1': ('Enabled Power Control', 'Disabled'),
+             'dispatch_control_mode': ('Battery Charge', 'Self Use')}
+    for kanal, kilde in (('sofar', 'Sofar'), ('solax', 'SolaX'), ('solis', 'Solis'), ('growatt', 'Growatt'), ('growatt_spf', 'SPF'), ('sonnen', 'Sonnen')):
+        b = blok(kanal)
+        assert b['triggers'] == [{'trigger': 'time_pattern', 'seconds': '/10'}, {'trigger': 'homeassistant', 'event': 'start'}], b['triggers']
+        sample, sensor = b['actions'][0]['variables']['sample'], b['sensor'][0]
+        MA._mappe = lambda h, k=kanal: k
+        hass.states.async_remove(MK.MK)
+        p = PRE[kanal]
+        enheder = sorted(set(re.findall(rf"\b(?:sensor|select|number)\.min_{p}_[a-z0-9_]*[a-z0-9]", sample)))
+        hjaelpere = sorted(set(re.findall(r"\binput_(?:boolean|number|text)\.wattlas_[a-z0-9_]+", sample)))
+        assert enheder, kanal
+        tilstande = {kilde: 0, 'Ingen': 0, 'fejl': 0, 'respit': 0}
+        fast = {}  # styringen og scenariet skifter sjældnere end målingerne (så en kommando-fejl kan vare over 2 min)
+
+        def klaeb(e, ny):
+            if e not in fast or rnd.random() < .15:
+                fast[e] = ny()
+            return fast[e]
+        for tik in range(700):
+            nu[0] += timedelta(seconds=v(10, 10, 10, 30, 70))
+            t = nu[0].timestamp()
+            god = rnd.random() < .85
+            pv, lad, hus = klaeb('scenarie', lambda: (v(0, 3000, 6000), v(-2000, 0, 1500, 4000), v(500, 2500)))
+            net = hus + lad - pv
+            n3 = [round(net / 3, 1)] * 3
+            skaev = 1 if rnd.random() < .85 else v(3, -1)
+            maaler = net if rnd.random() < .9 else v(0, 100)  # (en elmåler, der mangler eller sidder forkert: næsten intet køb)
+            tal_ = {f'min_{p}_{x}': y for x, y in tal_for(kanal, pv, lad, hus, maaler, n3).items()}
+            if skaev != 1:  # (et regnestykke, der ikke passer: én af målingerne er skæv)
+                x = rnd.choice(sorted(tal_))
+                tal_[x] = tal_[x] * skaev + 700
+            for e in enheder:
+                if rnd.random() < (.01 if god else .2):
+                    hass.states.async_remove(e); continue
+                en = e.split('.', 1)[1]
+                kort = en[len(f'min_{p}_'):]
+                if en in tal_:
+                    x = str(round(tal_[en], 4))
+                elif e.startswith(('select.', 'number.')):
+                    x = klaeb(e, lambda: v(*TEKST[kort]) if kort in TEKST else str(v(0, 1500, 3000, 8000)))
+                elif kort in TEKST:
+                    x = v(*TEKST[kort]) if god else v(*TEKST[kort], 'unavailable')
+                elif kanal == 'sonnen' and kort == 'status':
+                    x = str(hus) if rnd.random() < .97 else '-450'  # (en sjælden omvendt måler)
+                else:
+                    x = v('230', '25.5', '52.1', '55') if god else v('230', '25.5', 'x', 'unknown')
+                if not god and rnd.random() < .3:
+                    x = v('x', 'unavailable', '')
+                attr = {}
+                if kanal == 'sonnen' and kort == 'status':
+                    attr = {'GridFeedIn_W': -net * skaev, 'Pac_total_W': -lad, 'USOC': v(20, 55, 100), 'Ubat': v(51.2, 52.0),
+                            'SystemStatus': v('OnGrid', 'OnGrid', 'OffGrid', None)}
+                    if not god or rnd.random() < .05:  # (også ét enkelt ugyldigt tal, mens resten er i orden)
+                        attr[v('GridFeedIn_W', 'Pac_total_W', 'USOC', 'Ubat')] = v(None, 'x')
+                alder = (v(1, 5, 30, 85) if rnd.random() < .95 else v(95, -5)) if god else v(1, 95, 600)
+                hass.states.async_set(e, x, attr, timestamp=t - alder)
+            for e in hjaelpere:  # styret/lader/bedt (og SPF's ønskede ordre og sat strøm)
+                if e.startswith('input_boolean.'):
+                    x = klaeb(e, lambda: v('on', 'off'))
+                elif e.endswith('_oensket'):
+                    x = klaeb(e, lambda: v('SBU|Solar only', 'Utility first|Solar and utility simultaneously', 'x'))
+                elif e.endswith('_tilstand_nu'):
+                    x = klaeb(e, lambda: v('lad', 'hold'))
+                else:
+                    x = klaeb(e, lambda: str(v(0, 10, 30, 60)))
+                if rnd.random() < .05:
+                    hass.states.async_remove(e); continue
+                hass.states.async_set(e, x, {}, timestamp=t - v(5, 100, 200, 400))
+            platform = v('time_pattern', 'time_pattern', 'homeassistant')
+            s = T.Template(sample, hass).async_render({'trigger': {'platform': platform}})
+            tilstand = T.Template(sensor['state'], hass).async_render({'sample': s})
+            egenskaber = {a: T.Template(x, hass).async_render({'sample': s}) for a, x in sensor['attributes'].items()}
+            gl = hass.states.get(MK.MK)
+            L = Laeser(hass, dict(gl.attributes) if gl else None, gl.state if gl else None)
+            L.start = platform == 'homeassistant'
+            py, py_attr, ok = MK.BEREGN[kanal](L)
+            assert ok and py == tilstand and py_attr == egenskaber, (kanal, tik, py, tilstand, {k: (py_attr.get(k), egenskaber.get(k)) for k in
+                                                                                       set(egenskaber) | set(py_attr) if py_attr.get(k) != egenskaber.get(k)})
+            hass.states.async_set(MK.MK, tilstand, egenskaber)
+            tilstande[tilstand] += 1
+            fejl = not egenskaber['balance_ok'] if 'balance_ok' in egenskaber else bool(egenskaber['fortegn_fejl_siden'])
+            tilstande['fejl'] += fejl
+            tilstande['respit'] += tilstand == kilde and fejl
+            for x in ('spaerret', 'ordre_ikke_taget'):
+                tilstande.setdefault(x, 0)
+            tilstande['spaerret'] += t < tal(egenskaber.get('spaerret_til'), 0)
+            tilstande['ordre_ikke_taget'] += egenskaber.get('ordre_taget') is False
+        assert all(x > 5 for k, x in tilstande.items() if not (k == 'spaerret' and kanal not in ('solax', 'solis', 'growatt'))
+                   and not (k == 'ordre_ikke_taget' and kanal != 'growatt_spf')), (kanal, tilstande)
+        n[kanal] = tilstande
     # selve sensoren: HA's start når frem til beregningen (L.start), så "Deye siden" begynder forfra som i skabelonen
     from custom_components.wattlas import sensor as SE
     MA._mappe = lambda h: 'deye_solarman'
@@ -153,7 +270,7 @@ async def main():
         assert ent._attr_extra_state_attributes['deye_siden'] == ventet, (start, ent._attr_extra_state_attributes['deye_siden'], ventet)
     ent._start_nu = False
     # kun de flyttede kanaler får målekilden i Python (de andre har stadig deres trigger-skabelon – ellers to med samme navn)
-    for mappe, med in (('deye_solarman', True), ('sunmate', True), ('huawei', True), ('huawei_emma', True), ('sonnen', False), ('growatt', False), (None, False)):
+    for mappe, med in (('deye_solarman', True), ('sunmate', True), ('huawei', True), ('huawei_emma', True), ('sonnen', True), ('growatt', True), (None, False)):
         MA._mappe = lambda h, m=mappe: m
         assert any(getattr(x, '_b', None) and x._b.noegle == 'emhass_maalekilde' for x in SE._nye(hass)) is med, mappe
     dt_util.now = ur
@@ -161,7 +278,7 @@ async def main():
     import re
     from custom_components.wattlas import kanaldata
     for kanal in MK.BEREGN:
-        gl = {m.group(0) for m in re.finditer(r"\b(sensor|binary_sensor|switch|number|select|button)\.(min_inverter|min_sunmate|min_slave|min_huawei|min_luna|min_hmaaler|min_emma)_[a-z0-9_]+",
+        gl = {m.group(0) for m in re.finditer(r"\b(sensor|binary_sensor|switch|number|select|button)\.(min_inverter|min_sunmate|min_slave|min_huawei|min_luna|min_hmaaler|min_emma|min_sofar|min_solax|min_solis|min_growatt|min_spf|min_sonnen)_[a-z0-9_]+",
                                                yaml.safe_dump(blok(kanal), allow_unicode=True, width=10000)) if not m.group(0).endswith('_')}
         assert gl <= set(kanaldata.LAESER[kanal]) and (kanal == 'sunmate' or gl == set(kanaldata.LAESER[kanal])), (kanal, gl ^ set(kanaldata.LAESER[kanal]))
         # (SunMate: skabelonen byggede navnene ('sensor.min_sunmate_' ~ k), så det gamle tjek så dem ikke – bevidst forbedring)
@@ -173,7 +290,7 @@ async def main():
     assert MK.navn(erst, 'sensor.min_slave_battery_power') == 'sensor.mit_slave_battery_power'
     assert MK.navn(erst, MK.DEYE + 'load_power') == MK.DEYE + 'load_power', 'hjemmemåleren har faste navne'
     await hass.async_stop(force=True)
-    print(f'Målekilden for Deye-familien i Python = trigger-skabelonen ({n}): OK')
+    print(f'Målekilden for alle 12 kanaler i Python = trigger-skabelonen ({n}): OK')
 
 
 asyncio.run(main())

@@ -1,8 +1,8 @@
 """Kanalernes målekilde (sensor.emhass_maalekilde) i Python (omskrivningen fase 7 – før: trigger-skabelonen i hver kanals
 emhass_maalinger.yaml). Hvert 10. s og ved start vælges kilden, og målingerne lægges i egenskaben `values`, som de 14 målesensorer
-(maalinger.py) læser. Første del: Deye-familien (Deye via Solarman, Deye ESPHome, Deye parallel og SunMate) – to kilder, Deyes egen
-hjemmemåler først, når den har været frisk i 60 s, ellers reservekilden; en husforbrug under −200 W (omvendt strømtang) afviser kilden
-efter 2 min. Facit: tests/tvilling/kanaler_fase7/<kanal>.yaml, tvilling: tests/test_maalekilde.py."""
+(maalinger.py) læser. Alle 12 kanaler: Deye-familien (Deye via Solarman, Deye ESPHome, Deye parallel og SunMate) har to kilder –
+Deyes egen hjemmemåler først, når den har været frisk i 60 s, ellers reservekilden; en husforbrug under −200 W (omvendt strømtang) afviser
+kilden efter 2 min (også Sonnen). De øvrige har én kilde med kanalens eget regnestykke/kommando-tjek (_en_kilde). Facit: tests/tvilling/kanaler_fase7/<kanal>.yaml, tvilling: tests/test_maalekilde.py."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -132,14 +132,52 @@ def to_kilder(L: Laeser, kanal: ToKilder):
 _NORMAL = ("Standby: no irradiation", "Shutdown: ESS end-of-discharge")
 
 
+def _r(x) -> int:
+    """Som HA's `| round(0)`."""
+    return int(round(float(x), 0))
+
+
+def _en_kilde(L: Laeser, N, t: float, kilde: str, status: str, kilder, m: dict, balance_ok: bool, ekstra: dict | None = None,
+              spaerre: bool = False, nyest: bool = False):
+    """Fælles for kanalerne med én kilde: status har en værdi, alle kilder er tal, og den ældste meldetid er højst 90 s gammel (SPF: den nyeste
+    ændring – Solar Assistant gentager de sidste værdier, når kablet trækkes). Et regnestykke/kommando-tjek, der ikke passer, tåles i 2 min
+    (enhederne læses ikke samtidig); SolaX, Solis og Growatt spærres derefter i 1 time (kommando-fejlene ses kun, mens der lades)."""
+    ok, tid = _har(L, N(status)), (0 if nyest else t)
+    for e in kilder:
+        if (s := L.hass.states.get(N(e))) is None or not er_tal(s.state):
+            ok = False
+        else:
+            tid = max(tid, s.last_changed.timestamp()) if nyest else min(tid, s.last_reported.timestamp())
+    forrige = L.forrige or {}
+    fejl_siden = 0 if balance_ok else (tal(forrige.get("balance_fejl_siden"), 0) or t)
+    a = dict(ekstra or {})
+    if spaerre:  # shortcut: fast 1 time, ingen nulstilling (som skabelonen) – ret ved behov
+        a["spaerret_til"] = t + 3600 if not balance_ok and t - fejl_siden >= 120 else tal(forrige.get("spaerret_til"), 0)
+    ok = ok and (balance_ok or t - fejl_siden < 120) and t >= a.get("spaerret_til", 0) and 0 <= t - tid <= 90
+    S = lambda x: som_skabelon(str(x))  # noqa: E731 (egenskaberne tolkes som skabelonresultater)
+    return kilde if ok else "Ingen", {"values": S(m if ok else {}), "raw_reported": S({k: tid for k in m} if ok else {}), f"{kilde.lower()}_ok": ok,
+                                      "balance_ok": balance_ok, "balance_fejl_siden": S(fejl_siden), "sample_time": S(t),
+                                      **{k: S(v) for k, v in a.items()}}, True
+
+
+def _kommandofejl(chg: float, dis: float, pv: float, load: float, imp: float, bedt: float) -> bool:
+    """Mens Wattlas beder inverteren om at lade: aflader den i stedet, lades der tydeligt fra nettet, uden at elmåleren viser køb (måleren
+    mangler eller sidder forkert), eller lades der mere fra nettet end bedt om (kernens fasegrænse regner med det, den bad om)."""
+    fra_net = chg - max(0, pv - load)
+    return dis > 300 or (fra_net > 1000 and imp < 200) or fra_net > bedt * 1.25 + 300
+
+
+def _navne(L: Laeser, prefix: str):
+    erst = erstatninger(L.hass)
+    N = lambda e: navn(erst, e)  # noqa: E731 (brugerens navne)
+    st = lambda e: L.st(N(prefix + e))  # noqa: E731
+    return N, st, lambda e: tal(st(e), 0), L.nu().timestamp()
+
+
 def huawei(L: Laeser, emma: bool):
     """Huawei (og Huawei med EMMA): målinger fra Huawei Solar – inverter, LUNA-batterier og elmåler, alle med kanalens fortegn vendt
-    til kernens (net positiv = køb, batteri positiv = afladning); batterispændingen er kanalens faste 50 V. Brugt kun, når alle kilder er
-    tal, den ældste højst 90 s gammel, og regnestykket passer (et skævt øjeblik tåles i 2 min – Huawei Solar læser enhederne hver for sig)."""
-    erst = erstatninger(L.hass)
-    N = lambda e: navn(erst, e)  # noqa: E731
-    st = lambda e: L.st(N(e))  # noqa: E731
-    t = L.nu().timestamp()
+    til kernens (net positiv = køb, batteri positiv = afladning); batterispændingen er kanalens faste 50 V. Regnestykket fanger et forkert fortegn."""
+    N, st, _, t = _navne(L, "")
     status = st("sensor.min_huawei_device_status")
     normal = status.startswith(("On-grid", "Grid Connection", "Grid scheduling")) or status in _NORMAL
     bt = [float(x) for x in (L.st("sensor.battery_1_bms_temperature"), L.st("sensor.battery_2_bms_temperature")) if er_tal(x)]
@@ -152,12 +190,6 @@ def huawei(L: Laeser, emma: bool):
          "external_ct_w_l1": fase("a") if emma else -fase("a"), "external_ct_w_l2": fase("b") if emma else -fase("b"),
          "external_ct_w_l3": fase("c") if emma else -fase("c"), "grid_current_v_l1": st("sensor.min_hmaaler_phase_a_voltage"),
          "grid_current_v_l2": st("sensor.min_hmaaler_phase_b_voltage"), "grid_current_v_l3": st("sensor.min_hmaaler_phase_c_voltage")}
-    ok, aeldst = _har(L, N("sensor.min_huawei_device_status")), t
-    for e in kanaldata.HUAWEI_KILDER["huawei_emma" if emma else "huawei"]:
-        if (s := L.hass.states.get(N(e))) is None or not er_tal(s.state):
-            ok = False
-        else:
-            aeldst = min(aeldst, s.last_reported.timestamp())
     b = tal(st("sensor.min_luna_charge_discharge_power"), 0)
     if emma:
         f, pv, hus = tal(st("sensor.min_emma_feed_in_power"), 0), tal(st("sensor.min_emma_pv_output_power"), 0), tal(st("sensor.min_emma_load_power"), 0)
@@ -165,15 +197,136 @@ def huawei(L: Laeser, emma: bool):
     else:
         pv, ac = tal(st("sensor.min_huawei_input_power"), 0), tal(st("sensor.min_huawei_active_power"), 0)
         balance_ok = abs(pv - b - ac) <= 300 + 0.1 * (pv + abs(b))
-    fejl_siden = 0 if balance_ok else (tal((L.forrige or {}).get("balance_fejl_siden"), 0) or t)
-    ok = ok and (balance_ok or t - fejl_siden < 120) and 0 <= t - aeldst <= 90
+    return _en_kilde(L, N, t, "Huawei", "sensor.min_huawei_device_status", kanaldata.KILDER["huawei_emma" if emma else "huawei"], m, balance_ok)
+
+
+def _ct_kw(f, navn: str) -> tuple[list[float], dict]:
+    """Elmålerens tre faser i kW, positiv ved salg → (faserne, kernens W positiv ved køb)."""
+    faser = [f(f"{navn}{i}") for i in (1, 2, 3)]
+    return faser, {f"external_ct_w_l{i + 1}": _r(-x * 1000) for i, x in enumerate(faser)}
+
+
+def sofar(L: Laeser):
+    """Sofar (kW, net positiv ved salg): regnestykket og fasernes sum mod nettet (batteriet meldes kun i hele 100 W – rummelige grænser)."""
+    N, st, f, t = _navne(L, "sensor.min_sofar_")
+    status = st("system_state")
+    net, load, ladning, pv = -f("active_power_pcc_total") * 1000, f("active_power_load_sys") * 1000, f("battery_power_total") * 1000, f("pv_power_total") * 1000
+    faser, ct = _ct_kw(f, "active_power_pcc_l")
+    m = {"load_w_totalpower": _r(load), "grid_out_total_power": _r(net), "battery_output_w_power": -_r(ladning), "battery_soc": st("battery_capacity_total"),
+         "battery_voltage": 50, "inverter_status": "Normal" if status in ("Grid-connected", "Self-Charging") else status,
+         "battery_temperature": st("battery_temperature_1"), "inverter_temperature": st("inverter_temperature_1"), **ct,
+         **{f"grid_current_v_l{i}": st(f"voltage_l{i}") for i in (1, 2, 3)}}
+    afvig, fase_afvig = abs(pv - ladning + net - load), abs(sum(faser) * 1000 + net)
+    balance_ok = afvig <= max(600, load * 0.15) and fase_afvig <= 500
+    return _en_kilde(L, N, t, "Sofar", "sensor.min_sofar_system_state", kanaldata.KILDER["sofar"], m, balance_ok,
+                     {"afvigelse_w": _r(afvig), "fase_afvigelse_w": _r(fase_afvig)})
+
+
+def solax(L: Laeser):
+    """SolaX (W, net positiv ved salg): kommando-tjekket, mens fjernstyringen lader."""
+    N, st, f, t = _navne(L, "sensor.min_solax_")
+    status = st("run_mode")
+    net, load, ladning, pv = -f("grid_feed_in_power"), f("house_load"), f("battery_power_charge"), f("pv_power_total")
+    m = {"load_w_totalpower": load, "grid_out_total_power": net, "battery_output_w_power": -ladning, "battery_soc": st("battery_capacity"),
+         "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal Mode", "Normal (R)", "Idle Mode") else status,
+         "battery_temperature": st("battery_temperature"), "inverter_temperature": st("inverter_temperature"),
+         **{f"external_ct_w_l{i}": -f(f"measured_power_l{i}") for i in (1, 2, 3)}, **{f"grid_current_v_l{i}": st(f"grid_voltage_l{i}") for i in (1, 2, 3)}}
+    bedt = tal(L.st(N("number.min_solax_remotecontrol_active_power_mode_1")), 0)
+    lader = (L.st("input_boolean.wattlas_solax_fjern_styret") == "on"
+             and L.st(N("select.min_solax_remotecontrol_power_control_mode_1")) == "Enabled Power Control" and bedt > 0)
+    balance_ok = not (lader and _kommandofejl(max(0, ladning), max(0, -ladning), pv, load, max(0, net), bedt))
+    return _en_kilde(L, N, t, "SolaX", "sensor.min_solax_run_mode", kanaldata.KILDER["solax"], m, balance_ok, spaerre=True)
+
+
+def solis(L: Laeser):
+    """Solis (måler i kW, net positiv ved salg; batteriet som forskellen mellem ind og ud): regnestykket, fasernes sum og kommando-tjekket."""
+    N, st, f, t = _navne(L, "sensor.min_solis_")
+    status = st("inverter_status")
+    net, load = -f("meter_active_power_total") * 1000, f("house_load") + f("bypass_load")
+    ladning, pv = f("battery_input_energy") - f("battery_output_energy"), f("pv_total_power")
+    faser, ct = _ct_kw(f, "meter_active_power_l")
+    m = {"load_w_totalpower": _r(load), "grid_out_total_power": _r(net), "battery_output_w_power": -ladning, "battery_soc": st("battery_soc"),
+         "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal Running", "Generating") else status,
+         "battery_temperature": "unavailable", "inverter_temperature": st("inverter_temperature"), **ct,
+         **{f"grid_current_v_l{i}": st(f"meter_ac_voltage_l{i}") for i in (1, 2, 3)}}
+    bedt = tal(L.st(N("number.min_solis_dispatch_power")), 0)
+    lader = (L.st("input_boolean.wattlas_solis_fjern_styret") == "on" and L.st(N("select.min_solis_dispatch_control_mode")) == "Battery Charge"
+             and bedt > 0)
+    afvig, fase_afvig = abs(pv - ladning + net - load), abs(sum(faser) * 1000 + net)
+    balance_ok = (afvig <= max(600, load * 0.15) and fase_afvig <= 500
+                  and not (lader and _kommandofejl(max(0, ladning), max(0, -ladning), pv, load, max(0, net), bedt)))
+    return _en_kilde(L, N, t, "Solis", "sensor.min_solis_inverter_status", kanaldata.KILDER["solis"], m, balance_ok,
+                     {"afvigelse_w": _r(afvig), "fase_afvigelse_w": _r(fase_afvig)}, spaerre=True)
+
+
+def growatt(L: Laeser):
+    """Growatt (W, køb og salg hver for sig; faserne kendes ikke – den samme skønnede strøm på alle tre): kommando-tjekket under VPP-ladning."""
+    N, st, f, t = _navne(L, "sensor.min_growatt_")
+    status = st("machine_status")
+    imp, exp, load = f("total_import_power"), f("total_export_power"), f("total_load_power")
+    chg, dis, pv = f("battery_charge_power"), f("battery_discharge_power"), f("pv_power_total")
+    fase = _r((2 * load + imp - exp) / 3)
+    m = {"load_w_totalpower": load, "grid_out_total_power": imp - exp, "battery_output_w_power": dis - chg, "battery_soc": st("battery_soc"),
+         "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal", "Standby") else status, "battery_temperature": "unavailable",
+         "inverter_temperature": st("inverter_temperature"), "external_ct_w_l1": fase, "external_ct_w_l2": fase, "external_ct_w_l3": fase,
+         **{f"grid_current_v_l{i}": st(f"grid_voltage_l{i}") for i in (1, 2, 3)}}
+    lader = L.st("input_boolean.wattlas_growatt_vpp_styret") == "on" and tal(L.st(N("number.min_growatt_vpp_power")), 0) > 0
+    bedt = tal(L.st("input_number.wattlas_growatt_netladestroem"), 0) * 50
+    balance_ok = not (lader and _kommandofejl(chg, dis, pv, load, imp, bedt))
+    return _en_kilde(L, N, t, "Growatt", "sensor.min_growatt_machine_status", kanaldata.KILDER["growatt"], m, balance_ok, spaerre=True)
+
+
+def spf(L: Laeser):
+    """Growatt SPF via Solar Assistant (W, kernens fortegn; én fase): regnestykket, og at inverteren tog imod ordren (output/lader og
+    net-indgangens strøm) – ellers bruges målingerne ikke."""
+    N, st, f, t = _navne(L, "sensor.min_spf_")
+    status = st("tilstand")
+    net, load, ladning, pv, v = f("net"), f("forbrug"), f("batteri"), f("sol"), st("netspaending")
+    m = {"load_w_totalpower": _r(load), "grid_out_total_power": _r(net), "battery_output_w_power": -_r(ladning), "battery_soc": st("soc"),
+         "battery_voltage": st("batterispaending"), "inverter_status": status if "fault" in status.lower() or "fejl" in status.lower() else "Normal",
+         "battery_temperature": "unavailable", "inverter_temperature": st("temperatur"), "external_ct_w_l1": _r(net), "external_ct_w_l2": 0,
+         "external_ct_w_l3": 0, "grid_current_v_l1": v, "grid_current_v_l2": v, "grid_current_v_l3": v}
+    afvig = abs(pv + net - ladning - load)
+    o, sat = L.hass.states.get("input_text.wattlas_spf_oensket"), L.hass.states.get("input_number.wattlas_spf_sat_stroem")
+    styret = L.st("input_boolean.wattlas_spf_styret") == "on"
+    taget = (not styret or o is None or "|" not in o.state or t - o.last_changed.timestamp() < 180
+             or o.state == st("output") + "|" + st("lader"))
+    lader = styret and L.st("input_text.wattlas_spf_tilstand_nu") == "lad" and st("lader") == "Solar and utility simultaneously"
+    # en lavere strøm, inverteren ikke tager imod, ville sætte net-indgangens grænse ud af kraft
+    taget = taget and not (lader and sat is not None and t - sat.last_changed.timestamp() > 180 and f("netstroem") > tal(sat.state, 0))
+    balance_ok = taget and afvig <= max(600, 0.25 * max(load, abs(ladning))) and not (lader and ladning < -300)
+    return _en_kilde(L, N, t, "SPF", "sensor.min_spf_tilstand", kanaldata.KILDER["growatt_spf"], m, balance_ok,
+                     {"afvigelse_w": _r(afvig), "ordre_taget": taget}, nyest=True)
+
+
+def sonnen(L: Laeser):
+    """Sonnen (batteriets eget API, læst af kanalens REST-sensor): tallene som batteriet melder dem; en husforbrug under −200 W (omvendt
+    måler) afviser kilden efter 2 min – som Deye-familien."""
+    N, st, _, t = _navne(L, "sensor.min_sonnen_")
+    e = N("sensor.min_sonnen_status")
+    s, a = L.hass.states.get(e), (lambda x: L.attr(e, x))
+    status = a("SystemStatus")
+    m = {"load_w_totalpower": L.st(e), "grid_out_total_power": -tal(a("GridFeedIn_W"), 0), "battery_output_w_power": a("Pac_total_W"),
+         "battery_soc": a("USOC"), "battery_voltage": a("Ubat"), "inverter_status": "Normal" if status == "OnGrid" else status,
+         "battery_temperature": st("batteri_temperatur"), "inverter_temperature": st("inverter_temperatur"),
+         **{f"external_ct_w_l{i}": st(f"maaler_w_l{i}") for i in (1, 2, 3)}, **{f"grid_current_v_l{i}": st(f"maaler_v_l{i}") for i in (1, 2, 3)}}
+    ok = _har(L, e) and all(er_tal(a(x)) for x in ("GridFeedIn_W", "Pac_total_W", "USOC", "Ubat")) and all(
+        er_tal(m[k]) for k in ("external_ct_w_l1", "external_ct_w_l2", "external_ct_w_l3", "grid_current_v_l1", "grid_current_v_l2", "grid_current_v_l3"))
+    rapp = s.last_reported.timestamp() if s is not None and s.last_reported is not None else 0
+    forrige = L.forrige or {}
+    neg, gl_fejl = tal(m["load_w_totalpower"], 0) < -200, tal(forrige.get("fortegn_fejl_siden"), 0)
+    sidst = t if neg else tal(forrige.get("fortegn_sidst"), 0)
+    fejl_siden = (gl_fejl or t) if neg else (gl_fejl if gl_fejl and t - sidst < 900 else 0)
+    ok = ok and 0 <= t - rapp <= 90 and not (fejl_siden and t - fejl_siden >= 120)
     S = lambda x: som_skabelon(str(x))  # noqa: E731
-    return "Huawei" if ok else "Ingen", {"values": S(m if ok else {}), "raw_reported": S({k: aeldst for k in m} if ok else {}), "huawei_ok": ok,
-                                         "balance_ok": balance_ok, "balance_fejl_siden": S(fejl_siden), "sample_time": S(t)}, True
+    return "Sonnen" if ok else "Ingen", {"values": S(m if ok else {}), "raw_reported": S({k: rapp for k in m} if ok else {}), "sonnen_ok": ok,
+                                         "fortegn_fejl_siden": S(fejl_siden), "fortegn_sidst": S(sidst), "sample_time": S(t)}, True
 
 
-BEREGN = {**{k: (lambda L, c=c: to_kilder(L, c)) for k, c in KANALER.items()}, "huawei": lambda L: huawei(L, False), "huawei_emma": lambda L: huawei(L, True)}
-FLYTTET = ("deye_solarman", "deye_esphome", "deye_parallel", "sunmate", "huawei", "huawei_emma")  # (bygget fjerner trigger-skabelonen fra netop disse)
+BEREGN = {**{k: (lambda L, c=c: to_kilder(L, c)) for k, c in KANALER.items()}, "huawei": lambda L: huawei(L, False), "huawei_emma": lambda L: huawei(L, True),
+          "sofar": sofar, "solax": solax, "solis": solis, "growatt": growatt, "growatt_spf": spf, "sonnen": sonnen}
+FLYTTET = ("deye_solarman", "deye_esphome", "deye_parallel", "sunmate", "huawei", "huawei_emma", "sofar", "solax", "solis", "growatt", "growatt_spf",
+           "sonnen")  # (bygget fjerner trigger-skabelonen fra netop disse)
 assert set(FLYTTET) == set(BEREGN)
 
 
