@@ -18,7 +18,7 @@ from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -156,6 +156,19 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
             reg.async_update_entity(egen, new_entity_id=rigtig)
 
 
+FLYTTEDE_AUTOMATIONER = tuple(f"wattlas_forbruger{n}_styring" for n in (1, 2, 3))  # fase 5: nu i Python (forbrugere.py)
+
+
+@callback
+def _fjern_automationer(hass: HomeAssistant) -> None:
+    """Automationer, der er flyttet ind i integrationen: den gamle registrering (ellers en utilgængelig automation efter opdateringen)
+    fjernes – kun når den ikke er indlæst (efter start, så HA har indlæst brugerens automationer)."""
+    reg = er.async_get(hass)
+    for n in FLYTTEDE_AUTOMATIONER:
+        if (eid := reg.async_get_entity_id("automation", "automation", n)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+            reg.async_remove(eid)
+
+
 KORT_STI = "/wattlas_static"          # app-kortene leveres fra integrationens egen mappe (payload/www) – ikke kopieret til /config/www
 KORT_URL = f"{DOMAIN}_kort_url"        # hass.data: den indlæste adresse (fjernes igen ved unload, så en genindlæsning ikke dobbelt-indlæser)
 KORT_STIER = f"{DOMAIN}_kort_stier"    # hass.data: stien er registreret (kan kun ske én gang pr. HA-kørsel)
@@ -194,6 +207,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     _fra_skabeloner(hass)  # de flyttede skabeloners registreringer, før sensorerne oprettes (samme entity_id)
+    async_at_started(hass, _fjern_automationer)
     await indstilling.opret(hass, config)  # indstillinger og sensorer: lever, så længe HA kører (se indstilling.py)
     return True
 

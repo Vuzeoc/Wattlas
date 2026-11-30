@@ -120,6 +120,14 @@ async def main():
         udfald['logbog'] += any(x[0] == 'logbook' for x in k); udfald['intet'] += not k
         ens += 1
     dt_util.now = ur
+    # den gamle automations registrering fjernes efter opdateringen (her: forbruger 3 som gendannet, ikke indlæst) – aldrig en indlæst
+    from custom_components.wattlas import _fjern_automationer
+    from homeassistant.helpers import entity_registry as er
+    reg = er.async_get(hass)
+    assert all(reg.async_get(aid[n]) for n in (1, 2, 3))
+    S(aid[3], 'unavailable', {'restored': True})
+    _fjern_automationer(hass)
+    assert reg.async_get(aid[3]) is None and reg.async_get(aid[1]) and reg.async_get(aid[2]), 'kun den gamle fjernes'
     assert all(x > 20 for x in udfald.values()), udfald
     print(f'Forbrugernes styring i Python = automationerne ({ens} tik, {udfald}): OK')
     await hass.async_stop(force=True)
