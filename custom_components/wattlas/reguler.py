@@ -149,8 +149,12 @@ def beslut(L: Laeser) -> dict | None:
     current = tal(st("number.wattlas_netladestroem"), 0) if netlad_on else 0
     installed = tal(st("sensor.wattlas_maks_ladestroem"), 0)
     register_max, step = tal(L.attr("number.wattlas_netladestroem", "max"), 160), tal(L.attr("number.wattlas_netladestroem", "step"), 1)
-    target = min(tal(st("number.wattlas_maks_netladestroem_a"), 0), installed, register_max, current + 10,
-                 math.floor(float(lb) * 0.95 / vb) / 1) if 45 <= vb <= 58 else 0
+    maks_a = tal(st("number.wattlas_maks_netladestroem_a"), 0)
+    # et uendeligt tal eller nan i et af lofterne (fx en inverter, der melder inf): 0 A i stedet for en undtagelse, der stoppede reguleringen
+    # (skabelonen fejlede også – bevidst forskel, sikker retning; test_fuzz_reguler)
+    endelige = all(math.isfinite(x) for x in (float(lb), maks_a, installed, register_max, current, step))
+    target = min(maks_a, installed, register_max, current + 10,
+                 math.floor(float(lb) * 0.95 / vb) / 1) if 45 <= vb <= 58 and endelige else 0
     ny = (math.floor(target / step) / 1 * step) if step > 0 else 0
     v["ladeamp"] = la = _v(current if current > 0 and ny > 0 and 0 <= ny - current < 10 else ny)
     nl = L.hass.states.get("switch.wattlas_netladning")
@@ -170,10 +174,18 @@ async def koer(hass, vente: dict | None = None) -> str | None:
     """Scriptets handlinger (trin 13–19): plan gyldig/ugyldig, planens tal, og så netladning eller program-SOC og -effekt – gennem de samme
     YAML-skrivere (emhass_skriv_tal, emhass_selvforbrug, emhass_netopladning_fra), som nødstoppet også bruger. Giver scriptets stop-tekst."""
     L = Laeser(hass)
-    v = vente if vente is not None else beslut(L)
+    kald = hass.services.async_call
+    try:
+        v = vente if vente is not None else beslut(L)
+    except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError):
+        # en værdi, beregningen ikke kan bruge: selvforbrug straks (ikke først når reguleringsvagten griber ind efter 3 min), og fejlen sendes
+        # videre, så runden ikke tæller som gennemført – vagten giver så også besked (test_fuzz_reguler)
+        _LOGGER.warning("Wattlas: reguleringen kunne ikke regnes – selvforbrug")
+        await kald("input_boolean", "turn_off", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
+        await kald("script", "emhass_selvforbrug", {}, blocking=True)
+        raise
     if v is None:
         return "betingelse"
-    kald = hass.services.async_call
 
     async def skriv(entitet: str, vaerdi: Any) -> None:
         await kald("script", "emhass_skriv_tal", {"entitet": entitet, "vaerdi": _v(vaerdi)}, blocking=True)

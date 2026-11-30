@@ -7,6 +7,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   den første friske måling bagefter. Nu skal der igen være plads i et helt minut uden afbrydelse, før strømmen hæves (ned går det stadig straks)
 - **Målekilden giver "ingen kilde", hvis et af inverterens tal ikke kan læses** (fx en sensor, der melder et uendeligt tal) – før blev alle
   målinger utilgængelige ad en omvej. Resultatet er det samme: Wattlas styrer ikke på data, den ikke kan læse
+- **Reguleringen går straks i selvforbrug, hvis den ikke kan regne** (fx et uendeligt tal fra inverterens grænser) – før stod den stille, til
+  vagten greb ind efter 3 minutter. Et uendeligt eller ugyldigt loft for ladestrømmen giver 0 A (ingen netladning)
 - **Sidepanelerne *Wattlas* og *Wattlas Styring* er integrationens egne** (som HACS' eget panel) i stedet for dashboards i YAML.
   De ser ud som før. Har du selv rettet i Wattlas' dashboards, så kopiér dine ændringer, før du opdaterer: de gamle filer flyttes til backup
 - **De fleksible forbrugeres indstillinger er integrationens egne entiteter** (før hjælpere i YAML). Dine værdier flyttes med af sig selv.

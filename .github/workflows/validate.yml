@@ -86,6 +86,7 @@ jobs:
       - run: python tests/test_fuzz_kanal.py
       - run: python tests/test_egenskaber_lader.py
       - run: python tests/test_egenskaber_vagter.py
+      - run: python tests/test_fuzz_reguler.py
       - run: python tests/test_tariffer.py
       - run: python tests/test_elbil.py
       - run: python tests/test_lader.py
