@@ -79,9 +79,9 @@ async def trin(hass: HomeAssistant, nr: int) -> None:
         """Plads på den værste fase (forbrugerens faser kendes ikke) og under importloftet."""
         ok = tal(L.st("sensor.emhass_m_grid_out_total_power"), 99999) - lader + P + w <= tal(L.st("number.wattlas_import_graense_w"), 0)
         for i in (1, 2, 3):
-            if (tal(L.st(f"sensor.emhass_m_external_ct_w_l{i}"), 99999) - lader / 3 + p_fase + fdel
-                    > tal(L.st("number.wattlas_fase_graense_a"), 0) * tal(L.st(f"sensor.emhass_m_grid_current_v_l{i}"), 0)):
-                ok = False
+            if not (tal(L.st(f"sensor.emhass_m_external_ct_w_l{i}"), 99999) - lader / 3 + p_fase + fdel
+                    <= tal(L.st("number.wattlas_fase_graense_a"), 0) * tal(L.st(f"sensor.emhass_m_grid_current_v_l{i}"), 0)):
+                ok = False  # (vendt: et tal, der ikke kan sammenlignes – nan – giver ingen plads; test_fuzz_forbruger)
         return ok
     plads_nu = L.st("binary_sensor.emhass_ui_data_frisk") == "on" and plads()
     hvilet = hass.states.get(ent) is not None and _alder(L, ent) >= 600  # 10 min pause efter hver slukning
