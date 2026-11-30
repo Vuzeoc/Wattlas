@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from . import emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, okonomi, sensor, statusbeskeder, tariffer, vagt
+from . import diagnose, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, okonomi, sensor, statusbeskeder, tariffer, vagt
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -159,7 +159,7 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
 FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_styring" for n in (1, 2, 3)), "wattlas_alle_vaek", "emhass_ui_problem_beskeder",
                          "emhass_ui_soc_afvigelse_besked", "solcelle_bogfoer_sparet",
                          "deye_forbindelse_tabt", "energi_ugerapport", "wattlas_tarif_paamindelse",
-                         "emhass_sidst_fuld_registrer")  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
+                         "emhass_sidst_fuld_registrer", "emhass_diagnose_capture", "emhass_limit_audit")  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
 
 
 @callback
@@ -227,6 +227,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(okonomi.opret_ugerapport(hass))  # søndagens energirapport (fase 5; før en automation)
     entry.async_on_unload(tariffer.opret_paamindelse(hass))  # påmindelsen på tariffernes skiftedage (fase 5; før en automation)
     entry.async_on_unload(inddata.opret_sidst_fuld(hass))  # "batteriet sidst fuldt" til fuldladningen (fase 5; før en automation)
+    entry.async_on_unload(diagnose.opret_log(hass))  # diagnose-loggen og batterigrænsernes log (fase 5; før automationer)
     await _kort(hass)
     await _paneler(hass, entry.data)
     d = entry.data
