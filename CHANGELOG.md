@@ -58,6 +58,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Diagnose-loggen og loggen over ændrede batterigrænser skrives af integrationen** (før to automationer).
 - **"Ny periode" for de fleksible forbrugere regnes af integrationen** (før tre automationer): de kørte timer nulstilles ved færdig-tidspunktet,
   én gang pr. periode. Ved den første start efter opdateringen regnes den seneste periode som nulstillet.
+- **Bemærk:** de flyttede automationer kører nu, så længe Home Assistant kører – også hvis Wattlas' opsætning genindlæses eller slås fra (som
+  automationerne før). Havde du selv slået en af dem fra (fx søndagens rapport), kører den igen efter opdateringen.
 - **Økonomi: målet følger årstiden.** Før var dagens mål det samme hele året (investeringen ÷ 15 år ÷ 365). Nu fordeles årets mål
   halvt jævnt (batteri og priser sparer hele året) og halvt efter solen (fast fordeling for et sydvendt anlæg i Danmark): fx ca. 21 kr.
   pr. dag i november og 43 kr. i juni ved en investering på 172.000 kr. Årets samlede mål er det samme som før.

@@ -6,6 +6,7 @@ Er integrationen død, slukker nødstoppet (wattlas_noedstop.yaml) forbrugerne. 
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 
 from homeassistant.core import HomeAssistant, callback
@@ -17,6 +18,8 @@ from .udloesere import efter_start
 
 _GYLDIG = re.compile(r"^(switch|light|input_boolean)[.][a-z0-9_]+$")
 _LAAS: dict[int, asyncio.Lock] = {}
+_LOGGER = logging.getLogger(__name__)
+TIK_S = 25  # højst så længe pr. tik (det næste kommer efter 30 s)
 
 
 def _plan_eid(j: int) -> str:
@@ -122,7 +125,11 @@ def opret(hass: HomeAssistant):
 
 async def _koer(hass: HomeAssistant, nr: int, laas: asyncio.Lock) -> None:
     async with laas:
-        await trin(hass, nr)
+        try:  # (en enhed, der aldrig svarer, må ikke låse forbrugeren for altid – næste tik prøver igen)
+            async with asyncio.timeout(TIK_S):
+                await trin(hass, nr)
+        except TimeoutError:
+            _LOGGER.warning("Wattlas: forbruger %s svarede ikke inden for %s s – prøver igen ved næste tik", nr, TIK_S)
 
 
 # --- ny periode (fase 5 – før: automationerne wattlas_forbrugerN_nulstil; tests/test_forbrugere_periode.py) ---
@@ -149,8 +156,9 @@ async def nulstil(hass: HomeAssistant, nr: int, sidst: dict) -> bool:
     """Ny periode for forbruger nr: de kørte timer sættes til 0 én gang pr. periode. `sidst` = tidspunktet for den sidste nulstilling pr. forbruger."""
     from homeassistant.util import dt as dt_util
     faerdig = Laeser(hass).st(f"time.wattlas_forbruger{nr}_faerdig")
-    if str(nr) not in sidst:  # (første gang efter flytningen: automationens hukommelse er væk – regn med, at den nåede den seneste)
-        sidst[str(nr)] = _seneste_faerdig(faerdig)
+    if sidst.get(str(nr)) is None:  # (første gang efter flytningen: automationens hukommelse er væk – regn med, at den nåede den seneste)
+        if (f := _seneste_faerdig(faerdig)) is not None:  # (uden gyldigt tidspunkt huskes intet: ellers nulstilledes midt i perioden)
+            sidst[str(nr)] = f
         return False
     if not _ny_periode(faerdig, sidst[str(nr)]):
         return False
@@ -178,7 +186,7 @@ def opret_perioder(hass: HomeAssistant):
             for nr in _SEKUNDER:
                 await nulstil(hass, nr, sidst)
             if sidst != foer:
-                await lager.async_save({k: v.isoformat() if v else None for k, v in sidst.items()})
+                await lager.async_save({k: v.isoformat() for k, v in sidst.items() if v is not None})
 
     @callback
     def tik(_nu=None) -> None:

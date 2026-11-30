@@ -212,6 +212,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     _fra_skabeloner(hass)  # de flyttede skabeloners registreringer, før sensorerne oprettes (samme entity_id)
     async_at_started(hass, _fjern_automationer)
     await indstilling.opret(hass, config)  # indstillinger og sensorer: lever, så længe HA kører (se indstilling.py)
+    # det, der før var automationer (fase 5), lever som dem, så længe HA kører – uafhængigt af en genindlæsning eller deaktivering af opsætningen
+    forbrugere.opret(hass)  # de fleksible forbrugere hvert 30. s (nødstoppet slukker dem, hvis integrationen ikke kører)
+    forbrugere.opret_perioder(hass)  # ny periode: de kørte timer nulstilles ved færdig-tidspunktet (fase 5)
+    fravaer.opret(hass)  # "alle væk siden" (fase 5; før automationen wattlas_alle_vaek)
+    statusbeskeder.opret(hass)  # driftsbeskederne (fase 5; før automationer i emhass_overblik.yaml)
+    statusbeskeder.opret_forbindelse(hass)  # "inverteren svarer ikke" (fase 5; før en automation)
+    okonomi.opret_bogfoering(hass)  # gårsdagens besparelse bogføres (fase 5; før en automation)
+    okonomi.opret_ugerapport(hass)  # søndagens energirapport (fase 5; før en automation)
+    tariffer.opret_paamindelse(hass)  # påmindelsen på tariffernes skiftedage (fase 5; før en automation)
+    inddata.opret_sidst_fuld(hass)  # "batteriet sidst fuldt" til fuldladningen (fase 5; før en automation)
+    diagnose.opret_log(hass)  # diagnose-loggen og batterigrænsernes log (fase 5; før automationer)
     return True
 
 
@@ -219,16 +230,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     indstilling.genopret(hass)
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
-    entry.async_on_unload(forbrugere.opret(hass))  # de fleksible forbrugere hvert 30. s (fase 5; før automationer – nødstoppet slukker dem, hvis integrationen er død)
-    entry.async_on_unload(forbrugere.opret_perioder(hass))  # ny periode: de kørte timer nulstilles ved færdig-tidspunktet (fase 5)
-    entry.async_on_unload(fravaer.opret(hass))  # "alle væk siden" (fase 5; før automationen wattlas_alle_vaek)
-    entry.async_on_unload(statusbeskeder.opret(hass))  # driftsbeskederne (fase 5; før automationer i emhass_overblik.yaml)
-    entry.async_on_unload(statusbeskeder.opret_forbindelse(hass))  # "inverteren svarer ikke" (fase 5; før en automation)
-    entry.async_on_unload(okonomi.opret_bogfoering(hass))  # gårsdagens besparelse bogføres (fase 5; før en automation)
-    entry.async_on_unload(okonomi.opret_ugerapport(hass))  # søndagens energirapport (fase 5; før en automation)
-    entry.async_on_unload(tariffer.opret_paamindelse(hass))  # påmindelsen på tariffernes skiftedage (fase 5; før en automation)
-    entry.async_on_unload(inddata.opret_sidst_fuld(hass))  # "batteriet sidst fuldt" til fuldladningen (fase 5; før en automation)
-    entry.async_on_unload(diagnose.opret_log(hass))  # diagnose-loggen og batterigrænsernes log (fase 5; før automationer)
     await _kort(hass)
     await _paneler(hass, entry.data)
     d = entry.data

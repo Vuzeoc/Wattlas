@@ -129,6 +129,16 @@ async def main():
     _fjern_automationer(hass)
     assert reg.async_get(aid[3]) is None and reg.async_get(aid[1]) and reg.async_get(aid[2]), 'kun den gamle fjernes'
     assert all(x > 20 for x in udfald.values()), udfald
+    # en enhed, der aldrig svarer, låser ikke forbrugeren: tikket opgives efter TIK_S, og det næste kører igen
+    gl_trin, gl_s, n_trin = FB.trin, FB.TIK_S, [0]
+
+    async def haenger(_h, _nr):
+        n_trin[0] += 1; await asyncio.sleep(99)
+    FB.trin, FB.TIK_S = haenger, .1
+    laas = asyncio.Lock()
+    await FB._koer(hass, 1, laas); await FB._koer(hass, 1, laas)
+    assert n_trin[0] == 2 and not laas.locked(), n_trin
+    FB.trin, FB.TIK_S = gl_trin, gl_s
     print(f'Forbrugernes styring i Python = automationerne ({ens} tik, {udfald}): OK')
     await hass.async_stop(force=True)
 

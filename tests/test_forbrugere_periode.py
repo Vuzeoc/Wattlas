@@ -58,6 +58,10 @@ async def forloeb(hass):
     sidst['2'] -= timedelta(days=1)  # (som om den blev misset)
     assert await FB.nulstil(hass, 2, sidst) and kald == ['input_number.wattlas_forbruger2_koert'], kald
     assert not await FB.nulstil(hass, 2, sidst), 'kun én gang pr. periode'
+    hass.states.async_set('time.wattlas_forbruger2_faerdig', 'unavailable'); sidst2 = {}
+    assert not await FB.nulstil(hass, 2, sidst2) and sidst2 == {}, 'ugyldigt tidspunkt: intet huskes'
+    hass.states.async_set('time.wattlas_forbruger2_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S')); kald.clear()
+    assert not await FB.nulstil(hass, 2, sidst2) and not kald, 'tidspunktet bliver gyldigt: stadig ingen nulstilling midt i perioden'
     # hukommelsen i HA's lager: opret_perioder gemmer og læser den igen efter en "genstart"
     from homeassistant.helpers.storage import Store
     lager = Store(hass, 1, 'wattlas.forbrugere_periode')
@@ -68,7 +72,7 @@ async def forloeb(hass):
     for _ in range(20):
         await asyncio.sleep(.05); await hass.async_block_till_done()
     stop()
-    assert sorted(kald) == ['input_number.wattlas_forbruger1_koert', 'input_number.wattlas_forbruger3_koert'], kald  # (3: ingen dato = ny periode)
+    assert kald == ['input_number.wattlas_forbruger1_koert'], kald  # (3: ingen gemt dato = som første gang efter flytningen: ingen nulstilling)
     gemt = await Store(hass, 1, 'wattlas.forbrugere_periode').async_load()
     assert gemt['2'] == gl['2'] and gemt['1'] > (dt_util.now() - timedelta(minutes=1)).isoformat(), gemt
 

@@ -14,18 +14,31 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def efter_start(hass: HomeAssistant, gamle: Iterable[str], tilmeld: Callable[[], list[Callable[[], None]]]) -> Callable[[], None]:
-    """`tilmeld()` køres, når HA er startet, og giver sine afmeldinger tilbage. `gamle`: de automationer (id), det afløser."""
+    """`tilmeld()` køres, når HA er startet, og giver sine afmeldinger tilbage. `gamle`: de automationer (id), det afløser – kører en af dem
+    stadig, prøves der igen, når automationerne genindlæses (eller ved næste start)."""
+    gamle = tuple(gamle)
     afmeld: list[Callable[[], None]] = []
+    tilmeldt, startet = [False], [False]
 
     @callback
-    def start(_hass: HomeAssistant) -> None:
+    def start(_x=None) -> None:
+        if tilmeldt[0] or not startet[0]:
+            return
         reg = er.async_get(hass)
         for aid in gamle:
-            if (eid := reg.async_get_entity_id("automation", "automation", aid)) and (s := hass.states.get(eid)) and not s.attributes.get("restored"):
+            if ((eid := reg.async_get_entity_id("automation", "automation", aid)) and (s := hass.states.get(eid))
+                    and not s.attributes.get("restored") and s.state != "unavailable"):
                 _LOGGER.info("Wattlas: automationen %s kører stadig (genstart mangler) – den styrer, til HA er genstartet", aid)
                 return
+        tilmeldt[0] = True
         afmeld.extend(tilmeld())
-    afmeld.append(async_at_started(hass, start))
+    @callback
+    def ved_start(_hass: HomeAssistant) -> None:
+        startet[0] = True
+        start()
+    afmeld.append(async_at_started(hass, ved_start))
+    if gamle:
+        afmeld.append(hass.bus.async_listen("automation_reloaded", start))  # (før start: intet – startet er falsk)
 
     @callback
     def stop() -> None:

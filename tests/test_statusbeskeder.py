@@ -95,6 +95,11 @@ async def opstart():
         assert not kald, ('gendannet "on" under opstarten: ingen besked', kald)
         hass.states.async_set('binary_sensor.emhass_ui_datafejl', 'on', {'friendly_name': 'Datafejl'}); await hass.async_block_till_done()
         assert len(kald) == (0 if gammel else 1), (gammel, kald)
+        if gammel:  # automationerne genindlæses (i stedet for en genstart), og den gamle er væk: nu lytter Python
+            hass.states.async_remove(next(e for e in hass.states.async_entity_ids('automation')))
+            hass.bus.async_fire('automation_reloaded'); await hass.async_block_till_done()
+            hass.states.async_set('binary_sensor.emhass_ui_lav_soc', 'on', {'friendly_name': 'Lav SOC'}); await hass.async_block_till_done()
+            assert len(kald) == 1, ('efter genindlæsning af automationerne', kald)
         await hass.async_stop(force=True)
     print('Driftsbeskederne: ingen besked fra opstarten, og ingen dobbelt med den gamle automation: OK')
 
