@@ -8,8 +8,9 @@ import asyncio
 
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
+
+from .udloesere import efter_start
 
 SIDEN = "input_datetime.wattlas_alle_vaek_siden"
 
@@ -30,33 +31,27 @@ async def trin(hass: HomeAssistant, udloeser: str) -> None:
 
 
 def opret(hass: HomeAssistant):
-    """Lytter på personerne (i rækkefølge, som mode: queued). Giver en afmelding tilbage."""
-    forrige = list(_tilstand(hass))
+    """Lytter på personerne fra HA er startet (i rækkefølge, som mode: queued). Giver en afmelding tilbage."""
     laas = asyncio.Lock()
 
     async def koer(udloeser: str) -> None:
         async with laas:
             await trin(hass, udloeser)
 
-    @callback
-    def skift(_e: Event | None = None) -> None:
-        nu = _tilstand(hass)
-        for i, navn in enumerate(("vaek", "hjemme")):
-            if nu[i] and not forrige[i]:
-                hass.async_create_task(koer(navn))
-            forrige[i] = nu[i]
+    def tilmeld() -> list:
+        forrige = list(_tilstand(hass))
 
-    @callback
-    def start(_hass: HomeAssistant) -> None:
-        hass.async_create_task(koer("hjemme"))
-    @callback
-    def person(d) -> bool:
-        return d["entity_id"].startswith("person.")
-    afmeld = [hass.bus.async_listen(EVENT_STATE_CHANGED, skift, event_filter=person),
-              async_at_started(hass, start)]
+        @callback
+        def skift(_e: Event) -> None:
+            nu = _tilstand(hass)
+            for i, navn in enumerate(("vaek", "hjemme")):
+                if nu[i] and not forrige[i]:
+                    hass.async_create_task(koer(navn))
+                forrige[i] = nu[i]
 
-    @callback
-    def stop() -> None:
-        for a in afmeld:
-            a()
-    return stop
+        @callback
+        def person(d) -> bool:
+            return d["entity_id"].startswith("person.")
+        hass.async_create_task(koer("hjemme"))  # (udløseren "homeassistant start")
+        return [hass.bus.async_listen(EVENT_STATE_CHANGED, skift, event_filter=person)]
+    return efter_start(hass, ("wattlas_alle_vaek",), tilmeld)

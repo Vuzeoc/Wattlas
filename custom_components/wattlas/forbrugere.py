@@ -13,6 +13,7 @@ from homeassistant.helpers.event import async_track_time_change
 
 from .kilder import rund
 from .strompris import Laeser, tal
+from .udloesere import efter_start
 
 _GYLDIG = re.compile(r"^(switch|light|input_boolean)[.][a-z0-9_]+$")
 _LAAS: dict[int, asyncio.Lock] = {}
@@ -105,21 +106,18 @@ _SEKUNDER = {1: (0, 30), 2: (10, 40), 3: (20, 50)}  # forskudt som automationern
 
 
 def opret(hass: HomeAssistant):
-    """Hver forbruger hvert 30. sekund, forskudt (som automationerne), hver for sig (mode: single). Giver en afmelding tilbage."""
-    afmeld = []
-    for nr, sek in _SEKUNDER.items():
-        @callback
-        def tik(_nu, nr: int = nr) -> None:
-            laas = _LAAS.setdefault(nr, asyncio.Lock())
-            if not laas.locked():
-                hass.async_create_task(_koer(hass, nr, laas))
-        afmeld.append(async_track_time_change(hass, tik, second=list(sek)))
-
-    @callback
-    def stop() -> None:
-        for a in afmeld:
-            a()
-    return stop
+    """Hver forbruger hvert 30. sekund, forskudt (som automationerne), hver for sig (mode: single) – fra HA er startet. Giver en afmelding tilbage."""
+    def tilmeld() -> list:
+        afmeld = []
+        for nr, sek in _SEKUNDER.items():
+            @callback
+            def tik(_nu, nr: int = nr) -> None:
+                laas = _LAAS.setdefault(nr, asyncio.Lock())
+                if not laas.locked():
+                    hass.async_create_task(_koer(hass, nr, laas))
+            afmeld.append(async_track_time_change(hass, tik, second=list(sek)))
+        return afmeld
+    return efter_start(hass, (f"wattlas_forbruger{n}_styring" for n in _SEKUNDER), tilmeld)
 
 
 async def _koer(hass: HomeAssistant, nr: int, laas: asyncio.Lock) -> None:

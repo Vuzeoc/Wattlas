@@ -8,9 +8,9 @@ import asyncio
 
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.helpers.start import async_at_started
 
 from .strompris import Laeser, som_skabelon
+from .udloesere import efter_start
 
 PROBLEMER = tuple(f"binary_sensor.emhass_ui_{n}" for n in ("planfejl", "spaerre", "datafejl", "netbelastning", "temperatur", "inverterfejl",
                                                            "lav_soc", "indstillingsfejl", "lader_ikke", "styrekanalfejl"))
@@ -72,11 +72,8 @@ def opret(hass: HomeAssistant):
         gl, ny = e.data["old_state"], e.data["new_state"]
         if (ny.state if ny else None) in ("on", "off") and (gl.state if gl else None) != ny.state:
             soc_nu()
-    afmeld = [async_track_state_change_event(hass, list(PROBLEMER), skift), async_track_state_change_event(hass, SOC, soc_skift),
-              async_at_started(hass, soc_nu)]
 
-    @callback
-    def stop() -> None:
-        for a in afmeld:
-            a()
-    return stop
+    def tilmeld() -> list:
+        soc_nu()  # (udløseren "homeassistant start")
+        return [async_track_state_change_event(hass, list(PROBLEMER), skift), async_track_state_change_event(hass, SOC, soc_skift)]
+    return efter_start(hass, ("emhass_ui_problem_beskeder", "emhass_ui_soc_afvigelse_besked"), tilmeld)

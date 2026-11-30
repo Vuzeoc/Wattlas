@@ -75,6 +75,30 @@ async def koer(vej, seed):
     return log
 
 
+async def opstart():
+    """Som automationen: gendannelsen under opstarten er intet skift, og kører den gamle automation stadig (genstart mangler), lytter Python ikke."""
+    for gammel in (False, True):
+        hass = await ny_hass()
+        hass.set_state(core.CoreState.not_running)
+        kald = []
+        hass.services.async_register('script', 'emhass_ui_send_besked', lambda call: kald.append(call.data))
+        for dom, tj in (('persistent_notification', 'create'), ('persistent_notification', 'dismiss')):
+            hass.services.async_register(dom, tj, lambda call: None)
+        if gammel:
+            assert await async_setup_component(hass, 'automation', {'automation': [{'id': 'emhass_ui_problem_beskeder', 'triggers': [], 'actions': []}]})
+        SB.opret(hass)
+        hass.states.async_set('binary_sensor.emhass_ui_planfejl', 'on', {'friendly_name': 'Planfejl'})  # (gendannet under opstarten)
+        await hass.async_block_till_done()
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_START); hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        hass.set_state(core.CoreState.running)
+        await hass.async_block_till_done()
+        assert not kald, ('gendannet "on" under opstarten: ingen besked', kald)
+        hass.states.async_set('binary_sensor.emhass_ui_datafejl', 'on', {'friendly_name': 'Datafejl'}); await hass.async_block_till_done()
+        assert len(kald) == (0 if gammel else 1), (gammel, kald)
+        await hass.async_stop(force=True)
+    print('Driftsbeskederne: ingen besked fra opstarten, og ingen dobbelt med den gamle automation: OK')
+
+
 async def main():
     n = {'emhass_ui_send_besked': 0, 'create': 0, 'dismiss': 0, 'normal': 0}
     for seed in range(150):
@@ -87,4 +111,5 @@ async def main():
     print(f'Driftsbeskederne i Python = automationerne (150 forløb, kald {n}): OK')
 
 
+asyncio.run(opstart())
 asyncio.run(main())
