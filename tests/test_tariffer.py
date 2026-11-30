@@ -137,7 +137,7 @@ async def main():
 
     async def besked(call):
         beskeder.append(call.data['message'])
-    hass.services.async_register('script', 'wattlas_besked', besked)
+    hass.services.async_register('wattlas', 'besked', besked)
     entry = hass.config_entries.async_entries('wattlas')[0]
     sat = lambda: {k[2].removeprefix('number.wattlas_'): k[3] for k in kald if k[0] == 'number'}  # noqa: E731
 
@@ -334,7 +334,7 @@ async def main():
     from custom_components.wattlas import tariffer as TF  # (påmindelsen er integrationens, fase 5 – tvilling i test_tarif_paamindelse.py)
     from homeassistant.util import dt as dt_util
     sendt, ur = [], dt_util.now
-    hass.services.async_register('script', 'wattlas_besked', lambda call: sendt.append(call.data))
+    hass.services.async_register('wattlas', 'besked', lambda call: sendt.append(call.data))
     for dag, hentet, ok in (('2031-01-01', '', True), ('2031-04-01', 'unknown', True), ('2031-10-01', '2031-09-20T08:00:00+02:00', True),
                             ('2031-10-01', '2031-09-30T08:00:00+02:00', False), ('2031-01-02', '', False), ('2031-02-01', '', False)):
         dt_util.now = lambda tz=None, d=dag: dt_util.parse_datetime(f'{d}T09:00:00+01:00')

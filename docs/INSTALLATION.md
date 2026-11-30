@@ -156,8 +156,8 @@ Når `binary_sensor.wattlas_konfigureret` er **on**, er spærren væk.
 
 ## 7. Beskeder
 
-Åbn `script.wattlas_besked` (Indstillinger → Automationer → Scripts) og skift handlingen til din telefon,
-fx `notify.mobile_app_din_telefon`. Som standard laver den en meddelelse i HA. Test med *EMHASS – testbesked*.
+Skriv din telefon i *Send også beskeder til* (Wattlas Styring → Overvågning), fx `notify.mobile_app_din_telefon` – eller dit eget
+`script.…`, der sender til flere. Beskeden kommer altid også som meddelelse i HA. Test med *Send testbesked* (tjenesten `wattlas.testbesked`).
 
 ## 8. Første start
 

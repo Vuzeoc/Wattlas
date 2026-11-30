@@ -323,6 +323,90 @@
           "description": "Det, der sendes til EMHASS."
         }
       }
+    },
+    "besked": {
+      "name": "Send besked",
+      "description": "Sender en besked som Wattlas: altid som besked i Home Assistant, og desuden til den handling, der står i *Send også beskeder til* (Wattlas Styring → Overvågning).",
+      "fields": {
+        "title": {
+          "name": "Overskrift",
+          "description": "Beskedens overskrift (udeladt: Wattlas)."
+        },
+        "message": {
+          "name": "Tekst",
+          "description": "Beskedens tekst."
+        },
+        "data": {
+          "name": "Data",
+          "description": "Ekstra data til modtageren, fx tag og url."
+        }
+      }
+    },
+    "testbesked": {
+      "name": "Send testbesked",
+      "description": "Sender en testbesked som en driftsbesked: logbog, besked i Home Assistant og – når *Push til mobilen* er slået til – til telefonen. Ingen inverterindstillinger ændres."
+    },
+    "diagnose": {
+      "name": "Gem diagnose",
+      "description": "Gemmer et øjebliksbillede af målinger, alarmer og plan i *Seneste diagnose* og i loggen. Ændrer intet i styringen.",
+      "fields": {
+        "cause": {
+          "name": "Årsag",
+          "description": "Hvorfor diagnosen gemmes (udeladt: Manuel diagnose)."
+        }
+      }
+    },
+    "hvadhvis": {
+      "name": "Hvad-hvis",
+      "description": "Beregner en plan med andre indstillinger og viser den som sensor.hh_* – den rigtige plan og styringen ændres ikke. Venter højst 2 minutter, hvis planen er ved at blive beregnet.",
+      "fields": {
+        "reserve": {
+          "name": "Reserve",
+          "description": "Laveste batteriniveau (%)."
+        },
+        "slut_soc": {
+          "name": "Batteri til sidst",
+          "description": "Batteriniveau ved planens slutning (%)."
+        },
+        "max_net_kw": {
+          "name": "Største køb",
+          "description": "Højeste effekt fra elnettet (kW)."
+        },
+        "slid": {
+          "name": "Slid",
+          "description": "Batteriets slid (kr. pr. kWh)."
+        },
+        "forbruger": {
+          "name": "Fleksibel forbruger",
+          "description": "Regn med den fleksible forbruger."
+        },
+        "batteri_kwh": {
+          "name": "Batteri",
+          "description": "Batteriets størrelse i beregningen (kWh, 0 = uden batteri). Udeladt: det rigtige."
+        }
+      }
+    },
+    "tilsidesaet": {
+      "name": "Tilsidesæt planen",
+      "description": "Starter eller stopper en manuel tilsidesættelse af batteristyringen. Den udløber altid, og alle grænser gælder stadig.",
+      "fields": {
+        "tilstand": {
+          "name": "Tilstand",
+          "description": "ingen, lad, ingen_netladning, gem, brug, solsalg_stop eller solsalg_auto."
+        },
+        "minutter": {
+          "name": "Varighed",
+          "description": "Minutter (15–1440)."
+        },
+        "soc": {
+          "name": "Mål for lad",
+          "description": "Batteriniveau, der lades til (20–100 %)."
+        }
+      }
+    },
+    "systemtest": {
+      "name": "Test dit system",
+      "description": "Eksperimentel: lader et par minutter fra elnettet og bruger så batteriet til huset (gennem tilsidesættelsen, så alle grænser gælder). Resultatet står i input_text.wattlas_systemtest."
     }
   },
   "options": {

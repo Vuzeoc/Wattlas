@@ -7,6 +7,11 @@ import asyncio, copy, random
 import yaml
 from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import diagnose as D
+
+
+async def _gem(hass, aarsag):  # (gem selv = scriptet emhass_diagnose_log: tests/test_tjenester_diagnose.py)
+    await hass.services.async_call('script', 'emhass_diagnose_log', {'cause': aarsag}, blocking=True)
+D.gem = _gem
 from custom_components.wattlas.hjaelpere import HJAELPERE
 from homeassistant import core
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_START, EVENT_HOMEASSISTANT_STARTED

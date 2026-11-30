@@ -9,6 +9,7 @@ from collections.abc import Mapping
 
 from homeassistant.util import dt as dt_util
 
+from .const import DOMAIN
 from .kilder import as_timestamp, rund
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
@@ -288,7 +289,7 @@ async def ugerapport(hass) -> None:
     pct = L.attr("sensor.solcelle_tilbagebetaling", "tjent_hjem_pct")
     if L.st("sensor.solcelle_tilbagebetaling") not in ("unknown", "unavailable") and isinstance(pct, (int, float)):
         tekst += f" Anlægget er {int(round(pct))} procent tjent hjem."
-    await hass.services.async_call("script", "wattlas_besked", {"title": "⚡ Wattlas · ugens energi", "message": tekst,
+    await hass.services.async_call(DOMAIN, "besked", {"title": "⚡ Wattlas · ugens energi", "message": tekst,
                                                                 "data": {"tag": "energi_uge", "group": "energi", "url": "/wattlas-energi/app#okonomi"}},
                                    blocking=True)
 

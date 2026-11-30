@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from . import diagnose, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, okonomi, sensor, statusbeskeder, tariffer, vagt
+from . import diagnose, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -160,15 +160,17 @@ FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_{h}" for n in (1, 2, 3) for h 
                          "emhass_ui_soc_afvigelse_besked", "solcelle_bogfoer_sparet",
                          "deye_forbindelse_tabt", "energi_ugerapport", "wattlas_tarif_paamindelse",
                          "emhass_sidst_fuld_registrer", "emhass_diagnose_capture", "emhass_limit_audit")  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
+FLYTTEDE_SCRIPTS = ("emhass_ui_send_besked", "emhass_ui_test_besked", "emhass_diagnose_log", "wattlas_hvadhvis", "wattlas_tilsidesaet",
+                    "wattlas_systemtest")  # fase 5½: nu Wattlas' tjenester (tjenester.py)
 
 
 @callback
 def _fjern_automationer(hass: HomeAssistant) -> None:
-    """Automationer, der er flyttet ind i integrationen: den gamle registrering (ellers en utilgængelig automation efter opdateringen)
+    """Automationer og scripts, der er flyttet ind i integrationen: den gamle registrering (ellers en utilgængelig automation efter opdateringen)
     fjernes – kun når den ikke er indlæst (efter start, så HA har indlæst brugerens automationer)."""
     reg = er.async_get(hass)
-    for n in FLYTTEDE_AUTOMATIONER:
-        if (eid := reg.async_get_entity_id("automation", "automation", n)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+    for dom, n in (*(("automation", a) for a in FLYTTEDE_AUTOMATIONER), *(("script", s) for s in FLYTTEDE_SCRIPTS)):
+        if (eid := reg.async_get_entity_id(dom, dom, n)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
             reg.async_remove(eid)
 
 
@@ -211,6 +213,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     _fra_skabeloner(hass)  # de flyttede skabeloners registreringer, før sensorerne oprettes (samme entity_id)
     async_at_started(hass, _fjern_automationer)
+    tjenester.opret(hass)  # det, der før var scripts (fase 5½) – før sensorerne: findes en Wattlas-sensor, findes tjenesterne også
     await indstilling.opret(hass, config)  # indstillinger og sensorer: lever, så længe HA kører (se indstilling.py)
     # det, der før var automationer (fase 5), lever som dem, så længe HA kører – uafhængigt af en genindlæsning eller deaktivering af opsætningen
     forbrugere.opret(hass)  # de fleksible forbrugere hvert 30. s (nødstoppet slukker dem, hvis integrationen ikke kører)

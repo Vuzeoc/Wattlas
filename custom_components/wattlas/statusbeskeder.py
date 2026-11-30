@@ -1,5 +1,5 @@
 """Driftsbeskederne i Python (omskrivningen fase 5 – før: automationerne emhass_ui_problem_beskeder og emhass_ui_soc_afvigelse_besked i
-emhass_overblik.yaml). En problem-sensor, der går til "on", giver en besked (script.emhass_ui_send_besked: logbog, notifikation og evt.
+emhass_overblik.yaml). En problem-sensor, der går til "on", giver en besked (tjenester.send_besked: logbog, notifikation og evt.
 push); går den fra "on" til "off", kommer "Normal igen", når brugeren vil have det. SOC-afvigelsen har sin egen notifikation, der fjernes
 igen. Svarer inverteren ikke i 10 min, kommer en besked – og igen, når den er tilbage (automationen deye_forbindelse_tabt i
 energi_okonomi.yaml). Teksterne er de samme som automationernes – tests/test_statusbeskeder.py og tests/test_forbindelse.py."""
@@ -12,6 +12,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.util import dt as dt_util
 
 from .strompris import Laeser, som_skabelon
+from .tjenester import send_besked
 from .udloesere import efter_start
 
 PROBLEMER = tuple(f"binary_sensor.emhass_ui_{n}" for n in ("planfejl", "spaerre", "datafejl", "netbelastning", "temperatur", "inverterfejl",
@@ -32,9 +33,8 @@ async def problem(hass: HomeAssistant, eid: str, problem_: bool) -> None:
     tekst = (_j(L.attr(eid, "forklaring")) if problem_ else "Denne advarsel er ikke længere aktiv. Øvrige advarsler kan stadig være aktive.") + (
         f"\nBatteri: {L.st('sensor.emhass_m_battery_soc')} %.\nBatterieffekt: {L.st('sensor.emhass_m_battery_output_w_power')} W (+ afladning / − opladning)."
         f"\nNet: {L.st('sensor.emhass_m_grid_out_total_power')} W.\nTemperatur: {L.st('sensor.emhass_m_battery_temperature')} °C.\nPlan: {L.st('sensor.emhass_ui_drift')}.")
-    await hass.services.async_call("script", "emhass_ui_send_besked", {
-        "titel": som_skabelon(("Kontrollér: " if problem_ else "Normal igen: ") + navn), "besked": som_skabelon(tekst),
-        "tag": som_skabelon(eid.replace("binary_sensor.", ""))}, blocking=True)
+    await send_besked(hass, som_skabelon(("Kontrollér: " if problem_ else "Normal igen: ") + navn), som_skabelon(tekst),
+                      som_skabelon(eid.replace("binary_sensor.", "")))
 
 
 async def soc(hass: HomeAssistant) -> None:
@@ -56,11 +56,11 @@ async def forbindelse(hass: HomeAssistant, ned: bool, fra_aendret) -> None:
     s = (dt_util.now() - fra_aendret).total_seconds() if fra_aendret is not None else dt_util.now().timestamp()
     if not ned and s < 600:
         return
-    await hass.services.async_call("script", "emhass_ui_send_besked", {
-        "titel": "Wattlas: inverteren svarer ikke" if ned else "Wattlas: inverteren er tilbage",
-        "besked": ("Home Assistant har ikke haft forbindelse til inverteren i 10 min. Målinger, besparelsesregnskab og EMHASS-styring står stille. "
-                   "Tjek loggeren og wifi.") if ned else f"Forbindelsen til inverteren er tilbage efter {int(round(s / 60))} min.",
-        "tag": "deye_forbindelse"}, blocking=True)
+    await send_besked(
+        hass, "Wattlas: inverteren svarer ikke" if ned else "Wattlas: inverteren er tilbage",
+        ("Home Assistant har ikke haft forbindelse til inverteren i 10 min. Målinger, besparelsesregnskab og EMHASS-styring står stille. "
+         "Tjek loggeren og wifi.") if ned else f"Forbindelsen til inverteren er tilbage efter {int(round(s / 60))} min.",
+        "deye_forbindelse")
 
 
 def opret_forbindelse(hass: HomeAssistant):

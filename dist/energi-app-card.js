@@ -241,6 +241,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       else if (a === 'info') { const ev = new Event('hass-more-info', {bubbles: true, composed: true}); ev.detail = {entityId: v}; this.dispatchEvent(ev); return; }
       else if (a === 'reload') { this._dage = null; this._hent(); return; }
       else if (a === 'script') { this._hass.callService('script', v, {}); return; }
+      else if (a === 'tj') { this._hass.callService('wattlas', v, {}); return; }
       else if (a === 'dur') this._dur = v;
       else if (a === 'tsoc') this._tsoc = Number(v);
       else if (a === 'ts') { this._tilsidesaet(v); return; }
@@ -254,8 +255,8 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         .then(() => { this._rDirty = false; this._last = 0; this._render(); }, e => alert('Reglerne blev ikke gemt: ' + (e?.message || e))); return; }
       else if (a === 'rfortryd') { this._rUdkast = null; this._rDirty = false; }
       else if (a === 'systest') { if (!confirm('Batteriet lader et par minutter fra elnettet og bruger sig derefter selv til huset (højst ca. 10 minutter). Start?')) return;
-        this._hass.callService('script', 'wattlas_systemtest', {}); return; }
-      else if (a === 'hhrun') { this._hass.callService('script', 'wattlas_hvadhvis', {...this._hh}); this._hhKoert = true; this._hhKoertMed = {...this._hh}; return; }
+        this._hass.callService('wattlas', 'systemtest', {}); return; }
+      else if (a === 'hhrun') { this._hass.callService('wattlas', 'hvadhvis', {...this._hh}); this._hhKoert = true; this._hhKoertMed = {...this._hh}; return; }
       else if (a === 'hhapply') { const B = this._hhKoertMed, S0 = this._hhStart || {}; if (!B || !this._hhKoert || !confirm('Brug disse indstillinger i den rigtige styring?')) return;
         [['reserve', 'wattlas_reserve'], ['slut_soc', 'wattlas_slut_soc'], ['max_net_kw', 'wattlas_max_net_kw'], ['slid', 'wattlas_slid']].filter(([k]) => B[k] !== S0[k])
           .forEach(([k, id]) => this._hass.callService('number', 'set_value', {entity_id: 'number.' + id, value: B[k]})); return; }
@@ -474,7 +475,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       const slid = Number.isFinite(v('number.wattlas_slid')) ? v('number.wattlas_slid') : 0.25;  // 0 er et gyldigt valg (som i den rigtige plan)
       if (!this._hh) { this._hh = {reserve: v('number.wattlas_reserve') || 15, slut_soc: v('number.wattlas_slut_soc') || 30,
         max_net_kw: v('number.wattlas_max_net_kw') || (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; this._hhStart = {...this._hh}; }
-      const H = this._hh, status = (this.st('input_text.wattlas_hvadhvis_status')?.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = this.st('script.wattlas_hvadhvis')?.state === 'on' || status.startsWith('beregner');
+      const H = this._hh, status = (this.st('input_text.wattlas_hvadhvis_status')?.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = status.startsWith('beregner');
       const base = this.planKr('', slid), alt = this.planKr('hh_', H.slid);
       const frisk = alt && status.startsWith('ok') && this._hhKoert;
       // andet batteri: procenter kan ikke sammenlignes, så batteriet vises i kWh
@@ -602,6 +603,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         ${chip(on('input_boolean.emhass_har_overtaget'), 'Har overtaget')}${chip(on('input_boolean.emhass_opstart_klar'), 'Opstart klar')}</div>`;
       const tog = (id, t, d) => `<div class="set"><div><b>${t}</b><span>${d}</span></div><button class="sw ${on(id) ? 'on' : ''}" data-a="tog" data-v="${id}"><i></i></button></div>`;
       const knap = (script, t) => `<button class="act" data-a="script" data-v="${script}">${t}</button>`;
+      const tj = (tjeneste, t) => `<button class="act" data-a="tj" data-v="${tjeneste}">${t}</button>`;  // Wattlas' egne tjenester (wattlas.…)
       const per = `<table class="tbl"><tbody>
         <tr><td>Drift</td><td>${esc(s('sensor.emhass_ui_drift')?.state || '–')}</td></tr>
         <tr><td>Aktiv Deye-periode</td><td>${esc(s('sensor.emhass_ui_aktiv_periode')?.state || '–')} · effekt ${esc(s('sensor.emhass_ui_periode_effekt')?.state || '–')} W · SOC ${esc(s('sensor.emhass_ui_periode_soc')?.state || '–')} %</td></tr>
@@ -613,7 +615,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
         <div class="stack">${this.card('Forbindelser og plan', forb, {icon: 'mdi:lan-connect'})}
         ${this.card('Beskeder til telefonen', tog('switch.emhass_ui_push', 'Push til mobilen', 'Advarsler sendes som push-besked til mobilen') + tog('switch.emhass_ui_recovery', 'Besked når det er normalt igen', '') +
           `<div class="set"><div><b>Send også til</b><span>notify.mobile_app_… eller dit eget script.…</span></div><input class="inp" data-set="text|text.wattlas_besked_handling" value="${esc((s('text.wattlas_besked_handling')?.state || '').replace(/^(unknown|unavailable)$/, ''))}" placeholder="notify.mobile_app_din_telefon"></div>` +
-          `<p class="note">Seneste: ${esc((s('input_text.emhass_ui_seneste_besked')?.state || '').replace(/^(unknown|unavailable)$/, '') || 'ingen endnu')}</p><div class="toolbar">${knap('emhass_ui_test_besked', 'Send testbesked')}${knap('emhass_diagnose_log', 'Gem diagnose nu')}${knap('emhass_test_helios', 'Beregn ny plan nu')}</div>`, {icon: 'mdi:cellphone-message'})}
+          `<p class="note">Seneste: ${esc((s('input_text.emhass_ui_seneste_besked')?.state || '').replace(/^(unknown|unavailable)$/, '') || 'ingen endnu')}</p><div class="toolbar">${tj('testbesked', 'Send testbesked')}${tj('diagnose', 'Gem diagnose nu')}${knap('emhass_test_helios', 'Beregn ny plan nu')}</div>`, {icon: 'mdi:cellphone-message'})}
         ${this.systemtest()}${this.card('Teknik i styringen', per, {icon: 'mdi:cog-outline'})}</div></div>`;
     }
 
@@ -730,7 +732,7 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       const minutter = this._dur === 'midnat' ? midnat : Number(this._dur);
       const tekst = {lad: `Lad batteriet fra elnettet til ${this._tsoc} % de næste ${minutter} min?`, brug: `Lad batteriet forsyne huset de næste ${minutter} min, uanset planen?`}[v];
       if (tekst && !confirm(tekst)) return;
-      try { await this._hass.callService('script', 'wattlas_tilsidesaet', {tilstand: v, minutter, soc: this._tsoc}); this._log = null; }
+      try { await this._hass.callService('wattlas', 'tilsidesaet', {tilstand: v, minutter, soc: this._tsoc}); this._log = null; }
       catch (e) { alert('Kunne ikke sætte tilsidesættelse: ' + (e.message || e)); }
     }
     async _hentLog() {
@@ -1002,9 +1004,10 @@ FROM h WHERE date(ts, 'unixepoch', 'localtime') >= '${start}' GROUP BY 1 ORDER B
       this._pvHenter = false; this._last = 0; this._render();
     }
     systemtest() {
-      const t = this.st('input_text.wattlas_systemtest'), sc = this.st('script.wattlas_systemtest');
-      if (!t || !sc || !this.avanceret()) return '';
-      const koerer = sc.state === 'on', raa = (t.state || '').replace(/^(unknown|unavailable)$/, ''), tekst = !koerer && /^(Lader fra|Bruger batteriet)/.test(raa) ? 'afbrudt (fx af en genstart) – tilsidesættelsen udløber af sig selv' : raa;
+      const t = this.st('input_text.wattlas_systemtest');
+      if (!t || !this.avanceret()) return '';
+      // kører = teksten undervejs (en afbrudt test skrives om af integrationen ved start: tjenester.AFBRUDT)
+      const raa = (t.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = /^(Lader fra|Bruger batteriet)/.test(raa), tekst = raa;
       return this.card('Test dit system (eksperimentel)', `<p class="note" style="margin:0 0 8px">Wattlas beder batteriet lade fra elnettet i op til 4 minutter og derefter aflade til huset i op til 4 minutter – gennem den almindelige styring, så alle grænser gælder. Svaret bygger på den målte batterieffekt. Kræver, at Wattlas styrer (ikke skyggedrift), at batteriet står mellem 20 og 85 %, og at ingen tilsidesættelse er i gang.</p>
         <p class="note"><b>Seneste:</b> ${esc(tekst || 'ikke kørt endnu')}</p>
         <button class="act" data-a="systest" ${koerer ? 'disabled' : ''}>${koerer ? 'Tester …' : 'Test dit system'}</button>`, {icon: 'mdi:clipboard-check-outline'});

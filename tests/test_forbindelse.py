@@ -7,6 +7,11 @@ import asyncio, copy, random, time
 import yaml
 from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import statusbeskeder as SB
+
+
+async def _send(hass, titel, besked, tag):  # (send_besked selv = scriptet emhass_ui_send_besked: tests/test_tjenester.py)
+    await hass.services.async_call('script', 'emhass_ui_send_besked', {'titel': titel, 'besked': besked, 'tag': tag}, blocking=True)
+SB.send_besked = _send
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import callback
 from homeassistant.setup import async_setup_component

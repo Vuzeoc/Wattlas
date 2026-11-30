@@ -31,10 +31,10 @@ async def main():
 
     @callback
     def spy(ev):
-        if ev.data['domain'] == 'script':
-            kald.append(dict(ev.data['service_data']))
+        if ev.data['domain'] in ('script', 'wattlas'):  # (YAML: script.wattlas_besked, Python: wattlas.besked)
+            kald.append({**ev.data['service_data'], '_t': f"{ev.data['domain']}.{ev.data['service']}"})
     hass.bus.async_listen(EVENT_CALL_SERVICE, spy)
-    hass.services.async_register('script', 'wattlas_besked', lambda call: None)
+    hass.services.async_register('script', 'wattlas_besked', lambda call: None); hass.services.async_register('wattlas', 'besked', lambda call: None)
     rnd = random.Random(11)
     v = lambda *x: rnd.choice(x)  # noqa: E731
     ur, nu = dt_util.now, [dt_util.now()]
@@ -56,7 +56,7 @@ async def main():
             else:
                 await OK.ugerapport(hass)
             await hass.async_block_till_done()
-            res[vej] = list(kald)
+            res[vej] = [{**k, '_t': 'wattlas.besked'} if vej == 'yaml' and k['_t'] == 'script.wattlas_besked' else k for k in kald]  # (Python skal kalde tjenesten)
         assert res['yaml'] == res['python'], (runde, res)
         n['sendt' if res['yaml'] else 'intet'] += 1
         n['pct'] += bool(res['yaml']) and 'tjent hjem' in res['yaml'][0]['message']

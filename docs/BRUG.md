@@ -21,7 +21,7 @@ faser, spænding, batteriets strømme og reserve) gælder altid, uanset hvad du 
    der er gået). Derefter bruger den gennemsnittet af den sidste uge, justeret efter udetemperaturen.
 2. **Slå styringen til, mens du er hjemme.** Hold øje med *Overvågning* og med inverterens egen app den første dag.
    Ser noget forkert ud, så slå styringen fra – inverteren går tilbage til selvforbrug.
-3. **Sæt beskeder op.** Ret `script.wattlas_besked` til din telefon, og tryk *Send testbesked* i *Overvågning*.
+3. **Sæt beskeder op.** Skriv din telefon (fx `notify.mobile_app_din_telefon`) i *Send også beskeder til*, og tryk *Send testbesked* i *Overvågning*.
 4. **Tjek økonomien efter en uge.** *Økonomi* viser, hvad Wattlas har sparet i forhold til ikke at have batteri.
 
 ## Hverdagen
@@ -238,7 +238,7 @@ Står et tjek gult, så læs forklaringen under det. Det er ikke nødvendigvis e
   høj netbelastning, batteritemperatur).
 - **Forbindelser og plan**: målekilde, styrekanal, planens alder og EMHASS-status.
 - **Beskeder til telefonen**: slå push og "normalt igen"-beskeder til eller fra. *Send testbesked* tjekker, at
-  `script.wattlas_besked` når frem.
+  beskederne når frem (tjenesten `wattlas.besked`).
 - **Beregn ny plan nu**: hvis du har ændret noget og ikke vil vente 5 minutter.
 - **Test dit system** (eksperimentel, kun i avanceret): Wattlas beder batteriet lade fra elnettet i op til 4 minutter og
   derefter aflade til huset i op til 4 minutter. Det sker gennem den almindelige tilsidesættelse, så alle grænser gælder,

@@ -60,6 +60,15 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   én gang pr. periode. Ved den første start efter opdateringen regnes den seneste periode som nulstillet.
 - **Bemærk:** de flyttede automationer kører nu, så længe Home Assistant kører – også hvis Wattlas' opsætning genindlæses eller slås fra (som
   automationerne før). Havde du selv slået en af dem fra (fx søndagens rapport), kører den igen efter opdateringen.
+- **Wattlas' scripts er blevet til tjenester i integrationen** – samme trin og tekster som før: `wattlas.besked` (send en besked som Wattlas),
+  `wattlas.testbesked`, `wattlas.diagnose`, `wattlas.hvadhvis`, `wattlas.tilsidesaet` og `wattlas.systemtest`. Kortene kalder tjenesterne.
+  **Kalder dine egne automationer** `script.wattlas_tilsidesaet`, `script.wattlas_hvadhvis`, `script.wattlas_systemtest`,
+  `script.emhass_diagnose_log` eller `script.emhass_ui_test_besked`, så skift til tjenesten med samme navn (samme felter).
+  `script.emhass_ui_send_besked` (titel/besked/tag) har ingen tjeneste: brug `wattlas.besked` (title/message/data) – den skriver ikke
+  *seneste besked* og logbogen. `script.wattlas_besked` findes stadig, til styringen er flyttet. Din modtager i *Send også beskeder til*
+  bruges som før. Bevidste forskelle: en ukendt tilstand i `wattlas.tilsidesaet` afvises (før blev der skrevet "til …" i logbogen og
+  reguleret); en modtager, der fejler eller ikke svarer inden for 60 s, logges, uden at beskeden stopper det, der sendte den; og fejler
+  systemtesten undervejs, stoppes tilsidesættelsen straks (før udløb den af sig selv efter højst 15 min)
 - **Økonomi: målet følger årstiden.** Før var dagens mål det samme hele året (investeringen ÷ 15 år ÷ 365). Nu fordeles årets mål
   halvt jævnt (batteri og priser sparer hele året) og halvt efter solen (fast fordeling for et sydvendt anlæg i Danmark): fx ca. 21 kr.
   pr. dag i november og 43 kr. i juni ved en investering på 172.000 kr. Årets samlede mål er det samme som før.

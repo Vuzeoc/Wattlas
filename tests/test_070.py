@@ -40,9 +40,7 @@ async def main():
     r = hh.async_render({**v, 'maks_soc': 90, 'hh': {**v['hh'], 'reserve': 30, 'batteri_kwh': 2.5}})
     assert r['battery_minimum_state_of_charge'] == 0.85 and r['soc_init'] == 0.9 and r['soc_final'] == 0.9, ('lille batteri', r)
     assert hh.async_render({**v, 'hh': None}) == {}, 'den rigtige plan'
-    # scriptet sender batteriet videre
-    s = load_yaml(str(REPO / 'packages/wattlas/wattlas_styring.yaml'))['script']['wattlas_hvadhvis']
-    assert 'batteri_kwh' in s['fields'] and 'batteri_kwh' in s['sequence'][-1]['data']['hvadhvis'], 'script'
+    # tjenesten wattlas.hvadhvis sender batteriet videre (tvilling mod det gamle script: tests/test_tjenester_styring.py)
 
     # ---------------- plan mod virkelighed: dagsplanen ----------------
     from datetime import timedelta
@@ -112,7 +110,7 @@ automation:
     triggers: [{trigger: state, entity_id: sensor.inv_soc}]
     actions: [{action: switch.turn_on, target: {entity_id: switch.lampe}}]
 script:
-  wattlas_systemtest:  # et script fra Wattlas' egne filer
+  emhass_selvforbrug:  # et script fra Wattlas' egne filer
     sequence: [{action: switch.turn_on, target: {entity_id: switch.inv_netladning}}]
   mit_script:
     sequence: [{action: switch.turn_off, target: {entity_id: switch.inv_netladning}}]
@@ -468,20 +466,22 @@ async def systemtest_test():
     from homeassistant.setup import async_setup_component
     hass, _ = await ny_hass('')
     S = hass.states.async_set
+    from custom_components.wattlas import tjenester as TJ  # (systemtesten er tjenesten wattlas.systemtest, fase 5½)
     pk = load_yaml(str(REPO / 'packages/wattlas/wattlas_systemtest.yaml'))
-    for dom in ('input_text', 'script'):
-        assert await async_setup_component(hass, dom, {dom: pk.get(dom) or {}}), dom
+    assert await async_setup_component(hass, 'input_text', {'input_text': pk['input_text']})
+    assert 'script' not in pk, 'scriptet er flyttet'
+    TJ.opret(hass)
     ordrer, svar = [], {}
 
-    async def tilsidesaet(call):  # den rigtige tilsidesættelse er testet andetsteds; her svarer "batteriet" efter ordren
-        ordrer.append((call.data['tilstand'], call.data.get('soc')))
-        S('sensor.emhass_m_battery_output_w_power', str(svar.get(call.data['tilstand'], 0)))
-    hass.services.async_register('script', 'wattlas_tilsidesaet', tilsidesaet)
+    async def tilsidesaet(_hass, tilstand, minutter=120, soc=None):  # den rigtige tilsidesættelse er testet andetsteds; her svarer "batteriet"
+        ordrer.append((tilstand, soc))
+        S('sensor.emhass_m_battery_output_w_power', str(svar.get(tilstand, 0)))
+    TJ.tilsidesaet = tilsidesaet
     tekst = lambda: hass.states.get('input_text.wattlas_systemtest').state  # noqa: E731
 
     async def koer(**d):
         ordrer.clear()
-        await hass.services.async_call('script', 'wattlas_systemtest', {'vent_s': 1, **d}, blocking=True); await hass.async_block_till_done()
+        await hass.services.async_call('wattlas', 'systemtest', {'vent_s': 1, **d}, blocking=True); await hass.async_block_till_done()
     klar = {'switch.emhass_styring_aktiv': 'on', 'input_boolean.emhass_har_overtaget': 'on', 'binary_sensor.wattlas_tilsidesaettelse_aktiv': 'off',
             'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.emhass_styrekanal_ok': 'on', 'sensor.emhass_m_battery_soc': '52', 'sensor.wattlas_elbil_effekt': '0',
             'sensor.emhass_m_load_w_totalpower': '900', 'sensor.emhass_m_battery_output_w_power': '0'}

@@ -1,0 +1,385 @@
+# Omskrivningen fase 5½: scriptene, som de var før de blev til tjenester (fra den byggede pakke 30/11, 181d9f7) – facit for tvillingtestene.
+script:
+  wattlas_besked:
+    alias: Wattlas – send besked
+    mode: queued
+    fields:
+      title:
+        description: Overskrift
+      message:
+        description: Tekst
+      data:
+        description: Ekstra data til notify, fx tag og url
+    sequence:
+    - action: persistent_notification.create
+      data:
+        title: '{{ title | default(''Wattlas'') }}'
+        message: '{{ message | default('''') }}'
+    - if: '{{ states(''text.wattlas_besked_handling'') is match(''(notify|script)[.][a-z0-9_]+$'') }}'
+      then:
+      - action: '{{ states(''text.wattlas_besked_handling'') }}'
+        continue_on_error: true
+        data:
+          title: '{{ title | default(''Wattlas'') }}'
+          message: '{{ message | default('''') }}'
+          data: '{{ data | default({}) }}'
+  emhass_ui_send_besked:
+    alias: EMHASS – send telefonbesked
+    mode: queued
+    max: 20
+    sequence:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.emhass_ui_seneste_besked
+      data:
+        value: '{{ (now().strftime(''%d/%m %H:%M'') ~ '' · '' ~ titel ~ '' · '' ~ besked)[:255] }}'
+    - action: logbook.log
+      data:
+        name: EMHASS
+        message: '{{ titel ~ ": " ~ besked }}'
+        entity_id: input_text.emhass_ui_seneste_besked
+    - action: persistent_notification.create
+      data:
+        title: '{{ titel }}'
+        message: '{{ besked }}'
+        notification_id: '{{ tag }}'
+    - condition: state
+      entity_id: switch.emhass_ui_push
+      state: 'on'
+    - action: script.wattlas_besked
+      data:
+        title: '{{ titel }}'
+        message: '{{ besked }}'
+        data:
+          tag: '{{ tag }}'
+          group: emhass
+          url: /wattlas-styring/app#overvaagning
+  emhass_ui_test_besked:
+    alias: EMHASS – testbesked
+    mode: single
+    sequence:
+    - action: script.emhass_ui_send_besked
+      data:
+        titel: Solcellestyring – test
+        besked: Test af beskeder fra Home Assistant. Ingen inverterindstillinger er ændret.
+        tag: emhass_ui_test
+  emhass_diagnose_log:
+    alias: EMHASS diagnose – gem målinger
+    mode: queued
+    max: 20
+    sequence:
+    - variables:
+        snapshot: '{% set p=''sensor.emhass_m_'' %}
+
+          {% set ns=namespace(reasons=[],data={}) %}
+
+          {% set required=[''load_w_totalpower'',''grid_out_total_power'',''external_ct_w_l1'',''external_ct_w_l2'',''external_ct_w_l3''] %}
+
+          {% set all=required+[''battery_soc'',''battery_voltage'',''battery_output_w_power'',''grid_current_v_l1'',''grid_current_v_l2'',''grid_current_v_l3'',''inverter_status'',''battery_temperature'',''inverter_temperature'']
+          %}
+
+          {% for name in all %}
+
+          {% set e=states[p~name] %}
+
+          {% set age=(as_timestamp(now())-as_timestamp(e.last_reported,0))|round(1) if e is defined and e is not none else none %}
+
+          {% set changed=(as_timestamp(now())-as_timestamp(e.last_changed,0))|round(1) if e is defined and e is not none else none %}
+
+          {% set v=states(p~name) %}
+
+          {% set ns.data=dict(ns.data,**{name:dict(value=v,reported_s=age,changed_s=changed)}) %}
+
+          {% if name in required %}
+
+          {% if not is_number(v) %}{% set ns.reasons=ns.reasons+[name~'': ikke numerisk (''~v~'')''] %}
+
+          {% endif %}
+
+          {% endif %}
+
+          {% endfor %}
+
+          {% if not is_number(states(p~''battery_output_w_power'')) %}{% set ns.reasons=ns.reasons+[''Batterieffekt ikke numerisk''] %}{% endif %}
+
+          {% if not is_state(''binary_sensor.emhass_ui_beskeddata_ok'',''on'') %}{% set ns.reasons=ns.reasons+[''beskeddata_ok=''~states(''binary_sensor.emhass_ui_beskeddata_ok'')] %}{% endif %}
+
+          {% for i in range(1,4) %}
+
+          {% set v=states(p~''grid_current_v_l''~i)|float(none) %}
+
+          {% if v is none or not 210<=v<=250 %}{% set ns.reasons=ns.reasons+[''L''~i~'': spænding uden for 210–250 V''] %}{% endif %}
+
+          {% endfor %}
+
+          {% set raw=states(p~''battery_soc'')|float(none) %}{% set helper=states(''sensor.emhass_m_battery_soc'')|float(none) %}
+
+          {% if raw is none or not 0<=raw<=100 %}{% set ns.reasons=ns.reasons+[''Original SOC uden for 0–100 %''] %}{% endif %}
+
+          {% if helper is none or not 0<=helper<=100 %}{% set ns.reasons=ns.reasons+[''SOC-hjælper uden for 0–100 %''] %}{% endif %}
+
+          {% if raw is not none and helper is not none and (raw-helper)|abs>=0.1 %}{% set ns.reasons=ns.reasons+[''SOC original/hjælper afviger: ''~raw~'' / ''~helper] %}{% endif %}
+
+          {% set v=states(p~''battery_voltage'')|float(none) %}
+
+          {% if v is none or not 45<=v<=58 %}{% set ns.reasons=ns.reasons+[''Batterispænding uden for 45–58 V: ''~v] %}{% endif %}
+
+          {% if not is_state(p~''inverter_status'',''Normal'') %}{% set ns.reasons=ns.reasons+[''Inverterstatus: ''~states(p~''inverter_status'')] %}{% endif %}
+
+          {% set e=states[''sensor.emhass_ui_energi_uden_soc_aendring''] %}
+
+          {% set age=(as_timestamp(now())-as_timestamp(e.last_reported,0))|round(1) if e is defined and e is not none else none %}
+
+          {% set suspicion=state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''mistanke'') %}
+
+          {% set valid=state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''gyldig'') %}
+
+          {% set phases=namespace(values={}) %}
+
+          {% for i in range(1,4) %}
+
+          {% set w=states(p~''external_ct_w_l''~i)|float(none) %}{% set v=states(p~''grid_current_v_l''~i)|float(none) %}
+
+          {% set phases.values=dict(phases.values,**{''L''~i:((w/v)|round(2) if w is not none and v is not none and v>0 else none)}) %}
+
+          {% endfor %}
+
+          {% set alarms=namespace(values={}) %}
+
+          {% for id in [''planfejl'',''datafejl'',''netbelastning'',''temperatur'',''inverterfejl'',''lav_soc'',''indstillingsfejl'',''lader_ikke'',''soc_afvigelse'',''styrekanalfejl''] %}
+
+          {% set alarms.values=dict(alarms.values,**{id:states(''binary_sensor.emhass_ui_''~id)}) %}
+
+          {% endfor %}
+
+          {{ dict(source=states(''sensor.emhass_maalekilde''),raw_reported=state_attr(''sensor.emhass_maalekilde'',''raw_reported''),control_channel=states(''binary_sensor.emhass_styrekanal_ok''),plan_mode=states(''sensor.emhass_planvalg''),time=now().isoformat(),control=states(''binary_sensor.emhass_ui_data_frisk''),control_reasons=ns.reasons,readings=ns.data,soc_helper=states(''sensor.emhass_m_battery_soc''),watt_soc=dict(energy_kwh=states(''sensor.emhass_ui_energi_uden_soc_aendring''),reported_s=age,mistanke=suspicion,gyldig=valid,anchor_soc=state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''soc''),previous_watt=state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''watt''),sample_time=state_attr(''sensor.emhass_ui_energi_uden_soc_aendring'',''tid'')),phases_w_div_v=phases.values,alarms=alarms.values,active=states(''switch.emhass_styring_aktiv''),plan_fresh=states(''binary_sensor.emhass_ui_plan_frisk''),plan_battery_w=states(''input_number.emhass_plan_batteri_w''),grid_charge=states(''switch.wattlas_netladning''),period_soc=states(''sensor.emhass_ui_periode_soc''),period_power=states(''sensor.emhass_ui_periode_effekt''))
+          }}
+
+          '
+        event_cause: '{{ cause | default(''Manuel diagnose'') }}'
+    - event: emhass_diagnose_record
+      event_data:
+        cause: '{{ event_cause }}'
+        snapshot: '{{ snapshot }}'
+    - action: system_log.write
+      data:
+        level: info
+        logger: emhass.diagnose
+        message: EMHASS_DIAG {{ dict(cause=event_cause,snapshot=snapshot)|to_json }}
+  wattlas_hvadhvis:
+    alias: Wattlas · hvad-hvis beregning
+    description: Beregner en alternativ plan med andre indstillinger (eller med den fleksible forbruger) og publicerer den som sensor.hh_* – den rigtige plan og styringen ændres ikke. Kører gennem samme
+      script som den rigtige plan (mode single).
+    mode: single
+    fields:
+      reserve:
+        default: 15
+        selector:
+          number:
+            min: 5
+            max: 80
+      slut_soc:
+        default: 30
+        selector:
+          number:
+            min: 5
+            max: 100
+      max_net_kw:
+        default: 11
+        selector:
+          number:
+            min: 6
+            max: 11
+            step: 0.5
+      slid:
+        default: 0.25
+        selector:
+          number:
+            min: 0
+            max: 1
+            step: 0.01
+      forbruger:
+        default: false
+        selector:
+          boolean: null
+      batteri_kwh:
+        description: Batteriets størrelse i beregningen (0 = uden batteri). Udeladt = det rigtige batteri
+        selector:
+          number:
+            min: 0
+            max: 100
+            step: 0.5
+    sequence:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.wattlas_hvadhvis_status
+      data:
+        value: beregner {{ now().strftime('%H:%M') }}
+    - wait_template: '{{ is_state(''script.emhass_test_helios'', ''off'') }}'
+      timeout: 00:02:00
+      continue_on_timeout: false
+    - action: script.emhass_test_helios
+      data:
+        hvadhvis:
+          reserve: '{{ reserve | default(15) }}'
+          slut_soc: '{{ slut_soc | default(30) }}'
+          max_net_kw: '{{ max_net_kw | default(11) }}'
+          slid: '{{ slid | default(0.25) }}'
+          forbruger: '{{ forbruger | default(false) }}'
+          batteri_kwh: '{{ batteri_kwh | default(states(''number.wattlas_batteri_kwh'')) }}'
+  wattlas_tilsidesaet:
+    alias: Wattlas · sæt tilsidesættelse
+    description: Starter eller stopper en manuel tilsidesættelse af batteristyringen. Udløber altid.
+    mode: queued
+    fields:
+      tilstand:
+        description: ingen, lad, ingen_netladning, gem, brug eller solsalg_stop / solsalg_auto
+        required: true
+        selector:
+          select:
+            options:
+            - ingen
+            - lad
+            - ingen_netladning
+            - gem
+            - brug
+            - solsalg_stop
+            - solsalg_auto
+      minutter:
+        description: Varighed (højst 24 timer)
+        default: 120
+        selector:
+          number:
+            min: 15
+            max: 1440
+            step: 15
+      soc:
+        description: Mål for "lad" (20-100 %)
+        default: 80
+        selector:
+          number:
+            min: 20
+            max: 100
+            step: 5
+    sequence:
+    - variables:
+        til: '{{ (now() + timedelta(minutes=([15, [1440, minutter | default(120) | int(120)] | min] | max))).isoformat() }}'
+    - choose:
+      - conditions: '{{ tilstand == ''solsalg_stop'' }}'
+        sequence:
+        - action: input_datetime.set_datetime
+          target:
+            entity_id: input_datetime.wattlas_solsalg_stop_til
+          data:
+            datetime: '{{ til }}'
+      - conditions: '{{ tilstand == ''solsalg_auto'' }}'
+        sequence:
+        - action: input_datetime.set_datetime
+          target:
+            entity_id: input_datetime.wattlas_solsalg_stop_til
+          data:
+            timestamp: 0
+      - conditions: '{{ tilstand in [''ingen'', ''lad'', ''ingen_netladning'', ''gem'', ''brug''] }}'
+        sequence:
+        - action: input_number.set_value
+          target:
+            entity_id: input_number.wattlas_tilsidesaet_soc
+          data:
+            value: '{{ [20, [100, (soc | default(80) | int(80) / 5) | round(0) * 5] | min] | max }}'
+        - if: '{{ tilstand == ''ingen'' }}'
+          then:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.wattlas_tilsidesaettelse
+            data:
+              option: ingen
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.wattlas_tilsidesaet_til
+            data:
+              timestamp: 0
+          else:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.wattlas_tilsidesaet_til
+            data:
+              datetime: '{{ til }}'
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.wattlas_tilsidesaettelse
+            data:
+              option: '{{ tilstand }}'
+    - action: logbook.log
+      data:
+        name: Wattlas
+        entity_id: input_select.wattlas_tilsidesaettelse
+        message: "{{ {'ingen': 'tilsidesættelse stoppet – følger planen igen', 'lad': 'lad fra elnettet til ' ~ (soc | default(80)) ~ ' %',\n    'ingen_netladning': 'ingen netopladning', 'gem': 'gem batteriet\
+          \ (ingen afladning)', 'brug': 'brug batteriet til huset',\n    'solsalg_stop': 'solsalg stoppet', 'solsalg_auto': 'solsalg automatisk igen'}[tilstand] }}\n{%- if tilstand not in ['ingen', 'solsalg_auto']\
+          \ %} til {{ as_timestamp(til) | timestamp_custom('%d/%m %H:%M') }}{% endif %}"
+    - action: script.emhass_reguler
+      continue_on_error: true
+  wattlas_systemtest:
+    alias: Wattlas · test dit system
+    description: Lader et par minutter og bruger så batteriet til huset, og skriver resultatet i input_text.wattlas_systemtest. Eksperimentel.
+    mode: single
+    max_exceeded: silent
+    sequence:
+    - variables:
+        soc: '{{ states(''sensor.emhass_m_battery_soc'') | float(-1) }}'
+        reserve: '{{ states(''number.wattlas_reserve'') | float(15) }}'
+        p0: '{{ states(''sensor.emhass_m_battery_output_w_power'') | float(0) }}'
+        grund: '{% if not (is_state(''switch.emhass_styring_aktiv'', ''on'') and is_state(''input_boolean.emhass_har_overtaget'', ''on'')) %}Wattlas styrer ikke batteriet (skyggedrift eller slået fra) {%-
+          elif is_state(''binary_sensor.wattlas_tilsidesaettelse_aktiv'', ''on'') %}en tilsidesættelse er i gang – stop den først {%- elif not is_state(''binary_sensor.emhass_ui_data_frisk'', ''on'') or
+          not is_state(''binary_sensor.emhass_styrekanal_ok'', ''on'') %}målinger eller styrekanal er ikke klar {%- elif not 20 <= soc <= 85 or soc < reserve + 10 %}batteriet skal stå mellem 20 og 85 %
+          og mindst 10 % over reserven ({{ reserve | round(0) }} %) – det står på {{ soc | round(0) }} % {%- elif states(''sensor.wattlas_elbil_effekt'') | float(0) > 100 %}elbilen lader – prøv igen bagefter
+          {%- endif %}'
+    - if: '{{ grund | length > 0 }}'
+      then:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.wattlas_systemtest
+        data:
+          value: '{{ (''Ikke startet: '' ~ grund)[:255] }}'
+      - stop: Forudsætningerne er ikke opfyldt
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.wattlas_systemtest
+      data:
+        value: Lader fra elnettet … ({{ now().strftime('%H:%M') }})
+    - action: script.wattlas_tilsidesaet
+      data:
+        tilstand: lad
+        minutter: 15
+        soc: '{{ [100, (soc / 5) | round(0, ''ceil'') * 5 + 10] | min }}'
+    - wait_template: '{{ states(''sensor.emhass_m_battery_output_w_power'') | float(0) < -300 }}'
+      timeout: '{{ vent_s | default(240) }}'
+      continue_on_timeout: true
+    - variables:
+        lad_ok: '{{ wait.completed and p0 > -300 }}'
+        lad_w: '{{ states(''sensor.emhass_m_battery_output_w_power'') | float(0) | round(0) }}'
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.wattlas_systemtest
+      data:
+        value: Bruger batteriet til huset … ({{ now().strftime('%H:%M') }})
+    - action: script.wattlas_tilsidesaet
+      data:
+        tilstand: brug
+        minutter: 15
+    - wait_template: '{{ states(''sensor.emhass_m_battery_output_w_power'') | float(0) > 300 }}'
+      timeout: '{{ vent_s | default(240) }}'
+      continue_on_timeout: true
+    - variables:
+        brug_ok: '{{ wait.completed }}'
+        brug_w: '{{ states(''sensor.emhass_m_battery_output_w_power'') | float(0) | round(0) }}'
+        hus_w: '{{ states(''sensor.emhass_m_load_w_totalpower'') | float(0) | round(0) }}'
+    - action: script.wattlas_tilsidesaet
+      data:
+        tilstand: ingen
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.wattlas_systemtest
+      data:
+        value: "{{ ((now().strftime('%d/%m %H:%M') ~ ' · ')\n   ~ ('Lader: OK' if lad_ok else 'Lader: uafgjort – solen ladede allerede' if p0 <= -300 else 'Lader: NEJ (' ~ lad_w ~ ' W efter 4 min)')\n \
+          \  ~ ' · ' ~ ('Aflader: OK' if brug_ok else 'Aflader: uafgjort – huset brugte kun ' ~ hus_w ~ ' W' if hus_w < 400 else 'Aflader: NEJ (' ~ brug_w ~ ' W efter 4 min)')\n   ~ ('' if lad_ok and brug_ok\
+          \ else ' · se Overvågning og styrekanalens log'))[:255] }}"

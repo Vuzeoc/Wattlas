@@ -170,8 +170,8 @@ async def opdater(hass: HomeAssistant, entry: ConfigEntry) -> None:
     gamle = await anvend(hass, tal)
     hass.data[SIDST] = (gln, dato)
     ir.async_delete_issue(hass, DOMAIN, "tarif_fejl")
-    if any(gamle.values()) and hass.services.has_service("script", "wattlas_besked"):
-        await hass.services.async_call("script", "wattlas_besked", {
+    if any(gamle.values()) and hass.services.has_service(DOMAIN, "besked"):
+        await hass.services.async_call(DOMAIN, "besked", {
             "title": "Wattlas · nye nettariffer", "message": f"Nu: {vis(tal)}.\n\nFør: {vis(gamle)}.\n\nKilde: Energinet (www.energidataservice.dk)",
             "data": {"tag": "wattlas_tarif"}})
 
@@ -184,7 +184,7 @@ async def paamindelse(hass: HomeAssistant) -> None:
     s = hass.states.get(HENTET)
     if not (nu.day == 1 and nu.month in (1, 4, 10) and as_timestamp(s.state if s else "unknown", 0) < nu.timestamp() - 3 * 86400):
         return
-    await hass.services.async_call("script", "wattlas_besked", {
+    await hass.services.async_call(DOMAIN, "besked", {
         "title": "Wattlas · tjek nettarifferne",
         "message": ("Netselskaberne skifter typisk tariffer i dag. Sammenlign dine tal med netselskabets og Energinets, og ret dem under "
                     "Indstillinger → Enheder og tjenester → Wattlas → Konfigurer → Priser. Planen regner med de tal, der står der."),
