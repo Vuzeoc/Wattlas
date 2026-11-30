@@ -11,7 +11,7 @@ from homeassistant.helpers import template as T
 REPO = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(REPO))
 from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
-FEJL = (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError)  # = sensor.Beregnet._beregn
+FEJL = (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError)  # = sensor.Beregnet._beregn
 
 
 async def ny_hass():
@@ -63,7 +63,10 @@ def sammenlign(hass, alle, sensorer, laeser, tilfaeldig, runder, variabler=lambd
         L = laeser(hass)
         for b in sensorer:
             k, g = alle[b.noegle]
-            ok_gl = T.Template(g['availability'], hass).async_render() if 'availability' in g else True
+            try:  # (en tilgængelighed, der fejler, gør entiteten utilgængelig i HA)
+                ok_gl = T.Template(g['availability'], hass).async_render() if 'availability' in g else True
+            except TemplateError:
+                ok_gl = False
             try:
                 v, attr, ok = b.beregn(L)
             except FEJL:  # som sensor.Beregnet i drift: utilgængelig
