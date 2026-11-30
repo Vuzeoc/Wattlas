@@ -1,0 +1,149 @@
+# Omskrivningen fase 6: driftens automationer, som de var før de blev integrationens (den byggede pakke 30/11, 0651f13) – facit for tests/test_drift.py.
+automation:
+- id: emhass_genberegn
+  alias: EMHASS – genberegn hvert femte minut
+  mode: single
+  triggers:
+  - trigger: time_pattern
+    minutes: /5
+    seconds: '10'
+  conditions:
+  - condition: state
+    entity_id: input_boolean.emhass_opstart_klar
+    state: 'on'
+  - condition: state
+    entity_id: switch.emhass_styring_aktiv
+    state: 'on'
+  - condition: state
+    entity_id: script.emhass_start
+    state: 'off'
+  actions:
+  - action: script.emhass_test_helios
+    continue_on_error: true
+  - action: script.emhass_reguler
+- id: emhass_reguler_periodisk
+  alias: EMHASS – regulering og overvågning
+  mode: single
+  triggers:
+  - trigger: time_pattern
+    seconds: /30
+  conditions:
+  - condition: state
+    entity_id: input_boolean.emhass_opstart_klar
+    state: 'on'
+  - condition: state
+    entity_id: switch.emhass_styring_aktiv
+    state: 'on'
+  - condition: state
+    entity_id: script.emhass_start
+    state: 'off'
+  actions:
+  - action: script.emhass_reguler
+- id: emhass_automatisk_genoptagelse
+  alias: EMHASS – automatisk genoptagelse og nyt forsøg
+  mode: single
+  max_exceeded: silent
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: /1
+    seconds: '20'
+  conditions:
+  - condition: state
+    entity_id: switch.emhass_styring_aktiv
+    state: 'on'
+  - condition: state
+    entity_id: input_boolean.emhass_opstart_klar
+    state: 'off'
+  - condition: state
+    entity_id: script.emhass_genoptag
+    state: 'off'
+  actions:
+  - action: script.emhass_genoptag
+- id: emhass_solsalg_efter_netto_salgspris
+  alias: EMHASS – solsalg ved positiv salgspris
+  description: Tillader solsalg når den beregnede salgspris efter fradrag er positiv. Blokerer ved nul, negativ eller ukendt pris. Batteriplanen ændres ikke. Kører kun når EMHASS har overtaget og styrekanalen
+    er klar.
+  mode: single
+  max_exceeded: silent
+  triggers:
+  - trigger: time_pattern
+    seconds: /30
+  - trigger: state
+    entity_id:
+    - sensor.emhass_ui_salgspris
+    - switch.emhass_styring_aktiv
+    - input_boolean.emhass_har_overtaget
+    - input_boolean.emhass_opstart_klar
+    - binary_sensor.emhass_styrekanal_ok
+    - switch.wattlas_solsalg
+    - binary_sensor.wattlas_solsalg_stoppet
+    - sensor.wattlas_aktiv_regel
+  conditions:
+  - condition: template
+    value_template: '{{ is_state(''binary_sensor.wattlas_konfigureret'', ''on'') or is_state(''input_boolean.emhass_har_overtaget'', ''on'') }}'
+  - condition: state
+    entity_id: switch.emhass_styring_aktiv
+    state: 'on'
+  - condition: template
+    value_template: '{{ is_state(''input_boolean.emhass_har_overtaget'', ''on'') or is_state(''switch.wattlas_skygge'', ''on'') }}'
+  - condition: state
+    entity_id: input_boolean.emhass_opstart_klar
+    state: 'on'
+  - condition: state
+    entity_id: binary_sensor.emhass_styrekanal_ok
+    state: 'on'
+  - condition: template
+    value_template: '{{ states(''switch.wattlas_solsalg'') in [''on'',''off''] }}'
+  actions:
+  - variables:
+      pris: '{{ states(''sensor.emhass_ui_salgspris'') }}'
+      salg_tilladt: '{{ is_number(pris) and pris|float(0) > 0 and not is_state(''binary_sensor.wattlas_solsalg_stoppet'', ''on'') and not is_state(''sensor.wattlas_aktiv_regel'', ''solsalg_stop'') }}'
+      oensket: '{{ ''on'' if salg_tilladt else ''off'' }}'
+  - condition: template
+    value_template: '{{ states(''switch.wattlas_solsalg'') != oensket }}'
+  - if:
+    - condition: template
+      value_template: '{{ is_state(''switch.wattlas_skygge'', ''on'') and not is_state(''input_boolean.emhass_har_overtaget'', ''on'') }}'
+    then:
+    - if:
+      - condition: template
+        value_template: '{{ (state_attr(''sensor.wattlas_skygge'', ''ville'') or {}).get(''switch.wattlas_solsalg'') != oensket }}'
+      then:
+      - event: wattlas_skygge
+        event_data:
+          entitet: '{{ ''switch.wattlas_solsalg'' }}'
+          vaerdi: '{{ oensket }}'
+    - stop: Skygge – solsalget styres ikke.
+  - action: system_log.write
+    data:
+      level: info
+      logger: emhass.solsalg
+      message: EMHASS anmoder om Solar sell={{ oensket }}; salgspris={{ pris }} DKK/kWh.
+  - action: '{{ ''switch.turn_on'' if salg_tilladt else ''switch.turn_off'' }}'
+    target:
+      entity_id: switch.wattlas_solsalg
+- id: wattlas_tilsidesaettelse_udloeb
+  alias: Wattlas · tilsidesættelse udløber
+  description: Sætter tilsidesættelsen tilbage til "ingen", når tiden er gået (også efter genstart).
+  mode: single
+  triggers:
+  - trigger: template
+    value_template: "{{ not is_state('input_select.wattlas_tilsidesaettelse', 'ingen')\n   and as_timestamp(states('input_datetime.wattlas_tilsidesaet_til'), 0) <= as_timestamp(now()) }}"
+  - trigger: homeassistant
+    event: start
+  conditions:
+  - condition: template
+    value_template: "{{ not is_state('input_select.wattlas_tilsidesaettelse', 'ingen')\n   and as_timestamp(states('input_datetime.wattlas_tilsidesaet_til'), 0) <= as_timestamp(now()) }}"
+  actions:
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.wattlas_tilsidesaettelse
+    data:
+      option: ingen
+  - action: logbook.log
+    data:
+      name: Wattlas
+      entity_id: input_select.wattlas_tilsidesaettelse
+      message: tilsidesættelse udløbet – følger planen igen

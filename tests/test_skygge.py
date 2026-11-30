@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
 import indstillinger  # noqa: E402
-from custom_components.wattlas import tjenester as TJ  # noqa: E402 (efter indstillinger: den lægger repoet på stien)
+from custom_components.wattlas import drift as DR, tjenester as TJ  # noqa: E402 (efter indstillinger: den lægger repoet på stien)
 
 PK = pathlib.Path(__file__).parent.parent / 'packages/wattlas'
 SKYGGE, OVERTAGET = 'switch.wattlas_skygge', 'input_boolean.emhass_har_overtaget'
@@ -34,10 +34,7 @@ async def main():
         assert await async_setup_component(hass, dom, {dom: conf}), dom
     TJ.opret(hass)  # (reguleringen er integrationens: script.emhass_reguler kalder wattlas.reguler)
     assert await async_setup_component(hass, 'system_log', {})
-    # solsalg-automationen (den eneste automation, der skriver til styrekanalen)
-    solsalg = next(a for a in f['automation'] if a['id'] == 'emhass_solsalg_efter_netto_salgspris')
-    assert await async_setup_component(hass, 'automation', {'automation': [solsalg]})
-    await hass.async_block_till_done()
+    # solsalget (det eneste udløste, der skriver til styrekanalen) er integrationens: drift.solsalg (fase 6; tvilling i test_drift)
 
     # en Deye-agtig styrekanal; et andet system har slået netladningen til
     kald = []
@@ -80,6 +77,7 @@ async def main():
     sæt('binary_sensor.emhass_styrekanal_ok', 'on')
     sæt('switch.wattlas_solsalg', 'on')
     sæt('sensor.emhass_ui_salgspris', '-0.12')
+    await DR.solsalg(hass)  # (prisskiftet udløser solsalget: drift.opret)
     await hass.async_block_till_done()
     assert kald == [], f'skygge stoppede solsalget i inverteren: {kald}'
     sk = hass.states.get('sensor.wattlas_skygge')
@@ -102,11 +100,11 @@ async def main():
     assert hass.states.get(OVERTAGET).state == 'on', 'uden skygge overtager Wattlas som før'
     sæt('switch.wattlas_solsalg', 'on'); sæt('sensor.emhass_ui_salgspris', 'unavailable'); sæt('binary_sensor.wattlas_konfigureret', 'off')
     kald.clear()
-    await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.emhass_solsalg_ved_positiv_salgspris', 'skip_condition': False}, blocking=True)
+    await DR.solsalg(hass); await hass.async_block_till_done()
     assert ('switch', 'turn_off', ['switch.wattlas_solsalg'], None) in kald, kald
     await boolsk(OVERTAGET, False)
     kald.clear()
-    await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.emhass_solsalg_ved_positiv_salgspris', 'skip_condition': False}, blocking=True)
+    await DR.solsalg(hass); await hass.async_block_till_done()
     assert kald == [], f'spærren nede og ikke overtaget: {kald}'
     sæt('binary_sensor.wattlas_konfigureret', 'on')
     print('Skygge fra: skriver og overtager som før; ukendt pris blokerer salg, også med spærren nede: OK')

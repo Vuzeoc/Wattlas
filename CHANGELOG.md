@@ -69,6 +69,12 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   bruges som før. Bevidste forskelle: en ukendt tilstand i `wattlas.tilsidesaet` afvises (før blev der skrevet "til …" i logbogen og
   reguleret); en modtager, der fejler eller ikke svarer inden for 60 s, logges, uden at beskeden stopper det, der sendte den; og fejler
   systemtesten undervejs, stoppes tilsidesættelsen straks (før udløb den af sig selv efter højst 15 min)
+- **Reguleringen regnes af integrationen** (før ca. 260 linjer i `script.emhass_reguler`): samme plan, grænser, fasevagt, ladebudget og
+  netladning – gennem de samme skrivere. Scriptet findes stadig som en tynd indpakning (`wattlas.reguler`), så hovedafbryderen kan stoppe et
+  løb midt i. Kan integrationen ikke indlæses, regulerer intet, og nødstoppet giver inverteren tilbage efter 90 s
+- **Reguleringen hvert 30. s, genberegningen hvert 5. min, den automatiske genoptagelse, solsalget efter prisen og tilsidesættelsens udløb**
+  er integrationens (før fem automationer) – samme tider og betingelser. Udløber en tilsidesættelse, men lykkes skiftet ikke, prøves der igen
+  næste minut. Stop, tilbagelevering og nødstop er stadig automationer (de må ikke afhænge af integrationen)
 - **Appens daglige historik hentes af integrationen** (tjenesten `wattlas.historik`, recorderens statistik) i stedet for SQL i kortet,
   som krævede Home Assistants SQL-integration og SQLite – samme tal dag for dag (MariaDB/PostgreSQL ikke prøvet). Husprognosens historik runder
   nu præcis som SQLite (fx 6,85 °C, der i computeren er 6,8499…, bliver 6,8)

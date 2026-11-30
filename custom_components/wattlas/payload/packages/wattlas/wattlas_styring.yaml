@@ -44,26 +44,3 @@ input_datetime:
     has_time: true
 
   # Regler (tidsstyrede begrænsninger) gemmes fra Wattlas-appen via event wattlas_regler_gem (højst 8 regler)
-automation:
-  - id: wattlas_tilsidesaettelse_udloeb
-    alias: Wattlas · tilsidesættelse udløber
-    description: Sætter tilsidesættelsen tilbage til "ingen", når tiden er gået (også efter genstart).
-    mode: single
-    triggers:
-      - trigger: template
-        value_template: >-
-          {{ not is_state('input_select.wattlas_tilsidesaettelse', 'ingen')
-             and as_timestamp(states('input_datetime.wattlas_tilsidesaet_til'), 0) <= as_timestamp(now()) }}
-      - trigger: homeassistant
-        event: start
-    conditions:
-      - condition: template
-        value_template: >-
-          {{ not is_state('input_select.wattlas_tilsidesaettelse', 'ingen')
-             and as_timestamp(states('input_datetime.wattlas_tilsidesaet_til'), 0) <= as_timestamp(now()) }}
-    actions:
-      - action: input_select.select_option
-        target: {entity_id: input_select.wattlas_tilsidesaettelse}
-        data: {option: ingen}
-      - action: logbook.log
-        data: {name: Wattlas, entity_id: input_select.wattlas_tilsidesaettelse, message: tilsidesættelse udløbet – følger planen igen}
