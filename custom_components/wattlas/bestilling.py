@@ -258,3 +258,39 @@ def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float) -> dict:
     return {"battery_minimum_state_of_charge": r / 100, "soc_final": slut / 100,
             "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), tal(hh.get("max_net_kw", 0), 0) * 1000 or 99999))),
             "weight_battery_discharge": max(0, min(1, tal(hh.get("slid", 0.25), 0.25))), "publish_prefix": "hh_", **batt}
+
+
+def uden_laveste(fb: dict) -> dict:
+    """Uløselig plan: den laveste prioritet tages ud (elbilen beholdes til sidst, når den står sidst). Som scriptets genforsøg."""
+    ids = [x["entity_id"] for x in fb["custom_deferrable_forecast_id"]]
+    n = len(ids)
+    if n <= 1:
+        return {}
+    r = n - 2 if ids[-1] == "sensor.wattlas_lader_plan" else n - 1
+    return {"number_of_deferrable_loads": n - 1, **{k: v[:r] + v[r + 1:] for k, v in fb.items() if k != "number_of_deferrable_loads"}}
+
+
+def resultater_ok(L: Laeser, publiceret_fra: float, status: Any, charge_limit: float, discharge_limit: float, start_ts: float) -> bool:
+    """EMHASS' publicerede tal er nye (efter publiceringen), Optimal, tal, inden for grænserne og for den halvtime, planen blev bestilt
+    i. Som variablen `resultater_ok`."""
+    for e in ("sensor.optim_status", "sensor.p_batt_forecast", "sensor.soc_batt_forecast", "sensor.p_grid_forecast"):
+        s = L.hass.states.get(e)
+        if s is None or s.state in ("unknown", "unavailable") or s.last_reported.timestamp() < float(publiceret_fra):
+            return False
+    b, soc, g = (L.st(f"sensor.{x}") for x in ("p_batt_forecast", "soc_batt_forecast", "p_grid_forecast"))
+    return (heltal(status, 0) == 200 and L.st("sensor.optim_status").lower() == "optimal" and er_tal(b) and er_tal(soc) and er_tal(g)
+            and -charge_limit <= tal(b, 99999) <= discharge_limit and 5 <= tal(soc, -1) <= 100
+            and -_n(L, "maks_eksport_w", 0) <= tal(g, 99999) <= _n(L, "maks_netimport_w", 0)
+            and (L.nu().timestamp() // 1800) * 1800 == float(start_ts))
+
+
+_UD = (("sensor.p_batt_forecast", "battery_scheduled_power", "p_batt_forecast"), ("sensor.p_grid_forecast", "forecasts", "p_grid_forecast"),
+       ("sensor.p_load_forecast", "forecasts", "p_load_forecast"), ("sensor.p_pv_forecast", "forecasts", "p_pv_forecast"),
+       ("sensor.soc_batt_forecast", "battery_scheduled_soc", "soc_batt_forecast"))
+
+
+def plan_ud(L: Laeser) -> dict:
+    """EMHASS' publicerede plan (højst 48 halvtimer) som [[tidspunkt, værdi], …] pr. serie – kandidaten til den gemte plan. Som
+    `candidate_event.output`."""
+    return {k: [[int(as_timestamp(_g(p, "date"), 0)), tal(_g(p, k) if isinstance(p, Mapping) else None, None)] for p in (L.attr(e, a) or [])[:48]]
+            for e, a, k in _UD}

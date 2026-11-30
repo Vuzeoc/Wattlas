@@ -230,7 +230,66 @@ async def laster():
     await hass.async_stop(force=True)
 
 
+
+async def efter_emhass():
+    """Genforsøget uden laveste prioritet, kontrollen af EMHASS' publicerede tal og kandidaten til den gemte plan = scriptet."""
+    hass = await ny_hass()
+    S = hass.states.async_set
+
+    class L_(yaml.SafeLoader):
+        pass
+    L_.add_multi_constructor('!', lambda loader, s, n: None)
+    seq = yaml.load((REPO / 'packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L_)['script']['emhass_test_helios']['sequence']
+    drop = next(t for t in seq if isinstance(t, dict) and 'repeat' in t)['repeat']['sequence'][0]['variables']['fb_ekstra']
+    var = {k: v for trin in seq if isinstance(trin, dict) and 'variables' in trin for k, v in trin['variables'].items()}
+    rnd = random.Random(89)
+    vaelg = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    ens, ok_ = 0, 0
+    for _ in range(3000):
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        nu[0] = ur() + timedelta(minutes=rnd.uniform(-600, 600))
+        t = nu[0].timestamp()
+        # genforsøg uden laveste prioritet
+        n = rnd.randint(1, 4)
+        navne = [f'sensor.p{i}' for i in range(n)]
+        if rnd.random() < .5:
+            navne[-1] = 'sensor.wattlas_lader_plan'
+        fb = {'number_of_deferrable_loads': n, 'nominal_power_of_deferrable_loads': list(range(n)), 'operating_hours_of_each_deferrable_load': [1.5] * n,
+              'custom_deferrable_forecast_id': [{'entity_id': x, 'unit_of_measurement': 'W', 'friendly_name': x} for x in navne]}
+        assert BE.uden_laveste(fb) == T.Template(drop, hass).async_render({'fb_ekstra': fb}), fb
+        # EMHASS' publicerede tal
+        god = rnd.random() < .5  # halvdelen: en gyldig publicering
+        pub = t - (1 if god else vaelg(1, 1, 30, -5))
+        for e, v in (('sensor.optim_status', vaelg('Optimal', 'Optimal', 'Infeasible', 'unknown')), ('sensor.p_batt_forecast', vaelg(1500, -9000, 'x', 'unavailable')),
+                     ('sensor.soc_batt_forecast', vaelg(55, 3, 101)), ('sensor.p_grid_forecast', vaelg(200, -12000, 20000))):
+            S(e, str({'sensor.optim_status': 'Optimal', 'sensor.p_batt_forecast': 1500, 'sensor.soc_batt_forecast': 55, 'sensor.p_grid_forecast': 200}[e] if god else v), {},
+              timestamp=pub + (0 if god else vaelg(0, 0, 0, -10)))
+        for k, v in (('maks_eksport_w', vaelg(9000, 'x')), ('maks_netimport_w', vaelg(11000, 'unknown'))):
+            S(f'number.wattlas_{k}', str(v if not god else {'maks_eksport_w': 9000, 'maks_netimport_w': 11000}[k]))
+        start_ts = (t // 1800) * 1800 if god else vaelg((t // 1800) * 1800, (t // 1800) * 1800 - 1800)
+        status, cl, dl = (200, 5000.0, 6000.0) if god else (vaelg(200, 200, 500, '200'), vaelg(5000.0, 1000.0), vaelg(6000.0, 1000.0))
+        v = {'publiceret_fra': pub, 'publicering': {'status': status}, 'charge_limit': cl, 'discharge_limit': dl, 'start_ts': start_ts}
+        gl = T.Template(var['resultater_ok'], hass).async_render(v)
+        assert BE.resultater_ok(BE.Laeser(hass), pub, status, cl, dl, start_ts) == gl, (v, gl)
+        ok_ += gl
+        # kandidaten (EMHASS' publicerede serier)
+        for e, a, k in BE._UD:
+            S(e, '1', {a: vaelg([{'date': dt_util.utc_from_timestamp(t + 1800 * i).isoformat(), k: vaelg(round(rnd.uniform(-5000, 5000), 1), '12', None, 'x')}
+                                 for i in range(vaelg(48, 60, 3, 0))], None)})
+        go = T.Template(var['candidate_event']['output'], hass).async_render({})
+        assert BE.plan_ud(BE.Laeser(hass)) == go
+        ens += 1
+    dt_util.now = ur
+    assert ok_ > 50, ok_
+    print(f'Genforsøg uden laveste prioritet, kontrol af EMHASS-tallene og kandidaten = scriptet ({ens} sammenligninger, {ok_} godkendt): OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
 asyncio.run(hus())
 asyncio.run(basis_storm())
 asyncio.run(laster())
+asyncio.run(efter_emhass())
