@@ -10,6 +10,7 @@ import math
 from typing import Any
 
 from .kilder import as_datetime, as_timestamp
+from .fasevagt import STOP as FASEVAERN
 from .strompris import Laeser, er_tal, som_skabelon, tal
 
 _LOGGER = logging.getLogger(__name__)
@@ -160,7 +161,9 @@ def beslut(L: Laeser) -> dict | None:
     nl = L.hass.states.get("switch.wattlas_netladning")
     v["netladning"] = (st("binary_sensor.wattlas_pv_maaling_ok") == "on" and p_batt < -150 and p_net > 150 and ok and float(la) >= 5
                        and (fa or ts == "lad" or st("switch.wattlas_netladning") != "off" or (nu - nl.last_changed).total_seconds() >= 600)
-                       and 45 <= vb <= 58 and soc < min(100, _ceil5(maal)))
+                       and 45 <= vb <= 58 and soc < min(100, _ceil5(maal))
+                       # faseværnet fra elmåleren (valgfrit): over sikringen i 1 min / over fasegrænsen i 10 min – ingen netladning
+                       and all(st(e) != "on" for e in FASEVAERN))
     v["fuld_kraevet"], v["fuld_aktiv"], v["fuld_hvile"] = _v(fk), _v(fa), _v(fh)
     return v
 

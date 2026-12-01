@@ -128,6 +128,14 @@ async def main():
         forskel = {k: (y[k], py[k]) for k in NAVNE if not ens(y[k], py[k])}
         assert not forskel, (runde, nu[0], forskel)
         n['kørt'] += 1
+        if py['netladning'] is True:  # faseværnet fra elmåleren (ikke i scriptet): hvert af de to stop forhindrer netladningen, resten uændret
+            for e in ('binary_sensor.wattlas_elmaaler_overbelaster', 'binary_sensor.wattlas_elmaaler_over_regulering'):
+                S(e, 'on')
+                v2 = RG.beslut(Laeser(hass))
+                assert v2['netladning'] is False and {k: v2[k] for k in NAVNE if k != 'netladning'} == {k: py[k] for k in NAVNE if k != 'netladning'}, (runde, e)
+                S(e, 'off')
+            assert RG.beslut(Laeser(hass))['netladning'] is True
+            n['faseværn'] = n.get('faseværn', 0) + 1
         for k in ('drift_ok', 'netladning', 'fuld_aktiv', 'fuld_hvile'):
             n[k] += y[k] is True
         n['storm_lad'] += y['storm']['lad'] is True

@@ -271,6 +271,20 @@ def _tal_skema(felter: list[str], std: dict) -> vol.Schema:
     return vol.Schema(skema)
 
 
+MAALER_FELTER = ("elmaaler_l1", "elmaaler_l2", "elmaaler_l3")
+
+
+def _tekst(hass, e: str) -> str | None:
+    s = hass.states.get(e)
+    return s.state if s is not None and s.state not in ("", "unknown", "unavailable") else None
+
+
+def _maaler_fejl(hass, valg: dict[str, str]) -> dict[str, str]:
+    """Elmåleren til faseværnet: hver valgt sensor skal findes og måle strøm (A) eller effekt (W/kW)."""
+    return {k: "maaler_enhed" for k, e in valg.items() if e and ((s := hass.states.get(e)) is None
+                                                                 or s.attributes.get("unit_of_measurement") not in ("A", "W", "kW"))}
+
+
 def _tal_fejl(felter: list[str], ui: dict) -> dict[str, str]:
     fejl = {k: "over_nul" for k in felter if k in PAAKRAEVET and not (ui.get(k) or 0) > 0}
     if 0 < (ui.get("sikring_a") or 0) < (ui.get("fase_graense_a") or 0):
@@ -827,9 +841,13 @@ class WattlasOptionsFlow(OptionsFlow):
         kanal = self.config_entry.data.get("kanal")
         felter = _tal_felter(self.config_entry.data, trin)
         fejl: dict[str, str] = {}
+        maaler = trin == "elnet"  # + den valgfri elmåler pr. fase (faseværnet)
         if user_input is not None:
-            fejl = _tal_fejl(felter, user_input)
+            valg = {k: user_input.pop(k, None) or "" for k in MAALER_FELTER} if maaler else {}
+            fejl = _tal_fejl(felter, user_input) | _maaler_fejl(self.hass, valg)
             if not fejl:
+                for k, e in valg.items():
+                    await self.hass.services.async_call("text", "set_value", {"entity_id": f"text.wattlas_{k}", "value": e}, blocking=True)
                 tal = _med_a(kanal, {**(self.config_entry.data.get("tal") or {}), **{k: v for k, v in user_input.items() if v is not None}})
                 for k in set(felter) | ({a for a, w in A_FRA_W.items() if w in felter} if kanal in HOEJVOLT else set()):
                     if tal.get(k) is not None:
@@ -839,7 +857,11 @@ class WattlasOptionsFlow(OptionsFlow):
                 self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "tal": tal})
                 return self.async_create_entry(data={})
         nu = {k: self._hjaelper("input_number", k) for k in felter}
-        return self.async_show_form(step_id=trin, data_schema=_tal_skema(felter, nu), errors=fejl,
+        skema = _tal_skema(felter, nu)
+        if maaler:
+            skema = skema.extend({vol.Optional(k, description={"suggested_value": _tekst(self.hass, f"text.wattlas_{k}")}):
+                                  sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor")) for k in MAALER_FELTER})
+        return self.async_show_form(step_id=trin, data_schema=skema, errors=fejl,
                                     description_placeholders=_pris_tekst(self.config_entry.data, self._tariffer()))
 
     async def async_step_netselskab(self, user_input=None) -> ConfigFlowResult:

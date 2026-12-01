@@ -9,11 +9,13 @@ from homeassistant.helpers.entity_component import EntityComponent
 from homeassistant.setup import async_setup_component
 
 
+FORB = tuple(b for b in FV.SENSORER if 'forbruger' in b.noegle)  # (faseværnet fra elmåleren har ingen YAML-tvilling: test_elmaaler)
+
 async def main():
     hass = await ny_hass()
     S = hass.states.async_set
     alle = skabeloner('wattlas_forbruger', 'wattlas_forbruger2', 'wattlas_forbruger3')
-    beskrivelser(FV.SENSORER, alle)
+    beskrivelser(FORB, alle)
     rnd = random.Random(13)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
     TAL = lambda *x: str(vaelg(*x, 'unknown', 'unavailable'))  # noqa: E731
@@ -34,8 +36,8 @@ async def main():
             S(f'text.wattlas_forbruger{n}_entitet', vaelg(f'switch.f{n}', f'switch.f{n}', 'unknown', ''))
             S(f'switch.f{n}', vaelg('on', 'on', 'off'))
 
-    ens, udfald = sammenlign(hass, alle, FV.SENSORER, FV.Laeser, tilfaeldig, 2500)
-    assert ens > 12000 and all({'True', 'False'} <= udfald[b.noegle] for b in FV.SENSORER), (ens, {k: x for k, x in udfald.items()})
+    ens, udfald = sammenlign(hass, alle, FORB, FV.Laeser, tilfaeldig, 2500)
+    assert ens > 12000 and all({'True', 'False'} <= udfald[b.noegle] for b in FORB), (ens, {k: x for k, x in udfald.items()})
     print(f'Forbrugernes fasevagter i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
     await hass.async_stop(force=True)
 

@@ -4,7 +4,7 @@ skaleret op til den), "over reguleringsgrænsen" efter 10 minutter over fasegræ
 Rene beregninger som 0.9.0's skabeloner – tests/test_fasevagt.py. Mangler en måling, regnes faserne med 230 V og tallene med 0 som i 0.9.0."""
 from __future__ import annotations
 
-from .strompris import Beskrivelse, Laeser, Resultat, tal
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
 FASE, SIKRING, IMPORT = "number.wattlas_fase_graense_a", "number.wattlas_sikring_a", "number.wattlas_import_graense_w"
 NET, FRISK = "sensor.emhass_m_grid_out_total_power", "binary_sensor.emhass_ui_data_frisk"
@@ -50,3 +50,84 @@ SENSORER = tuple(x for n in (1, 2, 3) for x in (
     Beskrivelse(f"wattlas_forbruger{n}_over_regulering", f"Wattlas forbruger{'' if n == 1 else f' {n}'} over reguleringsgrænsen", None,
                 over_regulering(n), _kilder(n), **_B, til_s=600),
 ))
+
+
+# ---- Faseværnet fra en ekstern elmåler (valgfrit; idé: hornbech, PR #3) ----
+# Elmåleren ved hovedtavlen måler det, der faktisk løber gennem sikringen. Den kan kun gøre Wattlas mere forsigtig (aldrig give mere plads):
+# advarsel efter 30 s over fasegrænsen; netladningen stoppes efter 1 min over hovedsikringen (0 = fasegrænsen) eller 10 min over fasegrænsen,
+# når hovedsikringen er sat højere – samme regler som forbrugernes fasevagt ovenfor. Start igen først efter 10 min med plads (som
+# reguleringens eget hold – ellers tænder og slukker netladningen ved grænsen hele natten). Under fasegrænsen advares der ikke: Wattlas
+# fylder bevidst op til den under netladning.
+MAALER = tuple(f"text.wattlas_elmaaler_l{i}" for i in (1, 2, 3))
+MAALER_ALDER_S = 180  # en fase, der ikke har meldt i 3 min, giver en advarsel; dens sidste tal bruges stadig (det kan kun stoppe, aldrig give mere)
+STOP = ("binary_sensor.wattlas_elmaaler_overbelaster", "binary_sensor.wattlas_elmaaler_over_regulering")  # reguleringen: ingen netladning
+
+
+def _valgt(L: Laeser):
+    for i, t in enumerate(MAALER, 1):
+        if (e := L.st(t)) not in ("", "unknown", "unavailable"):
+            yield i, e
+
+
+def maaler_a(L: Laeser) -> dict[int, float] | None:
+    """Strøm pr. valgt fase i A uden fortegn (sikringen belastes i begge retninger – et forkert fortegn kan ikke give mere plads).
+    W/kW ÷ fasens spænding (230 V, hvis den mangler). {} = ingen måler valgt; None = valgt, men ikke brugbar (mangler, ikke et tal, ukendt enhed)."""
+    ud: dict[int, float] = {}
+    for i, e in _valgt(L):
+        s = L.hass.states.get(e)
+        if s is None or not er_tal(s.state):
+            return None
+        enhed, x = s.attributes.get("unit_of_measurement"), abs(float(s.state))
+        v = tal(L.st(V[i - 1]), 0)
+        v = v if 180 <= v <= 260 else 230
+        if enhed == "A":
+            ud[i] = x
+        elif enhed in ("W", "kW"):
+            ud[i] = x * (1000 if enhed == "kW" else 1) / v
+        else:
+            return None
+    return ud
+
+
+def maaler_fejl(L: Laeser) -> Resultat:
+    gammel = any((s := L.hass.states.get(e)) is not None and (L.nu() - s.last_reported).total_seconds() > MAALER_ALDER_S for _, e in _valgt(L))
+    return maaler_a(L) is None or gammel, {"forklaring": "Elmåleren til faseværnet melder ikke (eller med en enhed, Wattlas ikke kender). Wattlas "
+                                                         "bruger så sin egen beregning af faserne. Kontrollér måleren under Konfigurer → Elnet og sikringer."}, True
+
+
+def _over_maaler(L: Laeser, graense_a: float) -> bool:
+    m = maaler_a(L)
+    return bool(m) and graense_a > 0 and any(not a <= graense_a for a in m.values())  # (vendt: nan tæller som over)
+
+
+def maaler_advarsel(L: Laeser) -> Resultat:
+    g = tal(L.st(FASE), 0)
+    if not _over_maaler(L, g):
+        return False, {}, True  # (ingen tal i egenskaberne, når den er slukket: ellers en skrivning ved hver måling)
+    i, a = max((maaler_a(L) or {0: 0.0}).items(), key=lambda x: x[1])
+    return True, {"forklaring": f"Elmåleren viser {a:.1f} A på fase {i}, over din fasegrænse på {g:g} A. Wattlas stopper netladningen, "
+                                f"hvis det fortsætter."}, True
+
+
+def maaler_overbelaster(L: Laeser) -> Resultat:
+    g = tal(L.st(FASE), 0)
+    return _over_maaler(L, max(tal(L.st(SIKRING), 0), g)), {}, True
+
+
+def maaler_over_regulering(L: Laeser) -> Resultat:
+    g = tal(L.st(FASE), 0)
+    return tal(L.st(SIKRING), 0) > g and _over_maaler(L, g), {}, True
+
+
+def _maaler_kilder(L: Laeser) -> tuple[str, ...]:
+    return (FASE, SIKRING, *MAALER, *V, *(e for _, e in _valgt(L)))
+
+
+SENSORER += (
+    Beskrivelse("emhass_ui_elmaaler_fejl", "Wattlas elmåler svarer ikke", None, maaler_fejl, _maaler_kilder, **_B, minut=True, til_s=120),
+    Beskrivelse("emhass_ui_fase_advarsel", "Wattlas fase over grænsen (elmåler)", None, maaler_advarsel, _maaler_kilder, **_B, til_s=30, fra_s=120),
+    Beskrivelse("wattlas_elmaaler_overbelaster", "Wattlas elmåler over hovedsikringen", None, maaler_overbelaster, _maaler_kilder, **_B,
+                til_s=60, fra_s=600),
+    Beskrivelse("wattlas_elmaaler_over_regulering", "Wattlas elmåler over fasegrænsen", None, maaler_over_regulering, _maaler_kilder, **_B,
+                til_s=600, fra_s=600),
+)

@@ -25,6 +25,7 @@ class Hjaelper:
     enhed: str | None = None
     initial: bool | None = None  # switch: altid denne værdi ved start (som `initial:` på input_boolean) – gemmes ikke
     valg: tuple[str, ...] = ()   # select: valgmulighederne (den første er standard)
+    ny: bool = False             # findes kun i integrationen (ingen gammel YAML-hjælper at flytte værdien fra)
 
     @property
     def entity_id(self) -> str:
@@ -89,6 +90,8 @@ ANDRE: tuple[Hjaelper, ...] = (
     _t("wattlas_solprognose_entitet", "Wattlas · solprognose-sensor (med attribut forecast)"),
     _t("wattlas_udetemperatur_entitet", "Wattlas · udetemperatur-sensor (valgfri – ellers vejr-entitetens temperatur)"),
     _t("wattlas_vejr_entitet", "Wattlas · vejr-entitet (weather.…)"),
+    *(Hjaelper("text", f"wattlas_elmaaler_l{i}", f"Wattlas · elmåler fase {i} (valgfri – strøm i A eller effekt i W)", "mdi:meter-electric",
+               max=255, ny=True) for i in (1, 2, 3)),
     _t("wattlas_workday_entitet", "Wattlas · Workday-sensor"),
     _t("wattlas_besked_handling", "Wattlas · send også beskeder til (notify.mobile_app_… eller script.…)"),
     Hjaelper("time", "wattlas_lader_klar", "Wattlas · elbil-lader klar kl.", "mdi:clock-end"),

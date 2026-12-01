@@ -580,6 +580,8 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
       const ALARM = [['planfejl', 'Mangler aktuel plan'], ['datafejl', 'Mangler friske målinger'], ['styrekanalfejl', 'Styrekanal til inverteren'], ['inverterfejl', 'Inverterstatus'],
         ['netbelastning', 'Høj netbelastning'], ['temperatur', 'Batteritemperatur'], ['lav_soc', 'Batteri under reserve'], ['indstillingsfejl', 'Periode følger ikke planen'],
         ['lader_ikke', 'Netopladning uden ladeeffekt'], ['soc_afvigelse', 'SOC-afvigelse']];
+      if ([1, 2, 3].some(i => (s('text.wattlas_elmaaler_l' + i)?.state || '').includes('.')))  // faseværnet: kun med en valgt elmåler
+        ALARM.push(['fase_advarsel', 'Faser tæt på grænsen (elmåler)'], ['elmaaler_fejl', 'Elmåleren svarer ikke']);
       const al = ALARM.map(([k, n]) => { const e = s('binary_sensor.emhass_ui_' + k), a = e?.state === 'on';
         return `<li class="${a ? 'bad' : ''}"><ha-icon icon="${a ? 'mdi:alert-circle' : 'mdi:check-circle'}" style="color:${a ? C.err : C.ok}"></ha-icon><div><b>${n}</b>${a ? `<span>${esc(e.attributes.forklaring || '')}</span>` : ''}</div></li>`; }).join('');
       const nAl = ALARM.filter(([k]) => on('binary_sensor.emhass_ui_' + k)).length;

@@ -83,6 +83,23 @@ reparation. Vælg samme opløsning (time eller kvarter), som du afregnes efter.
 Alarmen *Høj netbelastning* går, når en fase under netladning i 5 minutter bruger mere end hovedsikringen (`wattlas_sikring_a`) – er den ikke sat,
 mere end `wattlas_fase_graense_a` + 25 %.
 
+### Faseværn fra en elmåler (valgfrit)
+
+Har du en elmåler ved hovedtavlen (fx en P1-måler eller strømtænger), kan du vælge den under *Konfigurer → Elnet og sikringer*: én sensor
+pr. fase med strøm i A (bedst) eller effekt i W/kW. Måleren ser det, der faktisk løber gennem sikringen – også batteriets eget træk og
+forbrug, Wattlas ikke kender. Den kan kun gøre Wattlas mere forsigtig, aldrig give mere plads:
+
+| Måleren viser | Hvad sker der |
+|---|---|
+| over fasegrænsen i 30 sekunder | advarsel *Fase over grænsen (elmåler)* |
+| over hovedsikringen i 1 minut (ikke sat: fasegrænsen) | netladningen stoppes |
+| over fasegrænsen i 10 minutter (når hovedsikringen er sat højere) | netladningen stoppes |
+| 10 minutter med plads igen | netladningen må starte igen |
+
+Strømmen regnes uden fortegn (salg belaster også sikringen). Melder en fase ikke i 3 minutter, eller kender Wattlas ikke enheden, kommer
+advarslen *Elmåleren svarer ikke*; Wattlas' egen beregning af faserne gælder hele tiden. Effekt i W omregnes med fasens spænding og
+undervurderer strømmen lidt ved motorlast (varmepumpe) – vælg strøm, hvis måleren har den. Idé: hornbech.
+
 ## Styring (sættes i appen)
 
 > Efter installationen står skyderne på deres laveste værdi (fx net-loft 1 kW). **Sæt dem, før du slår styringen til**,
