@@ -241,6 +241,8 @@ def opret(hass: HomeAssistant) -> None:
     async def _reguler(_call: ServiceCall) -> None:  # fase 6: script.emhass_reguler kalder den (scriptets single og script.turn_off står)
         if stop := await reguler.koer(hass):
             _LOGGER.debug("Wattlas: reguleringen stoppede: %s", stop)  # (før: scriptets stop-tekst i sporet)
+        if (ns := hass.data.get("wattlas_noedstop")) is not None:  # en gennemført runde: stubbens reguleringsvagt (fase 8; før YAML-mærket)
+            ns.runde()
 
     async def _historik(call: ServiceCall) -> dict:  # kortets daglige historik (før sql.query, som krævede HA's SQL-integration)
         return {"dage": await historik.hent_dage(hass, call.data["start"].isoformat())}

@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 
 from .kilder import rund
+from .noedstop_plan import noedstop_aktiv
 from .strompris import Laeser, tal
 from .udloesere import efter_start
 
@@ -33,6 +34,8 @@ def _alder(L: Laeser, e: str, felt: str = "last_changed") -> float | None:
 
 async def trin(hass: HomeAssistant, nr: int) -> None:
     """Ét tik for forbruger nr (automationen wattlas_forbrugerN_styring)."""
+    if noedstop_aktiv(hass):  # (en halvt opsat kerne: nødstoppet har slukket forbrugerne – de tændes ikke igen)
+        return
     L = Laeser(hass)
     f = f"wattlas_forbruger{nr}"
     res_e, koert_e = f"input_number.{f}_reserve", f"input_number.{f}_koert"

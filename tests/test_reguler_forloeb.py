@@ -52,6 +52,9 @@ def tilstande(rnd, nu, n):
     return d
 
 
+RUNDER: list = []  # stubbens reguleringsvagt: en melding pr. gennemført runde (fase 8; før YAML-mærket wattlas_reguleret)
+
+
 async def koer(vej, seed):
     rnd = random.Random(seed)
     hass = await ny_hass()
@@ -99,6 +102,7 @@ async def koer(vej, seed):
     script = Script(hass, cv.SCRIPT_SCHEMA(SEQ if vej == 'yaml' else INDPAKNING['sequence']), 'test', 'wattlas') if vej != 'python' else None
     if vej == 'indpakning':  # (fase 6: det byggede script.emhass_reguler kalder wattlas.reguler)
         TJ.opret(hass)
+        RUNDER.clear(); hass.data['wattlas_noedstop'] = type('NS', (), {'runde': lambda self: RUNDER.append(1)})()  # (fase 8: stubbens vagt)
     nu[0] = ur_start - timedelta(minutes=15)  # (netladningen har været slukket et kvarter: pausen er overstået)
     S('switch.wattlas_netladning', 'off')
     for n in range(30):
@@ -141,7 +145,7 @@ async def main():
         y, i = await koer('yaml', seed), await koer('indpakning', seed)
         eget = lambda x: x[3] == 'reguler' or 'wattlas_reguleret' in str(x[4])  # noqa: E731 (indpakningens egne kald: tjenesten og mærket for en gennemført runde)
         assert [x for x in y if not eget(x)] == [x for x in i if not eget(x)], (seed, next(((a, b) for a, b in zip(y, i) if a != b), None))
-        assert sum(x[3] == 'turn_on' and 'wattlas_reguleret' in str(x[4]) for x in i) == 30, 'mærket sat efter hver runde'
+        assert len(RUNDER) == 30 and not any('wattlas_reguleret' in str(x[4]) for x in i), ('vagten meldt efter hver runde', len(RUNDER))
     print('Det byggede script.emhass_reguler (indpakning) = det gamle script: OK')
     await stop_og_doed()
     await fejl_under_netladning()

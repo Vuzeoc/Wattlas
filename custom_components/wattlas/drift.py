@@ -12,6 +12,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from .kilder import as_timestamp
+from .noedstop_plan import noedstop_aktiv
 from .strompris import Laeser, er_tal, som_skabelon, tal
 from .udloesere import efter_start
 
@@ -30,7 +31,7 @@ def _klar(L: Laeser) -> bool:
 
 async def reguler(hass: HomeAssistant) -> None:
     """emhass_reguler_periodisk (hvert 30. s)."""
-    if _klar(Laeser(hass)):
+    if _klar(Laeser(hass)) and not noedstop_aktiv(hass):  # (en halvt opsat kerne skriver ikke imod nødstoppet)
         await hass.services.async_call("script", "emhass_reguler", {}, blocking=True)
 
 

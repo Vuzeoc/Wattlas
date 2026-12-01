@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt
+from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -160,7 +160,10 @@ FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_{h}" for n in (1, 2, 3) for h 
                          "emhass_ui_soc_afvigelse_besked", "solcelle_bogfoer_sparet",
                          "deye_forbindelse_tabt", "energi_ugerapport", "wattlas_tarif_paamindelse",
                          "emhass_sidst_fuld_registrer", "emhass_diagnose_capture", "emhass_limit_audit",  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
-                         *drift.GAMLE)  # fase 6: driftens udløsere (drift.py)
+                         *drift.GAMLE,  # fase 6: driftens udløsere (drift.py)
+                         "wattlas_noedstop_uden_integration", "wattlas_reguleringsvagt")  # fase 8: stubbens nødstop og reguleringsvagt (__init__.py)
+# fase 8: YAML-nødstoppets spejl og reguleringens mærke (wattlas_noedstop.yaml) – nu stubbens plan og vagt
+FLYTTET_ANDET = (("sensor", "template", "wattlas_styrede_kontakter"), ("input_boolean", "input_boolean", "wattlas_reguleret"))
 FLYTTEDE_SCRIPTS = ("emhass_ui_send_besked", "emhass_ui_test_besked", "emhass_diagnose_log", "wattlas_hvadhvis", "wattlas_tilsidesaet",
                     "wattlas_systemtest")  # fase 5½: nu Wattlas' tjenester (tjenester.py)
 
@@ -172,6 +175,9 @@ def _fjern_automationer(hass: HomeAssistant) -> None:
     reg = er.async_get(hass)
     for dom, n in (*(("automation", a) for a in FLYTTEDE_AUTOMATIONER), *(("script", s) for s in FLYTTEDE_SCRIPTS)):
         if (eid := reg.async_get_entity_id(dom, dom, n)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+            reg.async_remove(eid)
+    for dom, platform, n in FLYTTET_ANDET:
+        if (eid := reg.async_get_entity_id(dom, platform, n)) and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
             reg.async_remove(eid)
 
 
@@ -228,6 +234,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     inddata.opret_sidst_fuld(hass)  # "batteriet sidst fuldt" til fuldladningen (fase 5; før en automation)
     diagnose.opret_log(hass)  # diagnose-loggen og batterigrænsernes log (fase 5; før automationer)
     drift.opret(hass)  # regulering hvert 30. s, genberegning, genoptagelse, solsalg, tilsidesættelsens udløb (fase 6; før automationer)
+    noedstop_plan.opret(hass)  # nødstoppets plan hos stubben hvert minut (fase 8; før YAML-nødstoppet)
     return True
 
 

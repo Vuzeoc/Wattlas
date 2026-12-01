@@ -51,7 +51,8 @@ jobs:
       - run: python tests/test_beskeder.py
       - run: python tests/test_stub.py
       - run: python tests/test_reserve_gulv.py
-      - run: python tests/test_noedstop_uden.py
+      - run: python tests/test_noedstop_stub.py
+      - run: python tests/test_noedstop_plan.py
       - run: python tests/test_kilder_sensorer.py
       - run: python tests/test_inddata.py
       - run: python tests/test_plan.py
@@ -81,7 +82,6 @@ jobs:
       - run: python tests/test_tjenester_styring.py
       - run: python tests/test_historik_dage.py
       - run: python tests/test_drift.py
-      - run: python tests/test_reguleringsvagt.py
       - run: python tests/test_maalinger.py
       - run: python tests/test_maalekilde.py
       - run: python tests/test_styrekanal.py
