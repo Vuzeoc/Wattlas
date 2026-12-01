@@ -230,7 +230,7 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     await hass.async_block_till_done()
     assert len(s.kald) == 1 and sat().get('nettarif_lav') == .1, (s.kald, kald)
-    from custom_components import wattlas as W
+    from custom_components.wattlas import kerne as W
     planlagt = []
     with patch.object(W, 'async_track_time_interval', side_effect=lambda h, f, i: planlagt.append((f, i)) or (lambda: None)):
         await genindlaes(hass)

@@ -59,7 +59,7 @@ async def main():
     await hass.async_stop(force=True)
     assert st(hass, 'select.wattlas_lader_tilstand') == 'fra' and hass.states.get('select.wattlas_lader_tilstand').attributes['options'] == ['fra', 'stop', 'lad_nu', 'klar', 'sol']
     assert st(hass, 'switch.emhass_ui_push') == 'on' and st(hass, 'switch.emhass_fuld_opladning') == 'off', 'startværdi (initial) som input_boolean'
-    import custom_components.wattlas as W  # platformen time.py må ikke skygge for standardbibliotekets time i pakken (én genstart ved opdatering)
+    from custom_components.wattlas import kerne as W  # platformen time.py må ikke skygge for standardbibliotekets time i pakken (én genstart ved opdatering)
     assert isinstance(W._ro(), float), W._ro
     fra = hass.states.get('datetime.wattlas_ferie_fra')
     assert dt_util.parse_datetime(fra.state) == dt_util.start_of_local_day() and fra.attributes['timestamp'] == dt_util.start_of_local_day().timestamp(), fra

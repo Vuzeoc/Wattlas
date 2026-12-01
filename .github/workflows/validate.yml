@@ -49,6 +49,7 @@ jobs:
       - run: python tests/test_okonomi.py
       - run: python tests/test_overblik.py
       - run: python tests/test_beskeder.py
+      - run: python tests/test_stub.py
       - run: python tests/test_reserve_gulv.py
       - run: python tests/test_noedstop_uden.py
       - run: python tests/test_kilder_sensorer.py

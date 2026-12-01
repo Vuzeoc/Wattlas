@@ -196,7 +196,7 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
             if gl not in t:
                 raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
             f.write_text(t.replace(gl, gl[:-len(") | round(0)")] + f" + [0, states('{inv2['effekt']}') | float(0)] | max) | round(0)"), encoding="utf-8")
-        # kortene leveres af integrationen selv (__init__._kort). En kopi fra en ældre version i www/wattlas flyttes efter genstarten (ryd_www)
+        # kortene leveres af integrationen selv (kerne._kort). En kopi fra en ældre version i www/wattlas flyttes efter genstarten (ryd_www)
         if ny_conf is not None:
             shutil.copy2(conf, cfg / f"configuration.yaml.wattlas_{time.strftime('%Y%m%d-%H%M%S')}")
             conf.write_text(ny_conf, encoding="utf-8", newline="")

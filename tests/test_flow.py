@@ -105,7 +105,7 @@ async def main():
     # A: Deye, én inverter → overførsel én gang → fjernelse → tilføjet igen uden genstart
     hass, cfg = await ny_hass('homeassistant:\n  name: Test\n')
     await opsaet(hass, 'deye', 'sensor.min_inverter_pv_power')
-    W = sys.modules['custom_components.wattlas']
+    W = sys.modules['custom_components.wattlas.kerne']  # (fase 8: resten bag stubben)
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert issue(hass, 'genstart') is not None
     assert entry.data['tal']['slid'] == 0.25, 'slidprisen skal være forudfyldt'
@@ -520,7 +520,7 @@ async def main():
     hass, cfg = await ny_hass('default_config:\n')
     from homeassistant.helpers import entity_registry as er
     reg = er.async_get(hass)
-    W = sys.modules['custom_components.wattlas']
+    W = sys.modules['custom_components.wattlas.kerne']  # (fase 8: resten bag stubben)
     gammel = reg.async_get_or_create('sensor', 'template', 'wattlas_total_koebt', suggested_object_id='wattlas_total_koebt')
     ny = reg.async_get_or_create('sensor', 'integration', 'wattlas_total_koebt', suggested_object_id='wattlas_total_koebt')
     assert ny.entity_id == 'sensor.wattlas_total_koebt_2', ny.entity_id  # sådan ser fejlen ud
@@ -767,7 +767,7 @@ async def main():
     import yaml
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'deye', 'sensor.deye_x_pv_power')
-    W = sys.modules['custom_components.wattlas']
+    W = sys.modules['custom_components.wattlas.kerne']  # (fase 8: resten bag stubben)
     W.TJEK_S = 10 ** 6
     GL, GLA = 'input_text.wattlas_emhass_noegle', 'input_text.wattlas_emhass_adresse'
     fang_kald(hass)
@@ -948,7 +948,7 @@ async def main():
     #    kørende version med den NYE versions installer. Efter genstarten passer kode og filer, så der ikke skal genstartes igen.
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'deye', 'sensor.deye_x_pv_power')
-    W = sys.modules['custom_components.wattlas']
+    W = sys.modules['custom_components.wattlas.kerne']  # (fase 8: resten bag stubben)
     W.TJEK_S = 10 ** 6  # Wattlas' eget minut-tjek må ikke køre i baggrunden samtidig med testens kald (de ville dele samme opdatering)
     entry = await genindlaes(hass, genstart=True)
     her = W.HER  # integrationens mappe på "disken" (den, modulet blev indlæst fra)
