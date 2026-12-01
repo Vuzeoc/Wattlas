@@ -606,8 +606,40 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         ${this.systemtest()}${this.card('Teknik i styringen', per, {icon: 'mdi:cog-outline'})}</div></div>`;
     }
 
+    // ---------- TEKNIK, SonnenBatterie: batteriets egne tal (idé: hornbech, PR #3) ----------
+    teknikSonnen() {
+      const st = this.st('sensor.min_sonnen_status'), a = (st && st.attributes) || {}, kf = this.st('sensor.min_sonnen_konfiguration');
+      const tal = (x, dec = 0, u = '') => { const v = parseFloat(x); return isNaN(v) ? '–' : `${nf(v, dec)}<small> ${u}</small>`; };
+      const ent = (e, dec = 0) => { const s = this.st(e); return s ? tal(s.state, dec, esc(s.attributes.unit_of_measurement || '')) : '–'; };
+      const MODE = {1: 'manuel – Wattlas lader fra nettet', 2: 'selvforbrug', 6: 'backup', 10: 'tidsplan'};
+      const mode = x => { const m = parseInt(x, 10); return isNaN(m) ? '–' : `${m} · ${esc(MODE[m] || 'anden')}`; };
+      const vok = e => { const x = parseFloat(this.st(e)?.state); return isNaN(x) ? '' : x < 207 || x > 253 ? 'bad' : x < 216 || x > 244 ? 'warn' : 'ok'; };
+      const kv = rows => `<table class="tbl tk"><tbody>${rows.map(([l, v]) => `<tr><td>${l}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
+      const pac = parseFloat(a.Pac_total_W), net = parseFloat(a.GridFeedIn_W);
+      const fase = `<table class="tbl tk"><thead><tr><th>Huset (bag batteriet)</th><th>L1</th><th>L2</th><th>L3</th></tr></thead><tbody>
+        <tr><td>Spænding</td>${[1, 2, 3].map(i => `<td class="${vok('sensor.min_sonnen_maaler_v_l' + i)}">${ent('sensor.min_sonnen_maaler_v_l' + i, 1)}</td>`).join('')}</tr>
+        <tr><td>Effekt</td>${[1, 2, 3].map(i => `<td>${ent('sensor.min_sonnen_maaler_w_l' + i)}</td>`).join('')}</tr></tbody></table>
+        <p class="note">Batteriets egen forbrugsmåler: husets forbrug pr. fase uden batteriets eget træk. Spænding: grøn 216–244 V, orange inden for ±10 %, rød udenfor.</p>`;
+      const husket = this.st('input_number.wattlas_sonnen_egen_driftstilstand')?.state, overtaget = this.st('input_boolean.wattlas_sonnen_fjern_styret')?.state === 'on';
+      return `<div class="grid g2">
+        ${this.card('SonnenBatterie', kv([['Ladeniveau', tal(a.USOC, 0, '%')], ['Batterispænding', tal(a.Ubat, 1, 'V')],
+          ['Batteri', isNaN(pac) ? '–' : `${tal(Math.abs(pac), 0, 'W')} ${pac < 0 ? 'lader' : pac > 0 ? 'aflader' : 'hviler'}`],
+          ['Temperatur (batteri / inverter)', `${ent('sensor.min_sonnen_batteri_temperatur', 1)} / ${ent('sensor.min_sonnen_inverter_temperatur', 1)}`],
+          ['Sol / huset', `${tal(a.Production_W, 0, 'W')} / ${tal(a.Consumption_W, 0, 'W')}`],
+          ['Nettet', isNaN(net) ? '–' : `${tal(Math.abs(net), 0, 'W')} ${net < 0 ? 'købt' : net > 0 ? 'solgt' : ''}`],
+          ['Netspænding', tal(a.Uac, 1, 'V')], ['Systemstatus', esc(a.SystemStatus ?? '–')]]), {icon: 'mdi:home-battery'})}
+        ${this.card('Driftstilstand', kv([['Nu', mode(a.OperatingMode)], ['Din egen (husket)', overtaget ? mode(husket) : 'Wattlas har ikke overtaget'],
+          ['Batteriets egen buffer (EM_USOC)', tal(kf?.attributes?.EM_USOC, 0, '%')], ['Wattlas\' reserve', tal(this.n('number.wattlas_reserve'), 0, '%')],
+          ['Inverterens maks. effekt', kf ? tal(kf.state, 0, 'W') : '–'],
+          ['Maks. lade-/afladestrøm', `${ent('sensor.wattlas_maks_ladestroem')} / ${ent('sensor.wattlas_maks_afladestroem')}`],
+          ['Netladning', `${esc(this.st('switch.wattlas_netladning')?.state || '–')} · ${ent('number.wattlas_netladestroem')}`]])
+          + `<p class="note">Står batteriets egen buffer over Wattlas' reserve, holder batteriet selv igen dér.</p>`, {icon: 'mdi:state-machine'})}
+        </div>${this.card('Husets faser', fase, {icon: 'mdi:home-lightning-bolt'})}`;
+    }
+
     // ---------- TEKNIK (til nørden og elektrikeren) ----------
     teknik() {
+      if (this.st('sensor.min_sonnen_status')) return this.teknikSonnen();  // Sonnen har ingen af Deyes entiteter
       const d = (n, pre = this._cfg?.inverter_prefix || 'min_inverter_') => { for (const dom of ['sensor', 'number', 'select', 'switch', 'binary_sensor']) { const e = this.st(`${dom}.${pre}${n}`); if (e) return e; } return null; };
       const val = (n, dec = 1, pre) => { const e = d(n, pre); if (!e) return '–'; const x = parseFloat(e.state); const u = e.attributes.unit_of_measurement || '';
         return isNaN(x) ? esc(e.state) : `${nf(x, Math.abs(x) >= 100 ? 0 : dec)}<small> ${esc(u)}</small>`; };

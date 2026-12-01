@@ -112,8 +112,21 @@ async def sofar():
     sæt('switch.emhass_styring_aktiv', 'on')
     await kør(hass, 'sofar', kald)
     assert await kør(hass, 'sofar', kald) == [] and hass.states.get('input_boolean.wattlas_sofar_netladning').state == 'on'
+    # integrationen død midt i netladningen (dens grænser og styring utilgængelige, "har overtaget" står): Sofar gives alligevel tilbage
+    fælles(hass, 'sofar', 50); await kør(hass, 'sofar', kald)
+    kald.clear()
+    for e in ('switch.emhass_styring_aktiv', 'number.wattlas_maks_ladeeffekt_w', 'number.wattlas_maks_afladeeffekt_w'):
+        sæt(e, 'unavailable')
+    k = await kør(hass, 'sofar', kald, ryd=False)
+    assert ('set_value', 'passive_minimum_battery_power', -20000) in k and k[-1] == UPD, k
+    assert hass.states.get('input_boolean.wattlas_sofar_fjern_styret').state == 'off'
+    # men mens Wattlas styrer, sendes intet uden grænserne
+    sæt('switch.emhass_styring_aktiv', 'on'); sæt('input_boolean.emhass_har_overtaget', 'on')
+    assert await kør(hass, 'sofar', kald) == []
+    sæt('number.wattlas_maks_afladeeffekt_w', '9000')  # (også når kun ladegrænsen mangler)
+    assert await kør(hass, 'sofar', kald) == []
     await hass.async_stop(force=True)
-    print('Sofar: overtagelse, fornyelse (også i fri), tilbagelevering og skygge: OK')
+    print('Sofar: overtagelse, fornyelse (også i fri), tilbagelevering, død integration og skygge: OK')
 
 
 async def solis():
@@ -335,7 +348,87 @@ async def spf():
     print('SPF: overtagelse, sjældne skrivninger, døgnloft, stop og tilbagelevering: OK')
 
 
+async def sonnen():
+    """Sonnen (PR #3, hornbech): din egen driftstilstand huskes ved overtagelsen og gives tilbage, når Wattlas slipper – også efter
+    nødstoppet; en utilgængelig styring slipper ikke. Maks. lade-/afladestrøm læser konfigurationssensorens tilstand."""
+    hass, kald = await ny_hass('sonnen')
+    sæt = hass.states.async_set
+    status, fejl = {'OperatingMode': 10, 'Ubat': 52.0}, []
+
+    def batteri():
+        sæt('sensor.min_sonnen_status', '500', dict(status))
+
+    async def rest(call):  # batteriet: et nyt mode ses straks i status (som API'et ved næste aflæsning)
+        if fejl:
+            fejl.pop(); raise RuntimeError('batteriet svarer ikke')
+        kald.append((time.monotonic(), call.service, '', dict(call.data)))
+        if call.service == 'sonnen_saet_mode':
+            status['OperatingMode'] = int(call.data['mode']); batteri()
+    for tj in ('sonnen_saet_mode', 'sonnen_lad', 'sonnen_aflad'):
+        hass.services.async_register('rest_command', tj, rest)
+    MODE = lambda m: ('sonnen_saet_mode', '', {'mode': m})  # noqa: E731
+    NUL = [('sonnen_lad', '', {'watt': 0}), ('sonnen_aflad', '', {'watt': 0})]
+    flag = lambda: hass.states.get('input_boolean.wattlas_sonnen_fjern_styret').state  # noqa: E731
+    husket = lambda: float(hass.states.get('input_number.wattlas_sonnen_egen_driftstilstand').state)  # noqa: E731
+
+    async def skift(**t):  # tilstandsskift + minut-kørslen; tæller også den kørsel, skiftet selv startede
+        kald.clear()
+        for e, v in t.items():
+            sæt({'styring': 'switch.emhass_styring_aktiv', 'overtaget': 'input_boolean.emhass_har_overtaget'}[e], v)
+        return await kør(hass, 'sonnen', kald, ryd=False)
+
+    # batteriet svarer ikke endnu: intet
+    sæt('switch.emhass_styring_aktiv', 'on'); sæt('input_boolean.emhass_har_overtaget', 'on')
+    assert await kør(hass, 'sonnen', kald) == [] and flag() == 'off'
+    # skygge (styring til, ikke overtaget): intet
+    batteri(); assert await skift(overtaget='off') == [] and flag() == 'off'
+    # overtagelse fra din tidsplan (10): husket, selvforbrug (2) – én gang
+    assert await skift(overtaget='on') == [MODE(2)] and flag() == 'on' and husket() == 10
+    assert await kør(hass, 'sonnen', kald) == []
+    # Wattlas' netladning (1) under styringen: kanalen blander sig ikke
+    status['OperatingMode'] = 1; batteri()
+    assert await kør(hass, 'sonnen', kald) == []
+    # integrationen død midt i netladningen (styringen utilgængelig): slipper IKKE – det gør nødstoppet
+    assert await skift(styring='unavailable') == [] and flag() == 'on'
+    # nødstoppet slukker "har overtaget": setpointene ryddes, og din tidsplan kommer tilbage
+    assert await skift(overtaget='off') == NUL + [MODE(10)] and flag() == 'off' and status['OperatingMode'] == 10
+    assert await kør(hass, 'sonnen', kald) == []
+    # du slår styringen fra, mens Wattlas har overtaget (batteriet i selvforbrug): backup (6) tilbage
+    status['OperatingMode'] = 6; batteri()
+    await skift(styring='on', overtaget='on'); assert husket() == 6 and status['OperatingMode'] == 2
+    assert await skift(styring='off') == [MODE(6)] and flag() == 'off'
+    # batteriet står allerede i manual mode ved overtagelsen: din egen kendes ikke → selvforbrug, når Wattlas slipper
+    status['OperatingMode'] = 1; batteri()
+    assert await skift(styring='on', overtaget='on') == [] and husket() == 2 and flag() == 'on'
+    assert await skift(overtaget='off') == NUL + [MODE(2)]
+    # ugyldig husket værdi (fx 7): selvforbrug
+    await skift(overtaget='on'); sæt('input_number.wattlas_sonnen_egen_driftstilstand', '7')
+    status['OperatingMode'] = 1; batteri()
+    assert await skift(overtaget='off') == NUL + [MODE(2)]
+    # batteriet afviser ordren ved overtagelsen: flaget sættes ikke, og der prøves igen næste minut
+    status['OperatingMode'] = 10; batteri(); fejl.append(1); kald.clear()
+    sæt('input_boolean.emhass_har_overtaget', 'on'); await hass.async_block_till_done()  # (kun kørslen fra skiftet – den fejler)
+    assert kald == [] and flag() == 'off' and not fejl
+    assert await kør(hass, 'sonnen', kald) == [MODE(2)] and flag() == 'on' and husket() == 10
+    # ... og ved tilbageleveringen
+    fejl.append(1); kald.clear()
+    sæt('input_boolean.emhass_har_overtaget', 'off'); await hass.async_block_till_done()
+    assert kald == [] and flag() == 'on' and not fejl
+    assert await kør(hass, 'sonnen', kald) == [MODE(10)] and flag() == 'off'
+
+    # maks. lade-/afladestrøm = konfigurationens tilstand (IC_InverterMaxPower_w) ÷ batterispændingen
+    k = load_yaml(str(KANALER / 'sonnen/wattlas_kanal_sonnen.yaml'))
+    assert await async_setup_component(hass, 'template', {'template': [b for b in k['template'] if set(b) == {'sensor'}]})
+    sæt('sensor.min_sonnen_konfiguration', '4600', {'EM_OperatingMode': '10', 'EM_USOC': '5'}); batteri()
+    await hass.async_block_till_done()
+    for e in ('sensor.wattlas_maks_ladestroem', 'sensor.wattlas_maks_afladestroem'):
+        assert hass.states.get(e).state == '88', (e, hass.states.get(e).state)  # 4600 W / 52 V
+    await hass.async_stop(force=True)
+    print('Sonnen: din egen driftstilstand huskes og gives tilbage (også efter nødstop, med genforsøg), maks. strøm: OK')
+
+
 async def main():
+    await sonnen()
     await langsom()
     await solax()
     await sofar()

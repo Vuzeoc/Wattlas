@@ -329,6 +329,9 @@ hver opdatering. Får batteriet en ny adresse eller et nyt token, rettes det und
 - **Fasegrænse:** batteriet måler kun husets forbrug pr. fase, ikke nettet, og Sonnen eco er enfaset (kernens fasebudget regner
   med en trefaset inverter). Kanalen sætter derfor netladestrømmens maks. til det, den værste fase har plads til:
   (fasegrænse × V − husets forbrug på fasen) × 0,95 / batterispændingen – uden fradrag for sol. Forsigtigt, men aldrig for meget.
+- **Din egen driftstilstand** (fx tidsplan eller backup) huskes, når Wattlas overtager, og batteriet sættes i selvforbrug, så
+  dets egen tidsplan ikke arbejder imod planen. Når Wattlas slipper – også efter nødstoppet – får batteriet din tilstand tilbage
+  (fundet i drift af hornbech).
 - **Går Home Assistant ned under netladning,** bliver batteriet i manual mode og lader videre med det sidste setpoint,
   til det er fuldt. Sonnen har ingen nedtælling som Huawei og Growatt. Sæt batteriet i selvforbrug i dets app, hvis HA er nede længe.
 - **Reserve under batteriets egen buffer:** Wattlas' reserve kan sættes ned til 5 %, men Sonnens egen backup-buffer (`EM_USOC`)
