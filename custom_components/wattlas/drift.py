@@ -31,7 +31,7 @@ def _klar(L: Laeser) -> bool:
 
 async def reguler(hass: HomeAssistant) -> None:
     """emhass_reguler_periodisk (hvert 30. s)."""
-    if _klar(Laeser(hass)) and not noedstop_aktiv(hass):  # (en halvt opsat kerne skriver ikke imod nødstoppet)
+    if _klar(Laeser(hass)) and not noedstop_aktiv(hass):  # (også her: en halvt opsat kerne skriver ikke imod nødstoppet)
         await hass.services.async_call("script", "emhass_reguler", {}, blocking=True)
 
 
@@ -100,7 +100,7 @@ def opret(hass: HomeAssistant):
     def enkelt(navn, f):
         @callback
         def udloes(*_a) -> None:
-            if navn in koerer or hass.is_stopping:  # (HA lukker: ingen nye skrivninger – som automationerne)
+            if navn in koerer or hass.is_stopping or noedstop_aktiv(hass):  # (HA lukker / en halvt opsat kerne: ingen skrivninger imod nødstoppet)
                 return
             koerer.add(navn)
 

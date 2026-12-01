@@ -31,14 +31,18 @@ NS = f"{DOMAIN}_noedstop"   # hass.data: nødstoppet (kernen gemmer planen og me
 OVERTAGET = "input_boolean.emhass_har_overtaget"
 VAGT_S = 180      # reguleringen har ikke gennemført en runde i 3 min (som YAML-vagten før)
 STRENG_S = 600    # de første 10 min skal programmernes tal være landet i inverteren; derefter tåles en utilgængelig enhed
+# selvforbrugets vent gennem mellemleddene (planen uden gemt plan): hovedkontakten fra, og intet program står på netladning
+TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
+                  + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
 
 
-def _r(hass: HomeAssistant, x):
-    """En skabelon i en plan regnes ved afspilningen (tal og tekster uden {{ }} som de er)."""
+def _r(hass: HomeAssistant, x, tolk: bool = True):
+    """En skabelon i en plan regnes ved afspilningen (tal og tekster uden {{ }} som de er). Tjenestekaldenes data tolkes ikke (tolk=False):
+    et valg som "1.50" skal blive tekst – tjenesternes skemaer gør selv tal til tal."""
     if isinstance(x, str) and "{{" in x:
-        return Template(x, hass).async_render(parse_result=True)
+        return Template(x, hass).async_render(parse_result=tolk)
     if isinstance(x, dict):
-        return {k: _r(hass, v) for k, v in x.items()}
+        return {k: _r(hass, v, tolk) for k, v in x.items()}
     return x
 
 
@@ -52,6 +56,7 @@ class Noedstop:
         self.doed_t: float | None = None
         self.runde_t = tid.monotonic()
         self.vagt_udloest = False    # én gang pr. stop
+        self._koerer = False         # (en afspilning, der venter på en inverter, der ikke svarer, må ikke få en ny oven i)
 
     # --- kaldes af den levende kode ---
     async def gem(self, plan: dict) -> None:
@@ -71,7 +76,7 @@ class Noedstop:
                 try:
                     if hvis and not _r(self.hass, hvis[0]):
                         continue
-                    await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data), blocking=True)
+                    await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=False), blocking=True)
                 except Exception:  # noqa: BLE001 (et fejlende kald må ikke stoppe resten af tilbageleveringen)
                     _LOGGER.exception("Wattlas-nødstop: %s.%s fejlede", domaene, tjeneste)
 
@@ -83,14 +88,28 @@ class Noedstop:
             return False
 
     async def minut(self, _nu=None) -> None:
+        if self._koerer:
+            return
+        self._koerer = True
+        try:
+            await self._minut()
+        finally:
+            self._koerer = False
+
+    def _gammel_regulering(self) -> bool:
+        """Den gamle YAML-regulering (før 0.10.0) kører stadig – første opstart efter en opdatering, før anden genstart: den melder ingen runder."""
+        from homeassistant.helpers import entity_registry as er
+        eid = er.async_get(self.hass).async_get_entity_id("automation", "automation", "emhass_reguler_periodisk")
+        return eid is not None and (s := self.hass.states.get(eid)) is not None and not s.attributes.get("restored")
+
+    async def _minut(self) -> None:
         if self.doed:
             if not self._overtaget():  # (planens husket "overtaget": hjælperen kan være væk, når resten ikke kører)
                 return
             self.doed_t = self.doed_t or tid.monotonic()
             if not self.plan.get("inverter"):  # ingen plan (resten fejlede allerede ved den første opstart efter opdateringen)
                 if self.hass.services.has_service("script", "emhass_selvforbrug"):
-                    self.plan = {**self.plan, "inverter": [["script", "emhass_selvforbrug", {}]],
-                                 "tjek": "{{ is_state('switch.wattlas_netladning', 'off') }}", "tjek_mild": "{{ is_state('switch.wattlas_netladning', 'off') }}"}
+                    self.plan = {**self.plan, "inverter": [["script", "emhass_selvforbrug", {}]], "tjek": TJEK_MELLEMLED, "tjek_mild": TJEK_MELLEMLED}
                 else:
                     self._besked("Wattlas kunne ikke indlæses, mens den styrede, og ved ikke, hvordan inverteren gives tilbage. "
                                  "Sæt inverteren i selvforbrug i dens egen app, og se Indstillinger → System → Logfiler.")
@@ -105,12 +124,18 @@ class Noedstop:
                              "Home Assistant, når fejlen er rettet.")
         elif (self.hass.states.is_state(OVERTAGET, "on")  # (resten kører: dens egen hjælper gælder, ikke en ældre plan)
               and not self.vagt_udloest and tid.monotonic() - self.runde_t > VAGT_S and self.hass.states.is_state("input_boolean.emhass_opstart_klar", "on")
-              and self.hass.states.get("script.emhass_start") is not None and self.hass.states.is_state("script.emhass_start", "off")):
+              and self.hass.states.get("script.emhass_start") is not None and self.hass.states.is_state("script.emhass_start", "off")
+              and not self._gammel_regulering()):
             self.vagt_udloest = True
             await self._afspil("inverter")
             pn.async_create(self.hass, "Wattlas har ikke kunnet regulere batteriet i 3 minutter, så inverteren er sat i selvforbrug. Reguleringen "
                                        "tager over igen, når den virker. Er Wattlas lige opdateret, så genstart Home Assistant – ellers se "
                                        "Indstillinger → System → Logfiler.", "Wattlas regulerer ikke", "wattlas_reguleringsvagt")
+            if self.hass.services.has_service("script", "wattlas_besked"):  # og på telefonen (venter ikke: beskeden må ikke holde vagten)
+                self.hass.async_create_task(self.hass.services.async_call("script", "wattlas_besked", {
+                    "title": "Wattlas regulerer ikke", "message": "Inverteren er sat i selvforbrug, fordi reguleringen har stået stille i 3 minutter. "
+                    "Se Overvågning i Wattlas Styring.", "data": {"tag": "wattlas_reguleringsvagt", "group": "emhass", "url": "/wattlas-styring#overvaagning"}},
+                    blocking=False))
 
     def _besked(self, tekst: str) -> None:
         pn.async_create(self.hass, tekst, "Wattlas kører ikke", "wattlas_noedstop")
@@ -154,6 +179,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return True  # (resten kunne ikke indlæses: intet at sætte op – nødstoppet tager sig af inverteren)
     try:
         if await kerne.async_setup_entry(hass, entry):
+            ns.doed, ns.doed_t = False, None  # (fx "Genindlæs" efter en forbigående fejl: kernen kører igen)
             return True
         _LOGGER.error("Wattlas' opsætning fejlede – nødstoppet giver inverteren tilbage")
     except Exception:  # noqa: BLE001

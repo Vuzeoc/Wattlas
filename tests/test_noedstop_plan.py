@@ -81,7 +81,7 @@ async def kanal(navn, runder):
             await hass.async_block_till_done(); kald.clear()
             if vej == 'yaml':
                 try:
-                    await hass.services.async_call('script', 'emhass_selvforbrug', {}, blocking=True)
+                    await hass.services.async_call('script', 'emhass_selvforbrug', {'reserve_gemt': 22, 'aflad_gemt': x[2]}, blocking=True)  # (som stubbens plan sender)
                 except Exception:  # noqa: BLE001 (selvforbruget stopper ved en fejl – tælles nedenfor)
                     pass
             else:

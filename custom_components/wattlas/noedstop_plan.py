@@ -28,6 +28,9 @@ DEYE = {"deye_solarman", "deye_parallel", "deye_esphome"}
 NETLADNING = ["wattlas_netladning"] + [f"emhass_netladning_p{i}" for i in range(1, 7)]
 OVERTAGET = "input_boolean.emhass_har_overtaget"
 SPAERRET = ("", "unknown", "unavailable")
+# selvforbrugets vent gennem mellemleddene: hovedkontakten fra, og intet program står på netladning (også stubbens plan uden gemt plan)
+TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
+                  + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
 
 
 def noedstop_aktiv(hass: HomeAssistant) -> bool:
@@ -100,16 +103,19 @@ def varmtvand(hass) -> list:
     if dom in ("water_heater", "number"):
         hvis = f"{{{{ states('{gemt}') | float(0) > 0 and {klar} }}}}"
         felt = "temperature" if dom == "water_heater" else "value"
+        # brugerens mål nulstilles først, når beholderen viser det (en fejlet tilbagestilling prøves så igen næste minut)
+        nu_ = f"state_attr('{ent}', 'temperature')" if dom == "water_heater" else f"states('{ent}')"
         return [[dom, "set_temperature" if dom == "water_heater" else "set_value", {"entity_id": ent, felt: f"{{{{ states('{gemt}') | float }}}}"}, hvis],
-                ["input_number", "set_value", {"entity_id": gemt, "value": 0}, hvis]]
+                ["input_number", "set_value", {"entity_id": gemt, "value": 0},
+                 f"{{{{ states('{gemt}') | float(0) > 0 and {nu_} | float(-1) == states('{gemt}') | float(0) }}}}"]]
     if dom in ("switch", "input_boolean"):
         return [[dom, "turn_off", {"entity_id": ent}, f"{{{{ {boost} and {klar} }}}}"],
-                ["input_text", "set_value", {"entity_id": foer, "value": ""}, f"{{{{ {boost} and {klar} }}}}"]]
+                ["input_text", "set_value", {"entity_id": foer, "value": ""}, f"{{{{ {boost} and is_state('{ent}', 'off') }}}}"]]
     if dom in ("select", "input_select"):
         valg = (s.state if (s := hass.states.get("text.wattlas_varmtvand_boost")) else "")
         hvis = f"{{{{ {boost} and is_state('{ent}', {valg!r}) and states('{foer}') in (state_attr('{ent}', 'options') or []) }}}}"
         return [[dom, "select_option", {"entity_id": ent, "option": f"{{{{ states('{foer}') }}}}"}, hvis],
-                ["input_text", "set_value", {"entity_id": foer, "value": ""}, f"{{{{ {boost} and {klar} }}}}"]]
+                ["input_text", "set_value", {"entity_id": foer, "value": ""}, f"{{{{ {boost} and {klar} and not is_state('{ent}', {valg!r}) }}}}"]]
     return []
 
 
@@ -132,28 +138,28 @@ def laes_proxier(config_dir: str) -> dict | None:
     return ud or None
 
 
-def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None) -> dict:
+def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_aflad: float = 0) -> dict:
+    """forrige_aflad: den sidste afladegrænse over 0 (fra den gemte plan) – står sensorerne på 0 lige efter start, skrives den i stedet for 0 W."""
     L = Laeser(hass)
     reserve = tal(L.st("number.wattlas_reserve"), 15) if er_tal(L.st("number.wattlas_reserve")) else None
-    aflad_w = tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) or tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0)
+    aflad_w = tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) or tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0) or forrige_aflad
     storm = L.st("binary_sensor.wattlas_storm") == "on" and L.st("switch.emhass_styring_aktiv") == "on"
     m = hass.states.get("number.wattlas_program_1_power")
     maks = m.attributes.get("max") if m is not None and m.state not in SPAERRET else None
     behov = {*NETLADNING, *(f"wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power"))}
     if kanal in DEYE and proxier and behov <= set(proxier):
         inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks)
-    else:  # (kanalens egne automationer slipper inverteren; selvforbruget gennem mellemleddene, som i dag)
-        inv = [["script", "emhass_selvforbrug", {}]]
-        tjek = mild = ("{{ is_state('switch.wattlas_netladning', 'off') and (states('switch.emhass_netladning_p1') != 'on') "
-                       + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(2, 7)) + "}}")
-    return {"overtaget": L.st(OVERTAGET) == "on", "kanal": kanal, "inverter": inv, "forbrugere": forbrugere(hass), "varmtvand": varmtvand(hass),
-            "tjek": tjek, "tjek_mild": mild}
+    else:  # (kanalens egne automationer slipper inverteren; selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse)
+        inv = [["script", "emhass_selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]
+        tjek = mild = TJEK_MELLEMLED
+    return {"overtaget": L.st(OVERTAGET) == "on", "kanal": kanal, "aflad_w": aflad_w, "inverter": inv, "forbrugere": forbrugere(hass),
+            "varmtvand": varmtvand(hass), "tjek": tjek, "tjek_mild": mild}
 
 
-def opret(hass: HomeAssistant):
-    """Planen udregnes hvert minut og gemmes hos stubben, når den er ændret (og straks, når HA er startet)."""
+def opret(hass: HomeAssistant) -> None:
+    """Planen udregnes hvert minut og gemmes hos stubben, når den er ændret (og straks, når HA er startet). Kanalens mellemled læses hver
+    gang (få små filer; et kanalskift før genstarten må ikke give en plan for den gamle kanal)."""
     from homeassistant.helpers.start import async_at_started
-    proxier: dict = {}
 
     async def gem(_nu=None) -> None:
         ns = hass.data.get(NS)
@@ -162,15 +168,13 @@ def opret(hass: HomeAssistant):
         e = hass.config_entries.async_entries("wattlas")
         kanal = installer.KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
         try:
-            if kanal in DEYE and "p" not in proxier:
-                proxier["p"] = await hass.async_add_executor_job(laes_proxier, hass.config.config_dir)
-            plan = lav(hass, kanal, proxier.get("p"))
+            proxier = await hass.async_add_executor_job(laes_proxier, hass.config.config_dir) if kanal in DEYE else None
+            plan = lav(hass, kanal, proxier, (ns.plan or {}).get("aflad_w") or 0)
         except Exception:  # noqa: BLE001 (den gemte plan står; næste minut prøves igen)
             _LOGGER.exception("Wattlas: nødstoppets plan kunne ikke udregnes")
             return
         if plan != ns.plan:
             await ns.gem(plan)
 
-    afmeld = [async_track_time_interval(hass, gem, timedelta(minutes=1))]
-    afmeld.append(async_at_started(hass, gem))
-    return afmeld
+    async_track_time_interval(hass, gem, timedelta(minutes=1))
+    async_at_started(hass, gem)

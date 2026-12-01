@@ -2,7 +2,7 @@
 wattlas_forbruger*.yaml). Hvert 30. sekund pr. forbruger, i samme rækkefølge som automationen: tænd efter planen, når der er plads på
 hver fase og under importloftet (også med de andre tændte forbrugere, målingerne endnu ikke viser), sluk ved for lidt plads, datafejl
 eller ingen plan, hold plads til netladningen, og tæl de kørte timer. Fasevagten er et værn oven på apparatets egen sikring.
-Er integrationen død, slukker nødstoppet (wattlas_noedstop.yaml) forbrugerne. Som automationen – tests/test_forbrugere_py.py."""
+Er integrationen død, slukker stubbens nødstop (__init__.py, noedstop_plan.py) forbrugerne. Som automationen – tests/test_forbrugere_py.py."""
 from __future__ import annotations
 
 import asyncio

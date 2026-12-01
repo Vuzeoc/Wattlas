@@ -408,7 +408,26 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str) -> None:
             "message": f"Wattlas havde startet en boost på `{ent}` og kunne ikke stoppe den ({e}). Sæt den selv tilbage til {foer}."}, blocking=True)
 
 
+async def _giv_tilbage(hass: HomeAssistant) -> bool:
+    """Styringen fra og vent på, at inverteren er givet tilbage (højst VENT_S), forbrugerne slukket og varmtvandet tilbage. Sand, når
+    inverteren bevisligt er givet tilbage ("har overtaget" slukket)."""
+    if hass.states.is_state(STYRING, "on"):
+        # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen
+        await hass.services.async_call("switch", "turn_off", {"entity_id": STYRING}, blocking=True)
+        for _ in range(VENT_S):
+            if not hass.states.is_state("input_boolean.emhass_har_overtaget", "on"):
+                break
+            await asyncio.sleep(1)
+    # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
+    selvforbrug = not hass.states.is_state("input_boolean.emhass_har_overtaget", "on")
+    await _forbrugere_fra(hass)
+    await _varmtvand_tilbage(hass)
+    return selvforbrug
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if getattr(entry, "disabled_by", None) is not None:  # deaktiveret: Wattlas sættes ikke op igen (heller ikke stubbens nødstop efter en genstart) – giv tilbage nu
+        await _giv_tilbage(hass)
     if url := hass.data.pop(KORT_URL, None):
         remove_extra_js_url(hass, url)
     if "frontend" in hass.config.components:
@@ -421,17 +440,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Slår styringen fra og flytter Wattlas' filer til en backup-mappe. Resten forsvinder ved næste genstart."""
-    if hass.states.is_state(STYRING, "on"):
-        # hovedafbryderen (automation) sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen
-        await hass.services.async_call("switch", "turn_off", {"entity_id": STYRING}, blocking=True)
-        for _ in range(VENT_S):
-            if not hass.states.is_state("input_boolean.emhass_har_overtaget", "on"):
-                break
-            await asyncio.sleep(1)
-    # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
-    selvforbrug = not hass.states.is_state("input_boolean.emhass_har_overtaget", "on")
-    await _forbrugere_fra(hass)
-    await _varmtvand_tilbage(hass)
+    selvforbrug = await _giv_tilbage(hass)
     await lader.slip_ved_fjernelse(hass, entry)
     indstilling.fjern(hass)  # først nu: ovenfor læses og skrives de stadig
     backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)

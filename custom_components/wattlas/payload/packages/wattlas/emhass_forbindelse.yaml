@@ -145,11 +145,11 @@ script:
       continue_on_timeout: false
     - variables:
         # brugerens reserve (og stormens 80 %) gælder også i fejlsituationen
-        min_soc: "{{ [[5, states('number.wattlas_reserve') | float(state_attr('sensor.wattlas_styrede_kontakter', 'reserve') | float(15)), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('switch.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
+        min_soc: "{{ [[5, states('number.wattlas_reserve') | float(reserve_gemt | default(15) | float(15)), 80 if is_state('binary_sensor.wattlas_storm', 'on') and is_state('switch.emhass_styring_aktiv', 'on') else 0] | max, 100] | min | int }}"
         # den målte grænse – eller, når batterispændingen er ukendt, planens (fast spænding). 0 W må aldrig skrives (se nedenfor)
         aflad_w: >-
           {% set x = (states('sensor.emhass_ui_afladegraense_w') | float(0)) or (states('sensor.emhass_ui_plan_afladegraense_w') | float(0))
-             or (state_attr('sensor.wattlas_styrede_kontakter', 'aflad_w') | float(0)) %}
+             or (aflad_gemt | default(0) | float(0)) %}
           {{ ((x / 500) | round(0, 'floor') * 500) if x >= 500 else ((x / 100) | round(0, 'floor') * 100) }}
     - repeat:
         count: 6
