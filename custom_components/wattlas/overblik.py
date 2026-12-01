@@ -25,7 +25,8 @@ def plan_alder(L: Laeser) -> Resultat:
 
 def energi_over_reserve(L: Laeser) -> Resultat:
     ok = er_tal(L.st("sensor.emhass_m_battery_soc"))
-    return (round(max(0, tal(L.st("sensor.emhass_m_battery_soc"), 0) - 15) * tal(L.st("number.wattlas_batteri_kwh"), 0) / 100, 2) if ok else None), {}, ok
+    gulv = max(5, tal(L.st("number.wattlas_reserve"), 15))  # brugerens reserve; ukendt = 15 som før
+    return (round(max(0, tal(L.st("sensor.emhass_m_battery_soc"), 0) - gulv) * tal(L.st("number.wattlas_batteri_kwh"), 0) / 100, 2) if ok else None), {}, ok
 
 
 def aktiv_periode(L: Laeser) -> Resultat:
@@ -75,7 +76,7 @@ SENSORER = (
                 (_SPOT, "number.wattlas_salg_nettarif", "number.wattlas_salg_gebyr")),
     Beskrivelse("emhass_ui_plan_alder", "EMHASS planens alder", None, plan_alder, (PLAN_TID,), enhed="min", minut=True),
     Beskrivelse("emhass_ui_energi_til_raadighed", "EMHASS energi over reserve", None, energi_over_reserve,
-                ("sensor.emhass_m_battery_soc", "number.wattlas_batteri_kwh"), enhed="kWh"),
+                ("sensor.emhass_m_battery_soc", "number.wattlas_batteri_kwh", "number.wattlas_reserve"), enhed="kWh"),
     Beskrivelse("emhass_ui_aktiv_periode", "EMHASS aktiv periode", "mdi:clock-outline", aktiv_periode, (), enhed=None, minut=True),
     *(Beskrivelse(f"emhass_ui_fase_{i}", f"EMHASS fase {i} strømestimat", None, _fase(i),
                   (f"sensor.emhass_m_external_ct_w_l{i}", f"sensor.emhass_m_grid_current_v_l{i}"), enhed="A") for i in (1, 2, 3)),

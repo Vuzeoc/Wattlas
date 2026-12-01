@@ -10,6 +10,7 @@ from .kilder import rund
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, som_skabelon, tal
 
 STYRING, OVERTAGET, SKYGGE = "switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget", "switch.wattlas_skygge"
+RESERVE = "number.wattlas_reserve"
 PLAN_B, PLAN_NET, PLAN_SOC = "input_number.emhass_plan_batteri_w", "input_number.emhass_plan_net_w", "input_number.emhass_plan_soc"
 SOC, BATT, FRISK, BRUGBAR = "sensor.emhass_m_battery_soc", "sensor.emhass_m_battery_output_w_power", "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emhass_plan_brugbar"
 START, HELIOS = "script.emhass_start", "script.emhass_test_helios"
@@ -75,8 +76,9 @@ def inverterfejl(L: Laeser) -> Resultat:
 
 
 def lav_soc(L: Laeser) -> Resultat:
-    return (L.st(STYRING) == "on" and tal(L.st(SOC), 100) < 14), \
-        _forklaring("Batteriet er under 14 %, selv om styringens reserve er 15 %. Kontrollér SOC-grænser og anden styring."), er_tal(L.st(SOC))
+    r = max(5, tal(L.st(RESERVE), 15))  # brugerens reserve (ned til 5 %); ukendt = 15 som før (1 % under = advarsel)
+    return (L.st(STYRING) == "on" and tal(L.st(SOC), 100) < r - 1), \
+        _forklaring(f"Batteriet er under {r - 1:g} %, selv om styringens reserve er {r:g} %. Kontrollér SOC-grænser og anden styring."), er_tal(L.st(SOC))
 
 
 def _koerer(L: Laeser) -> bool:
@@ -154,7 +156,7 @@ SENSORER = (
                 **_B, til_s=120, fra_s=60),
     Beskrivelse("emhass_ui_inverterfejl", "EMHASS kontrollér inverterstatus", None, inverterfejl, ("sensor.emhass_m_inverter_status",),
                 **_B, til_s=120, fra_s=60),
-    Beskrivelse("emhass_ui_lav_soc", "EMHASS batteri under reserve", None, lav_soc, (STYRING, SOC), **_B, til_s=120, fra_s=60),
+    Beskrivelse("emhass_ui_lav_soc", "EMHASS batteri under reserve", None, lav_soc, (STYRING, SOC, RESERVE), **_B, til_s=120, fra_s=60),
     Beskrivelse("emhass_ui_indstillingsfejl", "EMHASS periode følger ikke planen", None, indstillingsfejl,
                 _KOER + (PLAN_B, PLAN_NET, PLAN_SOC, "sensor.emhass_ui_afladegraense_w", SOC) + _PROG, **_B, til_s=120, fra_s=60, minut=True),
     Beskrivelse("emhass_ui_lader_ikke", "EMHASS netopladning uden ladeeffekt", None, lader_ikke,

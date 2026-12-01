@@ -119,11 +119,17 @@ def regnskab(L: Laeser) -> Resultat:
     valid = ok and old.get("valid", False) and 0 < dt <= 90
     kap = T["batteri_kwh"]
     cur, prev, d, start = old.get("current", _NUL), old.get("yesterday", {}), old.get("day", day), old.get("day_start", midnight)
-    q, cost, other = old.get("grid_kwh", 0.0), old.get("grid_cost", 0.0), old.get("other_kwh", max(0, (soc - 15) * kap / 100))
-    if valid and "other_kwh" in old and old.get("reserve_soc", 20) > 15:
-        other = other + max(0, min(soc, old.get("reserve_soc", 20)) - 15) * kap / 100
+    # gulvet = brugerens reserve (ned til 5 %); ukendt = det sidst brugte (ellers 15 som før)
+    gulv = max(5, tal(L.st("number.wattlas_reserve"), old.get("reserve_soc", 15)))
+    q, cost, other = old.get("grid_kwh", 0.0), old.get("grid_cost", 0.0), old.get("other_kwh", max(0, (soc - gulv) * kap / 100))
+    gl = old.get("reserve_soc", 20)
+    if valid and "other_kwh" in old and gl > gulv:  # reserven sænket: båndet mellem nyt og gammelt gulv kommer med (som sol/ukendt)
+        other = other + max(0, min(soc, gl) - gulv) * kap / 100
+    elif valid and "other_kwh" in old and gl < gulv and q + other > 0:  # hævet: båndet under det nye gulv tages forholdsmæssigt ud
+        f = max(0.0, q + other - max(0, min(soc, gulv) - gl) * kap / 100) / (q + other)
+        q, cost, other = q * f, cost * f, other * f
     if not valid and ok:  # datahul: puljerne følger batteriets niveau (forholdsmæssigt ned, eller op som sol/ukendt)
-        e, tot = max(0, (soc - 15) * kap / 100), q + other
+        e, tot = max(0, (soc - gulv) * kap / 100), q + other
         if tot > e and tot > 0:
             f = e / tot
             q, cost, other = q * f, cost * f, other * f
@@ -165,7 +171,7 @@ def regnskab(L: Laeser) -> Resultat:
                    "base": cur["base"] + base, "actual": cur["actual"] + actual, "solar": cur["solar"] + solar, "coverage": cur["coverage"] + del_["seconds"],
                    "arb": cur["arb"] + undgaaet - betalt, "arb_buy": cur["arb_buy"] + betalt, "arb_avoid": cur["arb_avoid"] + undgaaet, "kwh": cur["kwh"] + kwh,
                    "stock_start": cur.get("stock_start", 0.0)}
-    return nu.isoformat(), {"regnskab": {"schema_version": 2, "reserve_soc": 15, "day": day, "day_start": start, "t": t, "valid": ok,
+    return nu.isoformat(), {"regnskab": {"schema_version": 2, "reserve_soc": gulv, "day": day, "day_start": start, "t": t, "valid": ok,
                                          "sample": {"l": l, "g": g, "pv": pv, "b": b, "buy": buy, "sell": sell}, "current": cur, "yesterday": prev,
                                          "grid_kwh": q, "grid_cost": cost, "other_kwh": other}}, True
 

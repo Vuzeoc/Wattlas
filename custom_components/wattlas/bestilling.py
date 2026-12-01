@@ -411,7 +411,7 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
         "input": {"pv": p["pv"], "buy": p["koeb"], "sell": p["salg"], "soc_init": soc / 100, "charge_limit": cl, "discharge_limit": dl, "start_ts": start_ts},
         "output": ud,
         "settings": {"max_charge": L.st("sensor.wattlas_maks_ladestroem"), "max_discharge": L.st("sensor.wattlas_maks_afladestroem"),  # (tekst, som i skabelonens dict)
-                     "grid_charge": L.st("number.wattlas_netladestroem"), "minimum_soc": 15, "capacity_wh": int(_n(L, "batteri_kwh", 0) * 1000),
+                     "grid_charge": L.st("number.wattlas_netladestroem"), "minimum_soc": max(5, _n(L, "reserve", 15)), "capacity_wh": int(_n(L, "batteri_kwh", 0) * 1000),
                      "efficiency": 0.95, "grid_limit_w": _n(L, "maks_netimport_w", 0), "phase_estimate_limit_a": _n(L, "fase_graense_a", 0),
                      "version": "wattlas-0.1.0"},
         "time": L.nu().isoformat()})
