@@ -137,6 +137,11 @@ async def udloesere():
     assert kald == ['emhass_genoptag'], kald
     g(); await hass.async_block_till_done()
     assert kald == ['emhass_genoptag'] * 2, ('efter løbet kan den udløses igen', kald)
+    # HA lukker: intet nyt løb (ingen nye skrivninger under nedlukningen – som automationerne)
+    hass.set_state(core.CoreState.stopping)
+    kald.clear(); g(); await hass.async_block_till_done()
+    assert kald == [], ('intet nyt løb, mens HA lukker', kald)
+    hass.set_state(core.CoreState.running)
     DR.async_track_time_change, DR.async_track_state_change_event = gl_t, gl_s
     await hass.async_stop(force=True)
     print('Udløsere som automationernes (tider, entiteter, start) og ét løb ad gangen: OK')
