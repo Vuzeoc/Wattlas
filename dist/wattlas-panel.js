@@ -11,13 +11,16 @@ class WattlasPanel extends HTMLElement {
     const rod = this.attachShadow({mode: 'open'});
     rod.innerHTML = '<style>:host{display:block;min-height:100vh;background:var(--primary-background-color)}'
       + '.top{display:flex;align-items:center;height:var(--header-height,56px);padding:0 4px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff)}'
-      + '.indhold{padding:8px;max-width:1400px;margin:0 auto}</style><div class="top"></div><div class="indhold"></div>';
+      + '.titel{margin-left:12px;font-size:var(--app-header-title-font-size,20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+      + '.indhold{padding:8px}</style><div class="top"><div class="titel"></div></div><div class="indhold"></div>';
+    // titlen som i HA's egne sider (samme fulde bredde som 0.8.0's panel-visning)
+    rod.querySelector('.titel').textContent = this._panel.title || 'Wattlas';
     // menuknappen åbner sidebjælken på telefonen (som i HA's egne paneler)
     await customElements.whenDefined('ha-menu-button').catch(() => {});
     if (customElements.get('ha-menu-button')) {
       this._menu = document.createElement('ha-menu-button');
       this._menu.hass = this._hass; this._menu.narrow = this._narrow;
-      rod.querySelector('.top').appendChild(this._menu);
+      rod.querySelector('.top').prepend(this._menu);
     }
     await customElements.whenDefined('energi-app-card');
     const kort = document.createElement('energi-app-card');
