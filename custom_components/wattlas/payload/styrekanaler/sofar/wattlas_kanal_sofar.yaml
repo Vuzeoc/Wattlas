@@ -493,12 +493,13 @@ automation:
       soc: "{{ states('sensor.min_sofar_battery_capacity_total') | float(-1) }}"
       maal: "{{ states('input_number.wattlas_sofar_p' ~ periode ~ '_soc') | float(0) }}"
       effekt: "{{ states('input_number.wattlas_sofar_p' ~ periode ~ '_power') | float(0) }}"
-      # solax_modbus tager højst 20000 W
-      loft: "{{ [states('number.wattlas_maks_ladeeffekt_w') | float(0), 20000] | min }}"
-      aflad: "{{ [states('number.wattlas_maks_afladeeffekt_w') | float(0), 20000] | min }}"
+      styrer: "{{ is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
+      # solax_modbus tager højst 20000 W. Grænserne er integrationens: er den død, mangler de – så bruges loftet, når Wattlas ikke
+      # styrer, så "fri" (din egen drift tilbage) altid kan sendes. Mens Wattlas styrer, kræves grænserne (0 = intet sendes)
+      loft: "{{ [states('number.wattlas_maks_ladeeffekt_w') | float(0 if styrer else 20000), 20000] | min }}"
+      aflad: "{{ [states('number.wattlas_maks_afladeeffekt_w') | float(0 if styrer else 20000), 20000] | min }}"
       # effekten fra nettet i hele 100 W, aldrig over loftet
       watt: "{{ ([states('input_number.wattlas_sofar_netladestroem') | float(0) * 50, loft] | min / 100) | round(0, 'floor') * 100 }}"
-      styrer: "{{ is_state('switch.emhass_styring_aktiv', 'on') and is_state('input_boolean.emhass_har_overtaget', 'on') }}"
       tilstand: >-
         {% if styrer and is_state('input_boolean.wattlas_sofar_netladning', 'on')
               and is_state('input_boolean.wattlas_sofar_p' ~ periode, 'on') and watt >= 100 and 0 <= soc < maal %}lad
