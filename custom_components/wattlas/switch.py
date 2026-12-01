@@ -5,12 +5,15 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 
+from . import mellemled_entitet
+from .hjaelpere import HJAELPERE
 from .indstilling import Indstilling, tilfoej
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
     if discovery_info is not None:
-        tilfoej(hass, "switch", add, Kontakt)
+        # indstillingerne + styrekanalens mellemled (fase 7: Deye-familien og SunMate – de øvrige kanalers står i YAML)
+        tilfoej(hass, "switch", add, lav=lambda: [Kontakt(h) for h in HJAELPERE if h.domaene == "switch"] + mellemled_entitet.lav(hass, "switch"))
 
 
 class Kontakt(Indstilling, SwitchEntity):

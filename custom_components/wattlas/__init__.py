@@ -108,7 +108,9 @@ class Noedstop:
                 return
             self.doed_t = self.doed_t or tid.monotonic()
             if not self.plan.get("inverter"):  # ingen plan (resten fejlede allerede ved den første opstart efter opdateringen)
-                if self.hass.services.has_service("script", "emhass_selvforbrug"):
+                if egen := await self._egen_plan():  # (Deye-familien: mellemleddene er integrationens – scriptet kan ikke skrive gennem dem)
+                    self.plan = {**self.plan, **egen}
+                elif self.hass.services.has_service("script", "emhass_selvforbrug"):
                     self.plan = {**self.plan, "inverter": [["script", "emhass_selvforbrug", {}]], "tjek": TJEK_MELLEMLED, "tjek_mild": TJEK_MELLEMLED}
                 else:
                     self._besked("Wattlas kunne ikke indlæses, mens den styrede, og ved ikke, hvordan inverteren gives tilbage. "
@@ -136,6 +138,25 @@ class Noedstop:
                     "title": "Wattlas regulerer ikke", "message": "Inverteren er sat i selvforbrug, fordi reguleringen har stået stille i 3 minutter. "
                     "Se Overvågning i Wattlas Styring.", "data": {"tag": "wattlas_reguleringsvagt", "group": "emhass", "url": "/wattlas-styring#overvaagning"}},
                     blocking=False))
+
+    async def _egen_plan(self) -> dict | None:
+        """Ingen gemt plan: for kanaler, hvis mellemled er integrationens (mellemled.py, fase 7), regnes Deye-planen her ud fra opsætningens
+        navne. Kan de moduler ikke indlæses (de fejler måske sammen med resten), None – så selvforbrugs-scriptet som før."""
+        try:
+            imp = self.hass.async_add_import_executor_job
+            np_ = await imp(importlib.import_module, ".noedstop_plan", __package__)
+            ml = await imp(importlib.import_module, ".mellemled", __package__)
+            e = self.hass.config_entries.async_entries(DOMAIN)
+            data = dict(e[0].data) if e else {}
+            kanal = np_.installer.KANALER.get(data.get("kanal"), (None,))[0]
+            proxier = ml.for_opsaetning(data)
+            if kanal not in np_.DEYE or not proxier:
+                return None
+            plan = np_.lav(self.hass, kanal, proxier)
+            return {k: plan[k] for k in ("inverter", "tjek", "tjek_mild")}
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Wattlas-nødstop: planen kunne ikke regnes uden resten af integrationen")
+            return None
 
     def _besked(self, tekst: str) -> None:
         pn.async_create(self.hass, tekst, "Wattlas kører ikke", "wattlas_noedstop")

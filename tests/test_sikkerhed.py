@@ -277,7 +277,7 @@ async def main():
     print('Høj netbelastning ved hovedsikringen: OK')
 
     # To Deye i parallel: strøm og effekt deles, så summen er det bedte (også ulige tal); batteri summeres; husforbrug fra balancen
-    pk = yaml.safe_load((REPO / 'styrekanaler/deye_parallel/wattlas_kanal_deye.yaml').read_text(encoding='utf-8'))
+    pk = yaml.safe_load((REPO / 'tests/tvilling/kanaler_skriv/deye_parallel.yaml').read_text(encoding='utf-8'))  # (mellemleddene: nu Python – test_mellemled_py: ens)
     netstr = next(x for blok in pk['template'] for x in blok.get('number', []) if x['unique_id'] == 'wattlas_netladestroem')
     assert len(netstr['set_value']) == 1 and 'min_inverter' in str(netstr['set_value'][0]['target']), 'der skrives kun til masteren'
     # det skrevne vises som 2 × masteren med trin 2 × masterens, så kernens skrivning kan ramme tallet (ulige tal findes ikke)

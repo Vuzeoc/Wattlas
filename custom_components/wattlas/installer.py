@@ -105,8 +105,11 @@ def entiteter_i_kanal(kanal: str, prefix: str, ekstra: dict | None = None) -> li
     mappe, std = KANALER[kanal]
     erstat = {std: prefix, **(ekstra or {})}
     ids: set[str] = set()
-    for f in (PAYLOAD / "styrekanaler" / mappe).glob("*.yaml"):
-        tekst = f.read_text(encoding="utf-8")
+    try:  # (fase 7: styrekanalens mellemled er integrationens for nogle kanaler – deres navne står i mellemled.py, ikke i kanalfilen)
+        from . import mellemled
+    except ImportError:
+        import mellemled
+    for tekst in [f.read_text(encoding="utf-8") for f in (PAYLOAD / "styrekanaler" / mappe).glob("*.yaml")] + [str(mellemled.skabeloner(mappe) or "")]:
         for plads in erstat:
             for m in re.finditer(rf"\b(sensor|binary_sensor|switch|number|select|button)\.{plads}_([a-z0-9_]+)", tekst):
                 if not m.group(2).endswith("_"):  # "program_' ~ p ~ '_power" er et navn, der bygges i skabelonen

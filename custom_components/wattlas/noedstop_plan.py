@@ -14,12 +14,11 @@ import math
 import re
 from datetime import timedelta
 
-import yaml
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.template import Template
 
-from . import indstilling, installer
+from . import indstilling, installer, mellemled
 from .hjaelpere import GAMMEL
 from .strompris import Laeser, er_tal, tal
 
@@ -118,25 +117,6 @@ def varmtvand(hass) -> list:
     return []
 
 
-def laes_proxier(config_dir: str) -> dict | None:
-    """Kanalens mellemled fra den installerede styrekanal (brugerens navne): {unique_id: konfiguration} for skabelon-kontakter og -tal."""
-    from pathlib import Path
-    if not (pkg := installer.packages_mappe(config_dir)):
-        return None
-    sti = Path(config_dir) / pkg / "wattlas_kanal"
-    L = type("L", (yaml.SafeLoader,), {})
-    L.add_multi_constructor("!", lambda l, s, n: None)
-    ud = {}
-    for f in sorted(sti.glob("*.yaml")):
-        d = yaml.load(f.read_text(encoding="utf-8"), L) or {}
-        for b in d.get("template") or []:
-            for k in ("switch", "number"):
-                for s in b.get(k) or []:
-                    if isinstance(s, dict) and s.get("unique_id"):
-                        ud[s["unique_id"]] = s
-    return ud or None
-
-
 def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_aflad: float = 0) -> dict:
     """forrige_aflad: den sidste afladegrænse over 0 (fra den gemte plan) – står sensorerne på 0 lige efter start, skrives den i stedet for 0 W."""
     L = Laeser(hass)
@@ -156,8 +136,8 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
 
 
 def opret(hass: HomeAssistant) -> None:
-    """Planen udregnes hvert minut og gemmes hos stubben, når den er ændret (og straks, når HA er startet). Kanalens mellemled læses hver
-    gang (få små filer; et kanalskift før genstarten må ikke give en plan for den gamle kanal)."""
+    """Planen udregnes hvert minut og gemmes hos stubben, når den er ændret (og straks, når HA er startet). Inverterens navne tages fra
+    opsætningen hver gang (mellemled.py – et kanalskift før genstarten må ikke give en plan for den gamle kanal)."""
     from homeassistant.helpers.start import async_at_started
 
     async def gem(_nu=None) -> None:
@@ -169,7 +149,7 @@ def opret(hass: HomeAssistant) -> None:
         e = hass.config_entries.async_entries("wattlas")
         kanal = installer.KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
         try:
-            proxier = await hass.async_add_executor_job(laes_proxier, hass.config.config_dir) if kanal in DEYE else None
+            proxier = mellemled.for_opsaetning(dict(e[0].data)) if e and kanal in DEYE else None  # (samme navne som kanalens mellemled)
             plan = lav(hass, kanal, proxier, (ns.plan or {}).get("aflad_w") or 0)
         except Exception:  # noqa: BLE001 (den gemte plan står; næste minut prøves igen)
             _LOGGER.exception("Wattlas: nødstoppets plan kunne ikke udregnes")

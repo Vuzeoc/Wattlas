@@ -31,8 +31,11 @@ class Kerne:
         return True
 
 
-async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtaget='on', script=False):
+async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtaget='on', script=False, data=None):
     hass = await ny_hass()
+    if data is not None:  # (opsætningens data: kanal og prefix)
+        import types
+        hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=data)]
     kald = []
 
     async def falsk(call):
@@ -48,7 +51,8 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
             kald.append(('script', 'emhass_selvforbrug', '', None)); hass.states.async_set('switch.wattlas_netladning', 'off')
         hass.services.async_register('script', 'emhass_selvforbrug', selvforbrug)
         hass.states.async_set('switch.wattlas_netladning', 'on')
-    for e, v in (('switch.forbruger', 'on'), ('switch.inv_netladning', 'on'), ('number.inv_p1_soc', '40'), ('number.vvb', '60'),
+    for e, v in (('switch.forbruger', 'on'), ('switch.inv_netladning', 'on'), ('switch.inv_battery_grid_charging', 'on'),
+                 *((f'select.inv_program_{i}_charging', 'Disabled') for i in range(1, 7)), ('number.inv_p1_soc', '40'), ('number.vvb', '60'),
                  ('input_number.vvb_bruger', '50'), (OV, overtaget), ('input_boolean.emhass_opstart_klar', 'on'), ('script.emhass_start', 'off')):
         hass.states.async_set(e, v)
     if soc_vaek:
@@ -116,6 +120,12 @@ async def main():
     await hass.async_stop(force=True)
     hass, ns, kald = await opsaet(None, None)
     assert kald == [] and any('egen app' in b for b in beskeder(hass)), beskeder(hass)
+    await hass.async_stop(force=True)
+    # … Deye-familien (fase 7: mellemleddene er integrationens, så scriptet kan ikke skrive gennem dem): stubben regner planen selv ud fra
+    #    opsætningens navne – direkte til inverteren, og "har overtaget" slukkes, når tjekket holder
+    hass, ns, kald = await opsaet(None, None, script=True, data={'kanal': 'deye', 'prefix': 'inv'})
+    assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('number', 'set_value', 'number.inv_program_1_soc', 15) in kald, kald
+    assert ('script', 'emhass_selvforbrug', '', None) not in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
     await hass.async_stop(force=True)
     # 8) kernen kører: intet nødstop – men vagten (3 min uden gennemført regulering) sætter inverteren i selvforbrug, én gang pr. stop,
     #    og beholder styringen (kun inverterens kald, "har overtaget" står)
@@ -205,6 +215,11 @@ async def main():
     hass.states.async_set('text.wattlas_varmtvand_entitet', 'number.vvb'); hass.states.async_set('number.wattlas_varmtvand_brugerens', '48.0')
     await hass.async_block_till_done()
     assert gemte and gemte[-1]['varmtvand'][0][2] == {'entity_id': 'number.vvb', 'value': 48.0}, gemte
+    # Deye-familien: inverterens navne fra opsætningen (mellemled.py, fase 7) – ikke fra den installerede kanal-YAML (findes ikke her)
+    import types
+    hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'min_x'})]
+    gemte.clear(); hass.states.async_set('number.wattlas_varmtvand_brugerens', '49.0'); await hass.async_block_till_done()
+    assert any(k[2].get('entity_id') == 'select.min_x_program_1_charging' for k in gemte[-1]['inverter']), gemte[-1]['inverter']
     await hass.async_stop(force=True)
     # 10) en halvt opsat kerne skriver ikke imod nødstoppet: reguleringen og forbrugerne holder sig væk, når det er aktivt
     from custom_components.wattlas import drift, forbrugere

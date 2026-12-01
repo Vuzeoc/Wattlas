@@ -509,7 +509,8 @@ async def main():
     await opsaet(hass, 'deye_esphome', 'sensor.sun12k_pv1_power')
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['kanal'] == 'deye_esphome' and entry.data['prefix'] == 'sun12k', entry.data
-    assert 'switch.sun12k_time_point_3_charge_enable' in (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
+    _k = (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
+    assert 'sensor.sun12k_' in _k and 'min_inverter' not in _k  # (mellemleddene er Python – deres navne: test_installer)
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None and entry.data['version'] != '0.0.1', 'ESPHome-kanalen skal bestå konfigurationstjekket'
@@ -583,7 +584,8 @@ async def main():
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['ekstra'] == {'min_slave': 'deye_s'} and entry.data['prefix'] == 'deye_m', entry.data
-    assert 'number.deye_s_battery_grid_charging_current' in (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import mellemled as ML  # (fase 7: mellemleddene er integrationens – slaven med brugerens navn)
+    assert ML.spec(dict(entry.data))['wattlas_netladestroem']['slave'] == 'number.deye_s_battery_grid_charging_current'
     print('P Deye i parallel: OK')
     # … og i drift (fase 7): målekilden, styrekanalen og målingerne er integrationens egne entiteter og læser brugerens navne
     from custom_components.wattlas import installer as INST, kanaldata
@@ -897,6 +899,9 @@ async def main():
     from custom_components.wattlas.hjaelpere import HJAELPERE
     from custom_components.wattlas.sensor import SENSORER
     alle = {h.entity_id for h in HJAELPERE} | {f'{b.domaene}.{b.noegle}' for b in SENSORER}
+    from custom_components.wattlas import mellemled as ML, mellemled_entitet as ME  # (fase 7: styrekanalens mellemled – også uden for opsætningen)
+    if ML.for_opsaetning(dict(entry.data)):
+        alle |= {f'{ME.domaene(u)}.{u}' for u in ML.NAVNE}
     assert egne == alle, egne ^ alle
     # 5) fjernelse: nøglen forsvinder med opsætningen
     await hass.config_entries.async_remove(entry.entry_id)

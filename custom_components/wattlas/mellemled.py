@@ -1,0 +1,121 @@
+"""Styrekanalernes skrive-mellemled som data (omskrivningen fase 7): de 21 kontakter og tal, kernen skriver til (netladning pr. program,
+netladning, solsalg, netladestrøm, programmernes SOC og effekt), og hvilke inverter-entiteter de skriver til.
+
+Kun data og ingen Home Assistant-import (som kanaldata.py). Navnene har kanalens pladsholder (min_inverter, min_slave, min_sunmate);
+`for_opsaetning` sætter brugerens prefix ind på samme måde som installeren gør i kanalfilerne. `skabeloner` giver præcis de skabeloner, kanalens
+YAML har (test_mellemled tjekker det mod styrekanaler/*), så nødstoppets plan ikke længere skal læse den installerede kanal-YAML.
+Kun de kanaler, hvis mellemled skriver direkte til inverterens egne entiteter (Deye-familien og SunMate); de øvrige har deres egne automationer.
+"""
+from __future__ import annotations
+
+PROGRAMMER = range(1, 7)
+# kanalens mappe → (pladsholder, netladning pr. program: ("valg", navn) | ("kontakt", navn), netladning, solsalg, netladestrøm, SOC, effekt,
+#                   slave-pladsholder (parallel: tilgængelig kun med begge; effekt og strøm deles), tallene tilgængelige som tal (SunMate), maks.-standard)
+_KANALER = {
+    "deye_solarman": ("min_inverter", ("valg", "select.{p}_program_{i}_charging"), "switch.{p}_battery_grid_charging", "switch.{p}_export_surplus",
+                      "number.{p}_battery_grid_charging_current", "number.{p}_program_{i}_soc", "number.{p}_program_{i}_power", None, False, 100),
+    "deye_parallel": ("min_inverter", ("valg", "select.{p}_program_{i}_charging"), "switch.{p}_battery_grid_charging", "switch.{p}_export_surplus",
+                      "number.{p}_battery_grid_charging_current", "number.{p}_program_{i}_soc", "number.{p}_program_{i}_power", "min_slave", False, 100),
+    "deye_esphome": ("min_inverter", ("kontakt", "switch.{p}_time_point_{i}_charge_enable"), "switch.{p}_grid_charge", "switch.{p}_solar_sell",
+                     "number.{p}_maximum_battery_grid_charge_current", "number.{p}_time_point_{i}_capacity", "number.{p}_time_point_{i}_power", None, False, 100),
+    "sunmate": ("min_sunmate", ("kontakt", "switch.{p}_charge_p{i}"), "switch.{p}_grid_charge", "switch.{p}_solar_sell",
+                "number.{p}_battery_max_grid_charge", "number.{p}_timepoint_{i}_capacity", "number.{p}_timepoint_{i}_power", None, True, 0),
+}
+KANALER = tuple(_KANALER)
+NAVNE = {**{f"emhass_netladning_p{i}": f"EMHASS netladning program {i}" for i in PROGRAMMER}, "wattlas_netladning": "Wattlas netladning",
+         "wattlas_solsalg": "Wattlas solsalg", "wattlas_netladestroem": "Wattlas netladestrøm",
+         **{f"wattlas_program_{i}_{x}": f"Wattlas program {i} {'SOC' if x == 'soc' else 'effekt'}" for i in PROGRAMMER for x in ("soc", "power")}}
+
+
+def _tilg(navne: list[str], som_tal: bool) -> str:
+    return "{{ " + (f"is_number(states('{navne[0]}'))" if som_tal else " and ".join(f"has_value('{n}')" for n in navne)) + " }}"
+
+
+def _kontakt(art: str, e: str, slave: str | None) -> dict:
+    navne = [e] + ([slave] if slave else [])
+    if art == "valg":
+        return {"state": f"{{{{ states('{e}') in ['Grid', 'Both'] }}}}", "availability": _tilg(navne, False),
+                "turn_on": [{"action": "select.select_option", "target": {"entity_id": e}, "data": {"option": "Grid"}}],
+                "turn_off": [{"action": "select.select_option", "target": {"entity_id": e}, "data": {"option": "Disabled"}}]}
+    return {"state": f"{{{{ is_state('{e}', 'on') }}}}", "availability": _tilg(navne, False),
+            "turn_on": [{"action": "switch.turn_on", "target": {"entity_id": e}}], "turn_off": [{"action": "switch.turn_off", "target": {"entity_id": e}}]}
+
+
+def _tal(e: str, slave: str | None, delt: bool, som_tal: bool, maks_std: int, enhed: str) -> dict:
+    """delt: parallel – inverterne deler (Wattlas ser summen: 2 × masterens; der skrives halvdelen, rundet ned, til masteren)."""
+    navne = [e] + ([slave] if slave else [])
+    return {"state": f"{{{{ {'2 * ' if delt else ''}states('{e}') | float(0) }}}}", "availability": _tilg(navne, som_tal),
+            "min": f"{{{{ state_attr('{e}', 'min') | float(0) }}}}",
+            "max": (f"{{{{ state_attr('{e}', 'max') | float(100) + state_attr('{slave}', 'max') | float(100) }}}}" if delt
+                    else f"{{{{ state_attr('{e}', 'max') | float({maks_std}) }}}}"),
+            "step": f"{{{{ {'2 * ' if delt else ''}state_attr('{e}', 'step') | float(1) }}}}",
+            "set_value": [{"action": "number.set_value", "target": {"entity_id": e},
+                           "data": {"value": "{{ ((value | float(0)) / 2) | round(0, 'floor') }}" if delt else "{{ value }}"}}],
+            "unit_of_measurement": enhed}
+
+
+def _spec(mappe: str) -> dict | None:
+    """{unique_id: {art: valg|kontakt|tal, e, slave, delt, som_tal, maks_std, enhed}} med kanalens pladsholdere."""
+    if mappe not in _KANALER:
+        return None
+    p, (art, prog), net, sol, stroem, soc, eff, slave_p, som_tal, maks_std = _KANALER[mappe]
+
+    def n(skabelon: str, i: int = 0) -> str:
+        return skabelon.format(p=p, i=i)
+
+    def k(art_: str, e: str) -> dict:  # (slaven: samme navn med slavens pladsholder)
+        return {"art": art_, "e": e, "slave": e.replace(f"{p}_", f"{slave_p}_", 1) if slave_p else None}
+
+    def t(e: str, delt: bool, enhed: str) -> dict:
+        return k("tal", e) | {"delt": delt, "som_tal": som_tal, "maks_std": maks_std, "enhed": enhed}
+    ud = {f"emhass_netladning_p{i}": k(art, n(prog, i)) for i in PROGRAMMER}
+    ud["wattlas_netladning"], ud["wattlas_solsalg"] = k("kontakt", n(net)), k("kontakt", n(sol))
+    ud["wattlas_netladestroem"] = t(n(stroem), bool(slave_p), "A")
+    for i in PROGRAMMER:
+        ud[f"wattlas_program_{i}_soc"] = t(n(soc, i), False, "%")
+        ud[f"wattlas_program_{i}_power"] = t(n(eff, i), bool(slave_p), "W")
+    return ud
+
+
+def skabeloner(mappe: str) -> dict | None:
+    """{unique_id: {state, availability, turn_on/turn_off | min, max, step, set_value, unit_of_measurement}} med kanalens pladsholdere –
+    præcis som kanalens YAML (nødstoppets plan bruger dem)."""
+    sp = _spec(mappe)
+    if sp is None:
+        return None
+    return {u: _tal(x["e"], x["slave"], x["delt"], x["som_tal"], x["maks_std"], x["enhed"]) if x["art"] == "tal" else _kontakt(x["art"], x["e"], x["slave"])
+            for u, x in sp.items()}
+
+
+def _navngiv(x, erstat: list):
+    if isinstance(x, str):
+        for f in erstat:
+            x = f(x)
+        return x
+    if isinstance(x, dict):
+        return {k: _navngiv(v, erstat) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_navngiv(v, erstat) for v in x]
+    return x
+
+
+def _med_navne(data: dict, hvad):
+    try:
+        from . import installer
+    except ImportError:
+        import installer
+    kanal = installer.KANALER.get(data.get("kanal"))
+    if kanal is None or (ud := hvad(kanal[0])) is None:
+        return None
+    erstat = {kanal[1]: data.get("prefix") or kanal[1], **(data.get("ekstra") or {})}
+    return _navngiv(ud, [lambda t, p=p, ny=ny: installer._erstat(t, p, ny) for p, ny in erstat.items()])
+
+
+def for_opsaetning(data: dict) -> dict | None:
+    """Skabelonerne med brugerens navne (opsætningens kanal, prefix og ekstra prefixer) – som installeren skriver dem i kanalfilerne."""
+    return _med_navne(data, skabeloner)
+
+
+def spec(data: dict) -> dict | None:
+    """Mellemleddene med brugerens navne som data (integrationens entiteter, mellemled_entitet.py)."""
+    return _med_navne(data, _spec)

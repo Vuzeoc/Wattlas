@@ -3,7 +3,7 @@
 # selvforbrugets vent. Deye-familien (Solarman, parallel, ESPHome). Kør: python tests/test_noedstop_plan.py
 import asyncio, os, random
 from tvillingtest import REPO, ny_hass  # noqa: E402
-from custom_components.wattlas import noedstop_plan as P  # noqa: E402
+from custom_components.wattlas import noedstop_plan as P, mellemled as M  # noqa: E402
 import yaml  # noqa: E402
 from homeassistant.helpers.entity_component import DATA_INSTANCES  # noqa: E402
 from homeassistant.helpers.template import Template  # noqa: E402
@@ -16,7 +16,9 @@ SCRIPTS = yaml.load((REPO / 'custom_components/wattlas/payload/packages/wattlas/
 async def kanal(navn, runder):
     d = yaml.load((REPO / f'tests/tvilling/kanaler_skriv/{navn}.yaml').read_text(encoding='utf-8'), L)
     blokke = [b for b in d['template'] if set(b) <= {'switch', 'number'}]
-    proxier = {s['unique_id']: s for b in blokke for k in ('switch', 'number') for s in b.get(k) or []}
+    # planen bruger mellemleddene som data (mellemled.py, fase 7) – kanalens skabeloner kører her som facit (test_mellemled: ens)
+    proxier = M.skabeloner(navn)
+    assert set(proxier) == {s['unique_id'] for b in blokke for k in ('switch', 'number') for s in b.get(k) or []}
     hass = await ny_hass()
     assert await async_setup_component(hass, 'template', {'template': blokke})
     assert await async_setup_component(hass, 'script', {'script': {k: SCRIPTS[k] for k in ('emhass_skriv_tal', 'emhass_netopladning_fra', 'emhass_selvforbrug')}})

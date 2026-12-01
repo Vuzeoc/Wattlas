@@ -81,7 +81,9 @@ def fjern(hass: HomeAssistant) -> None:
     """Integrationen er fjernet (inverteren er givet tilbage): indstillingerne, sensorerne og deres registreringer fjernes."""
     from .sensor import SENSORER  # (sensor.py bruger dette modul)
     reg = er.async_get(hass)
-    for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + [(b.domaene, b.noegle) for b in SENSORER]:
+    from .mellemled import NAVNE
+    from .mellemled_entitet import domaene
+    for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + [(b.domaene, b.noegle) for b in SENSORER] + [(domaene(u), u) for u in NAVNE]:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
     hass.data[FJERNET] = True

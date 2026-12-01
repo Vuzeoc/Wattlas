@@ -27,6 +27,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
+from . import mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -140,18 +141,21 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
     så Wattlas' egen sensor får samme entity_id – historik, statistik og brugerens automationer bevares. En skabelon, der stadig kører
     (gamle pakker i hukommelsen før genstarten), røres ikke."""
     reg = er.async_get(hass)
-    for b in sensor.SENSORER:
-        eid = reg.async_get_entity_id(b.domaene, "template", b.noegle) or reg.async_get_entity_id(b.domaene, "sql", b.noegle)  # (husprognosens historik var SQL)
+    flyttede = [(b.domaene, b.noegle) for b in sensor.SENSORER]
+    if mellemled_entitet.kanal_data(hass) is not None:  # (fase 7: styrekanalens mellemled er integrationens)
+        flyttede += [(mellemled_entitet.domaene(u), u) for u in mellemled.NAVNE]
+    for dom, noegle in flyttede:
+        eid = reg.async_get_entity_id(dom, "template", noegle) or reg.async_get_entity_id(dom, "sql", noegle)  # (husprognosens historik var SQL)
         if eid and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
             try:  # samme registrering flyttes til Wattlas: den gemte tilstand (fx datafejl) og brugerens navn/område følger med
-                if reg.async_get_entity_id(b.domaene, DOMAIN, b.noegle) is None:
+                if reg.async_get_entity_id(dom, DOMAIN, noegle) is None:
                     reg.async_update_entity_platform(eid, DOMAIN)
                     continue
             except ValueError:  # skabelonen er indlæst alligevel – røres ikke
                 continue
             reg.async_remove(eid)
         # fik Wattlas' sensor et andet navn (fx "_2", fordi skabelonen stadig kørte), får den sit rigtige tilbage, når det er ledigt
-        if (egen := reg.async_get_entity_id(b.domaene, DOMAIN, b.noegle)) and egen != (rigtig := f"{b.domaene}.{b.noegle}") and reg.async_get(rigtig) is None \
+        if (egen := reg.async_get_entity_id(dom, DOMAIN, noegle)) and egen != (rigtig := f"{dom}.{noegle}") and reg.async_get(rigtig) is None \
                 and hass.states.async_available(rigtig):
             reg.async_update_entity(egen, new_entity_id=rigtig)
 
@@ -242,6 +246,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     indstilling.genopret(hass)
+    mellemled_entitet.ny_opsaetning(hass)  # (Konfigurer/genindlæs: mellemleddene lytter på opsætningens navne)
+    entry.async_on_unload(entry.add_update_listener(mellemled_entitet.opdateret))
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
     await _kort(hass)
