@@ -1035,8 +1035,8 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
     }
     varmtvand() {
       const st = id => { const x = this.st(id)?.state; return ['unknown', 'unavailable', undefined].includes(x) ? '' : x; };
-      const on = st('switch.wattlas_varmtvand') === 'on', ent = st('text.wattlas_varmtvand_entitet'), gemt = parseFloat(st('input_number.wattlas_varmtvand_brugerens')) || 0;
-      const foer = st('input_text.wattlas_varmtvand_foer'), valg = st('text.wattlas_varmtvand_boost'), laast = gemt || foer;
+      const on = st('switch.wattlas_varmtvand') === 'on', ent = st('text.wattlas_varmtvand_entitet'), gemt = parseFloat(st('number.wattlas_varmtvand_brugerens')) || 0;
+      const foer = st('text.wattlas_varmtvand_foer'), valg = st('text.wattlas_varmtvand_boost'), laast = gemt || foer;
       if (!this.st('switch.wattlas_varmtvand') || (!this.avanceret() && !on && !laast)) return '';
       const dom = ent.split('.')[0], boost = vvBoost(dom), es = vvGyldig(ent) ? this.st(ent) : null;
       const maal = es && !boost ? parseFloat(dom === 'water_heater' ? es.attributes.temperature : es.state) : NaN, ekstra = parseFloat(st('number.wattlas_varmtvand_ekstra')) || 0;

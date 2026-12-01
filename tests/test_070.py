@@ -92,7 +92,7 @@ async def main():
 
 AUT = """
 automation:
-  - id: wattlas_varmtvand  # et id fra Wattlas' egne filer
+  - id: wattlas_skygge_skift  # et id fra Wattlas' egne filer
     alias: Wattlas kanal
     triggers: [{trigger: state, entity_id: sensor.inv_soc}]
     actions: [{action: number.set_value, target: {entity_id: number.inv_program_1_power}, data: {value: 1}}]
@@ -176,13 +176,10 @@ async def varmtvand_test():
     """Målet hæves kun i billige timer/ved soloverskud, mens Wattlas styrer, højst til maksimum/75 °C, holdes mindst 30 min,
     og brugerens eget mål kommer altid tilbage – også med en beholder, der først viser det nye mål ved næste aflæsning."""
     import time
-    from homeassistant.setup import async_setup_component
+    from custom_components.wattlas import varmtvand as VV
     hass, _ = await ny_hass('')
     S = hass.states.async_set
-    pk = load_yaml(str(REPO / 'packages/wattlas/wattlas_varmtvand.yaml'))
-    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
-    for dom in ('input_boolean', 'input_text', 'input_number', 'automation'):
-        assert await async_setup_component(hass, dom, {dom: pk.get(dom) or {}}), dom
+    await indstillinger.opret(hass)  # Wattlas' indstillinger (og varmtvandets hukommelse) er integrationens egne entiteter
     kald, langsom, ventende = [], [False], {}
 
     def vis(e, felt, x):
@@ -208,20 +205,18 @@ async def varmtvand_test():
         ventende.clear()
     hass.services.async_register('water_heater', 'set_temperature', vh)
     hass.services.async_register('number', 'set_value', indstillinger.omslut(hass, nr))
-    aut = next(e for e in hass.states.async_entity_ids('automation') if hass.states.get(e).attributes.get('id') == 'wattlas_varmtvand')
 
     async def k(dom, tj, **d):
         await hass.services.async_call(dom, tj, d, blocking=True); await hass.async_block_till_done()
 
-    async def koer():
-        await k('automation', 'trigger', entity_id=aut, skip_condition=False, variables={'vent_s': 1})
-        await asyncio.sleep(1.2); await hass.async_block_till_done()
+    async def koer():  # én kørsel (fase 8: varmtvand.trin; før automationen wattlas_varmtvand – tvilling: test_varmtvand_py.py)
+        await VV.trin(hass, 0.2); await hass.async_block_till_done()
 
     def aeld():  # som om der er gået en halv time, siden målet blev hævet eller sat tilbage
-        st = hass.states.get('input_number.wattlas_varmtvand_brugerens')  # samme tilstand flytter ikke last_changed: skift frem og tilbage
+        st = hass.states.get('number.wattlas_varmtvand_brugerens')  # samme tilstand flytter ikke last_changed: skift frem og tilbage
         S(st.entity_id, '-1', st.attributes, timestamp=time.time() - 2000); S(st.entity_id, st.state, st.attributes, timestamp=time.time() - 2000)
     temp = lambda: hass.states.get('water_heater.vv').attributes['temperature']  # noqa: E731
-    gemt = lambda: float(hass.states.get('input_number.wattlas_varmtvand_brugerens').state)  # noqa: E731
+    gemt = lambda: float(hass.states.get('number.wattlas_varmtvand_brugerens').state)  # noqa: E731
     S('water_heater.vv', 'eco', {'temperature': 50, 'max_temp': 65}); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
     S('sensor.emhass_m_grid_out_total_power', '500'); S('switch.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'off')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='water_heater.vv')
@@ -309,13 +304,11 @@ async def boost_test():
     styrer, aldrig oven i en igangværende, sættes tilbage som den stod (valglisten kun, hvis den stadig står på Wattlas' valg), og en
     engangsopvarmning/et knaptryk giver 3 timers pause."""
     import time
-    from homeassistant.setup import async_setup_component
+    from custom_components.wattlas import varmtvand as VV
+    from homeassistant.util import dt as dt_util
     hass, _ = await ny_hass('')
     S = hass.states.async_set
-    pk = load_yaml(str(REPO / 'packages/wattlas/wattlas_varmtvand.yaml'))
-    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
-    for dom in ('input_boolean', 'input_text', 'input_number', 'input_datetime', 'automation'):
-        assert await async_setup_component(hass, dom, {dom: pk.get(dom) or {}}), dom
+    await indstillinger.opret(hass)  # Wattlas' indstillinger (og varmtvandets hukommelse) er integrationens egne entiteter
     kald = []
 
     def eid(call):
@@ -344,26 +337,24 @@ async def boost_test():
     hass.services.async_register('switch', 'turn_on', indstillinger.omslut(hass, taend))
     hass.services.async_register('switch', 'turn_off', indstillinger.omslut(hass, sluk))
     hass.services.async_register('button', 'press', tryk)
-    aut = next(e for e in hass.states.async_entity_ids('automation') if hass.states.get(e).attributes.get('id') == 'wattlas_varmtvand')
 
     async def k(dom, tj, **d):
         await hass.services.async_call(dom, tj, d, blocking=True); await hass.async_block_till_done()
 
-    async def koer():
-        await k('automation', 'trigger', entity_id=aut, skip_condition=False, variables={'vent_s': 1})
-        await asyncio.sleep(1.2); await hass.async_block_till_done()
+    async def koer():  # én kørsel (fase 8: varmtvand.trin; før automationen wattlas_varmtvand – tvilling: test_varmtvand_py.py)
+        await VV.trin(hass, 0.2); await hass.async_block_till_done()
 
     def aeld():  # som om boosten startede for en halv time siden
-        st = hass.states.get('input_datetime.wattlas_varmtvand_boost_slut')
+        st = hass.states.get('datetime.wattlas_varmtvand_boost_slut')
         S(st.entity_id, st.state, {**st.attributes, 'timestamp': time.time() - 2000})
 
     def genstart_foer():  # efter en genstart er hjælperens last_changed = genstarten
-        st = hass.states.get('input_text.wattlas_varmtvand_foer')
+        st = hass.states.get('text.wattlas_varmtvand_foer')
         S(st.entity_id, st.state + 'x', st.attributes); S(st.entity_id, st.state, st.attributes)
 
     async def pause(s):  # den sidste boost sluttede for s sekunder siden
-        await k('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_varmtvand_boost_slut', timestamp=time.time() - s)
-    foer = lambda: hass.states.get('input_text.wattlas_varmtvand_foer').state.replace('unknown', '')  # noqa: E731 – ny hjælper uden værdi er "unknown"
+        await k('datetime', 'set_value', entity_id=VV.SLUT, datetime=dt_util.as_local(dt_util.utc_from_timestamp(time.time() - s)))
+    foer = lambda: hass.states.get('text.wattlas_varmtvand_foer').state.replace('unknown', '')  # noqa: E731 – ny hjælper uden værdi er "unknown"
     vp = lambda: hass.states.get('select.vp_boost').state  # noqa: E731
     BOOST, OPT = 'One-time in\u00adcrease', {'options': ['Off', 'One-time in\u00adcrease', '3 hr']}
     S('select.vp_boost', 'Off', OPT); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
@@ -424,7 +415,7 @@ async def boost_test():
     # en kontakt, der selv slukker (tanken er varm): én opvarmning, så 3 timers pause – ikke en ny hvert 15. min
     S('sensor.wattlas_prisniveau', 'billig'); await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on'
     S('switch.elpatron', 'off'); aeld(); await koer(); assert foer() == '', 'kontakt slukket af sig selv: færdig'
-    st = hass.states.get('input_datetime.wattlas_varmtvand_boost_slut')  # et kvarter senere
+    st = hass.states.get('datetime.wattlas_varmtvand_boost_slut')  # et kvarter senere
     S(st.entity_id, st.state, {**st.attributes, 'timestamp': st.attributes['timestamp'] - 1000})
     n = len(kald); await koer(); assert len(kald) == n, ('selvslukket kontakt: 3 timers pause, ikke 10 min', kald[n:])
     # en langsom kontakt, der endnu ikke viser "on", slukkes alligevel ved stop (ellers kunne en elpatron blive stående tændt)

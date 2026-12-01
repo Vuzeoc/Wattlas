@@ -53,6 +53,7 @@ jobs:
       - run: python tests/test_reserve_gulv.py
       - run: python tests/test_noedstop_stub.py
       - run: python tests/test_noedstop_plan.py
+      - run: python tests/test_varmtvand_py.py
       - run: python tests/test_kilder_sensorer.py
       - run: python tests/test_inddata.py
       - run: python tests/test_plan.py

@@ -138,44 +138,73 @@ async def main():
     # 9) planens forbrugere og varmtvand (noedstop_plan): kun aktive forbrugere med en gyldig kontakt; varmtvand pr. styringsmåde
     hass = await ny_hass()
     for e, v in (('switch.wattlas_forbruger1_aktiv', 'on'), ('text.wattlas_forbruger1_entitet', 'switch.pumpe'), ('switch.wattlas_forbruger2_aktiv', 'off'),
-                 ('text.wattlas_forbruger2_entitet', 'switch.tørrer'), ('switch.wattlas_forbruger3_aktiv', 'on'), ('text.wattlas_forbruger3_entitet', 'sensor.x')):
+                 ('text.wattlas_forbruger2_entitet', 'switch.toerrer'), ('switch.wattlas_forbruger3_aktiv', 'on'), ('text.wattlas_forbruger3_entitet', 'sensor.x')):
         hass.states.async_set(e, v)
     assert NP.forbrugere(hass) == [['homeassistant', 'turn_off', {'entity_id': 'switch.pumpe'}, "{{ is_state('switch.pumpe', 'on') }}"]]
     vv = {}
+    # (varmtvandets hukommelse er integrationens egne entiteter: værdierne skrives ind i planen, da de er utilgængelige, når resten er død)
+    hass.states.async_set('number.wattlas_varmtvand_brugerens', '52.0'); hass.states.async_set('text.wattlas_varmtvand_foer', '1.50')
     for ent in ('water_heater.vvb', 'number.vvb', 'switch.boost', 'select.vvb_boost', 'sensor.forkert', ''):
         hass.states.async_set('text.wattlas_varmtvand_entitet', ent); hass.states.async_set('text.wattlas_varmtvand_boost', 'One-time increase')
         vv[ent] = NP.varmtvand(hass)
-    assert vv['water_heater.vvb'][0][:2] == ['water_heater', 'set_temperature'] and 'temperature' in vv['water_heater.vvb'][0][2]
-    assert vv['number.vvb'][0][:2] == ['number', 'set_value'] and vv['number.vvb'][1][:2] == ['input_number', 'set_value']
-    assert vv['switch.boost'][0][:2] == ['switch', 'turn_off'] and vv['select.vvb_boost'][0][:2] == ['select', 'select_option']
+    assert vv['water_heater.vvb'][0][:2] == ['water_heater', 'set_temperature'] and vv['water_heater.vvb'][0][2]['temperature'] == 52
+    assert len(vv['number.vvb']) == 1 and vv['number.vvb'][0][:3] == ['number', 'set_value', {'entity_id': 'number.vvb', 'value': 52.0}], vv['number.vvb']
+    assert vv['switch.boost'] == [['switch', 'turn_off', {'entity_id': 'switch.boost'}, "{{ states('switch.boost') not in ['unavailable', 'unknown'] }}"]]
+    assert vv['select.vvb_boost'][0][:3] == ['select', 'select_option', {'entity_id': 'select.vvb_boost', 'option': '1.50'}]
     assert vv['sensor.forkert'] == [] and vv[''] == []
-    # og de virker, når de afspilles: målet tilbage, kun når det er hævet; valglisten kun tilbage, hvis den stadig står på Wattlas' valg
+    # i vinduet før anden genstart styrer den gamle automation stadig: dens hjælper (levende, ikke gendannet) gælder
+    hass.states.async_set('text.wattlas_varmtvand_entitet', 'number.vvb'); hass.states.async_set('input_number.wattlas_varmtvand_brugerens', '47.0')
+    assert NP.varmtvand(hass)[0][2] == {'entity_id': 'number.vvb', 'value': 47.0}, 'den gamle hjælper i vinduet'
+    hass.states.async_remove('input_number.wattlas_varmtvand_brugerens')
+    hass.states.async_set('number.wattlas_varmtvand_brugerens', '0.0'); hass.states.async_set('text.wattlas_varmtvand_foer', '')
+    for ent in ('number.vvb', 'switch.boost', 'select.vvb_boost'):
+        hass.states.async_set('text.wattlas_varmtvand_entitet', ent)
+        assert NP.varmtvand(hass) == [], ('intet hævet/ingen boost: intet i planen', ent)
+    # og de virker, når de afspilles (hukommelsen utilgængelig): målet tilbage, kun når beholderen ikke allerede viser det; valglisten kun
+    # tilbage, hvis den stadig står på Wattlas' valg
+    for e in ('number.wattlas_varmtvand_brugerens', 'text.wattlas_varmtvand_foer'):
+        hass.states.async_set(e, 'unavailable', {'restored': True})
     kald, fejl_vvb = [], []
     async def falsk(call):
         kald.append((call.domain, call.service, dict(call.data)))
         if call.service == 'set_value' and call.domain == 'number' and not fejl_vvb:
             hass.states.async_set(call.data['entity_id'], str(float(call.data['value'])))
-    for d, t in (('number', 'set_value'), ('input_number', 'set_value'), ('select', 'select_option'), ('input_text', 'set_value')):
+    for d, t in (('number', 'set_value'), ('select', 'select_option')):
         hass.services.async_register(d, t, falsk)
     ns = S.Noedstop(hass, S.Store(hass, 1, 'x'), {})
-    hass.states.async_set('number.vvb', '65'); hass.states.async_set('input_number.wattlas_varmtvand_brugerens', '52')
+    hass.states.async_set('number.vvb', '65')
     ns.plan = {'varmtvand': vv['number.vvb']}; await ns._afspil('varmtvand')
-    assert kald == [('number', 'set_value', {'entity_id': 'number.vvb', 'value': '52.0'}),
-                    ('input_number', 'set_value', {'entity_id': 'input_number.wattlas_varmtvand_brugerens', 'value': 0})], kald
-    kald.clear(); hass.states.async_set('input_number.wattlas_varmtvand_brugerens', '0'); await ns._afspil('varmtvand')
-    assert kald == [], 'intet hævet: intet'
-    # beholderen tager ikke imod målet: brugerens mål nulstilles IKKE (der prøves igen næste minut)
-    kald.clear(); fejl_vvb.append(1); hass.states.async_set('number.vvb', '65'); hass.states.async_set('input_number.wattlas_varmtvand_brugerens', '52')
-    await ns._afspil('varmtvand'); fejl_vvb.clear()
-    assert [k[:2] for k in kald] == [('number', 'set_value')], kald
+    assert kald == [('number', 'set_value', {'entity_id': 'number.vvb', 'value': 52.0})], kald
+    kald.clear(); await ns._afspil('varmtvand')
+    assert kald == [], 'allerede tilbage: intet nyt kald hvert minut'
+    # beholderen tager ikke imod målet: der prøves igen næste minut
+    kald.clear(); fejl_vvb.append(1); hass.states.async_set('number.vvb', '65')
+    await ns._afspil('varmtvand'); await ns._afspil('varmtvand'); fejl_vvb.clear()
+    assert [k[:2] for k in kald] == [('number', 'set_value')] * 2, kald
     kald.clear(); hass.states.async_set('select.vvb_boost', 'One-time increase', {'options': ['1.50', 'One-time increase']})
-    hass.states.async_set('input_text.wattlas_varmtvand_foer', '1.50')
     ns.plan = {'varmtvand': vv['select.vvb_boost']}; await ns._afspil('varmtvand')
-    assert kald[0] == ('select', 'select_option', {'entity_id': 'select.vvb_boost', 'option': '1.50'}), kald  # (tekst, ikke 1.5)
-    assert ('input_text', 'set_value') not in [k[:2] for k in kald], 'valget står stadig på Wattlas (falsk tjeneste): før nulstilles ikke'
-    kald.clear(); hass.states.async_set('select.vvb_boost', '1.50', {'options': ['1.50', 'One-time increase']}); await ns._afspil('varmtvand')
-    assert ('input_text', 'set_value') in [k[:2] for k in kald], 'valget er tilbage: før nulstilles'
-    assert ('select', 'select_option') not in [k[:2] for k in kald], 'brugeren har selv skiftet: rør ikke valget'
+    assert kald == [('select', 'select_option', {'entity_id': 'select.vvb_boost', 'option': '1.50'})], kald  # (tekst, ikke 1.5)
+    kald.clear(); hass.states.async_set('select.vvb_boost', '3 hr', {'options': ['1.50', 'One-time increase', '3 hr']}); await ns._afspil('varmtvand')
+    assert kald == [], 'brugeren har selv skiftet: rør ikke valget'
+    # planen regnes straks, når varmtvandet hæves (ikke først om et minut): ellers mangler tilbagestillingen, hvis HA genstartes lige efter
+    gemte = []
+    class FNS:
+        doed, plan = False, {}
+        async def gem(self, p):
+            self.plan = p; gemte.append(p)
+    hass.data[NP.NS] = FNS()
+    # … men ikke under opstarten: der mangler entiteter endnu (fx stormen), så en halv plan ville erstatte den sidste hele
+    from homeassistant.core import CoreState
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    hass.set_state(CoreState.starting)
+    NP.opret(hass); hass.states.async_set('number.wattlas_varmtvand_brugerens', '47.0'); await hass.async_block_till_done()
+    assert gemte == [], ('under opstarten: ingen plan gemt', gemte)
+    hass.set_state(CoreState.running); hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED); await hass.async_block_till_done()
+    assert gemte, 'startet: planen gemmes'
+    gemte.clear()
+    hass.states.async_set('text.wattlas_varmtvand_entitet', 'number.vvb'); hass.states.async_set('number.wattlas_varmtvand_brugerens', '48.0')
+    await hass.async_block_till_done()
+    assert gemte and gemte[-1]['varmtvand'][0][2] == {'entity_id': 'number.vvb', 'value': 48.0}, gemte
     await hass.async_stop(force=True)
     # 10) en halvt opsat kerne skriver ikke imod nødstoppet: reguleringen og forbrugerne holder sig væk, når det er aktivt
     from custom_components.wattlas import drift, forbrugere
@@ -195,7 +224,40 @@ async def main():
     async def taend(call):
         tændt.append(call.data)
     hass.services.async_register('switch', 'turn_on', taend); hass.services.async_register('homeassistant', 'turn_on', taend)
-    await forbrugere.trin(hass, 1); assert tændt == [], 'nødstoppet aktivt: forbrugeren røres ikke'
+    fb_kald = []
+    async def fb(call):
+        fb_kald.append((call.domain, call.service))
+    for d, t in (('input_number', 'set_value'), ('homeassistant', 'turn_off'), ('logbook', 'log')):
+        hass.services.async_register(d, t, fb)
+    hass.states.async_set('switch.pumpe', 'on')  # (kører: ellers tæller eller slukker forbrugeren altid)
+    await forbrugere.trin(hass, 1); assert tændt == [] and fb_kald == [], ('nødstoppet aktivt: forbrugeren røres ikke', fb_kald)
+    hass.data[S.NS].doed = False
+    await forbrugere.trin(hass, 1); assert fb_kald, 'kernen kører: forbrugeren styres'
+    hass.data[S.NS].doed = True; hass.states.async_set('switch.pumpe', 'off')
+    # … heller ikke varmtvandet (her en boost-kontakt, der ellers startes)
+    from custom_components.wattlas import varmtvand as VVP
+    for e, v in (('switch.wattlas_varmtvand', 'on'), ('text.wattlas_varmtvand_entitet', 'switch.ep'), ('switch.ep', 'off'), ('sensor.wattlas_prisniveau', 'billig'),
+                 ('binary_sensor.emhass_ui_datafejl', 'off'), ('input_boolean.emhass_har_overtaget', 'on')):
+        hass.states.async_set(e, v)
+    for d in ('datetime', 'text'):
+        hass.services.async_register(d, 'set_value', lambda call: None)
+    await VVP.trin(hass, 0.05); assert tændt == [], 'nødstoppet aktivt: varmtvandet røres ikke'
+    # … men en igangværende boost stoppes stadig (nødstoppet afspiller kun, til inverteren er givet tilbage – svarede kontakten ikke i det
+    # minut, er det her, den slukkes)
+    slukket = []
+    async def sluk_ep(call):
+        slukket.append(call.data); hass.states.async_set('switch.ep', 'off')
+    hass.services.async_register('switch', 'turn_off', sluk_ep)
+    hass.states.async_set('text.wattlas_varmtvand_foer', 'off'); hass.states.async_set('switch.ep', 'on')
+    await VVP.trin(hass, 0.05); assert slukket and tændt == [], ('nødstoppet aktivt: boosten stoppes', slukket, tændt)
+    hass.states.async_set('text.wattlas_varmtvand_foer', ''); hass.states.async_set('switch.ep', 'off')
+    hass.data[S.NS].doed = False
+
+    async def taend_ep(call):  # (kontakten viser "on" med det samme: testens ur står stille, så en ventetid udløber aldrig)
+        tændt.append(call.data); hass.states.async_set('switch.ep', 'on')
+    hass.services.async_register('switch', 'turn_on', taend_ep)
+    await VVP.trin(hass, 0.05); assert tændt and tændt[-1]['entity_id'] == 'switch.ep', ('kernen kører: boosten startes', tændt)
+    hass.data[S.NS].doed = True; tændt.clear()
     # … heller ikke wattlas.reguler: start- og genoptagelses-scripterne ender her, før der skrives til inverteren
     from custom_components.wattlas import reguler as RG, tjenester as TJ
     koert, ur_k = [], RG.koer
@@ -209,6 +271,19 @@ async def main():
         hass.data[S.NS].doed = False
         await hass.services.async_call('wattlas', 'reguler', {}, blocking=True)
         assert koert == [1], 'kernen kører: wattlas.reguler regulerer'
+        # et direkte kald af wattlas.reguler (fx fra Udviklerværktøjer) går ikke uden om "ét løb ad gangen" (før i test_reguleringsvagt)
+        n, slip = [0], asyncio.Event()
+
+        async def langsom(_h, *a):  # (venter på en Event, ikke et ur: testens ur står stille)
+            n[0] += 1; await slip.wait()
+
+        async def slip_senere():
+            for _ in range(50):
+                await asyncio.sleep(0)
+            slip.set()
+        RG.koer = langsom
+        await asyncio.gather(slip_senere(), *(hass.services.async_call('wattlas', 'reguler', {}, blocking=True) for _ in range(3)))
+        assert n[0] == 1, ('ét løb ad gangen', n)
     finally:
         RG.koer = ur_k
     await hass.async_stop(force=True)

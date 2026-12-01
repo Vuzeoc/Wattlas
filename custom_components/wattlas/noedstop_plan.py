@@ -15,11 +15,12 @@ import re
 from datetime import timedelta
 
 import yaml
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.template import Template
 
 from . import indstilling, installer
+from .hjaelpere import GAMMEL
 from .strompris import Laeser, er_tal, tal
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ DEYE = {"deye_solarman", "deye_parallel", "deye_esphome"}
 NETLADNING = ["wattlas_netladning"] + [f"emhass_netladning_p{i}" for i in range(1, 7)]
 OVERTAGET = "input_boolean.emhass_har_overtaget"
 SPAERRET = ("", "unknown", "unavailable")
+VV_GEMT, VV_FOER = "number.wattlas_varmtvand_brugerens", "text.wattlas_varmtvand_foer"  # (som varmtvand.GEMT/FOER)
 # selvforbrugets vent gennem mellemleddene: hovedkontakten fra, og intet program står på netladning (også stubbens plan uden gemt plan)
 TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
                   + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
@@ -93,29 +95,26 @@ def forbrugere(hass) -> list:
 
 
 def varmtvand(hass) -> list:
-    """Varmtvandet tilbage (som kerne._varmtvand_tilbage): brugerens mål, eller en boost stoppes/valget sættes tilbage. Værdierne læses ved
-    afspilningen (de huskes i varmtvandets egne hjælpere)."""
-    ent = (s.state if (s := hass.states.get("text.wattlas_varmtvand_entitet")) else "")
-    gemt, foer = "input_number.wattlas_varmtvand_brugerens", "input_text.wattlas_varmtvand_foer"
+    """Varmtvandet tilbage (som kerne._varmtvand_tilbage): brugerens mål, eller en boost stoppes/valget sættes tilbage. Værdierne skrives ind i
+    planen: varmtvandets hukommelse er integrationens egne entiteter (varmtvand.py), som er utilgængelige, når resten ikke kører – derfor
+    nulstilles den heller ikke her. Kører resten igen, rydder varmtvand.py den (målet er allerede tilbage, så det er uden virkning)."""
+    L = Laeser(hass)
+    ent, valg = L.st("text.wattlas_varmtvand_entitet"), L.st("text.wattlas_varmtvand_boost")
+    # (indstilling.eid: i vinduet før anden genstart styrer den gamle automation stadig og skriver i de gamle input_*-hjælpere)
+    gemt, foer = tal(L.st(indstilling.eid(hass, VV_GEMT)), 0), L.st(indstilling.eid(hass, VV_FOER))
+    foer = "" if foer in SPAERRET else foer
     klar = f"states('{ent}') not in ['unavailable', 'unknown']"
-    boost = f"states('{foer}') not in ['', 'unknown', 'unavailable']"
     dom = ent.split(".", 1)[0] if re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", ent) else ""
-    if dom in ("water_heater", "number"):
-        hvis = f"{{{{ states('{gemt}') | float(0) > 0 and {klar} }}}}"
-        felt = "temperature" if dom == "water_heater" else "value"
-        # brugerens mål nulstilles først, når beholderen viser det (en fejlet tilbagestilling prøves så igen næste minut)
+    if dom in ("water_heater", "number") and gemt > 0:
+        # kun når beholderen ikke allerede viser brugerens mål (ellers et nyt kald hvert minut; en fejlet tilbagestilling prøves så igen)
         nu_ = f"state_attr('{ent}', 'temperature')" if dom == "water_heater" else f"states('{ent}')"
-        return [[dom, "set_temperature" if dom == "water_heater" else "set_value", {"entity_id": ent, felt: f"{{{{ states('{gemt}') | float }}}}"}, hvis],
-                ["input_number", "set_value", {"entity_id": gemt, "value": 0},
-                 f"{{{{ states('{gemt}') | float(0) > 0 and {nu_} | float(-1) == states('{gemt}') | float(0) }}}}"]]
-    if dom in ("switch", "input_boolean"):
-        return [[dom, "turn_off", {"entity_id": ent}, f"{{{{ {boost} and {klar} }}}}"],
-                ["input_text", "set_value", {"entity_id": foer, "value": ""}, f"{{{{ {boost} and is_state('{ent}', 'off') }}}}"]]
-    if dom in ("select", "input_select"):
-        valg = (s.state if (s := hass.states.get("text.wattlas_varmtvand_boost")) else "")
-        hvis = f"{{{{ {boost} and is_state('{ent}', {valg!r}) and states('{foer}') in (state_attr('{ent}', 'options') or []) }}}}"
-        return [[dom, "select_option", {"entity_id": ent, "option": f"{{{{ states('{foer}') }}}}"}, hvis],
-                ["input_text", "set_value", {"entity_id": foer, "value": ""}, f"{{{{ {boost} and {klar} and not is_state('{ent}', {valg!r}) }}}}"]]
+        return [[dom, "set_temperature" if dom == "water_heater" else "set_value", {"entity_id": ent, "temperature" if dom == "water_heater" else "value": gemt},
+                 f"{{{{ {klar} and ({nu_} | float(-999) - {gemt}) | abs > 0.4 }}}}"]]
+    if dom in ("switch", "input_boolean") and foer:  # (også en, der endnu ikke viser "on")
+        return [[dom, "turn_off", {"entity_id": ent}, f"{{{{ {klar} }}}}"]]
+    if dom in ("select", "input_select") and foer:  # kun hvis den stadig står på Wattlas' valg
+        return [[dom, "select_option", {"entity_id": ent, "option": foer},
+                 f"{{{{ is_state('{ent}', {valg!r}) and {foer!r} in (state_attr('{ent}', 'options') or []) }}}}"]]
     return []
 
 
@@ -163,7 +162,9 @@ def opret(hass: HomeAssistant) -> None:
 
     async def gem(_nu=None) -> None:
         ns = hass.data.get(NS)
-        if ns is None or getattr(ns, "doed", False):
+        # kun mens HA kører: under opstarten mangler entiteter endnu (fx stormen → for lav reserve i planen), og under nedlukningen
+        # forsvinder de (fx varmtvandets hukommelse → intet at sætte tilbage) – så står den sidste hele plan
+        if ns is None or getattr(ns, "doed", False) or hass.state is not CoreState.running:
             return
         e = hass.config_entries.async_entries("wattlas")
         kanal = installer.KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
@@ -178,3 +179,6 @@ def opret(hass: HomeAssistant) -> None:
 
     async_track_time_interval(hass, gem, timedelta(minutes=1))
     async_at_started(hass, gem)
+    # varmtvandets værdier står i planen: straks, når det hæves/en boost startes (ikke først om et minut)
+    async_track_state_change_event(hass, [VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
+                                          "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost"], gem)

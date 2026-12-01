@@ -92,6 +92,11 @@ ANDRE: tuple[Hjaelper, ...] = (
     _t("wattlas_vejr_entitet", "Wattlas · vejr-entitet (weather.…)"),
     *(Hjaelper("text", f"wattlas_elmaaler_l{i}", f"Wattlas · elmåler fase {i} (valgfri – strøm i A eller effekt i W)", "mdi:meter-electric",
                max=255, ny=True) for i in (1, 2, 3)),
+    # varmtvandets hukommelse (fase 8: sættes kun af varmtvand.py; værdien overtages fra de gamle input_*-hjælpere, som ingen bygget YAML har)
+    Hjaelper("number", "wattlas_varmtvand_brugerens", "Wattlas · varmt vand brugerens mål", None, 0, 100, 0.5, "box", "°C", ny=True),
+    Hjaelper("number", "wattlas_varmtvand_sat", "Wattlas · varmt vand hævet til", None, 0, 100, 0.5, "box", "°C", ny=True),
+    Hjaelper("text", "wattlas_varmtvand_foer", "Wattlas · varmt vand før boost", max=255, ny=True),
+    Hjaelper("datetime", "wattlas_varmtvand_boost_slut", "Wattlas · varmt vand sidste boost", ny=True),
     _t("wattlas_workday_entitet", "Wattlas · Workday-sensor"),
     _t("wattlas_besked_handling", "Wattlas · send også beskeder til (notify.mobile_app_… eller script.…)"),
     Hjaelper("time", "wattlas_lader_klar", "Wattlas · elbil-lader klar kl.", "mdi:clock-end"),

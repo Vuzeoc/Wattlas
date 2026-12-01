@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt
+from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -161,7 +161,8 @@ FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_{h}" for n in (1, 2, 3) for h 
                          "deye_forbindelse_tabt", "energi_ugerapport", "wattlas_tarif_paamindelse",
                          "emhass_sidst_fuld_registrer", "emhass_diagnose_capture", "emhass_limit_audit",  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
                          *drift.GAMLE,  # fase 6: driftens udløsere (drift.py)
-                         "wattlas_noedstop_uden_integration", "wattlas_reguleringsvagt")  # fase 8: stubbens nødstop og reguleringsvagt (__init__.py)
+                         "wattlas_noedstop_uden_integration", "wattlas_reguleringsvagt",  # fase 8: stubbens nødstop og reguleringsvagt (__init__.py)
+                         varmtvand.GAMMEL)  # fase 8: varmt vand (varmtvand.py)
 # fase 8: YAML-nødstoppets spejl og reguleringens mærke (wattlas_noedstop.yaml) – nu stubbens plan og vagt
 FLYTTET_ANDET = (("sensor", "template", "wattlas_styrede_kontakter"), ("input_boolean", "input_boolean", "wattlas_reguleret"))
 FLYTTEDE_SCRIPTS = ("emhass_ui_send_besked", "emhass_ui_test_besked", "emhass_diagnose_log", "wattlas_hvadhvis", "wattlas_tilsidesaet",
@@ -226,6 +227,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     forbrugere.opret(hass)  # de fleksible forbrugere hvert 30. s (nødstoppet slukker dem, hvis integrationen ikke kører)
     forbrugere.opret_perioder(hass)  # ny periode: de kørte timer nulstilles ved færdig-tidspunktet (fase 5)
     fravaer.opret(hass)  # "alle væk siden" (fase 5; før automationen wattlas_alle_vaek)
+    varmtvand.opret(hass)  # varmt vand på billig strøm (fase 8; før automationen wattlas_varmtvand)
     statusbeskeder.opret(hass)  # driftsbeskederne (fase 5; før automationer i emhass_overblik.yaml)
     statusbeskeder.opret_forbindelse(hass)  # "inverteren svarer ikke" (fase 5; før en automation)
     okonomi.opret_bogfoering(hass)  # gårsdagens besparelse bogføres (fase 5; før en automation)
@@ -365,11 +367,12 @@ async def _varmtvand_tilbage(hass: HomeAssistant) -> None:
     """Har Wattlas hævet varmtvandsbeholderens mål, sættes brugerens eget tilbage (automationen forsvinder ved genstarten)."""
     if hass.states.get(VARMTVAND) is not None:
         await hass.services.async_call("switch", "turn_off", {"entity_id": VARMTVAND}, blocking=True)
-    gemt = _tal(s.state) if (s := hass.states.get("input_number.wattlas_varmtvand_brugerens")) else 0.0
+    g_e, f_e = indstilling.eid(hass, "number.wattlas_varmtvand_brugerens"), indstilling.eid(hass, "text.wattlas_varmtvand_foer")  # (gamle i vinduet før anden genstart)
+    gemt = _tal(s.state) if (s := hass.states.get(g_e)) else 0.0
     ent = s.state if (s := hass.states.get("text.wattlas_varmtvand_entitet")) else ""
-    foer = s.state if (s := hass.states.get("input_text.wattlas_varmtvand_foer")) and s.state not in ("unknown", "unavailable") else ""
+    foer = s.state if (s := hass.states.get(f_e)) and s.state not in ("unknown", "unavailable") else ""
     if foer and re.fullmatch(r"(switch|input_boolean|select|input_select)\.[a-z0-9_]+", ent):
-        await _boost_tilbage(hass, ent, foer)
+        await _boost_tilbage(hass, ent, foer, f_e)
         return
     if gemt <= 0 or not re.fullmatch(r"(water_heater|number)\.[a-z0-9_]+", ent):
         return
@@ -380,7 +383,7 @@ async def _varmtvand_tilbage(hass: HomeAssistant) -> None:
             raise RuntimeError("beholderen svarer ikke")
         await hass.services.async_call("water_heater" if vh else "number", "set_temperature" if vh else "set_value",
                                        {"entity_id": ent, "temperature" if vh else "value": gemt}, blocking=True)
-        await hass.services.async_call("input_number", "set_value", {"entity_id": "input_number.wattlas_varmtvand_brugerens", "value": 0}, blocking=True)
+        await hass.services.async_call(g_e.split(".")[0], "set_value", {"entity_id": g_e, "value": 0}, blocking=True)
     except Exception as e:  # noqa: BLE001 – fjernelsen skal gennemføres alligevel; brugeren får besked
         _LOGGER.warning("Wattlas: kunne ikke sætte varmtvandsbeholderens mål tilbage til %s: %s", gemt, e)
         await hass.services.async_call("persistent_notification", "create", {
@@ -388,7 +391,7 @@ async def _varmtvand_tilbage(hass: HomeAssistant) -> None:
             "message": f"Wattlas havde hævet målet på `{ent}` og kunne ikke sætte det tilbage ({e}). Sæt det selv til {gemt:g} °C."}, blocking=True)
 
 
-async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str) -> None:
+async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str, f_e: str) -> None:
     """Boost i gang: kontakten slukkes, valglisten sættes tilbage – men kun hvis den stadig står på Wattlas' valg."""
     dom = ent.split(".", 1)[0]
     st = hass.states.get(ent)
@@ -400,7 +403,7 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str) -> None:
             await hass.services.async_call(dom, "turn_off", {"entity_id": ent}, blocking=True)
         elif dom in ("select", "input_select") and st.state == valg and foer in (st.attributes.get("options") or []):
             await hass.services.async_call(dom, "select_option", {"entity_id": ent, "option": foer}, blocking=True)
-        await hass.services.async_call("input_text", "set_value", {"entity_id": "input_text.wattlas_varmtvand_foer", "value": ""}, blocking=True)
+        await hass.services.async_call(f_e.split(".")[0], "set_value", {"entity_id": f_e, "value": ""}, blocking=True)
     except Exception as e:  # noqa: BLE001 – fjernelsen skal gennemføres alligevel; brugeren får besked
         _LOGGER.warning("Wattlas: kunne ikke stoppe varmtvands-boost på %s: %s", ent, e)
         await hass.services.async_call("persistent_notification", "create", {
