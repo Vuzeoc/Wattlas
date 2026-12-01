@@ -18,6 +18,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from .noedstop_plan import noedstop_aktiv
+from .prognoser import billig
 from .strompris import Laeser, tal
 from .udloesere import efter_start
 
@@ -25,7 +26,15 @@ _LOGGER = logging.getLogger(__name__)
 VV, ENT, VALG, EKSTRA = "switch.wattlas_varmtvand", "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost", "number.wattlas_varmtvand_ekstra"
 GEMT, SAT, FOER, SLUT = ("number.wattlas_varmtvand_brugerens", "number.wattlas_varmtvand_sat", "text.wattlas_varmtvand_foer",
                          "datetime.wattlas_varmtvand_boost_slut")
-UDLOESERE = (VV, "sensor.wattlas_prisniveau", "binary_sensor.emhass_ui_datafejl", "switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget")
+# valgene (fase 8): hvordan det styres, og hvornår en opvarmning startes – standardværdierne er reglen fra før
+STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL = ("select.wattlas_varmtvand_styring", "select.wattlas_varmtvand_billigst",
+                                                  "number.wattlas_varmtvand_pris_under", "number.wattlas_varmtvand_sol_w",
+                                                  "time.wattlas_varmtvand_fra", "time.wattlas_varmtvand_til")
+KOEBSPRIS = "sensor.emhass_ui_koebspris"
+MAADER = {"maal": ("water_heater", "number"), "liste": ("select", "input_select"), "kontakt": ("switch", "input_boolean"), "knap": ("button",)}
+_DEL = {"fjerdedel": 4, "halvdel": 2}
+UDLOESERE = (VV, "sensor.wattlas_prisniveau", "binary_sensor.emhass_ui_datafejl", "switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget",
+             STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL, KOEBSPRIS)
 GAMMEL = "wattlas_varmtvand"  # automationen, det afløser
 VENT_S = 120
 TIK_S = 3 * VENT_S  # en kørsel, der hænger (en beholder, der aldrig svarer), opgives, så de næste kan køre
@@ -35,6 +44,35 @@ _GYLDIG = re.compile(r"(water_heater|number|select|input_select|switch|input_boo
 def _tekst(L: Laeser, e: str) -> str:
     s = L.st(e)
     return "" if s in ("unknown", "unavailable") else s
+
+
+def _tid(s: str) -> int | None:
+    try:
+        t, m = (int(x) for x in s.split(":")[:2])
+    except (ValueError, AttributeError):
+        return None
+    return t * 60 + m if 0 <= t < 24 and 0 <= m < 60 else None
+
+
+def krav(L: Laeser, net: float) -> bool:
+    """Hvornår: opfyldt, når mindst ét af de valgte krav holder (ukendte priser/tider: ikke opfyldt). Standard = reglen fra før valgene:
+    den billigste tredjedel af timerne (prisniveauet "billig") eller over 1,5 kW ud på nettet."""
+    b = L.st(BILLIGST)
+    if b not in _DEL and b != "fra" and L.st("sensor.wattlas_prisniveau") == "billig":  # (tredjedel – også en ukendt indstilling: standarden)
+        return True
+    if b in _DEL and billig(L, _DEL[b]):
+        return True
+    sol = tal(L.st(SOL_W), 1500)
+    if sol > 0 and net < -sol:
+        return True
+    graense, pris = tal(L.st(PRIS_UNDER), 0), tal(L.st(KOEBSPRIS))
+    if graense > 0 and pris is not None and pris <= graense:
+        return True
+    fra, til, nu = _tid(L.st(FRA)), _tid(L.st(TIL)), dt_util.now()
+    if fra is None or til is None or fra == til:
+        return False
+    m = nu.hour * 60 + nu.minute
+    return fra <= m < til if fra < til else (m >= fra or m < til)
 
 
 async def _vent(hass: HomeAssistant, ent: str, betingelse, vent_s: float) -> bool:
@@ -86,10 +124,12 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
                          for i in (1, 2, 3))
     # nødstoppet aktivt (en halvt opsat kerne): intet hæves/startes – men stop og tilbagestilling kører (nødstoppet afspiller kun, til
     # inverteren er givet tilbage; en beholder, der ikke svarede i det minut, sættes så tilbage her – som automationen gjorde)
-    maa = (not noedstop_aktiv(hass) and L.st(VV) == "on" and (boost or ekstra > 0 and maks is not None) and L.st("binary_sensor.emhass_ui_datafejl") != "on"
+    maade = L.st(STYRING)
+    passer = maade not in MAADER or dom in MAADER[maade]  # (automatisk: efter entiteten; et valg, entiteten ikke passer til: intet startes)
+    maa = (not noedstop_aktiv(hass) and passer and L.st(VV) == "on" and (boost or ekstra > 0 and maks is not None) and L.st("binary_sensor.emhass_ui_datafejl") != "on"
            and L.st("switch.emhass_styring_aktiv") == "on" and L.st("input_boolean.emhass_har_overtaget") == "on" and (graense <= 0 or net < graense)
            and fase_plads)
-    oensket = maa and (L.st("sensor.wattlas_prisniveau") == "billig" or net < -1500 or (gemt > 0 and siden < 1800) or (foer != "" and siden_b < 1800))
+    oensket = maa and (krav(L, net) or (gemt > 0 and siden < 1800) or (foer != "" and siden_b < 1800))
     hoej = min(nu + ekstra, maks) if maks is not None and nu is not None else None
     if not (svarer if boost else nu is not None):  # beholderen svarer ikke: intet ændres
         return
@@ -109,10 +149,13 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
 
     opts = L.attr(ent, "options") or []
     if boost and oensket and foer == "" and not paa and siden_b > (600 if kontakt else 10800) and (not valgliste or valg in opts):
-        # (venter ikke på kaldet: hænger det, ville TIK_S afbryde kørslen, før "før" er skrevet – en boost, Wattlas ikke kendte; _vent
-        # venter på, at den ses, højst VENT_S)
-        await kald(dom, "turn_on" if kontakt else "select_option" if valgliste else "press", {"entity_id": ent} | ({"option": valg} if valgliste else {}),
-                   blocking=False)
+        # (højst VENT_S på kaldet: hænger det, ville TIK_S afbryde kørslen, før "før" er skrevet – en boost, Wattlas ikke kendte. En fejl fra
+        # udstyret stopper kørslen som før: intet skrives, næste kørsel prøver igen)
+        try:
+            await asyncio.wait_for(kald(dom, "turn_on" if kontakt else "select_option" if valgliste else "press",
+                                        {"entity_id": ent} | ({"option": valg} if valgliste else {}), blocking=True), vent_s)
+        except TimeoutError:
+            pass
         if dom != "button":
             await _vent(hass, ent, lambda: L.st(ent) == ("on" if kontakt else valg), vent_s)
         await slut(dt_util.now().timestamp())

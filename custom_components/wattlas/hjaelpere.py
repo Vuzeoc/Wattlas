@@ -26,6 +26,7 @@ class Hjaelper:
     initial: bool | None = None  # switch: altid denne værdi ved start (som `initial:` på input_boolean) – gemmes ikke
     valg: tuple[str, ...] = ()   # select: valgmulighederne (den første er standard)
     ny: bool = False             # findes kun i integrationen (ingen gammel YAML-hjælper at flytte værdien fra)
+    standard: float | None = None  # number: værdien, når intet er gemt (ellers mindsteværdien, som input_number)
 
     @property
     def entity_id(self) -> str:
@@ -97,6 +98,17 @@ ANDRE: tuple[Hjaelper, ...] = (
     Hjaelper("number", "wattlas_varmtvand_sat", "Wattlas · varmt vand hævet til", None, 0, 100, 0.5, "box", "°C", ny=True),
     Hjaelper("text", "wattlas_varmtvand_foer", "Wattlas · varmt vand før boost", max=255, ny=True),
     Hjaelper("datetime", "wattlas_varmtvand_boost_slut", "Wattlas · varmt vand sidste boost", ny=True),
+    # varmtvandets valg (fase 8): hvordan det styres, og hvornår en opvarmning startes. Standardværdierne = reglen fra før valgene
+    Hjaelper("select", "wattlas_varmtvand_styring", "Wattlas · varmt vand styres ved", "mdi:water-boiler-auto",
+             valg=("automatisk", "maal", "liste", "kontakt", "knap"), ny=True),
+    Hjaelper("select", "wattlas_varmtvand_billigst", "Wattlas · varmt vand i de billigste timer", "mdi:cash-clock",
+             valg=("tredjedel", "fjerdedel", "halvdel", "fra"), ny=True),
+    Hjaelper("number", "wattlas_varmtvand_pris_under", "Wattlas · varmt vand under en købspris (0 = fra)", "mdi:cash-check", 0, 10, 0.01, "box",
+             "kr./kWh", ny=True),
+    Hjaelper("number", "wattlas_varmtvand_sol_w", "Wattlas · varmt vand ved soloverskud (0 = fra)", "mdi:solar-power", 0, 30000, 100, "box", "W",
+             ny=True, standard=1500),
+    Hjaelper("time", "wattlas_varmtvand_fra", "Wattlas · varmt vand i tidsrummet fra (= til: fra)", "mdi:clock-start", ny=True),
+    Hjaelper("time", "wattlas_varmtvand_til", "Wattlas · varmt vand i tidsrummet til", "mdi:clock-end", ny=True),
     _t("wattlas_workday_entitet", "Wattlas · Workday-sensor"),
     _t("wattlas_besked_handling", "Wattlas · send også beskeder til (notify.mobile_app_… eller script.…)"),
     Hjaelper("time", "wattlas_lader_klar", "Wattlas · elbil-lader klar kl.", "mdi:clock-end"),

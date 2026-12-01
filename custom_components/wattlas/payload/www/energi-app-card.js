@@ -35,9 +35,21 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
   const vvBoost = dom => ['select', 'input_select', 'switch', 'input_boolean', 'button'].includes(dom);
   const vvGyldig = e => /^(water_heater|number|select|input_select|switch|input_boolean|button)[.][a-z0-9_]+$/.test(e);
   // valglisten: alle water_heater + entiteter, hvis id eller navn ligner varmt vand, og den valgte (aldrig Wattlas' egne)
-  const vvKandidater = (states, valgt) => { const ord = /vand|water|tank|dhw|boiler|beholder|elpatron|heater|varm/i;
-    return Object.keys(states).filter(e => e === valgt || (vvGyldig(e) && !e.split('.')[1].startsWith('wattlas_')
+  // doms: kun de domæner, "Styres ved" tillader (ingen = alle)
+  const vvKandidater = (states, valgt, doms) => { const ord = /vand|water|tank|dhw|boiler|beholder|elpatron|heater|varm/i;
+    return Object.keys(states).filter(e => e === valgt || (vvGyldig(e) && !e.split('.')[1].startsWith('wattlas_') && (!doms || doms.includes(e.split('.')[0]))
       && (e.startsWith('water_heater.') || ord.test(e) || ord.test(states[e].attributes?.friendly_name || '')))).sort(); };
+  // "Styres ved" (varmtvand.MAADER) og "Hvornår" i ord (standard = reglen fra før valgene: billigste tredjedel eller 1,5 kW sol)
+  const VV_MAADER = {maal: ['water_heater', 'number'], liste: ['select', 'input_select'], kontakt: ['switch', 'input_boolean'], knap: ['button']};
+  const VV_MAADE_TEKST = {automatisk: 'Automatisk (efter beholderen)', maal: 'Hæv måltemperaturen', liste: 'Vælg i en liste', kontakt: 'Tænd en kontakt', knap: 'Tryk på en knap'};
+  const vvHvile = v => /^(off|fra|slukket|sluk|none|ingen)$/i.test((v || '').trim());  // et boost-valg, der er beholderens hvile (fx "Off")
+  const vvKomma = (x, d) => x.toFixed(d).replace('.', ',');
+  const vvHvornaar = (billigst, prisU, solW, fra, til) => { const d = [];
+    if (billigst && billigst !== 'fra') d.push(`i den billigste ${billigst} af døgnets timer`);
+    if (prisU > 0) d.push(`når købsprisen er højst ${vvKomma(prisU, 2)} kr./kWh`);
+    if (solW > 0) d.push(`når solen sender over ${vvKomma(solW / 1000, 1)} kW ud på nettet`);
+    if (fra && til && fra !== til) d.push(`mellem kl. ${fra} og ${til}`);
+    return d.join(', eller '); };
   // elbil: ca. ladetid ved laderens fulde effekt (W), rundet op til 10 min. Kun et skøn: faserne og husets forbrug kan skrue strømmen ned
   // Solladning: ved hvor meget soloverskud laderen starter og når fuld strøm, når tilskuddet t (W) lægges oven i. pmin/pmax = laveste/fulde effekt (W)
   const solstart = (pmin, pmax, t) => { if (!(pmin > 0) || !(pmax >= pmin)) return ''; t = t > 0 ? t : 0; const kw = w => (Math.max(0, w - t) / 1000).toFixed(1).replace('.', ',') + ' kW';
@@ -154,6 +166,8 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         if (!el.dataset.set) return;
         const [dom, id] = el.dataset.set.split('|');
         if (dom === 'text') this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: id === 'text.wattlas_varmtvand_boost' ? el.value : el.value.trim()});  // et valg gemmes ordret
+        if (dom === 'sel') this._hass.callService('select', 'select_option', {entity_id: id, option: el.value});
+        if (dom === 'num' && el.value.trim() !== '' && !isNaN(Number(el.value.replace(',', '.')))) this._hass.callService('number', 'set_value', {entity_id: id, value: Number(el.value.replace(',', '.'))});
         if (dom === 'time') this._hass.callService(...(id.startsWith('time.') ? ['time', 'set_value'] : ['input_datetime', 'set_datetime']), {entity_id: id, time: el.value + ':00'});
         if (dom === 'dt' && el.value) this._hass.callService(...(id.startsWith('datetime.') ? ['datetime', 'set_value'] : ['input_datetime', 'set_datetime']), {entity_id: id, datetime: el.value.replace('T', ' ').slice(0, 16) + ':00'}); });
     }
@@ -1038,20 +1052,32 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
       const on = st('switch.wattlas_varmtvand') === 'on', ent = st('text.wattlas_varmtvand_entitet'), gemt = parseFloat(st('number.wattlas_varmtvand_brugerens')) || 0;
       const foer = st('text.wattlas_varmtvand_foer'), valg = st('text.wattlas_varmtvand_boost'), laast = gemt || foer;
       if (!this.st('switch.wattlas_varmtvand') || (!this.avanceret() && !on && !laast)) return '';
-      const dom = ent.split('.')[0], boost = vvBoost(dom), es = vvGyldig(ent) ? this.st(ent) : null;
+      const maade = st('select.wattlas_varmtvand_styring') || 'automatisk', billigst = st('select.wattlas_varmtvand_billigst') || 'tredjedel';
+      const prisU = parseFloat(st('number.wattlas_varmtvand_pris_under')) || 0, solTal = parseFloat(st('number.wattlas_varmtvand_sol_w')), solW = isNaN(solTal) ? 1500 : solTal;
+      const fra = st('time.wattlas_varmtvand_fra').slice(0, 5), til = st('time.wattlas_varmtvand_til').slice(0, 5), hvornaar = vvHvornaar(billigst, prisU, solW, fra, til);
+      const dom = ent.split('.')[0], boost = vvBoost(dom), es = vvGyldig(ent) ? this.st(ent) : null, passer = !ent || !VV_MAADER[maade] || VV_MAADER[maade].includes(dom);
       const maal = es && !boost ? parseFloat(dom === 'water_heater' ? es.attributes.temperature : es.state) : NaN, ekstra = parseFloat(st('number.wattlas_varmtvand_ekstra')) || 0;
-      const opts = dom === 'select' || dom === 'input_select' ? (es?.attributes.options || []) : null, klar = es && (!opts || opts.includes(valg));
+      const opts = dom === 'select' || dom === 'input_select' ? (es?.attributes.options || []) : null, hvile = opts && vvHvile(valg);
+      const klar = es && passer && hvornaar && (!opts || (opts.includes(valg) && !hvile));
       const navn = e => esc(this.st(e)?.attributes.friendly_name || e);
-      const muligt = vvKandidater(this._hass?.states || {}, ent);
+      const muligt = vvKandidater(this._hass?.states || {}, ent, VV_MAADER[maade]);
       const kører = es && (opts ? es.state === valg : ['switch', 'input_boolean'].includes(dom) && es.state === 'on');  // står allerede på boost (ikke Wattlas')
-      const status = gemt ? `hævet fra ${nf(gemt, 1)} til ${nf(maal, 1)} °C` : foer ? `boost i gang · før: ${esc(foer === 'tryk' ? 'knap trykket' : foer)}` : !on ? 'slået fra'
+      const status = !passer ? '<b style="color:#fb7185">beholderen passer ikke til "Styres ved" – Wattlas starter intet</b>'
+        : !hvornaar && !laast ? '<b style="color:#fb7185">intet krav under "Hvornår" – Wattlas starter aldrig</b>'
+        : gemt ? `hævet fra ${nf(gemt, 1)} til ${nf(maal, 1)} °C` : foer ? `boost i gang · før: ${esc(foer === 'tryk' ? 'knap trykket' : foer)}` : !on ? 'slået fra'
         : kører ? 'står allerede på boost – Wattlas starter først, når den er tilbage' : boost ? 'venter på billig strøm eller sol' : `venter på billig strøm eller sol · mål nu ${isNaN(maal) ? '–' : nf(maal, 1) + ' °C'}`;
       const nuTekst = !ent ? (muligt.length ? 'beholder (mål), kontakt, boost-valg eller knap' : '<b style="color:#fb7185">ingen fundet</b>')
         : !es ? '<b style="color:#fb7185">findes ikke</b>' : boost ? `nu: ${esc(es.state)}` : `nu: ${isNaN(maal) ? esc(es.state) : nf(maal, 1) + ' °C'}`;
-      return this.card('Varmt vand på billig strøm', `<p class="note" style="margin:0 0 8px">I den billigste tredjedel af døgnets timer, eller når solen sender over 1,5 kW ud på nettet, hæves beholderens mål, eller Wattlas starter dens boost (tænder en kontakt, vælger fx en engangsopvarmning eller trykker på en knap). Bagefter sættes alt tilbage. Ændrer du selv noget imens, gælder dit. Aldrig over beholderens maksimum eller 75 °C, højst én opvarmning pr. 3 timer, og kun når Wattlas styrer (ikke i skyggedrift).</p>
+      return this.card('Varmt vand på billig strøm', `<p class="note" style="margin:0 0 8px">${hvornaar ? hvornaar[0].toUpperCase() + hvornaar.slice(1) : 'Når du har valgt mindst ét krav under Hvornår'}, hæves beholderens mål, eller Wattlas starter dens boost (tænder en kontakt, vælger fx en engangsopvarmning eller trykker på en knap). Bagefter sættes alt tilbage. Ændrer du selv noget imens, gælder dit. Aldrig over beholderens maksimum eller 75 °C, højst én opvarmning pr. 3 timer, og kun når Wattlas styrer (ikke i skyggedrift).</p>
+        <div class="set"><div><b>Styres ved</b><span>${laast ? 'låst, mens Wattlas har beholderen' : 'hvordan Wattlas opvarmer'}</span></div><select class="inp" data-set="sel|select.wattlas_varmtvand_styring" ${laast ? 'disabled' : ''}>${Object.entries(VV_MAADE_TEKST).map(([k, t]) => `<option value="${k}" ${k === maade ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         <div class="set"><div><b>Beholder</b><span>${nuTekst}${laast ? ' · låst, mens Wattlas har den' : ''}</span></div><input class="inp" list="vv-liste" data-set="text|text.wattlas_varmtvand_entitet" value="${esc(ent)}" placeholder="vælg eller skriv" ${laast ? 'disabled' : ''}><datalist id="vv-liste">${muligt.map(e => `<option value="${esc(e)}" label="${navn(e)}"></option>`).join('')}</datalist></div>
-        ${opts ? `<div class="set"><div><b>Boost-valg</b><span>det, Wattlas vælger, når strømmen er billig</span></div><select class="inp" data-set="text|text.wattlas_varmtvand_boost" ${laast ? 'disabled' : ''}><option value="">– vælg –</option>${opts.map(o => `<option value="${esc(o)}" ${o === valg ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
+        ${opts ? `<div class="set"><div><b>Boost-valg</b><span>det, Wattlas vælger, når strømmen er billig</span></div><select class="inp" data-set="text|text.wattlas_varmtvand_boost" ${laast ? 'disabled' : ''}><option value="">– vælg –</option>${opts.map(o => `<option value="${esc(o)}" ${o === valg ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>${hvile ? '<p class="note" style="color:#fb7185;margin:0 0 8px">Boost-valget ligner beholderens hvile (fx "Off") – vælg det, beholderen skal skifte til for at varme.</p>' : ''}` : ''}
         ${boost ? '' : `<div class="set"><div><b>Ekstra grader</b></div><div class="stp"><button data-a="num" data-v="number.wattlas_varmtvand_ekstra|-1">−</button><em>${nf(ekstra)} °C</em><button data-a="num" data-v="number.wattlas_varmtvand_ekstra|1">+</button></div></div>`}
+        <p class="note" style="margin:10px 0 4px"><b>Hvornår</b> – mindst ét krav skal holde</p>
+        <div class="set"><div><b>Billigste timer</b><span>af alle kendte priser i dag og i morgen</span></div><select class="inp" data-set="sel|select.wattlas_varmtvand_billigst">${[['tredjedel', 'tredjedel (standard)'], ['fjerdedel', 'fjerdedel'], ['halvdel', 'halvdel'], ['fra', 'fra']].map(([k, t]) => `<option value="${k}" ${k === billigst ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="set"><div><b>Under en købspris</b><span>kr./kWh inkl. tariffer · 0 = fra</span></div><input class="inp" type="number" min="0" max="10" step="0.01" data-set="num|number.wattlas_varmtvand_pris_under" value="${prisU}"></div>
+        <div class="set"><div><b>Soloverskud</b><span>W ud på nettet · 0 = fra</span></div><input class="inp" type="number" min="0" max="30000" step="100" data-set="num|number.wattlas_varmtvand_sol_w" value="${solW}"></div>
+        <div class="set"><div><b>Tidsrum</b><span>fx 10–16 · ens = fra</span></div><div><input class="inp" type="time" data-set="time|time.wattlas_varmtvand_fra" value="${fra || '00:00'}" style="width:auto"> – <input class="inp" type="time" data-set="time|time.wattlas_varmtvand_til" value="${til || '00:00'}" style="width:auto"></div></div>
         <div class="set"><div><b>${boost ? 'Wattlas starter boost' : 'Wattlas hæver målet'}</b><span>${status}</span></div><button class="sw ${on ? 'on' : ''}" data-a="tog" data-v="switch.wattlas_varmtvand" ${klar || on ? '' : 'disabled'}><i></i></button></div>`, {icon: 'mdi:water-boiler'});
     }
     planVirkelighed() {

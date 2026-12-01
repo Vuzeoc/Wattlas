@@ -8,6 +8,7 @@ import indstillinger
 from custom_components.wattlas import varmtvand as VV
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -36,7 +37,7 @@ async def main():
     assert await async_setup_component(hass, 'automation', {'automation': aut})
     await hass.async_block_till_done()
     aid = next(e for e in hass.states.async_entity_ids('automation') if hass.states.get(e).attributes.get('id') == 'wattlas_varmtvand')
-    kald, svarer = [], [True]
+    kald, svarer, fejler = [], [True], [False]
 
     @callback
     def spy(ev):
@@ -50,6 +51,8 @@ async def main():
     def udstyr(call):  # beholderen viser kaldet med det samme – eller aldrig (svarer ikke)
         e = call.data['entity_id']; e = e[0] if isinstance(e, list) else e
         s = hass.states.get(e)
+        if fejler[0]:  # (udstyret svarer med en fejl, fx en varmepumpe i skyen: kørslen stopper, intet skrives – næste prøver igen)
+            raise HomeAssistantError('svarer med fejl')
         if not svarer[0] or s is None:
             return
         if call.domain == 'water_heater':
@@ -98,7 +101,7 @@ async def main():
             sat(e, v)
         for i in (1, 2, 3):
             sat(f'sensor.emhass_m_external_ct_w_l{i}', vaelg(500, 500, 5000, 'x')); sat(f'sensor.emhass_m_grid_current_v_l{i}', vaelg(230, 'unknown'))
-        svarer[0] = rnd.random() < .7
+        svarer[0], fejler[0] = rnd.random() < .7, rnd.random() < .1
         if rnd.random() < .3:  # alt klar til at hæve/starte (så de veje prøves – også tæt på grænserne)
             god = {'switch.wattlas_varmtvand': 'on', 'switch.emhass_styring_aktiv': 'on', 'input_boolean.emhass_har_overtaget': 'on',
                    'binary_sensor.emhass_ui_datafejl': 'off', 'sensor.wattlas_prisniveau': vaelg('billig', 'normal'), 'text.wattlas_varmtvand_boost': BOOST,
@@ -134,7 +137,10 @@ async def main():
                 await hass.services.async_call('automation', 'trigger', {'entity_id': aid, 'skip_condition': False, 'variables': {'vent_s': 0.05}},
                                                blocking=True)
             else:
-                await VV.trin(hass, 0.05)
+                try:  # (som automationen: en fejl fra udstyret stopper kørslen)
+                    await VV.trin(hass, 0.05)
+                except HomeAssistantError:
+                    pass
             await hass.async_block_till_done()
             for _ in range(500):  # (automationen kører færdig – også en ventetid – før næste vej/runde; ellers lander dens kald dér)
                 if not hass.states.get(aid).attributes.get('current'):
@@ -210,4 +216,92 @@ async def main():
     await hass.async_stop(force=True)
 
 
-asyncio.run(main())
+async def valg():
+    """De to valg: "Styres ved" (et valg, beholderen ikke passer til, starter intet – men tilbagestillingen virker altid) og "Hvornår"
+    (hvert krav kan starte alene; intet krav valgt = aldrig; ukendte priser = nej)."""
+    from datetime import timedelta
+    hass = await ny_hass(); S = hass.states.async_set
+    await indstillinger.opret(hass)
+    maal = []
+
+    def vh(call):
+        maal.append(call.data['temperature']); s = hass.states.get('water_heater.vv')
+        S('water_heater.vv', s.state, {**s.attributes, 'temperature': call.data['temperature']})
+    hass.services.async_register('water_heater', 'set_temperature', vh)
+
+    async def k(dom, tj, **d):
+        await hass.services.async_call(dom, tj, d, blocking=True); await hass.async_block_till_done()
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='water_heater.vv')
+    await k('number', 'set_value', entity_id='number.wattlas_varmtvand_ekstra', value=10)
+    await k('switch', 'turn_on', entity_id=VV.VV)
+
+    def grund(**x):  # alt klar til at hæve, undtagen "Hvornår": normal pris, lidt køb fra nettet
+        for e, v in ({'binary_sensor.emhass_ui_datafejl': 'off', 'switch.emhass_styring_aktiv': 'on', 'input_boolean.emhass_har_overtaget': 'on',
+                      'sensor.wattlas_prisniveau': 'normal', 'sensor.emhass_m_grid_out_total_power': '500', VV.KOEBSPRIS: '2.0'} | x).items():
+            S(e, v)
+
+    async def hæver(gemt=0, temp=50):
+        maal.clear()
+        S('water_heater.vv', 'eco', {'temperature': temp, 'max_temp': 65})
+        g = hass.states.get(VV.GEMT); hass.states.async_remove(VV.GEMT); S(VV.GEMT, str(float(gemt)), g.attributes, timestamp=dt_util.now().timestamp() - 2000)
+        await VV.trin(hass, 0.05); await hass.async_block_till_done()
+        return maal[:]
+    grund()
+    assert await hæver() == [], 'normal pris, ingen sol: intet'
+    grund(**{'sensor.wattlas_prisniveau': 'billig'}); assert await hæver() == [60], 'standard: billigste tredjedel'
+    grund(**{'sensor.emhass_m_grid_out_total_power': '-1600'}); assert await hæver() == [60], 'standard: over 1,5 kW sol'
+    # intet krav valgt: aldrig – heller ikke ved billig pris og meget sol
+    await k('select', 'select_option', entity_id=VV.BILLIGST, option='fra'); await k('number', 'set_value', entity_id=VV.SOL_W, value=0)
+    grund(**{'sensor.wattlas_prisniveau': 'billig', 'sensor.emhass_m_grid_out_total_power': '-9000', VV.KOEBSPRIS: '0.1'})
+    assert await hæver() == [], 'intet krav: aldrig'
+    # soloverskud med egen grænse
+    await k('number', 'set_value', entity_id=VV.SOL_W, value=2000)
+    grund(**{'sensor.emhass_m_grid_out_total_power': '-1600'}); assert await hæver() == [], 'sol under 2 kW'
+    grund(**{'sensor.emhass_m_grid_out_total_power': '-2100'}); assert await hæver() == [60], 'sol over 2 kW'
+    S(VV.SOL_W, 'unknown')  # (indstillingen ukendt: standarden 1,5 kW)
+    grund(**{'sensor.emhass_m_grid_out_total_power': '-1600'}); assert await hæver() == [60], 'ukendt solgrænse: 1,5 kW'
+    await k('number', 'set_value', entity_id=VV.SOL_W, value=0)
+    # under en købspris
+    await k('number', 'set_value', entity_id=VV.PRIS_UNDER, value=1.5)
+    grund(**{VV.KOEBSPRIS: '1.2'}); assert await hæver() == [60], 'pris under grænsen'
+    grund(**{VV.KOEBSPRIS: '1.6'}); assert await hæver() == [], 'pris over grænsen'
+    grund(**{VV.KOEBSPRIS: 'unavailable'}); assert await hæver() == [], 'ukendt pris: nej'
+    await k('number', 'set_value', entity_id=VV.PRIS_UNDER, value=0)
+    # tidsrum (også hen over midnat)
+    nu = dt_util.now()
+    hm = lambda d: (nu + timedelta(minutes=d)).strftime('%H:%M:00')  # noqa: E731
+    for fra, til, ok in ((-60, 60, True), (60, 120, False), (-120, -60, False), (-60, -120, True)):  # (den sidste: 23 t hen over midnat, nu inde)
+        await k('time', 'set_value', entity_id=VV.FRA, time=hm(fra)); await k('time', 'set_value', entity_id=VV.TIL, time=hm(til))
+        grund(); assert (await hæver() == [60]) is ok, ('tidsrum', fra, til)
+    await k('time', 'set_value', entity_id=VV.FRA, time=hm(30)); await k('time', 'set_value', entity_id=VV.TIL, time=hm(-30))  # 23 t hen over midnat/nu ude
+    grund(); assert await hæver() == [], 'tidsrum: lige nu udenfor'
+    await k('time', 'set_value', entity_id=VV.FRA, time='00:00:00'); await k('time', 'set_value', entity_id=VV.TIL, time='00:00:00')
+    # billigste fjerdedel/halvdel af de kendte priser (timen er nr. 5 af 12: i halvdelen, ikke i fjerdedelen)
+    t0 = nu.replace(minute=0, second=0, microsecond=0)
+    priser = [1, 2, 3, 4, 9, 9, 9, 9, 9, 9, 9, 5]  # (timen nu er den sidste: 5)
+    raw = [{'hour': (t0 - timedelta(hours=11 - i)).isoformat(), 'price': pr} for i, pr in enumerate(priser)]
+    S('sensor.wattlas_spotpris', '5', {'raw_today': raw, 'raw_tomorrow': []})
+    for del_, ok in (('fjerdedel', False), ('halvdel', True), ('fra', False)):
+        await k('select', 'select_option', entity_id=VV.BILLIGST, option=del_)
+        grund(**{'sensor.wattlas_prisniveau': 'billig'}); assert (await hæver() == [60]) is ok, del_
+    S('sensor.wattlas_spotpris', '5', {'raw_today': [{**x, 'price': 3} for x in raw], 'raw_tomorrow': []})
+    await k('select', 'select_option', entity_id=VV.BILLIGST, option='halvdel')
+    grund(); assert await hæver() == [], 'ens priser: ikke billig'
+    await k('select', 'select_option', entity_id=VV.BILLIGST, option='tredjedel')
+    # "Styres ved": et valg, beholderen ikke passer til, starter intet – men et hævet mål sættes stadig tilbage
+    await k('select', 'select_option', entity_id=VV.STYRING, option='liste')
+    grund(**{'sensor.wattlas_prisniveau': 'billig'}); assert await hæver() == [], 'passer ikke: intet'
+    await k('number', 'set_value', entity_id=VV.SAT, value=60)
+    grund(); assert await hæver(gemt=50, temp=60) == [50], 'passer ikke: tilbage'
+    await k('select', 'select_option', entity_id=VV.STYRING, option='maal')
+    grund(**{'sensor.wattlas_prisniveau': 'billig'}); assert await hæver() == [60], 'hæv måltemperaturen: passer'
+    print('Varmt vand – valgene (styres ved, billigste del, pris, sol, tidsrum; intet krav = aldrig, tilbage altid): OK')
+    await hass.async_stop(force=True)
+
+
+async def alle():
+    await main()
+    await valg()
+
+
+asyncio.run(alle())

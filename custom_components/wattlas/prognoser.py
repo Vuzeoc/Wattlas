@@ -91,8 +91,8 @@ def _net(L: Laeser, ts: float) -> float:
     return tal(L.st(LAV), 0) if time_ < 6 else tal(L.st(SPIDS), 0) if 17 <= time_ < 21 else tal(L.st(HOEJ), 0)
 
 
-def prisniveau(L: Laeser) -> Resultat:
-    """Billig/normal/dyr: timens købspris mod tredjedelene af alle kendte priser i dag og i morgen (som skabelonen i wattlas_status.yaml)."""
+def priser(L: Laeser) -> tuple[list[float], tuple[float, float] | None]:
+    """Alle kendte købspriser i dag og i morgen (sorteret) og timens (start, pris) – None, når den ikke kendes."""
     t = L.nu().timestamp()
     alle, nu = [], None
     for p in (L.attr(SPOT, "raw_today") or []) + (L.attr(SPOT, "raw_tomorrow") or []):
@@ -103,8 +103,21 @@ def prisniveau(L: Laeser) -> Resultat:
         alle.append(pris)
         if s <= t and (nu is None or s >= nu[0]):
             nu = (s, pris)
-    srt, n = sorted(alle), len(alle)
-    if not (n >= 3 and nu is not None and t - nu[0] < 3600):
+    return sorted(alle), (nu if nu is not None and t - nu[0] < 3600 else None)
+
+
+def billig(L: Laeser, del_: int) -> bool:
+    """Timen er blandt de billigste 1/del_ af de kendte priser (del_ = 3: som prisniveauet "billig"). Ukendt eller (næsten) ens priser: nej."""
+    srt, nu = priser(L)
+    n = len(srt)
+    return n >= 3 and nu is not None and srt[int(2 * n / 3)] - srt[int(n / 3)] >= 0.005 and nu[1] <= srt[int(n / del_)]
+
+
+def prisniveau(L: Laeser) -> Resultat:
+    """Billig/normal/dyr: timens købspris mod tredjedelene af alle kendte priser i dag og i morgen (som skabelonen i wattlas_status.yaml)."""
+    srt, nu = priser(L)
+    n = len(srt)
+    if not (n >= 3 and nu is not None):
         return None, {"pris": None, "billig_til": None, "dyr_over": None}, False
     lav, hoej = srt[int(n / 3)], srt[int(2 * n / 3)]
     niveau = "normal" if hoej - lav < 0.005 else "billig" if nu[1] <= lav else "normal" if nu[1] <= hoej else "dyr"  # (næsten) ens priser: normal
