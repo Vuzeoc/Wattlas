@@ -121,7 +121,7 @@ async def main():
         ens += 1
     dt_util.now = ur
     # den gamle automations registrering fjernes efter opdateringen (her: forbruger 3 som gendannet, ikke indlæst) – aldrig en indlæst
-    from custom_components.wattlas import _fjern_automationer
+    from custom_components.wattlas.kerne import _fjern_automationer
     from homeassistant.helpers import entity_registry as er
     reg = er.async_get(hass)
     assert all(reg.async_get(aid[n]) for n in (1, 2, 3))

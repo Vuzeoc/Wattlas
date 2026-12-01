@@ -262,7 +262,7 @@ async def main():
 
     # 9) fjernes Wattlas, slukkes de forbrugere, Wattlas styrer (automationerne forsvinder ved genstarten) – en, brugeren selv styrer, røres ikke
     sys.path.insert(0, str(PK.parent.parent))
-    from custom_components.wattlas import _forbrugere_fra
+    from custom_components.wattlas.kerne import _forbrugere_fra
     for n in (1, 2, 3):
         sæt(f'input_boolean.vand{n}', 'on'); sæt(f'switch.wattlas_forbruger{n}_aktiv', 'off' if n == 3 else 'on')
     await _forbrugere_fra(hass); await hass.async_block_till_done()

@@ -184,7 +184,7 @@ async def main():
     from datetime import timedelta
     from homeassistant.helpers import entity_registry as er
     from homeassistant.helpers.entity_platform import EntityPlatform
-    from custom_components.wattlas import _fra_skabeloner
+    from custom_components.wattlas.kerne import _fra_skabeloner
     reg = er.async_get(hass)
     E = 'binary_sensor.emhass_ui_planfejl'
     gl = reg.async_get_or_create('binary_sensor', 'template', 'emhass_ui_planfejl', suggested_object_id='emhass_ui_planfejl')

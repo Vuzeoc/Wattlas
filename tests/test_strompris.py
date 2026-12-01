@@ -88,7 +88,7 @@ async def main():
     print(f'Elpriserne i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger, {fejlede} hvor skabelonen fejlede): OK')
 
     # registreringen: den gamle skabelon (platform template) fjernes, så Wattlas' sensor får samme entity_id; en kørende skabelon røres ikke
-    from custom_components.wattlas import _fra_skabeloner
+    from custom_components.wattlas.kerne import _fra_skabeloner
     from custom_components.wattlas.sensor import BeregnetSensor
     for e in list(hass.states.async_entity_ids()):  # de tilfældige runders tilstande ville optage navnene
         hass.states.async_remove(e)

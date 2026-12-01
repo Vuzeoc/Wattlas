@@ -101,7 +101,7 @@ async def main():
         assert not any(x[:2] == ('light', 'turn_on') for r in y for x in r), seed  # (kun notify.… og script.… udføres)
     assert all(x > 20 for x in n.values()), n
     # de flyttede scripts' gamle registrering fjernes efter opdateringen (kun når de ikke er indlæst); script.wattlas_besked bliver (YAML til fase 6)
-    from custom_components.wattlas import _fjern_automationer
+    from custom_components.wattlas.kerne import _fjern_automationer
     from homeassistant.helpers import entity_registry as er
     hass = await ny_hass()
     reg = er.async_get(hass)

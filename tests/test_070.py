@@ -285,7 +285,7 @@ async def varmtvand_test():
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); aeld(); await koer()
     assert float(hass.states.get('number.vv_maal').state) == 75 and gemt() == 70, ('number: højst 75 °C', hass.states.get('number.vv_maal'))
     # Wattlas fjernes, mens beholderen er offline: intet nulstilles, og brugeren får besked
-    from custom_components.wattlas import _varmtvand_tilbage
+    from custom_components.wattlas.kerne import _varmtvand_tilbage
     beskeder = []
     hass.services.async_register('persistent_notification', 'create', lambda call: beskeder.append(call.data))
     S('number.vv_maal', 'unavailable', {})
@@ -442,7 +442,7 @@ async def boost_test():
     # Wattlas fjernes under en boost: valglisten sættes tilbage
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='select.vp_boost'); S('select.vp_boost', 'Off', OPT)
     await pause(11000); await koer(); assert vp() == BOOST
-    from custom_components.wattlas import _varmtvand_tilbage
+    from custom_components.wattlas.kerne import _varmtvand_tilbage
     await _varmtvand_tilbage(hass); await hass.async_block_till_done()
     assert vp() == 'Off' and foer() == '' and hass.states.get('switch.wattlas_varmtvand').state == 'off', 'fjernet: tilbage'
     # … men har brugeren selv valgt noget andet imens, står det
