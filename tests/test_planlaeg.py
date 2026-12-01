@@ -139,6 +139,11 @@ async def main():
             gl, py = await koer(sc, False, 7), await koer(sc, True, 7)
         finally:
             dt_util.now = ur
+        # bevidst forskel (PR #4): planloggens minimum_soc er brugerens reserve (gulv 5 %), ikke fast 15 % som i scriptet
+        for gh, ph in zip(gl.get('hændelser') or [], py.get('hændelser') or []):
+            gs, ps = __import__('json').loads(gh['settings']), __import__('json').loads(ph['settings'])
+            assert gs['minimum_soc'] == 15 and ps['minimum_soc'] >= 5, (navn, gs['minimum_soc'], ps['minimum_soc'])
+            ph['settings'] = gh['settings'] if {**ps, 'minimum_soc': 15} == gs else ph['settings']
         assert gl == py, (navn, {k: (gl[k], py[k]) for k in gl if gl[k] != py[k]})
         print(f'  {navn}: {len(gl["kald"])} EMHASS-kald, fejl={bool(gl["fejl"])}, beskeder={sorted(gl["beskeder"])}: ens')
     print(f'Forløbet i Python = script.emhass_test_helios ({len(SCENARIER)} scenarier, hvert kald byte for byte): OK')
