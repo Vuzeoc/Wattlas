@@ -225,7 +225,7 @@ async def main():
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'deye', 'sensor.min_inverter_pv_power',
                  {'inverter2_navn': 'SMA', 'inverter2_tilslutning': 'ac', 'inverter2_effekt': 'sensor.sma_power'})
-    assert "states('sensor.sma_power')" in (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
+    assert hass.config_entries.async_entries('wattlas')[0].data['inverter2']['effekt'] == 'sensor.sma_power'  # (lægges til i Python: kanal_sensorer)
     from custom_components.wattlas import installer as INST
     assert INST.kort_config(hass.config_entries.async_entries('wattlas')[0].data)['wattlas-styring']['inverter2_prefix'] == 'sma_'
     print('B ekstra AC-inverter: OK')
@@ -510,7 +510,7 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['kanal'] == 'deye_esphome' and entry.data['prefix'] == 'sun12k', entry.data
     _k = (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
-    assert 'sensor.sun12k_' in _k and 'min_inverter' not in _k  # (mellemleddene er Python – deres navne: test_installer)
+    assert 'min_inverter_' not in _k  # (mellemled, sensorer og tællere er Python – deres navne: test_installer/test_kanal_sensorer)
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None and entry.data['version'] != '0.0.1', 'ESPHome-kanalen skal bestå konfigurationstjekket'

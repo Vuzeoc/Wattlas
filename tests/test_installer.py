@@ -41,9 +41,16 @@ assert not (d / 'www/wattlas').exists()
 assert not (d / 'wattlas_backup_20200101-000001').exists() and (d / 'wattlas_backup_20200101-000002').exists()
 assert (d / 'wattlas_backup_mine_egne').exists()
 # geninstallation (opdatering) med prefix + AC-inverter → backup og ændringer
+with open(d / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml', 'a', encoding='utf-8') as f:
+    f.write('\n# markør fra første installation\n')  # (kanalfilen har ingen navne mere: markøren viser, hvilken installation der ligger der)
 k2 = I.installer(str(d), 'deye', 'mit_deye', {'navn': 'SMA', 'ac': True, 'effekt': 'sensor.sma_power', 'relae': '', 'prefix': 'sma'}, 't2')
 kanal = (d / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
-assert 'min_inverter_' not in kanal and "states('sensor.sma_power')" in kanal
+assert 'min_inverter_' not in kanal and 'sma_power' not in kanal, 'inverter 2 lægges til i Python (kanal_sensorer) – kanalfilen røres ikke'
+try:  # ESPHome/SunMate har ingen plads til en AC-koblet inverter 2 i solproduktionen: afvises som før
+    I.installer(str(d), 'deye_esphome', 'sun12k', {'navn': 'SMA', 'ac': True, 'effekt': 'sensor.sma_power', 'relae': '', 'prefix': 'sma'}, 't2b')
+    raise SystemExit('ESPHome med AC-inverter 2 skulle afvises')
+except I.InstallFejl:
+    pass
 inv2 = {'navn': 'SMA', 'ac': True, 'effekt': 'sensor.sma_power', 'relae': '', 'prefix': 'sma'}
 kc = I.kort_config({'kanal': 'deye', 'prefix': 'mit_deye', 'inverter2': inv2})
 assert kc['wattlas-styring']['inverter_prefix'] == 'mit_deye_' and kc['wattlas-styring']['inverter2_prefix'] == 'sma_' and kc['wattlas-styring']['inverter2_navn'] == 'SMA'
@@ -56,7 +63,7 @@ assert I.anden_styring(str(d), 'packages') is None, 'egen installation må ikke 
 assert I.anden_styring(str(d), 'packages') is None
 # tilbagerulning genskaber forrige installation
 I.rul_tilbage(k2)
-assert 'min_inverter_' in (d / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
+assert 'markør fra første installation' in (d / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
 # en fremmed styring i packages stopper installationen uden at røre noget
 e = ny('homeassistant:\n  packages: !include_dir_named config/packages\n')
 (e / 'config/packages').mkdir(parents=True); shutil.copy(d / 'packages/wattlas/emhass_forbindelse.yaml', e / 'config/packages/')
@@ -133,8 +140,8 @@ x = ny('default_config:\n')
 I.installer(str(x), 'deye_esphome', 'sun12k', None, 't10')
 xk = ''.join(f.read_text(encoding='utf-8') for f in (x / 'packages/wattlas_kanal').glob('*.yaml'))
 assert 'min_inverter' not in xk and 'select.' not in xk.replace('select.select_option', ''), 'pladsholder eller valgmenu tilbage'
-for e_id in ('switch.sun12k_time_of_use', 'sensor.sun12k_pv2_power'):
-    assert e_id in xk, e_id
+for e_id in ('switch.sun12k_time_of_use', 'sensor.sun12k_pv2_power', 'sensor.sun12k_total_charge_of_the_battery'):  # (kanalens sensorer og tællere: Python)
+    assert e_id in I.entiteter_i_kanal('deye_esphome', 'sun12k'), e_id
 alle = I.entiteter_i_kanal('deye_esphome', 'sun12k')
 for e_id in ('switch.sun12k_time_point_1_charge_enable', 'number.sun12k_maximum_battery_grid_charge_current', 'switch.sun12k_solar_sell'):
     assert e_id in alle, ('mellemleddenes navne (fase 7: Python, mellemled.py) tjekkes også', e_id)
@@ -150,7 +157,7 @@ except I.InstallFejl:
 I.installer(str(pl), 'deye_parallel', 'deye_m', None, 't11', {'min_slave': 'deye_s'})
 pk = ''.join(f.read_text(encoding='utf-8') for f in (pl / 'packages/wattlas_kanal').glob('*.yaml'))
 assert 'min_slave' not in pk and 'min_inverter' not in pk, 'en pladsholder blev ikke erstattet'
-assert 'sensor.deye_s_pv_power' in pk
+assert 'sensor.deye_s_pv_power' in I.entiteter_i_kanal('deye_parallel', 'deye_m', {'min_slave': 'deye_s'})  # (kanalens sensorer: Python)
 for e_id in ('number.deye_m_battery_grid_charging_current', 'number.deye_s_battery_grid_charging_current', 'select.deye_s_program_3_charging',
              'switch.deye_s_export_surplus'):  # (mellemleddene: Python, mellemled.py – slaven skal også findes)
     assert e_id in I.entiteter_i_kanal('deye_parallel', 'deye_m', {'min_slave': 'deye_s'}), e_id
@@ -182,13 +189,13 @@ assert 'Auth-Token: "Ab-12_x.y~z+/="' in ''.join(f.read_text(encoding='utf-8') f
 time.sleep(1.1)
 assert 'Ab-12_x.y~z+/=' not in i_backup(I.afinstaller(str(pl))), 'tokenet blev liggende efter fjernelsen'
 shutil.rmtree(pl, ignore_errors=True)
-# to installationer i samme sekund får hver sin backup-mappe (ellers lægger en tilbagerulning de forkerte filer tilbage)
+# to installationer i samme sekund får hver sin backup-mappe (ellers lægger en tilbagerulning de forkerte filer tilbage)  (Growatt: dens kanalfil har stadig navnene)
 pl = ny('default_config:\n')
-k1 =I.installer(str(pl), 'deye', 'inv_a1', None, 'a1'); k2 = I.installer(str(pl), 'deye', 'inv_a2', None, 'a2')
-k3 = I.installer(str(pl), 'deye', 'inv_a3', None, 'a3')
+k1 =I.installer(str(pl), 'growatt', 'inv_a1', None, 'a1'); k2 = I.installer(str(pl), 'growatt', 'inv_a2', None, 'a2')
+k3 = I.installer(str(pl), 'growatt', 'inv_a3', None, 'a3')
 assert k2['backup'] != k3['backup'], (k2['backup'], k3['backup'])  # k1 havde intet at flytte, så den lavede ingen mappe
 I.rul_tilbage(k3)
-kanal = (pl / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
+kanal = (pl / 'packages/wattlas_kanal/wattlas_kanal_growatt.yaml').read_text(encoding='utf-8')
 assert 'inv_a2_' in kanal and 'inv_a3_' not in kanal, 'tilbagerulningen lagde ikke den forrige version tilbage'
 shutil.rmtree(pl, ignore_errors=True)
 # inverter 2 gemt med hovedinverterens GEN-måling som "prefix" (0.7.2 og ældre): Teknik må ikke lede efter entiteter, der ikke findes

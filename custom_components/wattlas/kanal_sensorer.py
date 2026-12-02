@@ -1,0 +1,261 @@
+"""Styrekanalens egne sensorer for Deye-familien og SunMate (omskrivningen fase 7 – før skabeloner i kanalens YAML): maks. lade-/afladestrøm,
+tidsprogrammer aktive, inverter forbundet, PV-måling OK, samlet solproduktion og kWh-tællerne, som inverteren selv har. Samme unique_id og
+entity_id som skabelonerne (kerne._fra_skabeloner flytter registreringen), så historik og langtidsstatistik fortsætter.
+
+Hver sensor regnes præcis som skabelonen (tvilling: tests/test_kanal_sensorer.py mod tests/tvilling/kanaler_skriv). Navnene står med
+pladsholderne (min_inverter, min_slave, min_sunmate) og erstattes ved hver læsning med opsætningens (som installeren gjorde i YAML).
+Tællerne, HA selv laver (utility_meter, integration – ESPHome og SunMate), står stadig i kanalens YAML.
+Bevidst forskel: ESPHome's samlede sol lytter på pv0–pv9 (skabelonen gennemløb alle sensorer, højst én gang i minuttet) – her straks.
+Toppen er kun data (installer.entiteter_i_kanal og bygget læser den uden Home Assistant)."""
+from __future__ import annotations
+
+from functools import reduce
+from operator import add
+
+M, S, SM = "min_inverter", "min_slave", "min_sunmate"
+UKENDT = ("unknown", "unavailable")
+PV = tuple(f"sensor.{M}_pv{i}_power" for i in range(10))  # ESPHome: skabelonen tog alle sensor.<prefix>_pv[0-9]_power
+
+
+def _har(L, e: str) -> bool:
+    s = L.hass.states.get(e)
+    return s is not None and s.state not in UKENDT
+
+
+def _tal(v) -> float:
+    from .strompris import tal
+    return tal(v, 0)
+
+
+def _er_tal(L, e: str) -> bool:
+    from .strompris import er_tal
+    return er_tal(L.st(e))
+
+
+def _sum(krav: tuple, valgfri: tuple = (), rund: int | None = None, som_tal: bool = False):
+    """has_value (SunMate: is_number) på kravene, en valgfri må mangle helt (ikke være utilgængelig); summen af `| float(0)` i rækkefølge."""
+    def beregn(L, N):
+        k, o = [N(e) for e in krav], [N(e) for e in valgfri]
+        ok = all(_er_tal(L, e) if som_tal else _har(L, e) for e in k) and all(L.hass.states.get(e) is None or _har(L, e) for e in o)
+        v = reduce(add, [_tal(L.st(e)) for e in k + o])  # (som skabelonens a + b: også −0,0 bevares)
+        return (round(float(v), rund) if rund is not None else v), {}, ok  # (HA's round regner i float)
+    return beregn, krav + valgfri
+
+
+def _rund0(v) -> int:
+    """HA's `| round(0)` giver et heltal (inf/nan: fejl → utilgængelig, som skabelonen)."""
+    return int(round(float(v), 0))
+
+
+def _inv2(hass) -> str | None:
+    """Opsætningens inverter 2, når den er AC-koblet (dens effekt lægges til solproduktionen – før skrev installeren den i kanalens YAML)."""
+    e = hass.config_entries.async_entries("wattlas")
+    i = (e[0].data.get("inverter2") or {}) if e else {}
+    return i.get("effekt") if i.get("ac") and i.get("effekt") else None
+
+
+def _sol(krav: str, dele: tuple, inv2: bool = False):
+    """is_number(første) for tilgængelighed; [0, x] | max for hver del (og inverter 2 sidst), lagt sammen og rundet til heltal W."""
+    def beregn(L, N):
+        i = _inv2(L.hass) if inv2 else None
+        v = reduce(add, [max(0, _tal(L.st(e))) for e in [N(x) for x in dele] + ([i] if i else [])])
+        return _rund0(v), {}, _er_tal(L, N(krav))
+    return beregn, dele
+
+
+def _sol_esphome(L, N):
+    # [0, (alle sensor.<prefix>_pv[0-9]_power … | map('float', 0) | sum)] | max | round(0) – i navneorden, som states.sensor
+    v = sum((_tal(L.st(e)) for e in sorted(N(p) for p in PV) if L.hass.states.get(e) is not None), 0)
+    return _rund0(max(0, v)), {}, _er_tal(L, N(f"sensor.{M}_pv1_power"))
+
+
+def _tidsprogram_valg(*valg: str):
+    """Deyes valgmenu: alle skal have en værdi; aktiv = masterens står ikke på Disabled."""
+    def beregn(L, N):
+        return L.st(N(valg[0])) != "Disabled", {}, all(_har(L, N(e)) for e in valg)
+    return beregn, valg
+
+
+def _kontakt(e: str, styring: str | None = None):
+    def beregn(L, N):
+        ok = L.st(N(e)) == "on" and (styring is None or _tal_std(L.st(N(styring)), -1) == 2)
+        return ok, {}, _har(L, N(e))
+    return beregn, (e,) + ((styring,) if styring else ())
+
+
+def _tal_std(v, std: float) -> float:
+    from .strompris import tal
+    return tal(v, std)
+
+
+def _forbundet(*e: str):
+    def beregn(L, N):
+        return all(L.st(N(x)) == "on" for x in e), {}, True
+    return beregn, e
+
+
+def _frisk(e: str):
+    """Status-sensoren findes, har en værdi og er meldt inden for 5 min (now() - last_reported)."""
+    def beregn(L, N):
+        s = L.hass.states.get(N(e))
+        return s is not None and s.state not in UKENDT and (L.nu() - s.last_reported).total_seconds() < 300, {}, True
+    return beregn, (e,)
+
+
+def _pv_ok(krav: tuple, valgfri: str | None = None):
+    def beregn(L, N):
+        ok = all(_er_tal(L, N(e)) for e in krav) and (
+            valgfri is None or _er_tal(L, N(valgfri)) or L.hass.states.get(N(valgfri)) is None)
+        return ok, {}, True
+    return beregn, krav + ((valgfri,) if valgfri else ())
+
+
+def _solarman(slave: bool):
+    """Deye via Solarman (og to i parallel: slaven lægges til; tidsprogram og forbindelse kræver begge)."""
+    s = (lambda e: (f"{e.split('.')[0]}.{S}_{e.split('.', 1)[1][len(M) + 1:]}",)) if slave else (lambda e: ())
+    n = lambda k: f"number.{M}_{k}"  # noqa: E731
+    sen = lambda k: f"sensor.{M}_{k}"  # noqa: E731
+
+    def enkel(k):  # samme sensor hos master (+ slave)
+        return _sum((sen(k),) + s(sen(k)))
+
+    def kun_master(k):  # køb/salg/forbrug måles kun ved masterens CT'er (slaven er kun med i tilgængeligheden)
+        b, k_ = _sum((sen(k),) + s(sen(k)))
+        return (lambda L, N: (_tal(L.st(N(sen(k)))), {}, b(L, N)[2])), k_
+    return {
+        "wattlas_maks_ladestroem": _sum((n("battery_max_charging_current"),) + s(n("battery_max_charging_current"))),
+        "wattlas_maks_afladestroem": _sum((n("battery_max_discharging_current"),) + s(n("battery_max_discharging_current"))),
+        "wattlas_tidsprogram_aktiv": _tidsprogram_valg(f"select.{M}_time_of_use", *s(f"select.{M}_time_of_use")),
+        "wattlas_i_dag_produktion": _sum((sen("today_production"),) + s(sen("today_production")), (sen("microinverter_energy_today"),), 2),
+        "wattlas_total_produktion": _sum((sen("total_production"),) + s(sen("total_production")), (sen("microinverter_energy"),), 2),
+        "wattlas_i_dag_koebt": kun_master("today_energy_import"),
+        "wattlas_i_dag_solgt": kun_master("today_energy_export"),
+        "wattlas_i_dag_forbrug": kun_master("today_load_consumption"),
+        "wattlas_i_dag_ladet": enkel("today_battery_charge"),
+        "wattlas_total_koebt": kun_master("total_energy_import"),
+        "wattlas_total_solgt": kun_master("total_energy_export"),
+        "wattlas_total_forbrug": kun_master("total_load_consumption"),
+        "wattlas_forbindelse": _forbundet(f"binary_sensor.{M}_connection", *s(f"binary_sensor.{M}_connection")),
+        "wattlas_pv_maaling_ok": _pv_ok((sen("pv_power"),) + s(sen("pv_power")), sen("microinverter_power")),
+        "wattlas_i_dag_afladet": enkel("today_battery_discharge"),
+        "emhass_solproduktion_samlet": _sol(sen("pv_power"), (sen("pv_power"),) + s(sen("pv_power")) + (sen("microinverter_power"),), inv2=True),
+    }
+
+
+def _esphome():
+    sen = lambda k: f"sensor.{M}_{k}"  # noqa: E731
+    return {
+        "wattlas_maks_ladestroem": _sum((f"number.{M}_maximum_battery_charge_current",)),
+        "wattlas_maks_afladestroem": _sum((f"number.{M}_maximum_battery_discharge_current",)),
+        "wattlas_tidsprogram_aktiv": _kontakt(f"switch.{M}_time_of_use"),
+        "wattlas_i_dag_produktion": _sum((sen("daily_production"),), rund=2),
+        "wattlas_total_produktion": _sum((sen("total_pv_production"),), rund=2),
+        "wattlas_i_dag_koebt": _sum((sen("daily_energy_bought"),)),
+        "wattlas_i_dag_solgt": _sum((sen("daily_energy_sold"),)),
+        "wattlas_total_koebt": _sum((sen("total_energy_bought"),)),
+        "wattlas_total_solgt": _sum((sen("total_energy_sold"),)),
+        "wattlas_total_forbrug": _sum((sen("total_consumption"),)),
+        "wattlas_forbindelse": _frisk(sen("running_status")),
+        "wattlas_pv_maaling_ok": _pv_ok((sen("pv1_power"), sen("pv2_power"))),
+        "emhass_solproduktion_samlet": (_sol_esphome, PV),
+    }
+
+
+def _sunmate():
+    sen = lambda k: f"sensor.{SM}_{k}"  # noqa: E731
+    tal_ = lambda k: _sum((sen(k),), som_tal=True)  # noqa: E731
+    return {
+        "wattlas_maks_ladestroem": _sum((f"number.{SM}_battery_max_charge",)),
+        "wattlas_maks_afladestroem": _sum((f"number.{SM}_battery_max_discharge",)),
+        "emhass_solproduktion_samlet": _sol(sen("pv_totalpower"), (sen("pv_totalpower"), sen("generator_w_totalpower"))),
+        "wattlas_i_dag_produktion": tal_("daily_production"),
+        "wattlas_total_produktion": tal_("pv_total_production"),
+        "wattlas_total_koebt": tal_("total_energy_bought"),
+        "wattlas_total_solgt": tal_("total_energy_sold"),
+        "wattlas_i_dag_ladet": tal_("daily_battery_charge"),
+        "wattlas_i_dag_afladet": tal_("daily_battery_discharge"),
+        "wattlas_tidsprogram_aktiv": _kontakt(f"switch.{SM}_timeofuse", f"number.{SM}_inverter_control_mode"),
+        "wattlas_forbindelse": _frisk(sen("inverter_status")),
+        "wattlas_pv_maaling_ok": _pv_ok((sen("pv_totalpower"),)),
+    }
+
+
+INV2 = ("deye_solarman", "deye_parallel")  # kanalerne, hvor en AC-koblet inverter 2 lægges til solproduktionen (de andre afviser den)
+SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate()}
+# navn, enhed, device_class, state_class (som skabelonerne – ens i alle kanaler)
+_E = ("kWh", "energy", "total_increasing")
+META = {"wattlas_maks_ladestroem": ("Wattlas maks. ladestrøm", "A", None, None),
+        "wattlas_maks_afladestroem": ("Wattlas maks. afladestrøm", "A", None, None),
+        "wattlas_tidsprogram_aktiv": ("Wattlas tidsprogrammer aktive", None, None, None),
+        "wattlas_i_dag_produktion": ("Wattlas produktion i dag", *_E), "wattlas_total_produktion": ("Wattlas produktion i alt", *_E),
+        "wattlas_i_dag_koebt": ("Wattlas købt i dag", *_E), "wattlas_i_dag_solgt": ("Wattlas solgt i dag", *_E),
+        "wattlas_i_dag_forbrug": ("Wattlas forbrug i dag", *_E), "wattlas_i_dag_ladet": ("Wattlas batteri ladet i dag", *_E),
+        "wattlas_total_koebt": ("Wattlas købt i alt", *_E), "wattlas_total_solgt": ("Wattlas solgt i alt", *_E),
+        "wattlas_total_forbrug": ("Wattlas forbrug i alt", *_E),
+        "wattlas_forbindelse": ("Wattlas inverter forbundet", None, "connectivity", None),
+        "wattlas_pv_maaling_ok": ("Wattlas PV-måling OK", None, None, None),
+        "wattlas_i_dag_afladet": ("Wattlas batteri afladet i dag", *_E),
+        "emhass_solproduktion_samlet": ("EMHASS Solproduktion samlet", "W", "power", "measurement")}
+# HA's tællere i kanalens YAML (taellere.py): dagstæller (utility_meter, cycle: daily) eller energi (integration: W → kWh)
+TAELLERE = {"deye_esphome": {"wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_total_forbrug"),
+                             "wattlas_i_dag_ladet": ("dag", f"sensor.{M}_total_charge_of_the_battery"),
+                             "wattlas_i_dag_afladet": ("dag", f"sensor.{M}_total_discharge_of_the_battery")},
+            "sunmate": {"wattlas_total_forbrug": ("energi", "sensor.emhass_m_load_w_totalpower"),
+                        "wattlas_i_dag_koebt": ("dag", "sensor.wattlas_total_koebt"), "wattlas_i_dag_solgt": ("dag", "sensor.wattlas_total_solgt"),
+                        "wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_total_forbrug")}}
+GAMMEL = {"dag": ("utility_meter", "{}_single_tariff"), "energi": ("integration", "{}")}  # (platform, unique_id) i HA's register for YAML-tælleren
+BINAERE = ("wattlas_tidsprogram_aktiv", "wattlas_forbindelse", "wattlas_pv_maaling_ok")
+FRISK = ("wattlas_forbindelse",)  # bruger now() hos ESPHome/SunMate: genberegnes også hvert minut
+
+
+def navne(mappe: str) -> list[str]:
+    """Inverterens navne (med pladsholderne), kanalens sensorer læser – til opsætningens tjek (ikke pv0–pv9: dem søgte skabelonen)."""
+    return sorted({e for uid, (_f, k) in SPEC.get(mappe, {}).items() for e in k if not (mappe == "deye_esphome" and uid == "emhass_solproduktion_samlet")}
+                  | {k for _a, k in TAELLERE.get(mappe, {}).values() if M in k or SM in k})
+
+
+def taellere(hass) -> list:
+    """Den installerede kanals tællere som entiteter (taellere.py)."""
+    from .taellere import KLASSER
+    N = _navngiver(hass)
+    return [KLASSER[art](uid, META[uid][0], N(kilde)) for uid, (art, kilde) in TAELLERE.get(_mappe(hass), {}).items()]
+
+
+def gamle_taellere(hass) -> list[tuple[str, str, str]]:
+    """(platform, unique_id, nyt unique_id) for den installerede kanals tællere i HA's register (YAML-tællerne, der flyttes til Wattlas)."""
+    return [(GAMMEL[art][0], GAMMEL[art][1].format(uid), uid) for uid, (art, _k) in TAELLERE.get(_mappe(hass), {}).items()]
+
+
+def _mappe(hass) -> str | None:
+    from . import maalinger
+    return maalinger._mappe(hass)
+
+
+def _navngiver(hass):
+    from . import maalekilde
+    erst = maalekilde.erstatninger(hass)
+    return lambda e: maalekilde.navn(erst, e)
+
+
+def _beskrivelser():
+    from .strompris import Beskrivelse
+
+    def beskriv(uid):
+        navn, enhed, dc, sc = META[uid]
+
+        def beregn(L):
+            return SPEC[_mappe(L.hass)][uid][0](L, _navngiver(L.hass))
+
+        def kilder(L):
+            N, m = _navngiver(L.hass), _mappe(L.hass)
+            i = _inv2(L.hass) if uid == "emhass_solproduktion_samlet" and m in INV2 else None
+            return tuple(N(e) for e in SPEC.get(m, {}).get(uid, (None, ()))[1]) + ((i,) if i else ())
+        return Beskrivelse(uid, navn, None, beregn, kilder, enhed=enhed, device_class=dc, state_class=sc, minut=uid in FRISK,
+                           domaene="binary_sensor" if uid in BINAERE else "sensor", kun=lambda h: uid in SPEC.get(_mappe(h), {}))
+    return tuple(beskriv(u) for u in META)
+
+
+try:
+    SENSORER = _beskrivelser()
+except ImportError:  # (indlæst uden pakken: kun data)
+    SENSORER = ()

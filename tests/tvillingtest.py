@@ -55,7 +55,7 @@ def _render(skabelon, hass, v=None):
         return None  # en egenskab, der fejler, bliver None (som HA's skabelon-entitet)
 
 
-def sammenlign(hass, alle, sensorer, laeser, tilfaeldig, runder, variabler=lambda b: {}):
+def sammenlign(hass, alle, sensorer, laeser, tilfaeldig, runder, variabler=lambda b: {}, uden=()):
     """Sammenligner tilstand, egenskaber, tilgængelighed og kilder; giver (antal, {nøgle: set af udfald})."""
     ens, udfald = 0, {}
     for runde in range(runder):
@@ -88,7 +88,7 @@ def sammenlign(hass, alle, sensorer, laeser, tilfaeldig, runder, variabler=lambd
                 assert attr.get(a) == a_gl, (runde, b.noegle, a, attr.get(a), a_gl)
             kilder = set(b.kilder(L) if callable(b.kilder) else b.kilder)
             faste = {x for x in re.findall(r"(?:binary_sensor|sensor|number|text|switch|input_select|input_datetime|input_number|input_boolean)\.\w+"
-                                           r"(?!\w|' ~)", g['state'] + g.get('availability', '')) if not x.endswith('_')}
+                                           r"(?!\w|' ~)", g['state'] + g.get('availability', '')) if not x.endswith('_') and x not in uden}  # (uden: et navn, som skabelonen søger efter)
             assert faste <= kilder, (b.noegle, 'skabelonens kilder skal udløse genberegning', faste - kilder)
             ens += 1
             udfald.setdefault(b.noegle, set()).add(str(v))

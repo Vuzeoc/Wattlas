@@ -224,11 +224,13 @@ async def main():
         sæt(f'sensor.min_inverter_{e}', str(s))
     s = sample('deye_esphome')
     assert s['source'] == 'ESPHome' and s['values']['load_w_totalpower'] == 1500 and s['values']['inverter_status'] == 'Normal', s
-    ek = yaml.safe_load((REPO / 'styrekanaler/deye_esphome/wattlas_kanal_deye.yaml').read_text(encoding='utf-8'))
-    sol = next(x for blok in ek['template'] for x in blok.get('sensor', []) if x['unique_id'] == 'emhass_solproduktion_samlet')
-    assert float(Template(sol['state'], hass).async_render()) == 3500
+    import sys; sys.path.insert(0, str(REPO))  # noqa: E702
+    from custom_components.wattlas import kanal_sensorer as KS  # (fase 7: solproduktionen er integrationens)
+    from custom_components.wattlas.strompris import Laeser
+    sol = lambda: KS.SPEC['deye_esphome']['emhass_solproduktion_samlet'][0](Laeser(hass), lambda e: e)[0]  # noqa: E731
+    assert sol() == 3500
     sæt('sensor.min_inverter_pv3_power', '700')                       # en 3-MPPT-model tæller den tredje streng med
-    assert float(Template(sol['state'], hass).async_render()) == 4200
+    assert sol() == 4200
     print('Deye via ESPHome: husforbrug, status og PV: OK')
 
     # EMHASS-prisprognosen: timepriser giver begge halvtimer timens pris; kvarterpriser giver halvtimens gennemsnit.

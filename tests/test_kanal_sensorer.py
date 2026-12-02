@@ -1,0 +1,156 @@
+# Omskrivningen fase 7: Deye-familiens og SunMates egne sensorer i Python (kanal_sensorer.py) = skabelonerne i kanalens YAML fra før
+# flytningen (tests/tvilling/kanaler_skriv/<kanal>.yaml), med brugerens egne prefixer. Tilfældige tilstande hos inverteren (tal, −0, tekst,
+# nan/inf, unknown/unavailable, manglende entiteter, gamle og friske meldinger) gennem HA's egne skabeloner og Python: tilstand,
+# tilgængelighed og kilder skal være ens. Kør: python tests/test_kanal_sensorer.py
+import asyncio, random
+from datetime import timedelta
+import yaml
+from tvillingtest import REPO, ny_hass, sammenlign
+from custom_components.wattlas import installer, kanal_sensorer as KS
+from custom_components.wattlas.strompris import Laeser
+from homeassistant.util import dt as dt_util
+
+
+class L_(yaml.SafeLoader):
+    pass
+
+
+L_.add_multi_constructor('!', lambda loader, s, n: None)
+PREFIX = {'deye_solarman': {'min_inverter': 'deye_m'}, 'deye_parallel': {'min_inverter': 'deye_m', 'min_slave': 'deye_s'},
+          'deye_esphome': {'min_inverter': 'sun12k'}, 'sunmate': {'min_sunmate': 'sm1'}}
+
+
+def skabeloner(mappe):
+    tekst = (REPO / f'tests/tvilling/kanaler_skriv/{mappe}.yaml').read_text(encoding='utf-8')
+    for p, ny in PREFIX[mappe].items():
+        tekst = installer._erstat(tekst, p, ny)
+    d = yaml.load(tekst, L_)
+    return {s['unique_id']: (k, s) for b in d['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor') for s in (b.get(k) or [])}
+
+
+async def main():
+    hass = await ny_hass()
+    KS._inv2 = lambda h: None  # (ingen opsætning i testen; inverter 2 prøves for sig)
+    rnd = random.Random(7)
+    v = lambda *x: rnd.choice(x)  # noqa: E731
+    ur, nu = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: nu[0]
+    i_alt = 0
+    for mappe, erst in PREFIX.items():
+        alle = skabeloner(mappe)
+        assert sorted(alle) == sorted(KS.SPEC[mappe]), (mappe, set(alle) ^ set(KS.SPEC[mappe]))
+        mine = [b for b in KS.SENSORER if b.noegle in alle]
+        for b in mine:  # navn, enhed og klasser som skabelonen
+            k, g = alle[b.noegle]
+            assert (b.domaene, b.navn, b.ikon, b.enhed, b.device_class, b.state_class) == (
+                k, g['name'], g.get('icon'), g.get('unit_of_measurement'), g.get('device_class'), g.get('state_class')), (mappe, b.noegle)
+            assert b.minut or 'now()' not in g['state'], (mappe, b.noegle, 'bruger now(): skal genberegnes hvert minut')
+        KS._mappe = lambda h, m=mappe: m
+        N = lambda e, erst=erst: [e := installer._erstat(e, p, ny) for p, ny in erst.items()][-1]  # noqa: E731
+        KS._navngiver = lambda h, N=N: N
+        kilder = sorted({N(e) for _f, k in KS.SPEC[mappe].values() for e in k})
+        for e in kilder:
+            hass.states.async_remove(e)
+
+        def tilfaeldig():
+            nu[0] = ur() + timedelta(seconds=v(-30, 0, 100, 299, 301, 900))  # (skabelonens now() – meldingerne er "lige nu")
+            for e in kilder:
+                if rnd.random() < .5:  # (kun nogle ændres hver runde: gamle meldinger bliver stående)
+                    continue
+                dom = e.split('.')[0]
+                x = (v('Disabled', 'Grid', 'General', 'unknown', 'unavailable', '') if dom == 'select' else
+                     v('on', 'off', 'unknown', 'unavailable') if dom in ('switch', 'binary_sensor') else
+                     v('12.5', '-0', '-0.0', '-3.2', '0', '7', '2', '2.0', '1e3', 'x', 'nan', 'inf', '-inf', 'unknown', 'unavailable', 'Normal', ''))
+                if rnd.random() < .12:
+                    hass.states.async_remove(e)
+                else:
+                    hass.states.async_set(e, x, force_update=True)
+        ens, udfald = sammenlign(hass, alle, mine, Laeser, tilfaeldig, 600, uden={'sensor.sun12k_pv'})
+        if mappe in KS.INV2:  # AC-koblet inverter 2: lægges til sidst i solproduktionen (som installeren før skrev i kanalens YAML)
+            sol = dict(alle['emhass_solproduktion_samlet'][1])
+            assert sol['state'].endswith(") | round(0) }}"), sol['state']
+            sol['state'] = sol['state'][:-len(") | round(0) }}")] + " + [0, states('sensor.sma_power') | float(0)] | max) | round(0) }}"
+            KS._inv2 = lambda h: 'sensor.sma_power'
+            kilder.append('sensor.sma_power')
+            b_sol = [b for b in mine if b.noegle == 'emhass_solproduktion_samlet']
+            e2, u2 = sammenlign(hass, {'emhass_solproduktion_samlet': ('sensor', sol)}, b_sol, Laeser, tilfaeldig, 300)
+            assert len(u2['emhass_solproduktion_samlet']) > 8 and any(int(x) >= 1000 for x in u2['emhass_solproduktion_samlet'] if x.isdigit()), u2
+            kilder.remove('sensor.sma_power')
+            KS._inv2 = lambda h: None
+            i_alt += e2
+        smal = {k: sorted(u) for k, u in udfald.items() if len(u) < 2}
+        assert not smal, (mappe, 'hver sensor skal have set flere udfald', smal)
+        i_alt += ens
+        # opsætningens tjek: samme navne som skabelonerne (pv0–pv9 var en søgning; skabelonens "pv[0-9]" gav et forkert navn)
+        gl = set(installer.re.findall(r"\b(?:sensor|binary_sensor|switch|number|select|button)\.(?:min_inverter|min_slave|min_sunmate)_[a-z0-9_]+",
+                                      str([g for _k, g in skabeloner_raa(mappe).values()]) + str(taellere_raa(mappe)))) - {'sensor.min_inverter_pv'}
+        assert gl == set(KS.navne(mappe)), (mappe, gl ^ set(KS.navne(mappe)))
+        kanal = next(k for k, (m, _p) in installer.KANALER.items() if m == mappe)
+        std = installer.KANALER[kanal][1]
+        tjek = installer.entiteter_i_kanal(kanal, erst[std], {p: ny for p, ny in erst.items() if p != std})
+        assert {N(e) for e in KS.navne(mappe)} <= set(tjek), (mappe, 'opsætningens tjek skal kende sensorernes kilder', {N(e) for e in KS.navne(mappe)} - set(tjek))
+    dt_util.now = ur
+    # registreringen flyttes kun for den installerede kanals flyttede sensorer: for en anden kanal kører skabelonen stadig (og er måske
+    # endnu ikke indlæst, når Wattlas starter) – fik Wattlas dens registrering, blev skabelonen til "_2"
+    from homeassistant.helpers import entity_registry as er
+    from custom_components.wattlas.kerne import _fra_skabeloner
+    from custom_components.wattlas import sensor as SEN
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    reg = er.async_get(hass)
+    for dom, u in (('sensor', 'wattlas_maks_ladestroem'), ('binary_sensor', 'wattlas_forbindelse')):
+        reg.async_get_or_create(dom, 'template', u, suggested_object_id=u)
+    # YAML-tællerne: utility_meter registrerer "<unique_id>_single_tariff", integration sit unique_id
+    um = reg.async_get_or_create('sensor', 'utility_meter', 'wattlas_i_dag_ladet_single_tariff', suggested_object_id='wattlas_i_dag_ladet')
+    ig = reg.async_get_or_create('sensor', 'integration', 'wattlas_total_forbrug', suggested_object_id='wattlas_total_forbrug')
+    uid = lambda x: x._attr_unique_id  # noqa: E731
+    KS._mappe = lambda h: 'growatt'
+    _fra_skabeloner(hass)
+    assert reg.async_get_entity_id('sensor', 'template', 'wattlas_maks_ladestroem') == 'sensor.wattlas_maks_ladestroem', 'anden kanal: skabelonen beholder sin registrering'
+    assert reg.async_get(um.entity_id).platform == 'utility_meter' and reg.async_get(ig.entity_id).platform == 'integration', 'anden kanal: tællerne røres ikke'
+    assert not {uid(x) for x in SEN._nye(hass) + SEN._nye(hass, 'binary_sensor')} & set(KS.META), 'anden kanal: ingen af kanalens sensorer i Python'
+    KS._mappe = lambda h: 'deye_esphome'
+    _fra_skabeloner(hass)
+    for dom, u in (('sensor', 'wattlas_maks_ladestroem'), ('binary_sensor', 'wattlas_forbindelse')):
+        assert reg.async_get(f'{dom}.{u}').platform == 'wattlas', (u, 'flyttet til Wattlas: historik og statistik fortsætter')
+    e = reg.async_get(um.entity_id)  # samme registrering (id → den gemte sum gendannes), nu Wattlas' med det rigtige unique_id
+    assert (e.platform, e.unique_id, e.id, e.entity_id) == ('wattlas', 'wattlas_i_dag_ladet', um.id, 'sensor.wattlas_i_dag_ladet'), e
+    assert reg.async_get(ig.entity_id).platform == 'integration', 'ESPHome har ingen energitæller: SunMates røres ikke'
+    mine = {uid(x) for x in SEN._nye(hass) + SEN._nye(hass, 'binary_sensor')} & set(KS.META)
+    # (sensor.wattlas_total_forbrug er i testen optaget af SunMates integration-registrering: den venter, i stedet for at blive "_2")
+    assert mine == (set(KS.SPEC['deye_esphome']) | set(KS.TAELLERE['deye_esphome'])) - {'wattlas_total_forbrug'}, ('ESPHome: skabeloner + tællere', mine)
+    KS._mappe = lambda h: 'sunmate'
+    # en YAML-tæller, der stadig kører (før genstarten): registreringen røres ikke, og Wattlas' tæller venter (ellers "_2")
+    kb = reg.async_get_or_create('sensor', 'utility_meter', 'wattlas_i_dag_koebt_single_tariff', suggested_object_id='wattlas_i_dag_koebt')
+    hass.states.async_set(kb.entity_id, '1.5')
+    _fra_skabeloner(hass)
+    assert reg.async_get(kb.entity_id).platform == 'utility_meter' and 'wattlas_i_dag_koebt' not in {uid(x) for x in SEN._nye(hass)}, 'kørende tæller: venter'
+    hass.states.async_remove(kb.entity_id)
+    _fra_skabeloner(hass)
+    assert reg.async_get(kb.entity_id).platform == 'wattlas', 'efter genstarten: flyttet'
+    e = reg.async_get(ig.entity_id)
+    assert (e.platform, e.unique_id, e.id) == ('wattlas', 'wattlas_total_forbrug', ig.id), e
+    assert {uid(x) for x in SEN._nye(hass)} >= set(KS.TAELLERE['sunmate']) and 'wattlas_total_forbrug' not in KS.SPEC['sunmate']
+    await hass.async_stop(force=True)
+    print(f'Kanalernes egne sensorer i Python = skabelonerne ({len(PREFIX)} kanaler, {i_alt} sammenligninger, eget prefix): OK')
+
+
+def skabeloner_raa(mappe):
+    d = yaml.load((REPO / f'tests/tvilling/kanaler_skriv/{mappe}.yaml').read_text(encoding='utf-8'), L_)
+    return {s['unique_id']: (k, s) for b in d['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor') for s in (b.get(k) or [])}
+
+
+def taellere_raa(mappe):
+    """HA's tællere i kanalens YAML: {unique_id: (art, kilde)}."""
+    d = yaml.load((REPO / f'tests/tvilling/kanaler_skriv/{mappe}.yaml').read_text(encoding='utf-8'), L_)
+    return ({m['unique_id']: ('dag', m['source']) for m in (d.get('utility_meter') or {}).values()}
+            | {s['unique_id']: ('energi', s['source']) for s in d.get('sensor') or [] if s.get('platform') == 'integration'})
+
+
+for _m in PREFIX:  # tællerne som data = kanalens YAML (art og kilde), og intet andet i den (cycle daily; left, k, round 2, 1 min)
+    assert taellere_raa(_m) == KS.TAELLERE.get(_m, {}), (_m, taellere_raa(_m))
+    _d = yaml.load((REPO / f'tests/tvilling/kanaler_skriv/{_m}.yaml').read_text(encoding='utf-8'), L_)
+    assert all({k: v for k, v in m.items() if k not in ('name', 'unique_id', 'source')} == {'cycle': 'daily'} for m in (_d.get('utility_meter') or {}).values())
+    assert all({k: v for k, v in s.items() if k not in ('name', 'unique_id', 'source')} == {'platform': 'integration', 'unit_prefix': 'k', 'round': 2,
+               'method': 'left', 'max_sub_interval': {'minutes': 1}} for s in _d.get('sensor') or [])
+asyncio.run(main())

@@ -10,13 +10,13 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 import logging
 
-from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal
+from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalekilde.SENSORER + maalinger.SENSORER + styrekanal.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalekilde.SENSORER + maalinger.SENSORER + styrekanal.SENSORER + kanal_sensorer.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -37,8 +37,11 @@ def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
     venter = [b.noegle for b in mine if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
-    return [(storm.StormSensor if b.klasse == "storm" else historik.HistorikSensor if b.klasse == "historik" else klasse or (HaendelseSensor if b.haendelse else HuskendeSensor if b.husk else BeregnetSensor))(b)
-            for b in mine if b.noegle not in venter]
+    nye = [(storm.StormSensor if b.klasse == "storm" else historik.HistorikSensor if b.klasse == "historik" else klasse or (HaendelseSensor if b.haendelse else HuskendeSensor if b.husk else BeregnetSensor))(b)
+           for b in mine if b.noegle not in venter]
+    if domaene == "sensor":  # kanalens kWh-tællere (fase 7: før utility_meter/integration i kanalens YAML) – venter også, mens den gamle kører
+        nye += [t for t in kanal_sensorer.taellere(hass) if not ((e := reg.async_get(t.entity_id)) is not None and e.platform != DOMAIN)]
+    return nye
 
 
 _HA_EGNE = {"friendly_name", "icon", "device_class", "restored", "supported_features", "unit_of_measurement", "entity_picture", "assumed_state",

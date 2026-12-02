@@ -100,6 +100,15 @@ def anden_styring(config_dir: str, pkg_rel: str | None) -> str | None:
     return None
 
 
+def _data_modul(navn: str):
+    """Et rent datamodul fra samme mappe – også når installeren er læst fra disken uden pakken (opdateringen: kerne._ny_installer)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"wattlas_{navn}_data", Path(__file__).with_name(f"{navn}.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
 def entiteter_i_kanal(kanal: str, prefix: str, ekstra: dict | None = None) -> list[str]:
     """Alle inverter-entiteter, som styrekanalen (efter prefix og evt. ekstra prefixer) læser eller skriver."""
     mappe, std = KANALER[kanal]
@@ -109,7 +118,12 @@ def entiteter_i_kanal(kanal: str, prefix: str, ekstra: dict | None = None) -> li
         from . import mellemled
     except ImportError:
         import mellemled
-    for tekst in [f.read_text(encoding="utf-8") for f in (PAYLOAD / "styrekanaler" / mappe).glob("*.yaml")] + [str(mellemled.skabeloner(mappe) or "")]:
+    try:  # (… og kanalens egne sensorer: kanal_sensorer.py)
+        from . import kanal_sensorer
+    except ImportError:
+        import kanal_sensorer
+    for tekst in [f.read_text(encoding="utf-8") for f in (PAYLOAD / "styrekanaler" / mappe).glob("*.yaml")] + [str(mellemled.skabeloner(mappe) or ""),
+                                                                                                          str(kanal_sensorer.navne(mappe))]:
         for plads in erstat:
             for m in re.finditer(rf"\b(sensor|binary_sensor|switch|number|select|button)\.{plads}_([a-z0-9_]+)", tekst):
                 if not m.group(2).endswith("_"):  # "program_' ~ p ~ '_power" er et navn, der bygges i skabelonen
@@ -192,7 +206,11 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
             for f in (pkg / "wattlas_kanal").glob("*.yaml"):
                 t = f.read_text(encoding="utf-8").replace("__SONNEN_HOST__", sonnen["host"]).replace("__SONNEN_TOKEN__", sonnen["token"])
                 f.write_text(t, encoding="utf-8")
-        if inv2 and inv2.get("ac") and inv2.get("effekt"):  # inverter 2 AC-koblet: dens effekt lægges til solproduktionen i styrekanalen
+        kanal_sensorer = _data_modul("kanal_sensorer")  # (fase 7: Deye-familiens og SunMates solproduktion er integrationens – den lægger inverter 2 til)
+        if inv2 and inv2.get("ac") and inv2.get("effekt") and mappe in kanal_sensorer.SPEC:
+            if mappe not in kanal_sensorer.INV2:
+                raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
+        elif inv2 and inv2.get("ac") and inv2.get("effekt"):  # inverter 2 AC-koblet: dens effekt lægges til solproduktionen i styrekanalen
             f = pkg / "wattlas_kanal" / "wattlas_kanal_deye.yaml"
             t = f.read_text(encoding="utf-8")
             gl = f"states('sensor.{prefix}_microinverter_power') | float(0)] | max) | round(0)"

@@ -141,15 +141,19 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
     så Wattlas' egen sensor får samme entity_id – historik, statistik og brugerens automationer bevares. En skabelon, der stadig kører
     (gamle pakker i hukommelsen før genstarten), røres ikke."""
     reg = er.async_get(hass)
-    flyttede = [(b.domaene, b.noegle) for b in sensor.SENSORER]
+    flyttede = [(b.domaene, b.noegle) for b in sensor.SENSORER if b.kun is None or b.kun(hass)]  # (kun det, der er flyttet for den installerede kanal – ellers mistede en kørende skabelon sin registrering)
     if mellemled_entitet.kanal_data(hass) is not None:  # (fase 7: styrekanalens mellemled er integrationens)
         flyttede += [(mellemled_entitet.domaene(u), u) for u in mellemled.NAVNE]
+    gamle = {(dom, noegle): [(dom, "template", noegle), (dom, "sql", noegle)] for dom, noegle in flyttede}  # (husprognosens historik var SQL)
+    for platform, gl, ny in sensor.kanal_sensorer.gamle_taellere(hass):  # fase 7: kanalens tællere (utility_meter: "<navn>_single_tariff")
+        flyttede.append(("sensor", ny))
+        gamle[("sensor", ny)] = [("sensor", platform, gl)]
     for dom, noegle in flyttede:
-        eid = reg.async_get_entity_id(dom, "template", noegle) or reg.async_get_entity_id(dom, "sql", noegle)  # (husprognosens historik var SQL)
+        eid, gl_uid = next(((e, u) for d, p, u in gamle[(dom, noegle)] if (e := reg.async_get_entity_id(d, p, u))), (None, None))
         if eid and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
-            try:  # samme registrering flyttes til Wattlas: den gemte tilstand (fx datafejl) og brugerens navn/område følger med
+            try:  # samme registrering flyttes til Wattlas: den gemte tilstand (fx datafejl, tællerens sum) og brugerens navn/område følger med
                 if reg.async_get_entity_id(dom, DOMAIN, noegle) is None:
-                    reg.async_update_entity_platform(eid, DOMAIN)
+                    reg.async_update_entity_platform(eid, DOMAIN, **({"new_unique_id": noegle} if gl_uid != noegle else {}))
                     continue
             except ValueError:  # skabelonen er indlæst alligevel – røres ikke
                 continue
