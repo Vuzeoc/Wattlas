@@ -187,11 +187,135 @@ def _fra_effekt(indstilling: str):
     return beregn, (indstilling,)
 
 
+FINDES = object()  # (_alle: entiteten findes – states.x.y is not none)
+
+
 def _alle(*krav: tuple):
-    """Tidsprogram uden programmer: sand, når hver (entitet, værdi) står sådan (værdi None = har en værdi). Altid tilgængelig."""
+    """Tidsprogram uden programmer: sand, når hver (entitet, krav) holder. Krav: None = har en værdi, FINDES = findes, en tuple = en af dem,
+    en funktion = sand for tilstanden, ellers lig med. Altid tilgængelig."""
+    def holder(L, e, x):
+        if x is None:
+            return _har(L, e)
+        if x is FINDES:
+            return L.hass.states.get(e) is not None
+        return L.st(e) in x if isinstance(x, tuple) else x(L.st(e)) if callable(x) else L.st(e) == x
+
     def beregn(L, N):
-        return all((L.st(N(e)) == x) if x is not None else _har(L, N(e)) for e, x in krav), {}, True
+        return all(holder(L, N(e), x) for e, x in krav), {}, True
     return beregn, tuple(e for e, _x in krav)
+
+
+def _fra_max(e: str):
+    """Batteriets maks. effekt er egenskaben "max" på dets effekt-indstilling (W) ÷ 50 V, rundet ned; tilgængelig, når den er et tal."""
+    def beregn(L, N):
+        import math
+        from .strompris import er_tal
+        a = L.attr(N(e), "max")
+        return int(math.floor(_tal(a) / 50)), {}, er_tal(a)
+    return beregn, (e,)
+
+
+def _forskel(a: str, b: str):
+    """[0, a − b] | max | round(0) – begge skal være tal."""
+    def beregn(L, N):
+        return _rund0(max(0, _tal(L.st(N(a))) - _tal(L.st(N(b))))), {}, _er_tal(L, N(a)) and _er_tal(L, N(b))
+    return beregn, (a, b)
+
+
+def _huawei(emma: bool):
+    H, B, HM, E = "min_huawei", "min_luna", "min_hmaaler", "min_emma"
+    sen = lambda p, k: f"sensor.{p}_{k}"  # noqa: E731
+    return {
+        "wattlas_maks_ladestroem": _fra_max(f"number.{B}_maximum_charging_power"),
+        "wattlas_maks_afladestroem": _fra_max(f"number.{B}_maximum_discharging_power"),
+        "emhass_solproduktion_samlet": _sol(sen(H, "input_power"), (sen(H, "input_power"),)),
+        "wattlas_huawei_husforbrug": (_sol(sen(E, "load_power"), (sen(E, "load_power"),)) if emma else
+                                      _forskel(sen(H, "active_power"), sen(HM, "active_power"))),
+        "wattlas_i_dag_ladet": _sum((sen(B, "day_charge"),)),
+        "wattlas_i_dag_afladet": _sum((sen(B, "day_discharge"),)),
+        "wattlas_total_koebt": _sum((sen(E, "total_supply_from_grid") if emma else sen(HM, "consumption"),)),
+        "wattlas_total_solgt": _sum((sen(E, "total_feed_in_to_grid") if emma else sen(HM, "exported"),)),
+        "wattlas_tidsprogram_aktiv": _alle((f"number.{B}_maximum_discharging_power", None), (f"switch.{B}_charge_from_grid", None),
+                                           (f"select.{E}_ess_control_mode", ("maximum_self_consumption", "third_party_dispatch")) if emma else
+                                           (f"select.{B}_working_mode", "maximise_self_consumption")),
+        "wattlas_forbindelse": _frisk(sen(H, "device_status")),
+        "wattlas_pv_maaling_ok": _pv_ok((sen(H, "input_power"),)),
+    }
+
+
+def _effekt(e: str, faktor: float = 1, vend: bool = False):
+    """[0, (−)x · faktor] | max | round(0) – fx kW → W, og købet som det negative af nettets effekt. Tilgængelig, når x er et tal."""
+    def beregn(L, N):
+        x = _tal(L.st(N(e)))
+        x = -x if vend else x
+        return _rund0(max(0, x * faktor if faktor != 1 else x)), {}, _er_tal(L, N(e))
+    return beregn, (e,)
+
+
+def _modbus(navn: str, pv: str, pv_kw: bool, netto: str, net_kw: bool, ladet: str, afladet: str, status: str, tidsprogram: tuple, husforbrug: str | None):
+    """Sofar, SolaX og Solis (solax_modbus): samme sensorer med kanalens navne; *_kw = den effekt er i kW (× 1000; husforbruget som solen)."""
+    P = f"min_{navn}"
+    sen = lambda k: f"sensor.{P}_{k}"  # noqa: E731
+    k, kn = (1000 if pv_kw else 1), (1000 if net_kw else 1)
+    d = {
+        "wattlas_maks_ladestroem": _fra_effekt("number.wattlas_maks_ladeeffekt_w"),
+        "wattlas_maks_afladestroem": _fra_effekt("number.wattlas_maks_afladeeffekt_w"),
+        "emhass_solproduktion_samlet": _effekt(sen(pv), k),
+        f"wattlas_{navn}_netkoeb": _effekt(sen(netto), kn, vend=True),
+        f"wattlas_{navn}_solgt": _effekt(sen(netto), kn),
+        "wattlas_i_dag_ladet": _sum((sen(ladet),), som_tal=True),
+        "wattlas_i_dag_afladet": _sum((sen(afladet),), som_tal=True),
+        "wattlas_tidsprogram_aktiv": _alle(*((x.format(P=P), krav) for x, krav in tidsprogram)),
+        "wattlas_forbindelse": _frisk(sen(status)),
+        "wattlas_pv_maaling_ok": _pv_ok((sen(pv),)),
+    }
+    if husforbrug:
+        d[f"wattlas_{navn}_husforbrug"] = _effekt(sen(husforbrug), k)
+    return d
+
+
+def _indstilling(e: str):
+    """Brugerens egen indstilling som den er (float); tilgængelig, når den er over 0."""
+    def beregn(L, N):
+        v = _tal(L.st(N(e)))
+        return v, {}, v > 0
+    return beregn, (e,)
+
+
+def _nul(krav: str):
+    """Altid 0 (off-grid sælger ikke); tilgængelig, når målingen er et tal."""
+    def beregn(L, N):
+        return 0, {}, _er_tal(L, N(krav))
+    return beregn, (krav,)
+
+
+def _nyeste(*maal: str):
+    """Forbundet: den nyeste af målingerne (de, der findes og er tal) er ændret inden for 5 min (as_timestamp(last_changed))."""
+    def beregn(L, N):
+        nyest = 0
+        for e in maal:
+            s = L.hass.states.get(N(e))
+            if s is not None and _er_tal(L, N(e)):
+                nyest = max(nyest, s.last_changed.timestamp())
+        return L.nu().timestamp() - nyest < 300, {}, True
+    return beregn, maal
+
+
+def _spf():
+    P = "min_spf"
+    sen = lambda k: f"sensor.{P}_{k}"  # noqa: E731
+    return {
+        "wattlas_maks_ladestroem": _indstilling("number.wattlas_maks_ladestroem_a"),
+        "wattlas_maks_afladestroem": _indstilling("number.wattlas_maks_afladestroem_a"),
+        "emhass_solproduktion_samlet": _effekt(sen("sol")),
+        "wattlas_spf_netkoeb": _effekt(sen("net")),
+        "wattlas_spf_solgt": _nul(sen("net")),
+        "wattlas_spf_lader_med": _effekt(sen("batteri")),
+        "wattlas_spf_aflader_med": _effekt(sen("batteri"), vend=True),
+        "wattlas_tidsprogram_aktiv": _alle((sen("output"), None), (sen("lader"), None)),
+        "wattlas_forbindelse": _nyeste(*(sen(k) for k in ("forbrug", "net", "batteri", "netspaending", "batterispaending"))),
+        "wattlas_pv_maaling_ok": _pv_ok((sen("sol"),)),
+    }
 
 
 def _growatt():
@@ -210,7 +334,18 @@ def _growatt():
 
 
 INV2 = ("deye_solarman", "deye_parallel")  # kanalerne, hvor en AC-koblet inverter 2 lægges til solproduktionen (de andre afviser den)
-SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate(), "growatt": _growatt()}
+SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate(), "growatt": _growatt(), "huawei": _huawei(False),
+        "huawei_emma": _huawei(True), "growatt_spf": _spf(),
+        "sofar": _modbus("sofar", "pv_power_total", True, "active_power_pcc_total", True, "battery_input_energy_today", "battery_output_energy_today",
+                         "system_state", (("select.{P}_energy_storage_mode", None), ("button.{P}_passive_update_battery_charge_discharge", FINDES)),
+                         "active_power_load_sys"),
+        "solax": _modbus("solax", "pv_power_total", False, "grid_feed_in_power", False, "battery_input_energy_today", "battery_output_energy_today",
+                         "run_mode", (("select.{P}_remotecontrol_power_control_mode_1", None), ("button.{P}_remotecontrol_trigger_mode_1_7", FINDES)),
+                         None),
+        # Solis: husforbruget (wattlas_solis_husforbrug) bliver YAML – kanalens automation bruger det i sin beslutning (også, hvis integrationen er død)
+        "solis": _modbus("solis", "pv_total_power", False, "meter_active_power_total", True, "battery_charge_today", "battery_discharge_today",
+                         "inverter_status", (("button.{P}_apply_remote_dispatch", FINDES),
+                                             ("sensor.{P}_remote_dispatch_function_version", lambda s: _tal(s) >= 1)), None)}
 # navn, enhed, device_class, state_class (som skabelonerne – ens i alle kanaler)
 _E = ("kWh", "energy", "total_increasing")
 META = {"wattlas_maks_ladestroem": ("Wattlas maks. ladestrøm", "A", None, None),
@@ -224,7 +359,15 @@ META = {"wattlas_maks_ladestroem": ("Wattlas maks. ladestrøm", "A", None, None)
         "wattlas_forbindelse": ("Wattlas inverter forbundet", None, "connectivity", None),
         "wattlas_pv_maaling_ok": ("Wattlas PV-måling OK", None, None, None),
         "wattlas_i_dag_afladet": ("Wattlas batteri afladet i dag", *_E),
-        "emhass_solproduktion_samlet": ("EMHASS Solproduktion samlet", "W", "power", "measurement")}
+        "emhass_solproduktion_samlet": ("EMHASS Solproduktion samlet", "W", "power", "measurement"),
+        "wattlas_huawei_husforbrug": ("Wattlas husforbrug", "W", "power", "measurement"),
+        **{f"wattlas_{k}_{x}": (f"Wattlas {n} {t}", "W", "power", "measurement") for k, n in (("sofar", "Sofar"), ("solax", "SolaX"), ("solis", "Solis"))
+           for x, t in (("netkoeb", "netkøb"), ("solgt", "solgt"))},
+        "wattlas_sofar_husforbrug": ("Wattlas Sofar husforbrug", "W", "power", "measurement"),
+        "wattlas_spf_netkoeb": ("Wattlas SPF netkøb", "W", "power", "measurement"), "wattlas_spf_solgt": ("Wattlas SPF solgt", "W", "power", "measurement"),
+        "wattlas_spf_lader_med": ("Wattlas SPF lader med", "W", "power", "measurement"),
+        "wattlas_spf_aflader_med": ("Wattlas SPF aflader med", "W", "power", "measurement"),
+        "wattlas_total_ladet": ("Wattlas batteri ladet i alt", *_E), "wattlas_total_afladet": ("Wattlas batteri afladet i alt", *_E)}
 # HA's tællere i kanalens YAML (taellere.py): dagstæller (utility_meter, cycle: daily) eller energi (integration: W → kWh)
 TAELLERE = {"deye_esphome": {"wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_total_forbrug"),
                              "wattlas_i_dag_ladet": ("dag", f"sensor.{M}_total_charge_of_the_battery"),
@@ -236,7 +379,23 @@ TAELLERE = {"deye_esphome": {"wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_to
                         "wattlas_total_forbrug": ("energi", "sensor.min_growatt_total_load_power"),
                         "wattlas_total_koebt": ("energi", "sensor.min_growatt_total_import_power"),
                         "wattlas_total_solgt": ("energi", "sensor.min_growatt_total_export_power"),
-                        **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt")}}}
+                        **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt")}},
+            **{m: {"wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"),
+                   "wattlas_total_forbrug": ("energi", "sensor.wattlas_huawei_husforbrug"),
+                   **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt")}}
+               for m in ("huawei", "huawei_emma")},
+            **{m: {"wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"),
+                   "wattlas_total_forbrug": ("energi", forbrug),
+                   "wattlas_total_koebt": ("energi", f"sensor.wattlas_{m}_netkoeb"), "wattlas_total_solgt": ("energi", f"sensor.wattlas_{m}_solgt"),
+                   **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt")}}
+               for m, forbrug in (("sofar", "sensor.wattlas_sofar_husforbrug"), ("solax", "sensor.min_solax_house_load"),
+                                  ("solis", "sensor.wattlas_solis_husforbrug"))}}
+TAELLERE["growatt_spf"] = {
+    "wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"), "wattlas_total_forbrug": ("energi", "sensor.min_spf_forbrug"),
+    "wattlas_total_koebt": ("energi", "sensor.wattlas_spf_netkoeb"), "wattlas_total_solgt": ("energi", "sensor.wattlas_spf_solgt"),
+    "wattlas_total_ladet": ("energi", "sensor.wattlas_spf_lader_med"), "wattlas_total_afladet": ("energi", "sensor.wattlas_spf_aflader_med"),
+    **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt", "ladet", "afladet")}}
+BLIVER = {"solis": ("wattlas_solis_husforbrug",)}  # skabeloner, der bevidst bliver i kanalens YAML (læst af kanalens egen automation)
 GAMMEL = {"dag": ("utility_meter", "{}_single_tariff"), "energi": ("integration", "{}")}  # (platform, unique_id) i HA's register for YAML-tælleren
 BINAERE = ("wattlas_tidsprogram_aktiv", "wattlas_forbindelse", "wattlas_pv_maaling_ok")
 FRISK = ("wattlas_forbindelse",)  # bruger now() hos ESPHome/SunMate: genberegnes også hvert minut
@@ -254,7 +413,7 @@ INSTALLERET = "wattlas_installeret_ved_start"  # hass.data: de installerede pakk
 def i_yaml(hass, uid: str) -> bool:
     """Står tælleren stadig i de installerede pakker (de gamle, før genstarten efter en opdatering)? Så kører den dér."""
     import re
-    return re.search(rf"^\s+unique_id: {uid}\s*$", hass.data.get(INSTALLERET) or "", re.M) is not None
+    return re.search(rf"\bunique_id: {uid}\s*[,}}\n]", (hass.data.get(INSTALLERET) or "") + "\n") is not None  # (også på én linje: SPF)
 
 
 def taellere(hass) -> list:

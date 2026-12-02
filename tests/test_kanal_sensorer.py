@@ -17,7 +17,10 @@ class L_(yaml.SafeLoader):
 
 L_.add_multi_constructor('!', lambda loader, s, n: None)
 PREFIX = {'deye_solarman': {'min_inverter': 'deye_m'}, 'deye_parallel': {'min_inverter': 'deye_m', 'min_slave': 'deye_s'},
-          'deye_esphome': {'min_inverter': 'sun12k'}, 'sunmate': {'min_sunmate': 'sm1'}, 'growatt': {'min_growatt': 'mod_10k'}}
+          'deye_esphome': {'min_inverter': 'sun12k'}, 'sunmate': {'min_sunmate': 'sm1'}, 'growatt': {'min_growatt': 'mod_10k'},
+          'huawei': {'min_huawei': 'inv', 'min_luna': 'bat', 'min_hmaaler': 'maal'},
+          'huawei_emma': {'min_huawei': 'inv', 'min_luna': 'bat', 'min_hmaaler': 'maal', 'min_emma': 'emma'},
+          'sofar': {'min_sofar': 'hyd'}, 'solax': {'min_solax': 'x3'}, 'solis': {'min_solis': 's6'}, 'growatt_spf': {'min_spf': 'spf'}}
 
 
 def skabeloner(mappe):
@@ -37,7 +40,7 @@ async def main():
     dt_util.now = lambda tz=None: nu[0]
     i_alt = 0
     for mappe, erst in PREFIX.items():
-        alle = skabeloner(mappe)
+        alle = {u: x for u, x in skabeloner(mappe).items() if u not in KS.BLIVER.get(mappe, ())}  # (BLIVER: bevidst stadig YAML)
         assert sorted(alle) == sorted(KS.SPEC[mappe]), (mappe, set(alle) ^ set(KS.SPEC[mappe]))
         mine = [b for b in KS.SENSORER if b.noegle in alle]
         for b in mine:  # navn, enhed og klasser som skabelonen
@@ -58,13 +61,15 @@ async def main():
                 if rnd.random() < .5:  # (kun nogle ændres hver runde: gamle meldinger bliver stående)
                     continue
                 dom = e.split('.')[0]
-                x = (v('Disabled', 'Grid', 'General', 'Enabled', 'Enabled', 'unknown', 'unavailable', '') if dom == 'select' else
+                x = (v('Disabled', 'Grid', 'General', 'Enabled', 'Enabled', 'maximise_self_consumption', 'maximum_self_consumption', 'third_party_dispatch',
+                       'unknown', 'unavailable', '') if dom == 'select' else
                      v('on', 'off', 'unknown', 'unavailable') if dom in ('switch', 'binary_sensor') else
                      v('12.5', '-0', '-0.0', '-3.2', '0', '7', '2', '2.0', '1e3', '7499', '3000', 'x', 'nan', 'inf', '-inf', 'unknown', 'unavailable', 'Normal', ''))
                 if rnd.random() < .12:
                     hass.states.async_remove(e)
                 else:
-                    hass.states.async_set(e, x, force_update=True)
+                    hass.states.async_set(e, x, {'max': v(5000, 7499, 12000, '9000', 'x', None)} if dom == 'number' and rnd.random() < .7 else {},
+                                          force_update=True)  # (Huaweis maks. effekt er egenskaben "max")
         ens, udfald = sammenlign(hass, alle, mine, Laeser, tilfaeldig, 600, uden={'sensor.sun12k_pv'})
         if mappe in KS.INV2:  # AC-koblet inverter 2: lægges til sidst i solproduktionen (som installeren før skrev i kanalens YAML)
             sol = dict(alle['emhass_solproduktion_samlet'][1])
@@ -104,7 +109,7 @@ async def main():
     um = reg.async_get_or_create('sensor', 'utility_meter', 'wattlas_i_dag_ladet_single_tariff', suggested_object_id='wattlas_i_dag_ladet')
     ig = reg.async_get_or_create('sensor', 'integration', 'wattlas_total_forbrug', suggested_object_id='wattlas_total_forbrug')
     uid = lambda x: x._attr_unique_id  # noqa: E731
-    KS._mappe = lambda h: 'solis'  # (en kanal, hvis sensorer stadig er YAML)
+    KS._mappe = lambda h: 'en_anden_kanal'  # (en kanal, hvis sensorer stadig er YAML)
     _fra_skabeloner(hass)
     assert reg.async_get_entity_id('sensor', 'template', 'wattlas_maks_ladestroem') == 'sensor.wattlas_maks_ladestroem', 'anden kanal: skabelonen beholder sin registrering'
     assert reg.async_get(um.entity_id).platform == 'utility_meter' and reg.async_get(ig.entity_id).platform == 'integration', 'anden kanal: tællerne røres ikke'
@@ -150,7 +155,8 @@ async def main():
 
 def skabeloner_raa(mappe):
     d = yaml.load((REPO / f'tests/tvilling/kanaler_skriv/{mappe}.yaml').read_text(encoding='utf-8'), L_)
-    return {s['unique_id']: (k, s) for b in d['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor') for s in (b.get(k) or [])}
+    return {s['unique_id']: (k, s) for b in d['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor') for s in (b.get(k) or [])
+            if s['unique_id'] not in KS.BLIVER.get(mappe, ())}
 
 
 def taellere_raa(mappe):
@@ -166,4 +172,8 @@ for _m in PREFIX:  # tællerne som data = kanalens YAML (art og kilde), og intet
     assert all({k: v for k, v in m.items() if k not in ('name', 'unique_id', 'source')} == {'cycle': 'daily'} for m in (_d.get('utility_meter') or {}).values())
     assert all({k: v for k, v in s.items() if k not in ('name', 'unique_id', 'source')} == {'platform': 'integration', 'unit_prefix': 'k', 'round': 2,
                'method': 'left', 'max_sub_interval': {'minutes': 1}} for s in _d.get('sensor') or [])
+# står tælleren i de installerede pakker? Også når YAML'en har den på én linje (SPF), og ikke for et navn, der blot begynder ens
+_h = type('H', (), {'data': {KS.INSTALLERET: "sensor:\n  - {platform: integration, source: sensor.x, name: wattlas_total_ladet, unique_id: wattlas_total_ladet, round: 2}\n"
+                                              "utility_meter:\n  wattlas_i_dag_koebt:\n    unique_id: wattlas_i_dag_koebt"}})()
+assert KS.i_yaml(_h, 'wattlas_total_ladet') and KS.i_yaml(_h, 'wattlas_i_dag_koebt') and not KS.i_yaml(_h, 'wattlas_total_lad') and not KS.i_yaml(_h, 'wattlas_i_dag')
 asyncio.run(main())

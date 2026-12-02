@@ -99,6 +99,7 @@ assert not [x for x in alle if 'min_' in x], 'entitetstjekket skal kende alle tr
 # andre enhedsnavne (fx en omdøbt inverter) erstattes også
 I.installer(str(h), 'huawei', 'sun2000_10ktl_m1', None, 't6', {'min_luna': 'luna', 'min_hmaaler': 'maaler'})
 hk = ''.join(f.read_text(encoding='utf-8') for f in (h / 'packages/wattlas_kanal').glob('*.yaml'))
+hk += ' '.join(I.entiteter_i_kanal('huawei', 'sun2000_10ktl_m1', {'min_luna': 'luna', 'min_hmaaler': 'maaler'}))  # (kanalens sensorer: Python)
 assert 'sensor.sun2000_10ktl_m1_input_power' in hk and 'sensor.luna_state_of_capacity' in hk and 'sensor.maaler_active_power' in hk
 assert 'sensor.inverter_input_power' not in hk
 # Huawei med EMMA: EMMA-enheden (min_emma) + dens måler; den eksterne måler hedder som den indbyggede + "_2"
@@ -108,7 +109,7 @@ hk = ''.join(f.read_text(encoding='utf-8') for f in (h / 'packages/wattlas_kanal
 assert not any(p in hk for p in ('min_huawei_', 'min_luna_', 'min_hmaaler_', 'min_emma_')), 'en pladsholder blev ikke erstattet'
 for e_id in ('sensor.emma_total_supply_from_grid', "device_id('sensor.emma_feed_in_power')", 'select.emma_ess_control_mode',
              'number.batteries_maximum_discharging_power'):
-    assert e_id in hk, e_id
+    assert e_id in hk or e_id in I.entiteter_i_kanal('huawei_emma', 'inverter', ex), e_id  # (kanalens sensorer: Python)
 assert 'sensor.emma_feed_in_power_2' not in hk and 'sensor.power_meter_' not in hk
 alle = I.entiteter_i_kanal('huawei_emma', 'inverter', ex)
 for e_id in ('sensor.emma_phase_a_active_power_2', 'sensor.emma_phase_c_voltage_2', 'sensor.emma_feed_in_power'):

@@ -316,8 +316,10 @@ async def main():
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None, 'opdateringen skal kende batteri og elmåler'
-    assert entry.data['version'] != '0.0.1' and 'sensor.power_meter_active_power' in \
+    assert entry.data['version'] != '0.0.1' and 'number.batteries_maximum_discharging_power' in \
         (cfg / 'packages/wattlas_kanal/wattlas_kanal_huawei.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import installer as INST  # (elmålerens navne bruges nu kun af kanalens sensorer i Python)
+    assert 'sensor.power_meter_active_power' in INST.entiteter_i_kanal('huawei', entry.data['prefix'], entry.data['ekstra'])
     print('D Huawei opdatering: OK')
     await hass.async_stop(force=True)
 
@@ -898,7 +900,9 @@ async def main():
     assert not bundne, bundne
     from custom_components.wattlas.hjaelpere import HJAELPERE
     from custom_components.wattlas.sensor import SENSORER
-    alle = {h.entity_id for h in HJAELPERE} | {f'{b.domaene}.{b.noegle}' for b in SENSORER}
+    from custom_components.wattlas import kanal_sensorer as KS  # (kanalens sensorer: kun den installerede kanals – og dens tællere)
+    alle = {h.entity_id for h in HJAELPERE} | {f'{b.domaene}.{b.noegle}' for b in SENSORER if b.kun is None or b.kun(hass)} | {
+        t.entity_id for t in KS.taellere(hass)}
     from custom_components.wattlas import mellemled as ML, mellemled_entitet as ME  # (fase 7: styrekanalens mellemled – også uden for opsætningen)
     if ML.for_opsaetning(dict(entry.data)):
         alle |= {f'{ME.domaene(u)}.{u}' for u in ML.NAVNE}
