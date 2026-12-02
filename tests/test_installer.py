@@ -131,7 +131,7 @@ gk = ''.join(f.read_text(encoding='utf-8') for f in (g / 'packages/wattlas_kanal
 assert 'min_growatt' not in gk, 'en pladsholder blev ikke erstattet'
 for e_id in ('sensor.mod_10k_battery_soc', 'sensor.mod_10k_total_import_power', 'number.mod_10k_vpp_power', 'number.mod_10k_vpp_time',
              'select.mod_10k_vpp_remote_control', 'number.mod_10k_vpp_ac_charge_max_power_2', 'sensor.mod_10k_today_s_battery_input_energy'):
-    assert e_id in gk, e_id
+    assert e_id in gk or e_id in I.entiteter_i_kanal("growatt", "mod_10k"), e_id  # (kanalens sensorer og tællere: Python)
 alle = I.entiteter_i_kanal('growatt', 'mod_10k')
 assert 'select.mod_10k_vpp_status' in alle and 'sensor.mod_10k_grid_voltage_l3' in alle and not [x for x in alle if 'min_' in x]
 shutil.rmtree(g, ignore_errors=True)

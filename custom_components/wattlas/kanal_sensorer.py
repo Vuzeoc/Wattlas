@@ -210,7 +210,7 @@ def _growatt():
 
 
 INV2 = ("deye_solarman", "deye_parallel")  # kanalerne, hvor en AC-koblet inverter 2 lægges til solproduktionen (de andre afviser den)
-SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate()}
+SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate(), "growatt": _growatt()}
 # navn, enhed, device_class, state_class (som skabelonerne – ens i alle kanaler)
 _E = ("kWh", "energy", "total_increasing")
 META = {"wattlas_maks_ladestroem": ("Wattlas maks. ladestrøm", "A", None, None),
@@ -231,7 +231,12 @@ TAELLERE = {"deye_esphome": {"wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_to
                              "wattlas_i_dag_afladet": ("dag", f"sensor.{M}_total_discharge_of_the_battery")},
             "sunmate": {"wattlas_total_forbrug": ("energi", "sensor.emhass_m_load_w_totalpower"),
                         "wattlas_i_dag_koebt": ("dag", "sensor.wattlas_total_koebt"), "wattlas_i_dag_solgt": ("dag", "sensor.wattlas_total_solgt"),
-                        "wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_total_forbrug")}}
+                        "wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_total_forbrug")},
+            "growatt": {"wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"),
+                        "wattlas_total_forbrug": ("energi", "sensor.min_growatt_total_load_power"),
+                        "wattlas_total_koebt": ("energi", "sensor.min_growatt_total_import_power"),
+                        "wattlas_total_solgt": ("energi", "sensor.min_growatt_total_export_power"),
+                        **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt")}}}
 GAMMEL = {"dag": ("utility_meter", "{}_single_tariff"), "energi": ("integration", "{}")}  # (platform, unique_id) i HA's register for YAML-tælleren
 BINAERE = ("wattlas_tidsprogram_aktiv", "wattlas_forbindelse", "wattlas_pv_maaling_ok")
 FRISK = ("wattlas_forbindelse",)  # bruger now() hos ESPHome/SunMate: genberegnes også hvert minut
@@ -239,7 +244,7 @@ FRISK = ("wattlas_forbindelse",)  # bruger now() hos ESPHome/SunMate: genberegne
 
 def navne(mappe: str) -> list[str]:
     """Inverterens navne (med pladsholderne), kanalens sensorer læser – til opsætningens tjek (ikke pv0–pv9: dem søgte skabelonen)."""
-    return sorted({e for uid, (_f, k) in SPEC.get(mappe, {}).items() for e in k if not (mappe == "deye_esphome" and uid == "emhass_solproduktion_samlet")}
+    return sorted({e for uid, (_f, k) in SPEC.get(mappe, {}).items() for e in k if ".min_" in e and not (mappe == "deye_esphome" and uid == "emhass_solproduktion_samlet")}
                   | {k for _a, k in TAELLERE.get(mappe, {}).values() if ".min_" in k})  # (pladsholderne begynder alle med "min_")
 
 

@@ -17,7 +17,7 @@ class L_(yaml.SafeLoader):
 
 L_.add_multi_constructor('!', lambda loader, s, n: None)
 PREFIX = {'deye_solarman': {'min_inverter': 'deye_m'}, 'deye_parallel': {'min_inverter': 'deye_m', 'min_slave': 'deye_s'},
-          'deye_esphome': {'min_inverter': 'sun12k'}, 'sunmate': {'min_sunmate': 'sm1'}}
+          'deye_esphome': {'min_inverter': 'sun12k'}, 'sunmate': {'min_sunmate': 'sm1'}, 'growatt': {'min_growatt': 'mod_10k'}}
 
 
 def skabeloner(mappe):
@@ -58,9 +58,9 @@ async def main():
                 if rnd.random() < .5:  # (kun nogle ændres hver runde: gamle meldinger bliver stående)
                     continue
                 dom = e.split('.')[0]
-                x = (v('Disabled', 'Grid', 'General', 'unknown', 'unavailable', '') if dom == 'select' else
+                x = (v('Disabled', 'Grid', 'General', 'Enabled', 'Enabled', 'unknown', 'unavailable', '') if dom == 'select' else
                      v('on', 'off', 'unknown', 'unavailable') if dom in ('switch', 'binary_sensor') else
-                     v('12.5', '-0', '-0.0', '-3.2', '0', '7', '2', '2.0', '1e3', 'x', 'nan', 'inf', '-inf', 'unknown', 'unavailable', 'Normal', ''))
+                     v('12.5', '-0', '-0.0', '-3.2', '0', '7', '2', '2.0', '1e3', '7499', '3000', 'x', 'nan', 'inf', '-inf', 'unknown', 'unavailable', 'Normal', ''))
                 if rnd.random() < .12:
                     hass.states.async_remove(e)
                 else:
@@ -82,7 +82,7 @@ async def main():
         assert not smal, (mappe, 'hver sensor skal have set flere udfald', smal)
         i_alt += ens
         # opsætningens tjek: samme navne som skabelonerne (pv0–pv9 var en søgning; skabelonens "pv[0-9]" gav et forkert navn)
-        gl = set(installer.re.findall(r"\b(?:sensor|binary_sensor|switch|number|select|button)\.(?:min_inverter|min_slave|min_sunmate)_[a-z0-9_]+",
+        gl = set(installer.re.findall(r"\b(?:sensor|binary_sensor|switch|number|select|button)\.min_[a-z]+_[a-z0-9_]+",
                                       str([g for _k, g in skabeloner_raa(mappe).values()]) + str(taellere_raa(mappe)))) - {'sensor.min_inverter_pv'}
         assert gl == set(KS.navne(mappe)), (mappe, gl ^ set(KS.navne(mappe)))
         kanal = next(k for k, (m, _p) in installer.KANALER.items() if m == mappe)
@@ -104,7 +104,7 @@ async def main():
     um = reg.async_get_or_create('sensor', 'utility_meter', 'wattlas_i_dag_ladet_single_tariff', suggested_object_id='wattlas_i_dag_ladet')
     ig = reg.async_get_or_create('sensor', 'integration', 'wattlas_total_forbrug', suggested_object_id='wattlas_total_forbrug')
     uid = lambda x: x._attr_unique_id  # noqa: E731
-    KS._mappe = lambda h: 'growatt'
+    KS._mappe = lambda h: 'solis'  # (en kanal, hvis sensorer stadig er YAML)
     _fra_skabeloner(hass)
     assert reg.async_get_entity_id('sensor', 'template', 'wattlas_maks_ladestroem') == 'sensor.wattlas_maks_ladestroem', 'anden kanal: skabelonen beholder sin registrering'
     assert reg.async_get(um.entity_id).platform == 'utility_meter' and reg.async_get(ig.entity_id).platform == 'integration', 'anden kanal: tællerne røres ikke'
