@@ -1,4 +1,4 @@
-"""Styrekanalens egne sensorer for alle kanaler undtagen Sonnen (omskrivningen fase 7 – før skabeloner i kanalens YAML): maks. lade-/afladestrøm,
+"""Styrekanalens egne sensorer for alle kanaler (omskrivningen fase 7 – før skabeloner i kanalens YAML): maks. lade-/afladestrøm,
 tidsprogrammer aktive, inverter forbundet, PV-måling OK, samlet solproduktion og kWh-tællerne, som inverteren selv har. Samme unique_id og
 entity_id som skabelonerne (kerne._fra_skabeloner flytter registreringen), så historik og langtidsstatistik fortsætter.
 
@@ -340,9 +340,42 @@ def _growatt():
     }
 
 
+def _sonnen():
+    """SonnenBatterie: alt læses af statussensorens og konfigurationens egenskaber (batteriets API)."""
+    st, kf = "sensor.min_sonnen_status", "sensor.min_sonnen_konfiguration"
+
+    def a(L, N, e, navn, std=0):
+        return _tal(L.attr(N(e), navn), std)
+
+    def er(L, N, e, navn):
+        from .strompris import er_tal
+        return er_tal(L.attr(N(e), navn))
+
+    def maks(L, N):  # konfigurationens tilstand (IC_InverterMaxPower_w – ikke en egenskab; PR #3) ÷ batteriets spænding
+        return _rund0(_tal(L.st(N(kf))) / a(L, N, st, "Ubat", 1)), {}, a(L, N, st, "Ubat") > 0 and _er_tal(L, N(kf))
+
+    def effekt(navn, vend=False):
+        def beregn(L, N):
+            x = a(L, N, st, navn)
+            return _rund0(max(0, -x if vend else x)), {}, er(L, N, st, navn)
+        return beregn, (st,)
+
+    def tidsprogram(L, N):
+        return L.st("binary_sensor.wattlas_forbindelse") == "on" and er(L, N, st, "OperatingMode"), {}, True
+    return {
+        "wattlas_maks_ladestroem": (maks, (st, kf)), "wattlas_maks_afladestroem": (maks, (st, kf)),
+        "emhass_solproduktion_samlet": effekt("Production_W"),
+        "min_sonnen_netkoeb": effekt("GridFeedIn_W", vend=True), "min_sonnen_solgt": effekt("GridFeedIn_W"),
+        "min_sonnen_ladet": effekt("Pac_total_W", vend=True), "min_sonnen_afladet": effekt("Pac_total_W"),
+        "wattlas_tidsprogram_aktiv": (tidsprogram, ("binary_sensor.wattlas_forbindelse", st)),
+        "wattlas_forbindelse": _frisk(st),
+        "wattlas_pv_maaling_ok": (lambda L, N: (er(L, N, st, "Production_W"), {}, True), (st,)),
+    }
+
+
 INV2 = ("deye_solarman", "deye_parallel")  # kanalerne, hvor en AC-koblet inverter 2 lægges til solproduktionen (de andre afviser den)
 SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate(), "growatt": _growatt(), "huawei": _huawei(False),
-        "huawei_emma": _huawei(True), "growatt_spf": _spf(),
+        "huawei_emma": _huawei(True), "growatt_spf": _spf(), "sonnen": _sonnen(),
         "sofar": _modbus("sofar", "pv_power_total", True, "active_power_pcc_total", True, "battery_input_energy_today", "battery_output_energy_today",
                          "system_state", (("select.{P}_energy_storage_mode", None), ("button.{P}_passive_update_battery_charge_discharge", FINDES)),
                          "active_power_load_sys"),
@@ -375,7 +408,9 @@ META = {"wattlas_maks_ladestroem": ("Wattlas maks. ladestrøm", "A", None, None)
         "wattlas_spf_netkoeb": ("Wattlas SPF netkøb", "W", "power", "measurement"), "wattlas_spf_solgt": ("Wattlas SPF solgt", "W", "power", "measurement"),
         "wattlas_spf_lader_med": ("Wattlas SPF lader med", "W", "power", "measurement"),
         "wattlas_spf_aflader_med": ("Wattlas SPF aflader med", "W", "power", "measurement"),
-        "wattlas_total_ladet": ("Wattlas batteri ladet i alt", *_E), "wattlas_total_afladet": ("Wattlas batteri afladet i alt", *_E)}
+        "wattlas_total_ladet": ("Wattlas batteri ladet i alt", *_E), "wattlas_total_afladet": ("Wattlas batteri afladet i alt", *_E),
+        **{f"min_sonnen_{k}": (f"min_sonnen {n}", "W", "power", "measurement") for k, n in (("netkoeb", "netkøb"), ("solgt", "solgt"), ("ladet", "ladet"),
+                                                                                               ("afladet", "afladet"))}}
 # HA's tællere i kanalens YAML (taellere.py): dagstæller (utility_meter, cycle: daily) eller energi (integration: W → kWh)
 TAELLERE = {"deye_esphome": {"wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_total_forbrug"),
                              "wattlas_i_dag_ladet": ("dag", f"sensor.{M}_total_charge_of_the_battery"),
@@ -402,6 +437,11 @@ TAELLERE["growatt_spf"] = {
     "wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"), "wattlas_total_forbrug": ("energi", "sensor.min_spf_forbrug"),
     "wattlas_total_koebt": ("energi", "sensor.wattlas_spf_netkoeb"), "wattlas_total_solgt": ("energi", "sensor.wattlas_spf_solgt"),
     "wattlas_total_ladet": ("energi", "sensor.wattlas_spf_lader_med"), "wattlas_total_afladet": ("energi", "sensor.wattlas_spf_aflader_med"),
+    **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt", "ladet", "afladet")}}
+TAELLERE["sonnen"] = {  # (Sonnen har ingen tællere i API'et)
+    "wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"), "wattlas_total_koebt": ("energi", "sensor.min_sonnen_netkoeb"),
+    "wattlas_total_solgt": ("energi", "sensor.min_sonnen_solgt"), "wattlas_total_forbrug": ("energi", "sensor.min_sonnen_status"),
+    "wattlas_total_ladet": ("energi", "sensor.min_sonnen_ladet"), "wattlas_total_afladet": ("energi", "sensor.min_sonnen_afladet"),
     **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt", "ladet", "afladet")}}
 BLIVER: dict = {}  # skabeloner, der bevidst bliver i kanalens YAML (fase 7: ingen – Solis' husforbrug fulgte med styringen til Python)
 GAMMEL = {"dag": ("utility_meter", "{}_single_tariff"), "energi": ("integration", "{}")}  # (platform, unique_id) i HA's register for YAML-tælleren

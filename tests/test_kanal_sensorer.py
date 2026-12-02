@@ -20,7 +20,8 @@ PREFIX = {'deye_solarman': {'min_inverter': 'deye_m'}, 'deye_parallel': {'min_in
           'deye_esphome': {'min_inverter': 'sun12k'}, 'sunmate': {'min_sunmate': 'sm1'}, 'growatt': {'min_growatt': 'mod_10k'},
           'huawei': {'min_huawei': 'inv', 'min_luna': 'bat', 'min_hmaaler': 'maal'},
           'huawei_emma': {'min_huawei': 'inv', 'min_luna': 'bat', 'min_hmaaler': 'maal', 'min_emma': 'emma'},
-          'sofar': {'min_sofar': 'hyd'}, 'solax': {'min_solax': 'x3'}, 'solis': {'min_solis': 's6'}, 'growatt_spf': {'min_spf': 'spf'}}
+          'sofar': {'min_sofar': 'hyd'}, 'solax': {'min_solax': 'x3'}, 'solis': {'min_solis': 's6'}, 'growatt_spf': {'min_spf': 'spf'},
+          'sonnen': {'min_sonnen': 'min_sonnen'}}  # (Sonnens prefix er fast)
 
 
 def skabeloner(mappe):
@@ -67,6 +68,10 @@ async def main():
                      v('12.5', '-0', '-0.0', '-3.2', '0', '7', '2', '2.0', '1e3', '7499', '3000', '1', '0.5', 'x', 'nan', 'inf', '-inf', 'unknown', 'unavailable', 'Normal', ''))
                 if rnd.random() < .12:
                     hass.states.async_remove(e)
+                elif e in ('sensor.min_sonnen_status', 'sensor.min_sonnen_konfiguration'):  # (Sonnen: batteriets tal er egenskaber)
+                    a = {k: v(1500, -2400, 0, -0.0, '12.5', 'x', None, 52.0) for k in ('Production_W', 'GridFeedIn_W', 'Pac_total_W', 'Ubat',
+                                                                                     'OperatingMode', 'IC_InverterMaxPower_w')}
+                    hass.states.async_set(e, x, {k: y for k, y in a.items() if y is not None}, force_update=True)
                 else:
                     hass.states.async_set(e, x, {'max': v(5000, 7499, 12000, '9000', 'x', None)} if dom == 'number' and rnd.random() < .7 else {},
                                           force_update=True)  # (Huaweis maks. effekt er egenskaben "max")

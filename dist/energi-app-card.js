@@ -636,7 +636,8 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         <tr><td>Spænding</td>${[1, 2, 3].map(i => `<td class="${vok('sensor.min_sonnen_maaler_v_l' + i)}">${ent('sensor.min_sonnen_maaler_v_l' + i, 1)}</td>`).join('')}</tr>
         <tr><td>Effekt</td>${[1, 2, 3].map(i => `<td>${ent('sensor.min_sonnen_maaler_w_l' + i)}</td>`).join('')}</tr></tbody></table>
         <p class="note">Batteriets egen forbrugsmåler: husets forbrug pr. fase uden batteriets eget træk. Spænding: grøn 216–244 V, orange inden for ±10 %, rød udenfor.</p>`;
-      const husket = this.st('input_number.wattlas_sonnen_egen_driftstilstand')?.state, overtaget = this.st('input_boolean.wattlas_sonnen_fjern_styret')?.state === 'on';
+      const husket = (this.st('number.wattlas_sonnen_egen_driftstilstand') || this.st('input_number.wattlas_sonnen_egen_driftstilstand'))?.state,  // (fase 7: integrationens – før genstarten den gamle hjælper)
+        overtaget = (this.st('switch.wattlas_sonnen_fjern_styret') || this.st('input_boolean.wattlas_sonnen_fjern_styret'))?.state === 'on';
       return `<div class="grid g2">
         ${this.card('SonnenBatterie', kv([['Ladeniveau', tal(a.USOC, 0, '%')], ['Batterispænding', tal(a.Ubat, 1, 'V')],
           ['Batteri', isNaN(pac) ? '–' : `${tal(Math.abs(pac), 0, 'W')} ${pac < 0 ? 'lader' : pac > 0 ? 'aflader' : 'hviler'}`],

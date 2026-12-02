@@ -1,6 +1,6 @@
 # SolaX-, Sofar-, Solis- og SPF-styringen kørt i en rigtig (minimal) Home Assistant: hvilke kald går til inverteren, i hvilken rækkefølge.
 # Fase 7: styringen er Python (kanalstyring.py) – samme facit; kanalens hukommelse er integrationens entiteter (switch/number/text/date).
-# Sonnen kører stadig sin YAML.
+# Sonnen: batteriets API (kanalstyring.Sonnen.http) optages i rest_command-form, så facit er det samme.
 # Kør: python tests/test_kanalstyring.py   (kræver: pip install homeassistant)
 import asyncio, pathlib, sys, tempfile, time, types
 if sys.platform == 'win32':  # Home Assistant importerer to moduler, der kun findes på Linux
@@ -23,8 +23,7 @@ async def ny_hass(kanal, svartid=0):
     await hass.config.async_set_time_zone('Europe/Copenhagen')
     hass.set_state(core.CoreState.running)
     kald = []
-    if kanal != 'sonnen':
-        return await ny_python(hass, kanal, kald, svartid)
+    return await ny_python(hass, kanal, kald, svartid)
     k = load_yaml(str(KANALER / {'spf': 'growatt_spf'}.get(kanal, kanal) / f'wattlas_kanal_{kanal}.yaml'))
     styring = next(a for a in k['automation'] if a['id'] == f'wattlas_{kanal}_styring')
     styring['triggers'] = [t for t in styring['triggers'] if t['trigger'] != 'time_pattern']  # testen starter selv minut-kørslerne
@@ -96,10 +95,9 @@ def fælles(hass, kanal, soc, *, netlad='on', styrer='on', a=40):
 async def kør(hass, kanal, kald, ryd=True):  # ryd=False: tæl også kørsler, som et tilstandsskift lige har startet
     if ryd:
         await hass.async_block_till_done(); kald.clear()
-    if kanal != 'sonnen':
-        koer_python(hass, f'wattlas_{kanal}_styring')
-        await hass.async_block_till_done()  # (venter også på Solis' 2 s mellem Prepare og Apply)
-        return [(s, e, v) for _, s, e, v in kald]
+    koer_python(hass, f'wattlas_{kanal}_styring')
+    await hass.async_block_till_done()  # (venter også på Solis' 2 s mellem Prepare og Apply)
+    return [(s, e, v) for _, s, e, v in kald]
     await hass.services.async_call('automation', 'trigger', {'entity_id': f'automation.wattlas_{kanal}_styring', 'skip_condition': False}, blocking=True)
     for _ in range(100):
         await hass.async_block_till_done()
@@ -402,16 +400,23 @@ async def sonnen():
 
     async def rest(call):  # batteriet: et nyt mode ses straks i status (som API'et ved næste aflæsning)
         if fejl:
-            fejl.pop(); raise RuntimeError('batteriet svarer ikke')
+            from homeassistant.exceptions import HomeAssistantError
+            fejl.pop(); raise HomeAssistantError('batteriet svarer ikke')
         kald.append((time.monotonic(), call.service, '', dict(call.data)))
         if call.service == 'sonnen_saet_mode':
             status['OperatingMode'] = int(call.data['mode']); batteri()
-    for tj in ('sonnen_saet_mode', 'sonnen_lad', 'sonnen_aflad'):
-        hass.services.async_register('rest_command', tj, rest)
+    from custom_components.wattlas import kanalstyring as KS
+
+    async def http(self, metode, sti, data=None):  # batteriets API → samme form som rest_command før
+        if sti == '/api/v2/configurations':
+            await rest(type('C', (), {'service': 'sonnen_saet_mode', 'data': {'mode': int(data.split('=')[1])}})())
+        else:
+            await rest(type('C', (), {'service': 'sonnen_lad' if '/charge/' in sti else 'sonnen_aflad', 'data': {'watt': int(sti.rsplit('/', 1)[1])}})())
+    KS.Sonnen.http = http
     MODE = lambda m: ('sonnen_saet_mode', '', {'mode': m})  # noqa: E731
     NUL = [('sonnen_lad', '', {'watt': 0}), ('sonnen_aflad', '', {'watt': 0})]
-    flag = lambda: hass.states.get('input_boolean.wattlas_sonnen_fjern_styret').state  # noqa: E731
-    husket = lambda: float(hass.states.get('input_number.wattlas_sonnen_egen_driftstilstand').state)  # noqa: E731
+    flag = lambda: hass.states.get('switch.wattlas_sonnen_fjern_styret').state  # noqa: E731
+    husket = lambda: float(hass.states.get('number.wattlas_sonnen_egen_driftstilstand').state)  # noqa: E731
 
     async def skift(**t):  # tilstandsskift + minut-kørslen; tæller også den kørsel, skiftet selv startede
         kald.clear()
@@ -444,7 +449,7 @@ async def sonnen():
     assert await skift(styring='on', overtaget='on') == [] and husket() == 2 and flag() == 'on'
     assert await skift(overtaget='off') == NUL + [MODE(2)]
     # ugyldig husket værdi (fx 7): selvforbrug
-    await skift(overtaget='on'); sæt('input_number.wattlas_sonnen_egen_driftstilstand', '7')
+    await skift(overtaget='on'); sæt('number.wattlas_sonnen_egen_driftstilstand', '7')
     status['OperatingMode'] = 1; batteri()
     assert await skift(overtaget='off') == NUL + [MODE(2)]
     # batteriet afviser ordren ved overtagelsen: flaget sættes ikke, og der prøves igen næste minut
@@ -458,13 +463,13 @@ async def sonnen():
     assert kald == [] and flag() == 'on' and not fejl
     assert await kør(hass, 'sonnen', kald) == [MODE(10)] and flag() == 'off'
 
-    # maks. lade-/afladestrøm = konfigurationens tilstand (IC_InverterMaxPower_w) ÷ batterispændingen
-    k = load_yaml(str(KANALER / 'sonnen/wattlas_kanal_sonnen.yaml'))
-    assert await async_setup_component(hass, 'template', {'template': [b for b in k['template'] if set(b) == {'sensor'}]})
+    # maks. lade-/afladestrøm = konfigurationens tilstand (IC_InverterMaxPower_w) ÷ batterispændingen (kanal_sensorer.py)
+    from custom_components.wattlas import kanal_sensorer as KSN
+    from custom_components.wattlas.strompris import Laeser
     sæt('sensor.min_sonnen_konfiguration', '4600', {'EM_OperatingMode': '10', 'EM_USOC': '5'}); batteri()
-    await hass.async_block_till_done()
-    for e in ('sensor.wattlas_maks_ladestroem', 'sensor.wattlas_maks_afladestroem'):
-        assert hass.states.get(e).state == '88', (e, hass.states.get(e).state)  # 4600 W / 52 V
+    for u in ('wattlas_maks_ladestroem', 'wattlas_maks_afladestroem'):
+        v, _a, ok = KSN.SPEC['sonnen'][u][0](Laeser(hass), lambda x: x)
+        assert ok and v == 88, (u, v, ok)  # 4600 W / 52 V
     await hass.async_stop(force=True)
     print('Sonnen: din egen driftstilstand huskes og gives tilbage (også efter nødstop, med genforsøg), maks. strøm: OK')
 

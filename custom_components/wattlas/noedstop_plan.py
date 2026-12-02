@@ -19,7 +19,7 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.template import Template
 
-from . import indstilling, installer, kanalstyring, mellemled
+from . import indstilling, installer, mellemled
 from .hjaelpere import GAMMEL
 from .strompris import Laeser, er_tal, tal
 
@@ -133,10 +133,11 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
         inv = [["script", "emhass_selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]
         tjek = mild = TJEK_MELLEMLED
+        from . import kanalstyring  # (først her: en fejl i kanalstyringen må ikke tage Deye-familiens plan med sig)
         if (ks := kanalstyring.KANALER.get(kanal)) is not None:
             # kanalens styring er Python (fase 7): er integrationen død, gør scriptet intet – stubben slipper inverteren direkte ("slip")
             ks = ks(hass)
-            inv[0].append(f"{{{{ has_value('{ks.h('netladning')}') }}}}")
+            inv[0].append(f"{{{{ has_value('{kanalstyring.KANAL_HJAELPERE[kanal][0].entity_id}') }}}}")  # (findes kun, mens integrationen lever)
             slip, tjek, mild = ks.slip()
     return {"overtaget": L.st(OVERTAGET) == "on", "kanal": kanal, "aflad_w": aflad_w, "inverter": inv, "forbrugere": forbrugere(hass),
             "varmtvand": varmtvand(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild}
@@ -147,7 +148,8 @@ def egen_plan(hass: HomeAssistant, data: dict) -> dict | None:
     styring er integrationens, regnes planen ud fra opsætningen (og kanalens gemte hukommelse). Ellers None (selvforbrugs-scriptet som før)."""
     kanal = installer.KANALER.get(data.get("kanal"), (None,))[0]
     proxier = mellemled.for_opsaetning(data) if kanal in DEYE else None
-    if not proxier and kanal not in kanalstyring.KANALER:
+    from .hjaelpere import KANAL_HJAELPERE  # (kun data)
+    if not proxier and kanal not in KANAL_HJAELPERE:
         return None
     plan = lav(hass, kanal, proxier)
     return {k: plan[k] for k in ("inverter", "slip", "tjek", "tjek_mild")}

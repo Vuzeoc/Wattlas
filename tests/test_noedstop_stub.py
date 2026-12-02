@@ -1,6 +1,7 @@
 # Fase 8: stubbens nødstop og reguleringsvagt (__init__.py) og planens forbrugere/varmtvand (noedstop_plan.py) – erstatter YAML-nødstoppet
 # (wattlas_noedstop.yaml: test_noedstop_uden + test_reguleringsvagt). Inverterens kald og tjek: test_noedstop_plan (tvilling mod selvforbruget).
 import asyncio, pathlib, sys
+from datetime import timedelta
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'tests'))
 from tvillingtest import ny_hass  # noqa: E402
@@ -316,11 +317,11 @@ async def main():
     # 11) review-rettelser: planen for en ikke-Deye-kanal sender reserve og afladegrænse med; den sidste afladegrænse over 0 huskes
     hass = await ny_hass()
     hass.states.async_set('number.wattlas_reserve', '40'); hass.states.async_set('sensor.emhass_ui_afladegraense_w', '0')
-    p = NP.lav(hass, 'sonnen', None, forrige_aflad=6000)  # (Sonnen: mellemled og styring stadig i kanalens YAML)
+    p = NP.lav(hass, 'deye_solarman', None, forrige_aflad=6000)  # (uden mellemled: selvforbrugs-scriptet med reserve og afladegrænse)
     assert p['inverter'] == [['script', 'emhass_selvforbrug', {'reserve_gemt': 40.0, 'aflad_gemt': 6000}]] and p['aflad_w'] == 6000, p['inverter']
     assert p['tjek'] == NP.TJEK_MELLEMLED == S.TJEK_MELLEMLED and p['slip'] == []
     hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4200')
-    assert NP.lav(hass, 'sonnen', None, forrige_aflad=6000)['aflad_w'] == 4200
+    assert NP.lav(hass, 'deye_solarman', None, forrige_aflad=6000)['aflad_w'] == 4200
     # SunMates mellemled er integrationens (fase 7): er den død, når selvforbrugs-scriptet ikke inverteren – planen skal have de direkte kald
     from custom_components.wattlas import mellemled as ML
     p = NP.lav(hass, 'sunmate', ML.for_opsaetning({'kanal': 'sunmate', 'prefix': 'sm1'}))
@@ -359,11 +360,67 @@ async def main():
         kald.clear(); await ns.minut()
         assert kald == [], ('givet tilbage: intet mere', hvad, kald)
         await hass.async_stop(force=True)
+    # ... og "har overtaget" allerede slukket (fx slået fra lige før, eller netladning med kun hovedafbryderen): "slip" afspilles alligevel –
+    # det er vogtet af sine "hvis" – men selvforbruget, forbrugerne og varmtvandet røres ikke
+    sl = {**p, 'overtaget': False}
+    hass, ns, kald = await opsaet(sl, None, data=GW, tilst=INV, overtaget='off')
+    assert ('select', 'select_option', 'select.gw_vpp_remote_control', None) in kald and ('homeassistant', 'turn_off', 'switch.forbruger', None) not in kald, kald
+    kald.clear(); await ns.minut()
+    assert kald == [], ('givet tilbage: intet mere', kald)
+    await hass.async_stop(force=True)
+    # ... den gemte hukommelse: den nyeste af integrationens og den gamle hjælpers (et nyere "fra" i den gamle vinder over et ældre "til")
+    from homeassistant.core import State
+    from homeassistant.helpers import restore_state
+    from homeassistant.util import dt as dt_util
+    from custom_components.wattlas import kanalstyring as KSM, indstilling as IND
+    hass = await ny_hass()
+    hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=GW)]
+    rs, nu_ = restore_state.async_get(hass), dt_util.utcnow()
+    rs.last_states_by_entity_id['switch.wattlas_growatt_vpp_styret'] = restore_state.StoredState(State('switch.wattlas_growatt_vpp_styret', 'on', last_changed=nu_ - timedelta(hours=1)), None, nu_)
+    rs.last_states_by_entity_id['input_boolean.wattlas_growatt_vpp_styret'] = restore_state.StoredState(State('input_boolean.wattlas_growatt_vpp_styret', 'off', last_changed=nu_), None, nu_)
+    assert KSM.Growatt(hass).husket('vpp_styret') == 'off'
+    # ... og mens den gamle kanal-YAML endnu er installeret (første opstart efter opdateringen), opretter Python intet for kanalen
+    from custom_components.wattlas.kanal_sensorer import INSTALLERET
+    assert KSM.kanal(hass) is not None and any(h.noegle.startswith('wattlas_growatt_') for h in IND.alle(hass))
+    hass.data[INSTALLERET] = 'input_boolean:\n  wattlas_growatt_netladning:\n    name: x\n'
+    assert KSM.kanal(hass) is None and not any(h.noegle.startswith('wattlas_growatt_') for h in IND.alle(hass)), 'gammel kanal-YAML: Python venter'
+    await hass.async_stop(force=True)
     # ... din egen VPP (Wattlas' flag fra): røres ikke
     hass, ns, kald = await opsaet(None, None, data=GW, tilst=INV, husk=(('switch.wattlas_growatt_vpp_styret', 'off'),))
     assert hass.states.get('select.gw_vpp_remote_control').state == 'Enabled' and not any(k[2] == 'select.gw_vpp_remote_control' for k in kald), kald
     await hass.async_stop(force=True)
     print('Kanal med styring i Python (Growatt): planens slip giver inverteren tilbage – med og uden gemt plan: OK')
+    # ... og Sonnen (ingen nedtælling): setpointene ryddes og din driftstilstand (10) kommer tilbage direkte gennem batteriets API (stubbens
+    # sonnen_kald) – uden gemt plan, fra den gemte hukommelse. Batteriet melder den nye tilstand; så er det givet tilbage.
+    http, ur_kald = [], S.sonnen_kald
+
+    async def sonnen_kald(h, metode, sti, data=None):
+        http.append((metode, sti, data))
+        if data:
+            h.states.async_set('sensor.min_sonnen_status', '500', {'OperatingMode': int(data.split('=')[1])})
+    S.sonnen_kald = sonnen_kald
+    try:
+        hass, ns, kald = await opsaet(None, None, data={'kanal': 'sonnen', 'prefix': 'min_sonnen'},
+                                      husk=(('switch.wattlas_sonnen_fjern_styret', 'on'), ('number.wattlas_sonnen_egen_driftstilstand', '10.0')))
+        assert http == [], 'batteriet har endnu ikke meldt sig'
+        hass.states.async_set('sensor.min_sonnen_status', '500', {'OperatingMode': 1}); kald.clear()
+        await ns.minut()
+        assert http == [('POST', '/api/v2/setpoint/charge/0', None), ('POST', '/api/v2/setpoint/discharge/0', None),
+                        ('PUT', '/api/v2/configurations', 'EM_OperatingMode=10')], http
+        assert ('input_boolean', 'turn_off', OV, None) in kald, kald
+        http.clear(); await ns.minut()
+        assert http == [], http
+        await hass.async_stop(force=True)
+        # Wattlas havde ikke overtaget batteriet (flaget fra): din egen driftstilstand røres ikke
+        hass, ns, kald = await opsaet(None, None, data={'kanal': 'sonnen', 'prefix': 'min_sonnen'}, tilst=(('sensor.min_sonnen_status', '500'),),
+                                      husk=(('switch.wattlas_sonnen_fjern_styret', 'off'), ('number.wattlas_sonnen_egen_driftstilstand', '10.0')))
+        hass.states.async_set('sensor.min_sonnen_status', '500', {'OperatingMode': 6}); http.clear()
+        await ns.minut()
+        assert http == [], ('ikke overtaget: intet til batteriet', http)
+        await hass.async_stop(force=True)
+    finally:
+        S.sonnen_kald = ur_kald
+    print('Sonnen: den døde stub giver batteriet tilbage gennem dets API: OK')
     # 13) en genindlæsning, der lykkes efter en fejl, nulstiller nødstoppet
     hass, ns, kald = await opsaet(PLAN, Kerne('entry'))
     assert ns.doed

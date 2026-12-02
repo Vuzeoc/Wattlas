@@ -57,6 +57,7 @@ jobs:
       - run: python tests/test_mellemled.py
       - run: python tests/test_mellemled_py.py
       - run: python tests/test_kanalstyring_py.py
+      - run: python tests/test_sonnen_py.py
       - run: python tests/test_kanal_sensorer.py
       - run: python tests/test_taellere.py
       - run: python tests/test_kilder_sensorer.py

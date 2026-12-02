@@ -188,6 +188,9 @@ KANAL_HJAELPERE: dict[str, tuple[Hjaelper, ...]] = {
                            Hjaelper("text", "wattlas_spf_egen_lader", "Wattlas SPF – din egen charger source priority (husket)", max=60),
                            Hjaelper("date", "wattlas_spf_skrivninger_dato", "Wattlas SPF skrivninger nulstillet")),
                           stroem_max=100, pnavn="Spf"),
+    "sonnen": tuple(h for h in _kanal("sonnen", "Sonnen", (("solsalg", "solsalg (husket – Sonnen kan ikke styre det)"), ("fjern_styret", "– overtaget af Wattlas")),
+                                     (("egen_driftstilstand", "– din egen driftstilstand (husket)", 0, 10, 1, None),), stroem_max=400)
+                    if h.noegle != "wattlas_sonnen_netladning"),  # (netladningen er batteriets driftstilstand, ikke husket)
     "sofar": _kanal("sofar", "Sofar", (("fjern_styret", "har sendt egne Passive-tal"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 20000, 1, "W"),)),
 }
 _NYT = {h.gammel: h.entity_id for h in HJAELPERE}

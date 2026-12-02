@@ -45,6 +45,10 @@ def hukommelse_som_yaml(mappe, d):
 def art(kald):
     """Hvad styringen gjorde (kun til at tælle dækningen): lad, gem eller fri."""
     ladetal = ('vpp_power', 'active_power', 'minimum_battery_power', 'dispatch_power')
+    if any(x[:2] == ('sonnen', 'lad') and x[3] > 0 for x in kald):
+        return 'lad'
+    if any(x[:2] == ('sonnen', 'mode') for x in kald):
+        return 'gem'
     if any(x[1] == 'publish' and x[3] == 'Solar and utility simultaneously' for x in kald):
         return 'lad'
     if any(x[1] == 'publish' and x[3] == 'Utility first' for x in kald):
@@ -127,7 +131,7 @@ async def kanal(mappe, runder):
             v = {'turn_on': 'on', 'turn_off': 'off'}.get(call.service)
             S(e, v if v else str(float(call.data['value'])), (hass.states.get(e).attributes if hass.states.get(e) else {}))
             return
-        if not invn(e):  # mellemled (begge slags) → deres egen handling
+        if not invn(e) or e.startswith('sensor.'):  # mellemled (begge slags) → deres egen handling
             ent = hass.data[DATA_INSTANCES][call.domain].get_entity(e) or platforme[call.domain].entities[e]
             await {'turn_on': lambda: ent.async_turn_on(), 'turn_off': lambda: ent.async_turn_off(),
                    'set_value': lambda: ent.async_set_native_value(float(call.data['value']))}[call.service]()
@@ -151,6 +155,26 @@ async def kanal(mappe, runder):
         if svarer[0] and emne in MQTT:
             S(f'sensor.min_spf_{MQTT[emne]}', str(call.data['payload']))
     hass.services.async_register('mqtt', 'publish', mqtt)
+
+    def sonnen_svar(hvad, v):
+        kald.append(('sonnen', hvad, None, v))
+        s = hass.states.get('sensor.min_sonnen_status')
+        if hvad == 'mode' and svarer[0] and s is not None:
+            S(s.entity_id, s.state, {**s.attributes, 'OperatingMode': v})
+
+    async def rest(call):  # YAML: rest_command
+        hvad = call.service.removeprefix('sonnen_').replace('saet_', '')
+        sonnen_svar(hvad, int(float(call.data['mode'])) if hvad == 'mode' else int(float(call.data['watt'])))
+    for tj in ('sonnen_saet_mode', 'sonnen_lad', 'sonnen_aflad'):
+        hass.services.async_register('rest_command', tj, rest)
+
+    async def http(self, metode, sti, data=None):  # Python: batteriets API
+        if sti == '/api/v2/configurations':
+            sonnen_svar('mode', int(data.split('=')[1]))
+        else:
+            sonnen_svar('lad' if '/charge/' in sti else 'aflad', int(sti.rsplit('/', 1)[1]))
+    if mappe == 'sonnen':
+        K.http = http
 
     async def tekst(call):  # SPF's tekst- og datohukommelse (integrationens indstillinger)
         S(call.data['entity_id'], str(call.data.get('value', call.data.get('date'))))
@@ -188,6 +212,10 @@ async def kanal(mappe, runder):
             else:
                 tilst[e] = vaelg(*(NUM[:9] if sund else NUM))
         attr = {e: {'max': vaelg(0, 5000, 10000)} for e in inv if e.startswith('number.') and rnd.random() < .8}  # (Huawei læser grænsen som egenskab)
+        if mappe == 'sonnen':  # (Sonnen: batteriets tal er statussensorens egenskaber)
+            attr['sensor.min_sonnen_status'] = {k: v for k, v in (('OperatingMode', vaelg(1, 2, 6, 10, 'x', None)), ('Ubat', vaelg(0, 52.0, 51.2, None)))
+                                                if v is not None}
+            tilst['sensor.min_sonnen_status'] = vaelg('500', 'unavailable') if not sund else '500'
         for h in KANAL_HJAELPERE[mappe]:
             if h.domaene == 'text':
                 yhuk[h.entity_id] = vaelg('lad', 'gem', 'fri', 'slip', '') if h.noegle.endswith('tilstand_nu') else vaelg(*SPF_VALG[:4], '')
@@ -206,6 +234,8 @@ async def kanal(mappe, runder):
         bedt = sund and rnd.random() < .5
         if bedt:  # (netladning bedt om: hovedafbryder, overtaget, netladning og programmerne til)
             yhuk |= {h.entity_id: 'on' for h in KANAL_HJAELPERE[mappe] if h.domaene == 'switch' and (h.noegle.endswith('netladning') or h.noegle[-2] == 'p')}
+            if mappe == 'sonnen':
+                attr.get('sensor.min_sonnen_status', {}).update(OperatingMode=vaelg(1, 2, 10))
             yhuk[KS.Kanal.h(K, 'netladestroem')] = vaelg('20.0', '40.0', '200.0')
         tider = {h.entity_id: vaelg(30, 200, 700, 4000) for h in KANAL_HJAELPERE[mappe] if h.noegle.endswith(('tilstand_nu', 'oensket', 'sat_stroem'))}
         faelles = {KS.STYRING: vaelg('on', 'off'), KS.OVERTAGET: vaelg('on', 'off'), 'number.wattlas_fase_graense_a': vaelg('0', '16', '25'),
@@ -214,7 +244,7 @@ async def kanal(mappe, runder):
         maalekilde = vaelg({'balance_ok': True}, {'balance_ok': False}, {})
         if bedt and rnd.random() < .7:
             faelles |= {KS.STYRING: 'on', KS.OVERTAGET: 'on'}
-        nu = datetime(2026, 12, 2, rnd.randrange(24), 30, tzinfo=dt_util.get_default_time_zone())
+        nu = datetime(2026, 12, 2, rnd.randrange(24), rnd.choice((0, 10, 17, 30, 59)), tzinfo=dt_util.get_default_time_zone())
 
         async def gendan():
             for e, v in tilst.items():
@@ -303,13 +333,17 @@ async def kanal(mappe, runder):
                 kald.clear()
                 for dm_, tj_, data, *hvis in slip:
                     if not hvis or Template(hvis[0], hass).async_render():
+                        if dm_ == 'wattlas_sonnen':
+                            await http(None, tj_, data['sti'], data.get('data'))
+                            continue
                         await hass.services.async_call(dm_, tj_, data, blocking=True)
                 await hass.async_block_till_done()
                 return list(kald)
             foerste = await afspil()
             n['slip'] += bool(foerste)
             # (et tryk i fremtiden – kun for at prøve Sofars timeout-regel – kan ikke ske i drift: Solis' "sendt" sammenligner tidspunkter)
-            if svarer[0] and all(v not in (None, 'unknown', 'unavailable', 'x') for e, v in tilst.items() if e.split('.')[0] in ('select', 'number')) and all(v not in (None, 'unavailable') for e, v in tilst.items() if e.startswith('button.')) and all(v not in (None, 'unknown', 'unavailable', 'x') for e, v in tilst.items() if e.endswith(('_output', '_lader', '_netstroem')))                     and not (mappe == 'solis' and '2030-01-01T00:00:00+00:00' in tilst.values()):
+            if svarer[0] and all(v not in (None, 'unknown', 'unavailable', 'x') for e, v in tilst.items() if e.split('.')[0] in ('select', 'number')) and all(v not in (None, 'unavailable') for e, v in tilst.items() if e.startswith('button.')) and all(v not in (None, 'unknown', 'unavailable', 'x') for e, v in tilst.items() if e.endswith(('_output', '_lader', '_netstroem')))                     and not (mappe == 'solis' and '2030-01-01T00:00:00+00:00' in tilst.values())                     and not (mappe == 'sonnen' and (tilst.get('sensor.min_sonnen_status') == 'unavailable'
+                                                    or not isinstance(attr.get('sensor.min_sonnen_status', {}).get('OperatingMode'), int))):
                 # stubben afspiller hvert minut, til tjekket holder: en ny afspilning må intet sende (Sofar: ville forny Passive-timeouten)
                 # (Huaweis salgsloft kan ikke læses tilbage: sendes igen, så længe resten ikke er givet tilbage – her er det)
                 assert [x for x in await afspil() if x[1] != 'set_maximum_feed_grid_power'] == [], (mappe, runde, 'slip igen', slip, foerste, kald, tilst, yhuk)
@@ -318,7 +352,9 @@ async def kanal(mappe, runder):
                 assert Template(tjek, hass).async_render() is True, (mappe, runde, 'slip', slip, tjek, foerste, tilst, yhuk)
             assert Template(mild, hass).async_render() in (True, False)
     await hass.async_stop(force=True)
-    assert n['kald'] > runder / 4 and n['handling'] > runder / 10 and n['lad'] and n['gem'] and n['fri'] and (n['graense'] or graense is None) and n['slip'], n
+    # (Sonnens styring sender kun ved overtagelse og tilbagelevering; netladningen er mellemleddets – den tæller under "handling")
+    sonnen = mappe == 'sonnen'
+    assert n['kald'] > runder / (8 if sonnen else 4) and n['handling'] > runder / 10 and (n['lad'] or sonnen) and n['gem'] and n['fri']         and (n['graense'] or graense is None) and n['slip'], n
     print(f'{mappe}: styring, mellemled, strømgrænser og slip i Python = YAML ({runder} runder, {n}): OK')
 
 

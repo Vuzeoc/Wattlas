@@ -85,16 +85,23 @@ class Kanal:
     def til(self, n: str) -> bool:
         return self.st(self.h(n)) == "on"
 
+    def husket_tal(self, e: str) -> str:
+        """En indstilling – levende, ellers dens gemte tilstand (uden integrationen findes den ikke)."""
+        if (s := self.hass.states.get(e)) is not None and not s.attributes.get("restored"):
+            return s.state
+        g = restore_state.async_get(self.hass).async_get_stored_state(e)
+        return g.state.state if g is not None else "unknown"
+
     def husket(self, n: str) -> str:
         """Hukommelsen – også når integrationen ikke kører (stubbens plan uden gemt plan): den gemte tilstand, ellers den gamle hjælpers."""
         e = self.h(n)
-        if (s := self.hass.states.get(e)) is not None and not s.attributes.get("restored"):
-            return s.state
+        gl = GAMMEL[e.split(".")[0]] + e[e.index("."):]
+        for x in (e, gl):  # (levende – den gamle kun før genstarten)
+            if (s := self.hass.states.get(x)) is not None and not s.attributes.get("restored") and s.state not in SPAERRET:
+                return s.state
         rs = restore_state.async_get(self.hass)
-        for x in (e, GAMMEL[e.split(".")[0]] + e[e.index("."):]):
-            if (g := rs.async_get_stored_state(x)) is not None:
-                return g.state.state
-        return "unknown"
+        gemt = [g.state for x in (e, gl) if (g := rs.async_get_stored_state(x)) is not None and g.state.state not in SPAERRET]
+        return max(gemt, key=lambda s: s.last_changed).state if gemt else "unknown"  # (den nyeste, som indstillingernes _forrige)
 
     # --- skrivning ---
     async def kald(self, dom: str, tj: str, e: str, data: dict | None = None, fortsaet: bool = False, inverter: bool = True) -> None:
@@ -136,6 +143,17 @@ class Kanal:
 
     def tilg_netladestroem(self) -> bool:
         return tal(self.st(MAKS_LADE_W), 0) > 0
+
+    def netladning_til(self) -> bool:
+        return self.til("netladning")
+
+    async def saet_netladning(self, til: bool) -> None:
+        await self.kald("switch", "turn_on" if til else "turn_off", self.h("netladning"), inverter=False)
+        if not til:  # stoppes med det samme her (styringen gør det også)
+            await self.stop_nu()
+
+    async def saet_netladestroem(self, v: float) -> None:
+        await self.saet_tal("netladestroem", v)
 
     def maks_netladestroem(self) -> float:
         """Kanalen regner med 50 V: maks. ladeeffekt ÷ 50."""
@@ -206,8 +224,8 @@ class _Eksport(Kanal):
                 await self.saet("salg_stoppet", False)
         elif not self.til("salg_stoppet"):  # (eksportgrænsen gemmes i inverterens hukommelse – skrives kun, når den skifter)
             await self.saet_tal("egen_eksportgraense", tal(self.i(self.EKSPORT), 0))
+            await self.saet("salg_stoppet", True)  # (før grænsen: dør integrationen imellem, giver nødstoppet din grænse tilbage)
             await self._eksport(0)
-            await self.saet("salg_stoppet", True)
 
     def _slip_salg(self) -> tuple[list, str, str]:
         if self.husket("salg_stoppet") != "on":
@@ -599,8 +617,11 @@ class Huawei(Kanal):
                 w = int(tal(self.st("number.wattlas_maks_eksport_w"), 0))
             except (OverflowError, ValueError):  # (| int(0))
                 w = 0
+        if not til:
+            await self.saet("salg_stoppet", True)  # (før loftet: dør integrationen imellem, giver nødstoppet salget tilbage)
         await self.tjeneste("huawei_solar", "set_maximum_feed_grid_power", {"device_id": self.enhed(self.SALG_ENHED), "power": w})
-        await self.saet("salg_stoppet", not til)
+        if til:
+            await self.saet("salg_stoppet", False)
 
     def tilg_netladestroem(self) -> bool:
         return er_tal(self.L.attr(self.N(self.LADE), "max"))
@@ -624,8 +645,8 @@ class Huawei(Kanal):
         if lad:
             if self.i(self.NET) != "on":
                 await self.kald("switch", "turn_on", self.NET)
+            await self.saet("tvangsladning", True)  # (før ordren: dør integrationen imellem, stopper nødstoppet ladningen)
             await self.tjeneste("huawei_solar", "forcible_charge", {"device_id": batteri, "duration": 10, "power": watt})
-            await self.saet("tvangsladning", True)
             return
         if self.st(self.h("tvangsladning")) != "off":  # kun hvis Wattlas selv har startet en ladning – hver kommando er flere skrivninger
             await self.tjeneste("huawei_solar", "stop_forcible_charge", {"device_id": batteri}, fortsaet=True)
@@ -680,12 +701,10 @@ class Huawei(Kanal):
             kald.append(["number", "set_value", {"entity_id": a, "value": v}, f"{{{{ is_number(states('{a}')) and states('{a}') | float(-1) != {v} }}}}"])
             tjek.append(f"states('{a}') | float(-1) == {v}")
             mild.append(f"(not is_number(states('{a}')) or states('{a}') | float(-1) == {v})")
-        if self.husket("salg_stoppet") == "on":  # (salgsloftet kan ikke læses tilbage: sendes med, så længe resten ikke er tilbage)
-            try:
-                w = int(tal(self.st("number.wattlas_maks_eksport_w"), 0))
-            except (OverflowError, ValueError):
-                w = 0
-            kald.append(["huawei_solar", "set_maximum_feed_grid_power", {"device_id": self.enhed(self.SALG_ENHED), "power": w}])
+        # (salgsloftet kan ikke læses tilbage: sendes med, så længe resten ikke er tilbage – og kun, når den tilladte eksport kendes;
+        # uden integrationen findes indstillingen ikke, og 0 W ville stoppe salget i stedet for at give det tilbage)
+        if self.husket("salg_stoppet") == "on" and er_tal(m := self.husket_tal("number.wattlas_maks_eksport_w")):
+            kald.append(["huawei_solar", "set_maximum_feed_grid_power", {"device_id": self.enhed(self.SALG_ENHED), "power": int(float(m))}])
         return kald, "{{ " + " and ".join(tjek) + " }}", "{{ " + " and ".join(mild) + " }}"
 
 
@@ -853,19 +872,145 @@ class Spf(Kanal):
         return kald, "{{ " + " and ".join(tjek or ["true"]) + " }}", "{{ " + " and ".join(mild or ["true"]) + " }}"
 
 
-KANALER: dict[str, type[Kanal]] = {k.MAPPE: k for k in (Growatt, SolaX, Sofar, Solis, Huawei, HuaweiEmma, Spf)}
+class Sonnen(Kanal):
+    """SonnenBatterie via det lokale API v2 (adresse og token i opsætningen). Netladning = manual mode (1) med et ladnings-setpoint i W; ellers
+    selvforbrug (2). Når Wattlas overtager, huskes batteriets egen driftstilstand og gives tilbage, når Wattlas slipper. Ingen nedtælling: går
+    HA ned under netladning, lader batteriet videre – derfor giver stubbens nødstop det direkte tilbage (sonnen_kald)."""
+    MAPPE, K, PLADS = "sonnen", "sonnen", "min_sonnen"
+    FLAG = ("fjern_styret",)
+    STROEMGRAENSER = False  # (batteriets egen spænding: grænserne er brugerens)
+    STATUS = "sensor.min_sonnen_status"
+    KILDER = (STATUS, "number.wattlas_fase_graense_a", *(f"sensor.min_sonnen_maaler_{x}_l{i}" for x in ("v", "w") for i in (1, 2, 3)))
+
+    def automationer(self) -> list[tuple[str, Any, list[str], int, str]]:
+        return [("wattlas_sonnen_styring", self.styr, [STYRING, OVERTAGET], 1, "queued3")]
+
+    async def http(self, metode: str, sti: str, data: str | None = None) -> None:
+        from . import sonnen_kald
+        await sonnen_kald(self.hass, metode, sti, data)
+
+    async def mode(self, m: int) -> None:
+        await self.http("PUT", "/api/v2/configurations", f"EM_OperatingMode={m}")
+
+    async def lad(self, watt: float) -> None:
+        await self.http("POST", f"/api/v2/setpoint/charge/{int(watt)}")
+
+    async def aflad(self, watt: float) -> None:
+        await self.http("POST", f"/api/v2/setpoint/discharge/{int(watt)}")
+
+    def _attr(self, navn: str, std: float) -> float:
+        return tal(self.L.attr(self.STATUS, navn), std)
+
+    def driftstilstand(self) -> int:
+        try:
+            return int(tal(self.L.attr(self.STATUS, "OperatingMode"), -1))
+        except (OverflowError, ValueError):
+            return -1
+
+    def tilg_netladning(self) -> bool:
+        return _har(self.L, self.STATUS)
+
+    def netladning_til(self) -> bool:
+        return self.driftstilstand() == 1
+
+    def _watt(self, a: float) -> float:
+        return round(a * self._attr("Ubat", 0))
+
+    async def saet_netladning(self, til: bool) -> None:
+        if til:
+            await self.mode(1)
+            await self.lad(self._watt(tal(self.st(self.h("netladestroem")), 0)))
+            return
+        await self.lad(0)
+        await self.aflad(0)
+        await self.mode(2)
+
+    async def stop_nu(self) -> None:
+        """(netladningens "fra" stopper selv: setpointene ryddes, og batteriet går i selvforbrug)"""
+
+    def tilg_solsalg(self) -> bool:
+        return True
+
+    def solsalg_til(self) -> bool:
+        return self.til("solsalg")  # (Sonnen kan ikke styre salget – kontakten huskes kun)
+
+    async def solsalg(self, til: bool) -> None:
+        await self.saet("solsalg", til)
+
+    def tilg_netladestroem(self) -> bool:
+        return _har(self.L, self.STATUS)
+
+    def maks_netladestroem(self) -> float:
+        """Den værste fase: (fasegrænse × V − husets forbrug) med 5 % ladetab, i A ved batteriets spænding – højst 400 A."""
+        v = self._attr("Ubat", 0)
+        plads = min(tal(self.st("number.wattlas_fase_graense_a"), 0) * tal(self.st(f"sensor.min_sonnen_maaler_v_l{i}"), 0)
+                    - tal(self.st(f"sensor.min_sonnen_maaler_w_l{i}"), 999999) for i in (1, 2, 3))
+        return min(400, _floor(max(0, min(plads, 999999)) * 0.95 / v)) if v > 0 else 0
+
+    async def saet_netladestroem(self, v: float) -> None:
+        await self.saet_tal("netladestroem", v)
+        if self.driftstilstand() == 1:
+            await self.lad(self._watt(v))
+
+    async def styr(self, start: bool = False) -> None:
+        """Overtagelse: din egen driftstilstand huskes, og batteriet sættes i selvforbrug. Slippes styringen (slået fra, eller "har overtaget"
+        slukket – også af nødstoppet): setpointene ryddes, og din egen tilstand kommer tilbage. En utilgængelig styring slipper ikke.
+        Fejler et kald, prøves der igen hvert minut (flaget sættes først, når batteriet har fået ordren)."""
+        tilstand = self.driftstilstand()
+        try:
+            husket = int(tal(self.st(self.h("egen_driftstilstand")), 0))
+        except (OverflowError, ValueError):
+            husket = 0
+        tilbage = husket if husket in (2, 6, 10) else 2  # ukendt eller ugyldig = selvforbrug
+        styring, overtaget = self.st(STYRING), self.st(OVERTAGET)
+        if tilstand < 0:  # batteriet svarer ikke
+            return
+        flag = self.st(self.h("fjern_styret"))
+        if styring == "on" and overtaget == "on" and flag == "off":
+            # står batteriet allerede i Wattlas' netladning (1), kendes din egen ikke: selvforbrug
+            await self.saet_tal("egen_driftstilstand", tilstand if tilstand in (2, 6, 10) else 2)
+            if tilstand not in (1, 2):
+                await self.mode(2)
+            await self.saet("fjern_styret", True)
+        elif (overtaget == "off" or styring == "off") and flag == "on":
+            if tilstand == 1:
+                await self.lad(0)
+                await self.aflad(0)
+            if tilstand != tilbage:
+                await self.mode(tilbage)
+            await self.saet("fjern_styret", False)
+
+    def slip(self) -> tuple[list, str, str]:
+        """Setpointene ryddes, og din egen driftstilstand kommer tilbage – direkte til batteriets API (stubbens sonnen_kald)."""
+        if self.husket("fjern_styret") != "on":
+            return [], "{{ true }}", "{{ true }}"
+        try:
+            husket = int(tal(self.husket("egen_driftstilstand"), 0))
+        except (OverflowError, ValueError):
+            husket = 0
+        tilbage = husket if husket in (2, 6, 10) else 2
+        s, mode = self.STATUS, f"(state_attr('{self.STATUS}', 'OperatingMode') | int(-1))"
+        return ([["wattlas_sonnen", "POST", {"sti": "/api/v2/setpoint/charge/0"}, f"{{{{ {mode} == 1 }}}}"],
+                 ["wattlas_sonnen", "POST", {"sti": "/api/v2/setpoint/discharge/0"}, f"{{{{ {mode} == 1 }}}}"],
+                 ["wattlas_sonnen", "PUT", {"sti": "/api/v2/configurations", "data": f"EM_OperatingMode={tilbage}"},
+                  f"{{{{ {mode} >= 0 and {mode} != {tilbage} }}}}"]],
+                f"{{{{ {mode} == {tilbage} }}}}", f"{{{{ not has_value('{s}') or {mode} == {tilbage} }}}}")
+
+
+KANALER: dict[str, type[Kanal]] = {k.MAPPE: k for k in (Growatt, SolaX, Sofar, Solis, Huawei, HuaweiEmma, Spf, Sonnen)}
 # de afløste automationer (id) pr. kanal – kører en af dem stadig (nye filer, men ingen genstart endnu), styrer Python ikke
 GAMLE = {"huawei": ("wattlas_huawei_netladning", "wattlas_huawei_afladegraense", "wattlas_huawei_stroemgraenser"),
-         **{m: (f"wattlas_{k.K}_styring", f"wattlas_{k.K}_stroemgraenser") for m, k in KANALER.items() if not m.startswith("huawei") and m != "growatt_spf"}}
+         **{m: (f"wattlas_{k.K}_styring", f"wattlas_{k.K}_stroemgraenser") for m, k in KANALER.items() if not m.startswith("huawei") and m not in ("growatt_spf", "sonnen")}}
 GAMLE["huawei_emma"] = GAMLE["huawei"]
 GAMLE["growatt_spf"] = ("wattlas_spf_styring", "wattlas_spf_skrivninger_nulstil")
+GAMLE["sonnen"] = ("wattlas_sonnen_styring",)
 
 
 def kanal(hass: HomeAssistant) -> Kanal | None:
-    """Den installerede kanal, hvis dens styring er i Python (ellers None)."""
-    from .indstilling import kanal_mappe
+    """Den installerede kanal, hvis dens styring er i Python (ellers None – også mens den gamle kanal-YAML endnu er installeret)."""
+    from .indstilling import gammel_kanal, kanal_mappe
     k = KANALER.get(kanal_mappe(hass))
-    return k(hass) if k else None
+    return k(hass) if k and not gammel_kanal(hass) else None
 
 
 # ---------------- mellemleddene ----------------
@@ -921,7 +1066,7 @@ class KanalKontakt(_Led, SwitchEntity):
             return None
         if self._uid == "wattlas_solsalg":
             return k.solsalg_til()
-        return k.til(self._prog() or "netladning")
+        return k.netladning_til() if self._uid == "wattlas_netladning" else k.til(self._prog())
 
     async def _saet(self, til: bool) -> None:
         k = self.k
@@ -930,9 +1075,10 @@ class KanalKontakt(_Led, SwitchEntity):
         if self._uid == "wattlas_solsalg":
             await k.solsalg(til)
             return
-        await k.kald("switch", "turn_on" if til else "turn_off", k.h(self._prog() or "netladning"), inverter=False)
-        if self._uid == "wattlas_netladning" and not til:  # stoppes med det samme her (styringen gør det også)
-            await k.stop_nu()
+        if self._uid == "wattlas_netladning":
+            await k.saet_netladning(til)
+            return
+        await k.kald("switch", "turn_on" if til else "turn_off", k.h(self._prog()), inverter=False)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._saet(True)
@@ -984,6 +1130,9 @@ class KanalTal(_Led, NumberEntity):
         k = self.k
         if k is None:
             raise HomeAssistantError("Wattlas' styrekanal er ikke sat op")
+        if self._uid == "wattlas_netladestroem":
+            await k.saet_netladestroem(value)
+            return
         await k.saet_tal(self._hk(), value)
 
 
@@ -1031,7 +1180,7 @@ def opret(hass: HomeAssistant) -> CALLBACK_TYPE:
                 _LOGGER.exception("Wattlas: kanalens styring (%s) fejlede", navn)
 
         async def i_koe(start: bool) -> None:
-            if koe[0] >= 5:
+            if koe[0] >= (3 if mode == "queued3" else 5):
                 return
             koe[0] += 1
             try:
@@ -1044,7 +1193,7 @@ def opret(hass: HomeAssistant) -> CALLBACK_TYPE:
         def udloes(*_a, start: bool = False) -> None:
             if hass.is_stopping:
                 return
-            if mode == "queued":
+            if mode.startswith("queued"):
                 hass.async_create_task(i_koe(start), f"wattlas_{navn}")
                 return
             if opgave[0] is not None and not opgave[0].done():  # mode restart: en ny ordre afbryder den gamle
@@ -1131,12 +1280,15 @@ class SpfMaaling(SensorEntity):
 
 
 def sensorer(hass: HomeAssistant) -> list:
-    """SPF's målinger (kun når SPF er kanalen)."""
-    if not isinstance(k := kanal(hass), Spf):
+    """Kanalens målinger, der før var YAML: SPF's (MQTT) og Sonnens (REST, sonnen.py)."""
+    if isinstance(k := kanal(hass), Sonnen):
+        from . import sonnen
+        return sonnen.sensorer(hass)
+    if not isinstance(k, Spf):
         return []
     return [SpfMaaling(k.N(f"sensor.min_spf_{n}"), emne, enhed, klasse) for n, emne, enhed, klasse in SPF_MAALINGER]
 
 
 def gamle_maalinger(hass: HomeAssistant) -> list[tuple[str, str]]:
-    """(gammel platform, unique_id) for målinger, der før var YAML (SPF's MQTT-sensorer) – registreringen flyttes til Wattlas."""
-    return [("mqtt", s.unique_id) for s in sensorer(hass)]
+    """(gammel platform, unique_id) for målinger, der før var YAML (SPF's MQTT- og Sonnens REST-sensorer) – registreringen flyttes til Wattlas."""
+    return [("rest" if isinstance(kanal(hass), Sonnen) else "mqtt", s.unique_id) for s in sensorer(hass)]

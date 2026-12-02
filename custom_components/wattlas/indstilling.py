@@ -54,9 +54,18 @@ def kanal_mappe(hass: HomeAssistant) -> str | None:
     return KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
 
 
+def gammel_kanal(hass: HomeAssistant) -> bool:
+    """De installerede pakker har stadig kanalens egen YAML (styring/hukommelse) – første opstart efter en opdatering fra før fase 7: den gamle
+    styrer, til HA er genstartet, og Python opretter intet for kanalen (ellers fandtes hukommelsen to gange, og den ene stod stille)."""
+    from .kanal_sensorer import INSTALLERET
+    m = kanal_mappe(hass)
+    return bool(m and m in KANAL_HJAELPERE and any(f"{h.gammel.split('.')[0]}:" in (t := hass.data.get(INSTALLERET) or "")
+                                                   and f"  {h.noegle}:" in t for h in KANAL_HJAELPERE[m][:1]))
+
+
 def alle(hass: HomeAssistant) -> tuple[Hjaelper, ...]:
     """Indstillingerne + den installerede styrekanals hukommelse (fase 7: kanalerne med egen styring, kanalstyring.py)."""
-    return HJAELPERE + KANAL_HJAELPERE.get(kanal_mappe(hass), ())
+    return HJAELPERE + (() if gammel_kanal(hass) else KANAL_HJAELPERE.get(kanal_mappe(hass), ()))
 
 
 def eid(hass: HomeAssistant, nyt: str) -> str:

@@ -36,6 +36,26 @@ TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
                   + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
 
 
+async def sonnen_kald(hass: HomeAssistant, metode: str, sti: str, data: str | None = None) -> None:
+    """Et kald til SonnenBatterie's lokale API (driftstilstand, setpoints) med adresse og token fra opsætningen. Her i stubben, så nødstoppet
+    kan give batteriet tilbage, også når resten er død (Sonnen har ingen nedtælling). En fejl (intet svar, status >= 400) rejses."""
+    import aiohttp
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+    e = hass.config_entries.async_entries(DOMAIN)
+    s = (e[0].data.get("sonnen") or {}) if e else {}
+    if not (s.get("host") and s.get("token")):
+        raise HomeAssistantError("Sonnen: adresse og token mangler i opsætningen")
+    hoved = {"Auth-Token": s["token"], **({"Content-Type": "application/x-www-form-urlencoded"} if data is not None else {})}
+    try:
+        async with async_get_clientsession(hass, verify_ssl=False).request(metode, s["host"] + sti, headers=hoved, data=data,
+                                                                           timeout=aiohttp.ClientTimeout(total=10)) as r:
+            if r.status >= 400:
+                raise HomeAssistantError(f"Sonnen svarede {r.status}")
+    except (aiohttp.ClientError, TimeoutError) as x:
+        raise HomeAssistantError(f"Sonnen svarer ikke: {x}") from x
+
+
 def _r(hass: HomeAssistant, x, tolk: bool = True):
     """En skabelon i en plan regnes ved afspilningen (tal og tekster uden {{ }} som de er). Tjenestekaldenes data tolkes ikke (tolk=False):
     et valg som "1.50" skal blive tekst – tjenesternes skemaer gør selv tal til tal."""
@@ -76,6 +96,9 @@ class Noedstop:
                 try:
                     if hvis and not _r(self.hass, hvis[0]):
                         continue
+                    if domaene == "wattlas_sonnen":  # (batteriets API direkte – ingen tjeneste: tjeneste = metode, data = {sti, data})
+                        await sonnen_kald(self.hass, tjeneste, data["sti"], data.get("data"))
+                        continue
                     await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=False), blocking=True)
                 except Exception:  # noqa: BLE001 (et fejlende kald må ikke stoppe resten af tilbageleveringen)
                     _LOGGER.exception("Wattlas-nødstop: %s.%s fejlede", domaene, tjeneste)
@@ -105,6 +128,8 @@ class Noedstop:
     async def _minut(self) -> None:
         if self.doed:
             if not self._overtaget():  # (planens husket "overtaget": hjælperen kan være væk, når resten ikke kører)
+                # men kanalens egen tilbagelevering kan mangle (fx slået fra lige før, eller netladning uden overtagelse): "slip" er vogtet
+                await self._afspil("slip")
                 return
             self.doed_t = self.doed_t or tid.monotonic()
             if not self.plan.get("inverter"):  # ingen plan (resten fejlede allerede ved den første opstart efter opdateringen)

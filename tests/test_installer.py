@@ -176,29 +176,34 @@ for sd in (None, {'host': 'http://10.0.0.5', 'token': ''}, {'host': 'http://10.0
         pass
 I.installer(str(pl), 'sonnen', 'min_sonnen', None, 't12', None, {'host': 'http://10.0.0.5:8080', 'token': 'Ab-12_x.y~z+/='})
 pk = ''.join(f.read_text(encoding='utf-8') for f in (pl / 'packages/wattlas_kanal').glob('*.yaml'))
-assert '__SONNEN_' not in pk and 'http://10.0.0.5:8080/api/v2/status' in pk and 'Auth-Token: "Ab-12_x.y~z+/="' in pk, 'Sonnen-pladsholder ikke erstattet'
+# (fase 7: Sonnens målinger og kommandoer er integrationens – adresse og token står kun i opsætningen, aldrig i en fil)
+assert '__SONNEN_' not in pk and 'Ab-12_x.y~z+/=' not in pk and '10.0.0.5' not in pk, 'Sonnens adresse/token i en fil'
 # tokenet må ikke blive liggende i backup-mapperne: hverken efter en opdatering (når den er godkendt) eller efter fjernelse.
 # Før godkendelsen skal det stå der endnu, så en tilbagerulning giver en virkende kanal.
 def i_backup(mappe):
     return ''.join(f.read_text(encoding='utf-8') for f in pathlib.Path(mappe).rglob('*.yaml'))
 time.sleep(1.1)  # backup-mappens navn har sekund-opløsning
+# (en installation fra før 0.10.0 havde tokenet i kanalfilen – den flyttes i backup ved opdateringen)
+(pl / 'packages/wattlas_kanal/wattlas_kanal_sonnen.yaml').write_text('rest_command:\n  x:\n    headers:\n      Auth-Token: "Ab-12_x.y~z+/="\n', encoding='utf-8')
 kv = I.installer(str(pl), 'sonnen', 'min_sonnen', None, 't13', None, {'host': 'http://10.0.0.5:8080', 'token': 'Ab-12_x.y~z+/='})
 assert 'Ab-12_x.y~z+/=' in i_backup(kv['backup']), 'før godkendelsen skal backuppen kunne lægges tilbage uændret'
 I.skjul_token(kv['backup'])
 assert 'Ab-12_x.y~z+/=' not in i_backup(kv['backup']) and 'Auth-Token: "__SONNEN_TOKEN__"' in i_backup(kv['backup'])
-assert 'Auth-Token: "Ab-12_x.y~z+/="' in ''.join(f.read_text(encoding='utf-8') for f in (pl / 'packages/wattlas_kanal').glob('*.yaml'))
+assert 'Ab-12_x.y~z+/=' not in ''.join(f.read_text(encoding='utf-8') for f in (pl / 'packages/wattlas_kanal').glob('*.yaml'))
 time.sleep(1.1)
 assert 'Ab-12_x.y~z+/=' not in i_backup(I.afinstaller(str(pl))), 'tokenet blev liggende efter fjernelsen'
 shutil.rmtree(pl, ignore_errors=True)
-# to installationer i samme sekund får hver sin backup-mappe (ellers lægger en tilbagerulning de forkerte filer tilbage)  (Sonnen: dens kanalfil har stadig navnene)
+# to installationer i samme sekund får hver sin backup-mappe (ellers lægger en tilbagerulning de forkerte filer tilbage). Kanalfilerne har ingen
+# navne mere (fase 7) – et mærke i kanalmappen efter hver installation viser, hvilken version der lægges tilbage
 pl = ny('default_config:\n')
-SN = {'host': 'http://10.0.0.5:8080', 'token': 'Ab-12_x.y~z+/='}
-k1 =I.installer(str(pl), 'sonnen', 'inv_a1', None, 'a1', None, SN); k2 = I.installer(str(pl), 'sonnen', 'inv_a2', None, 'a2', None, SN)
-k3 = I.installer(str(pl), 'sonnen', 'inv_a3', None, 'a3', None, SN)
-assert k2['backup'] != k3['backup'], (k2['backup'], k3['backup'])  # k1 havde intet at flytte, så den lavede ingen mappe
+maerke = lambda v: (pl / 'packages/wattlas_kanal/maerke.yaml').write_text(f'# {v}\n', encoding='utf-8')  # noqa: E731
+k1 = I.installer(str(pl), 'growatt', 'inv_a1', None, 'a1'); maerke('a1')
+k2 = I.installer(str(pl), 'growatt', 'inv_a2', None, 'a2'); maerke('a2')
+k3 = I.installer(str(pl), 'growatt', 'inv_a3', None, 'a3'); maerke('a3')
+assert k2['backup'] != k3['backup'], (k2['backup'], k3['backup'])
 I.rul_tilbage(k3)
-kanal = (pl / 'packages/wattlas_kanal/wattlas_kanal_sonnen.yaml').read_text(encoding='utf-8')
-assert 'inv_a2_' in kanal and 'inv_a3_' not in kanal, 'tilbagerulningen lagde ikke den forrige version tilbage'
+kanal = (pl / 'packages/wattlas_kanal/maerke.yaml').read_text(encoding='utf-8')
+assert 'a2' in kanal and 'a3' not in kanal, ('tilbagerulningen lagde ikke den forrige version tilbage', kanal)
 shutil.rmtree(pl, ignore_errors=True)
 # inverter 2 gemt med hovedinverterens GEN-måling som "prefix" (0.7.2 og ældre): Teknik må ikke lede efter entiteter, der ikke findes
 I.installer(str(d), 'deye', 'mit_deye', {'navn': 'X', 'ac': False, 'effekt': 'sensor.mit_deye_microinverter_power', 'relae': '', 'prefix': 'mit_deye_microinverter'}, 't4')

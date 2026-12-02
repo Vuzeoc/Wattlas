@@ -10,6 +10,9 @@
 #  - Netladning: manual mode (EM_OperatingMode=1) og ladnings-setpoint i W (POST /api/v2/setpoint/charge/{W}).
 #    Wattlas skriver strøm i A; kanalen ganger med batterispændingen (Ubat). Slås netladningen fra, ryddes setpointene,
 #    og batteriet går i selvforbrug (mode 2).
+#  - Din egen driftstilstand (fx 10 = tidsplan, 6 = backup) huskes, når Wattlas overtager, og batteriet sættes i selvforbrug
+#    (ellers arbejder dets egen tidsplan imod planen). Når Wattlas slipper – også efter nødstoppet – får batteriet den tilbage.
+#    Idé og fund i drift: hornbech (PR #3).
 #  - Fasegrænse: batteriet måler kun husets forbrug pr. fase. Sonnen eco er enfaset, men kernen regner med en trefaset
 #    inverter (3 × fasens plads). Derfor sætter kanalen netladestrømmens maks. til det, den VÆRSTE fase har plads til:
 #    (fasegrænse × V − husets forbrug på fasen) × 0,95 / Ubat. Kernen går aldrig over maks.
@@ -38,6 +41,9 @@ rest_command:
 input_boolean:
   wattlas_sonnen_solsalg:
     name: Wattlas Sonnen solsalg (husket – Sonnen kan ikke styre det)
+  # Wattlas har taget batteriets egen driftstilstand (sættes kun af automationen herunder)
+  wattlas_sonnen_fjern_styret:
+    name: Wattlas Sonnen – overtaget af Wattlas
   wattlas_sonnen_p1:
     name: Wattlas Sonnen netladning program 1 (husket)
   wattlas_sonnen_p2:
@@ -57,6 +63,11 @@ input_number:
     max: 400
     step: 1
     unit_of_measurement: A
+  wattlas_sonnen_egen_driftstilstand:
+    name: Wattlas Sonnen – din egen driftstilstand (husket)
+    min: 0
+    max: 10
+    step: 1
   wattlas_sonnen_p1_soc:
     name: Wattlas Sonnen program 1 SOC (husket)
     min: 0
@@ -331,14 +342,15 @@ template:
         unique_id: wattlas_maks_ladestroem
         default_entity_id: sensor.wattlas_maks_ladestroem
         unit_of_measurement: A
-        availability: "{{ state_attr('sensor.min_sonnen_status', 'Ubat') | float(0) > 0 and is_number(state_attr('sensor.min_sonnen_konfiguration', 'IC_InverterMaxPower_w')) }}"
-        state: "{{ (state_attr('sensor.min_sonnen_konfiguration', 'IC_InverterMaxPower_w') | float(0) / state_attr('sensor.min_sonnen_status', 'Ubat') | float(1)) | round(0) }}"
+        # (konfigurationssensorens TILSTAND er IC_InverterMaxPower_w – ikke en egenskab; fundet af hornbech, PR #3)
+        availability: "{{ state_attr('sensor.min_sonnen_status', 'Ubat') | float(0) > 0 and is_number(states('sensor.min_sonnen_konfiguration')) }}"
+        state: "{{ (states('sensor.min_sonnen_konfiguration') | float(0) / state_attr('sensor.min_sonnen_status', 'Ubat') | float(1)) | round(0) }}"
       - name: Wattlas maks. afladestrøm
         unique_id: wattlas_maks_afladestroem
         default_entity_id: sensor.wattlas_maks_afladestroem
         unit_of_measurement: A
-        availability: "{{ state_attr('sensor.min_sonnen_status', 'Ubat') | float(0) > 0 and is_number(state_attr('sensor.min_sonnen_konfiguration', 'IC_InverterMaxPower_w')) }}"
-        state: "{{ (state_attr('sensor.min_sonnen_konfiguration', 'IC_InverterMaxPower_w') | float(0) / state_attr('sensor.min_sonnen_status', 'Ubat') | float(1)) | round(0) }}"
+        availability: "{{ state_attr('sensor.min_sonnen_status', 'Ubat') | float(0) > 0 and is_number(states('sensor.min_sonnen_konfiguration')) }}"
+        state: "{{ (states('sensor.min_sonnen_konfiguration') | float(0) / state_attr('sensor.min_sonnen_status', 'Ubat') | float(1)) | round(0) }}"
       - name: EMHASS Solproduktion samlet
         unique_id: emhass_solproduktion_samlet
         default_entity_id: sensor.emhass_solproduktion_samlet
@@ -479,3 +491,62 @@ utility_meter:
     unique_id: wattlas_i_dag_afladet
     source: sensor.wattlas_total_afladet
     cycle: daily
+
+automation:
+  - id: wattlas_sonnen_styring
+    alias: Wattlas Sonnen – styring
+    description: >-
+      Når Wattlas overtager, huskes batteriets egen driftstilstand (fx 10 = tidsplan, 6 = backup), og batteriet sættes i
+      selvforbrug (2) – ellers arbejder dets egen tidsplan imod planen. Under styringen skifter netladningen mellem 1 og 2.
+      Når Wattlas slipper (styringen slået fra, eller "har overtaget" slukket – også af nødstoppet), ryddes setpointene, og
+      batteriet får den huskede tilstand tilbage. En utilgængelig styring slipper ikke: det gør nødstoppet. Fejler et kald,
+      prøves der igen hvert minut. Idé: hornbech (PR #3).
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: state
+        entity_id: [switch.emhass_styring_aktiv, input_boolean.emhass_har_overtaget]
+      - trigger: time_pattern
+        minutes: /1
+      - trigger: homeassistant
+        event: start
+    variables:
+      tilstand: "{{ state_attr('sensor.min_sonnen_status', 'OperatingMode') | int(-1) }}"
+      husket: "{{ states('input_number.wattlas_sonnen_egen_driftstilstand') | int(0) }}"
+      tilbage: "{{ husket if husket in [2, 6, 10] else 2 }}"  # ukendt eller ugyldig = selvforbrug
+      styring: "{{ states('switch.emhass_styring_aktiv') }}"  # (utilgængelig = hverken til eller fra)
+      overtaget: "{{ states('input_boolean.emhass_har_overtaget') }}"
+    conditions:
+      - condition: template
+        value_template: "{{ tilstand >= 0 }}"  # batteriet svarer
+    actions:
+      - choose:
+          - conditions: >-
+              {{ styring == 'on' and overtaget == 'on' and is_state('input_boolean.wattlas_sonnen_fjern_styret', 'off') }}
+            sequence:
+              # står batteriet allerede i Wattlas' netladning (1), kendes din egen ikke: selvforbrug
+              - action: input_number.set_value
+                target: {entity_id: input_number.wattlas_sonnen_egen_driftstilstand}
+                data: {value: "{{ tilstand if tilstand in [2, 6, 10] else 2 }}"}
+              - if: "{{ tilstand not in [1, 2] }}"
+                then:
+                  - action: rest_command.sonnen_saet_mode
+                    data: {mode: 2}
+              # først når batteriet har fået ordren (et fejlet kald stopper her og prøves igen om et minut)
+              - action: input_boolean.turn_on
+                target: {entity_id: input_boolean.wattlas_sonnen_fjern_styret}
+          - conditions: >-
+              {{ (overtaget == 'off' or styring == 'off') and is_state('input_boolean.wattlas_sonnen_fjern_styret', 'on') }}
+            sequence:
+              - if: "{{ tilstand == 1 }}"
+                then:
+                  - action: rest_command.sonnen_lad
+                    data: {watt: 0}
+                  - action: rest_command.sonnen_aflad
+                    data: {watt: 0}
+              - if: "{{ tilstand != tilbage }}"
+                then:
+                  - action: rest_command.sonnen_saet_mode
+                    data: {mode: "{{ tilbage }}"}
+              - action: input_boolean.turn_off
+                target: {entity_id: input_boolean.wattlas_sonnen_fjern_styret}

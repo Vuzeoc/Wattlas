@@ -549,9 +549,9 @@ async def main():
     kendt = sys.modules['custom_components.wattlas.installer'].kendt_tekst()
     assert 'wattlas_skygge_skift' in kendt and 'emhass_min_egen' not in kendt
     ryddet = W._ryd_efterladte(hass, 'unique_id: wattlas_i_dag_ladet\nunique_id: wattlas_total_koebt\n', kendt)
-    # (fase 7: SPF's målinger er integrationens – deres registrering flyttes (kerne._fra_skabeloner), den ryddes ikke)
-    assert sorted(ryddet) == ['automation.wattlas_skygge_skift', 'sensor.wattlas_total_koebt'], ryddet
-    assert reg.async_get_entity_id('sensor', 'integration', 'wattlas_total_koebt') == 'sensor.wattlas_total_koebt'
+    # (fase 7: kanalernes målinger og tællere er integrationens – står ikke i nogen YAML mere; deres gamle registreringer (mqtt, integration,
+    # template) flyttes eller fjernes af kerne._fra_skabeloner, ikke af denne oprydning, som kun kender Wattlas' YAML)
+    assert sorted(ryddet) == ['automation.wattlas_skygge_skift'], ryddet
     behold = ('sensor.wattlas_i_dag_ladet', 'sensor.helt_anden', 'automation.wattlas_min_egen', 'sensor.emhass_min_egen', 'sensor.min_spf_egen')
     assert all(reg.async_get(e) for e in behold), [e for e in behold if not reg.async_get(e)]
     assert W._ryd_efterladte(hass, '', kendt) == [], 'uden filer (fx midlertidig fejl) må kun tvillinger ryddes'
@@ -650,13 +650,14 @@ async def main():
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['sonnen'] == {'host': 'http://10.0.0.5', 'token': 'abcdefgh12'} and entry.data['prefix'] == 'min_sonnen', entry.data
-    kf = cfg / 'packages/wattlas_kanal/emhass_maalinger.yaml'
-    assert 'http://10.0.0.5/api/v2/status' in kf.read_text(encoding='utf-8')
+    # (fase 7: adresse og token bruges fra opsætningen – de står ikke i nogen fil)
+    filer = lambda: ''.join(f.read_text(encoding='utf-8') for f in (cfg / 'packages').rglob('*.yaml'))  # noqa: E731
+    assert '10.0.0.5' not in filer() and 'abcdefgh12' not in filer() and not (cfg / 'packages/wattlas_kanal/emhass_maalinger.yaml').exists()
     print('S Sonnen: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None and entry.data['version'] != '0.0.1', 'Sonnen-kanalen skal bestå konfigurationstjekket'
-    assert 'http://10.0.0.5/api/v2/status' in kf.read_text(encoding='utf-8'), 'opdateringen mistede adressen'
+    assert entry.data['sonnen']['host'] == 'http://10.0.0.5' and 'abcdefgh12' not in filer(), 'opdateringen mistede adressen'
     print('S Sonnen opdatering: OK')
     # Konfigurer → Sonnen: ny adresse (ny IP fra routeren), tomt token = behold; filerne skrives igen, og der bedes om genstart
     om = hass.config_entries.options
@@ -666,14 +667,13 @@ async def main():
     r = await om.async_configure(r['flow_id'], {'next_step_id': 'sonnen'})
     svar['kode'] = 'sonnen_svarer_ikke'
     fejl = await om.async_configure(r['flow_id'], {'sonnen_host': 'http://10.0.0.9'})
-    assert fejl['errors'] == {'base': 'sonnen_svarer_ikke'} and 'http://10.0.0.5/api' in kf.read_text(encoding='utf-8'), fejl
+    assert fejl['errors'] == {'base': 'sonnen_svarer_ikke'} and hass.config_entries.async_entries('wattlas')[0].data['sonnen']['host'] == 'http://10.0.0.5', fejl
     svar['kode'] = None
     r = await om.async_configure(r['flow_id'], {'sonnen_host': 'http://10.0.0.9'})
     assert r['type'] == 'create_entry', r
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['sonnen'] == {'host': 'http://10.0.0.9', 'token': 'abcdefgh12'}, entry.data['sonnen']
-    tekst = kf.read_text(encoding='utf-8')
-    assert 'http://10.0.0.9/api/v2/status' in tekst and '10.0.0.5' not in tekst and 'Auth-Token: "abcdefgh12"' in tekst
+    assert '10.0.0.9' not in filer() and 'abcdefgh12' not in filer()
     assert issue(hass, 'genstart') is not None and hass.data.get(GENSTART), 'en ny adresse kræver genstart'
     print('S Sonnen ny adresse i Konfigurer: OK')
     await hass.async_stop(force=True)
