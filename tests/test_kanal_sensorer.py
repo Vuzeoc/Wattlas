@@ -64,7 +64,7 @@ async def main():
                 x = (v('Disabled', 'Grid', 'General', 'Enabled', 'Enabled', 'maximise_self_consumption', 'maximum_self_consumption', 'third_party_dispatch',
                        'unknown', 'unavailable', '') if dom == 'select' else
                      v('on', 'off', 'unknown', 'unavailable') if dom in ('switch', 'binary_sensor') else
-                     v('12.5', '-0', '-0.0', '-3.2', '0', '7', '2', '2.0', '1e3', '7499', '3000', 'x', 'nan', 'inf', '-inf', 'unknown', 'unavailable', 'Normal', ''))
+                     v('12.5', '-0', '-0.0', '-3.2', '0', '7', '2', '2.0', '1e3', '7499', '3000', '1', '0.5', 'x', 'nan', 'inf', '-inf', 'unknown', 'unavailable', 'Normal', ''))
                 if rnd.random() < .12:
                     hass.states.async_remove(e)
                 else:

@@ -1,4 +1,4 @@
-"""Styrekanalens egne sensorer for Deye-familien og SunMate (omskrivningen fase 7 – før skabeloner i kanalens YAML): maks. lade-/afladestrøm,
+"""Styrekanalens egne sensorer for alle kanaler undtagen Sonnen (omskrivningen fase 7 – før skabeloner i kanalens YAML): maks. lade-/afladestrøm,
 tidsprogrammer aktive, inverter forbundet, PV-måling OK, samlet solproduktion og kWh-tællerne, som inverteren selv har. Samme unique_id og
 entity_id som skabelonerne (kerne._fra_skabeloner flytter registreringen), så historik og langtidsstatistik fortsætter.
 
@@ -228,8 +228,8 @@ def _huawei(emma: bool):
     return {
         "wattlas_maks_ladestroem": _fra_max(f"number.{B}_maximum_charging_power"),
         "wattlas_maks_afladestroem": _fra_max(f"number.{B}_maximum_discharging_power"),
-        "emhass_solproduktion_samlet": _sol(sen(H, "input_power"), (sen(H, "input_power"),)),
-        "wattlas_huawei_husforbrug": (_sol(sen(E, "load_power"), (sen(E, "load_power"),)) if emma else
+        "emhass_solproduktion_samlet": _effekt(sen(H, "input_power")),
+        "wattlas_huawei_husforbrug": (_effekt(sen(E, "load_power")) if emma else
                                       _forskel(sen(H, "active_power"), sen(HM, "active_power"))),
         "wattlas_i_dag_ladet": _sum((sen(B, "day_charge"),)),
         "wattlas_i_dag_afladet": _sum((sen(B, "day_discharge"),)),
@@ -248,7 +248,7 @@ def _effekt(e: str, faktor: float = 1, vend: bool = False):
     def beregn(L, N):
         x = _tal(L.st(N(e)))
         x = -x if vend else x
-        return _rund0(max(0, x * faktor if faktor != 1 else x)), {}, _er_tal(L, N(e))
+        return _rund0(max(0, x * faktor)), {}, _er_tal(L, N(e))
     return beregn, (e,)
 
 
@@ -324,7 +324,7 @@ def _growatt():
     return {
         "wattlas_maks_ladestroem": _fra_effekt("number.wattlas_maks_ladeeffekt_w"),
         "wattlas_maks_afladestroem": _fra_effekt("number.wattlas_maks_afladeeffekt_w"),
-        "emhass_solproduktion_samlet": _sol(sen("pv_power_total"), (sen("pv_power_total"),)),
+        "emhass_solproduktion_samlet": _effekt(sen("pv_power_total")),
         "wattlas_i_dag_ladet": _sum((sen("today_s_battery_input_energy"),), som_tal=True),
         "wattlas_i_dag_afladet": _sum((sen("today_s_battery_output_energy"),), som_tal=True),
         "wattlas_tidsprogram_aktiv": _alle((f"select.{G}_vpp_status", "Enabled"), (f"select.{G}_vpp_remote_control", None)),
@@ -398,7 +398,7 @@ TAELLERE["growatt_spf"] = {
 BLIVER = {"solis": ("wattlas_solis_husforbrug",)}  # skabeloner, der bevidst bliver i kanalens YAML (læst af kanalens egen automation)
 GAMMEL = {"dag": ("utility_meter", "{}_single_tariff"), "energi": ("integration", "{}")}  # (platform, unique_id) i HA's register for YAML-tælleren
 BINAERE = ("wattlas_tidsprogram_aktiv", "wattlas_forbindelse", "wattlas_pv_maaling_ok")
-FRISK = ("wattlas_forbindelse",)  # bruger now() hos ESPHome/SunMate: genberegnes også hvert minut
+FRISK = ("wattlas_forbindelse",)  # bruger now() hos de fleste kanaler (last_reported/last_changed): genberegnes også hvert minut
 
 
 def navne(mappe: str) -> list[str]:

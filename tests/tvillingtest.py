@@ -87,7 +87,7 @@ def sammenlign(hass, alle, sensorer, laeser, tilfaeldig, runder, variabler=lambd
                 a_gl = _render(s, hass, variabler(b)) if '{' in s else s
                 assert attr.get(a) == a_gl, (runde, b.noegle, a, attr.get(a), a_gl)
             kilder = set(b.kilder(L) if callable(b.kilder) else b.kilder)
-            faste = {x for x in re.findall(r"(?:binary_sensor|sensor|number|text|switch|input_select|input_datetime|input_number|input_boolean)\.\w+"
+            faste = {x for x in re.findall(r"(?:binary_sensor|sensor|number|text|switch|select|button|input_select|input_datetime|input_number|input_boolean)\.\w+"
                                            r"(?!\w|' ~)", g['state'] + g.get('availability', '')) if not x.endswith('_') and x not in uden}  # (uden: et navn, som skabelonen søger efter)
             assert faste <= kilder, (b.noegle, 'skabelonens kilder skal udløse genberegning', faste - kilder)
             ens += 1
