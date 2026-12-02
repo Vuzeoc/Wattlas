@@ -311,6 +311,10 @@ async def main():
     assert p['tjek'] == NP.TJEK_MELLEMLED == S.TJEK_MELLEMLED
     hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4200')
     assert NP.lav(hass, 'huawei', None, forrige_aflad=6000)['aflad_w'] == 4200
+    # SunMates mellemled er integrationens (fase 7): er den død, når selvforbrugs-scriptet ikke inverteren – planen skal have de direkte kald
+    from custom_components.wattlas import mellemled as ML
+    p = NP.lav(hass, 'sunmate', ML.for_opsaetning({'kanal': 'sunmate', 'prefix': 'sm1'}))
+    assert p['inverter'] and all(k[0] in ('switch', 'number') and str(k[2]['entity_id']).startswith(('switch.sm1_', 'number.sm1_')) for k in p['inverter']), p['inverter']
     await hass.async_stop(force=True)
     # 12) ingen plan, men et program står stadig på netladning: ikke "givet tilbage" (selvforbruget stopper ved sin vent)
     hass, ns, kald = await opsaet(None, None, script=True)

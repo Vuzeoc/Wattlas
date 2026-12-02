@@ -24,7 +24,7 @@ from .strompris import Laeser, er_tal, tal
 
 _LOGGER = logging.getLogger(__name__)
 NS = "wattlas_noedstop"  # hass.data: stubbens nødstop
-DEYE = {"deye_solarman", "deye_parallel", "deye_esphome"}
+DEYE = set(mellemled.KANALER)  # (kanalerne, hvis mellemled er integrationens: Deye-familien og SunMate – direkte kald, ikke selvforbrugs-scriptet gennem døde mellemled)
 NETLADNING = ["wattlas_netladning"] + [f"emhass_netladning_p{i}" for i in range(1, 7)]
 OVERTAGET = "input_boolean.emhass_har_overtaget"
 SPAERRET = ("", "unknown", "unavailable")

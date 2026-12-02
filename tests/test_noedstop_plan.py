@@ -145,7 +145,7 @@ async def kanal(navn, runder):
 
 
 async def main():
-    for navn in ('deye_solarman', 'deye_parallel', 'deye_esphome'):
+    for navn in ('deye_solarman', 'deye_parallel', 'deye_esphome', 'sunmate'):
         await kanal(navn, int(os.environ.get('RUNDER', 300)))
 
 
