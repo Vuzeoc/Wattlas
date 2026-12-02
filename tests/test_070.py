@@ -168,6 +168,19 @@ async def vagt_test():
     assert await vagt.tjek(hass) == {'script.mit_script': ['number.hw_effekt']}, 'device_id'
     await genindlaes(uden)
     assert await vagt.tjek(hass) == {} and ir.async_get(hass).async_get_issue('wattlas', 'anden_styring') is None, 'ryddet'
+    # Deye-familien: mellemleddene er integrationens, så ingen af Wattlas' automationer/scripts nævner inverteren – dens indstillinger vogtes alligevel
+    reg.async_get_or_create('switch', 'falsk_inverter', 'inv_battery_grid_charging', device_id=dev.id, suggested_object_id='inv_battery_grid_charging')
+    await genindlaes(uden.replace('number.inv_program_1_power}, data: {value: 1}', 'number.wattlas_program_1_power}, data: {value: 1}')
+                         .replace('entity_id: sensor.inv_soc}', 'entity_id: sensor.wattlas_soc}', 1)  # (Wattlas' egen automation)
+                         .replace('switch.turn_on, target: {entity_id: switch.inv_netladning}', 'switch.turn_on, target: {entity_id: switch.wattlas_netladning}')
+                         .replace('switch.turn_off, target: {entity_id: switch.lampe}', 'switch.turn_off, target: {entity_id: switch.inv_battery_grid_charging}'))
+    assert (x := await vagt.tjek(hass)) == {}, ('uden opsætning kendes inverteren ikke', x)
+    w = config_entries.ConfigEntry(version=1, minor_version=1, domain='wattlas', title='Wattlas', data={'kanal': 'deye', 'prefix': 'inv'}, options={},
+                                   source='user', unique_id='wattlas', discovery_keys={}, subentries_data=None)
+    await hass.config_entries.async_add(w)
+    assert await vagt.tjek(hass) == {'script.mit_script': ['switch.inv_battery_grid_charging']}, 'mellemleddenes mål'
+    hass.config_entries.async_update_entry(w, data={'kanal': 'huawei', 'prefix': 'inv'})  # (kanaler med YAML-mellemled: som før, ud fra automationerne)
+    assert await vagt.tjek(hass) == {}, 'huawei'
     await hass.async_stop()
     print('Vagt mod anden styring: OK')
 

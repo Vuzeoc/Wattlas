@@ -1,7 +1,7 @@
 """Vagt mod anden styring: andre automationer og scripts, der rører de samme indstillinger i inverteren (eller laderen) som Wattlas.
 
 To styringer på ét batteri skriver oven i hinanden, og så gør inverteren hverken det ene eller det andet. Wattlas finder
-enhederne ud fra sine egne automationer og scripts og ser, hvem der ellers bruger enhedernes indstillinger (number, select,
+enhederne ud fra sine egne automationer og scripts (og mellemleddenes mål) og ser, hvem der ellers bruger enhedernes indstillinger (number, select,
 switch, button, time) eller selve enheden. Kun det, der står fast i automationen, kan ses – ikke navne, der bygges i en skabelon.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from . import installer
+from . import installer, mellemled, mellemled_entitet
 from .const import DOMAIN
 
 EGEN = ("emhass_", "wattlas_")  # Wattlas' egne entiteter (brugerens egne "emhass_"-scripts afgøres af filerne, ikke navnet)
@@ -51,6 +51,9 @@ def find(hass: HomeAssistant, kendt: str) -> dict[str, list[str]]:
         ref = automation.entities_in_automation(hass, e) if aut else script.entities_in_script(hass, e)
         enheder |= {r.device_id for x in ref if (r := reg.async_get(x)) and r.device_id}
         enheder |= set(automation.devices_in_automation(hass, e) if aut else script.devices_in_script(hass, e))  # fx Huaweis tjenester med device_id
+    # Deye-familien og SunMate: mellemleddene er integrationens egne entiteter, så ingen af Wattlas' automationer nævner inverteren – tag deres mål
+    maal = mellemled.spec(data) if (data := mellemled_entitet.kanal_data(hass)) else None
+    enheder |= {r.device_id for m in (maal or {}).values() for x in (m["e"], m["slave"]) if x and (r := reg.async_get(x)) and r.device_id}
     fund: dict[str, set[str]] = {}
     for d in enheder:
         for a in automation.automations_with_device(hass, d) + script.scripts_with_device(hass, d):
