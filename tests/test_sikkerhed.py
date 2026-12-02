@@ -495,8 +495,7 @@ async def main():
 
     # Sonnen: kun husets forbrug pr. fase kendes, og batteriet er enfaset. Kernens fasebudget regner med 3 faser, så kanalen
     # holder selv grænsen: netladestrømmens maks. = den værste fases plads. Hver runde af kernen skal holde sig under den.
-    sk = yaml.safe_load((REPO / 'styrekanaler/sonnen/wattlas_kanal_sonnen.yaml').read_text(encoding='utf-8'))
-    maks_tpl = next(x for blok in sk['template'] for x in blok.get('number', []) if x['unique_id'] == 'wattlas_netladestroem')['max']
+    from custom_components.wattlas import kanalstyring as KS  # (fase 7: netladestrømmens maks. er kanalens – Python)
     def sonnen(lader_w, huset=(3000, 500, 500)):
         sæt('sensor.min_sonnen_status', str(sum(huset)), {'Production_W': 0, 'Consumption_W': sum(huset), 'Pac_total_W': -lader_w,
             'GridFeedIn_W': -(sum(huset) + lader_w), 'USOC': 50, 'Ubat': 52, 'OperatingMode': 1, 'SystemStatus': 'OnGrid'})
@@ -511,7 +510,7 @@ async def main():
         for runde in range(8):
             v = sonnen(lad_a * 52, huset)['values']
             anlaeg(lader_a=lad_a, faser=(int(v['external_ct_w_l1']), int(v['external_ct_w_l2']), int(v['external_ct_w_l3'])), net=v['grid_out_total_power'])
-            maks = float(Template(maks_tpl, hass).async_render())
+            maks = float(KS.Sonnen(hass).maks_netladestroem())
             sæt('number.wattlas_netladestroem', str(lad_a), {'min': 0, 'max': maks, 'step': 1})
             lad_a = ladeamp(-9000)
             plads = 16 * 230 - max(huset)

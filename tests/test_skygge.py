@@ -159,13 +159,23 @@ async def main():
     loader.async_setup(hass)
     assert await bootstrap.async_load_base_functionality(hass)
     hass.set_state(core.CoreState.running)
-    k = load_yaml(str(PK.parent.parent / 'styrekanaler/sonnen/wattlas_kanal_sonnen.yaml'))
+    # (fase 7: hukommelse og mellemled er integrationens – Python)
+    import logging
+    from datetime import timedelta as _td
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from custom_components.wattlas import indstilling as IND, kanalstyring as KSN
+    from custom_components.wattlas.hjaelpere import KANAL_HJAELPERE
+    from custom_components.wattlas.number import Tal
+    from custom_components.wattlas.switch import Kontakt
+    IND.kanal_mappe = lambda h: 'sonnen'
     hass.states.async_set('sensor.min_sonnen_status', '900', {'Ubat': 52, 'OperatingMode': 2, 'Production_W': 0, 'GridFeedIn_W': -900, 'Pac_total_W': 0})
     for i in (1, 2, 3):
         hass.states.async_set(f'sensor.min_sonnen_maaler_w_l{i}', '300'); hass.states.async_set(f'sensor.min_sonnen_maaler_v_l{i}', '230')
     hass.states.async_set('number.wattlas_fase_graense_a', '16')
-    for dom in ('input_boolean', 'input_number', 'template'):
-        assert await async_setup_component(hass, dom, {dom: k[dom]}), dom
+    for dom, kl in (('switch', Kontakt), ('number', Tal)):
+        plat = EntityPlatform(hass=hass, logger=logging.getLogger('t'), domain=dom, platform_name='wattlas', platform=None,
+                              scan_interval=_td(seconds=30), entity_namespace=None)
+        await plat.async_add_entities([kl(h) for h in KANAL_HJAELPERE['sonnen'] if h.domaene == dom] + KSN.lav(hass, dom))
     await hass.async_block_till_done()
     for i in range(1, 7):
         for e in (f'number.wattlas_program_{i}_soc', f'number.wattlas_program_{i}_power'):
