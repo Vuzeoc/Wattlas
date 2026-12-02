@@ -47,7 +47,7 @@ def _r(hass: HomeAssistant, x, tolk: bool = True):
 
 
 class Noedstop:
-    """Planen (noedstop_plan.lav): {"overtaget", "inverter": [kald], "forbrugere": [kald], "varmtvand": [kald], "tjek", "tjek_mild"};
+    """Planen (noedstop_plan.lav): {"overtaget", "inverter": [kald], "forbrugere": [kald], "varmtvand": [kald], "slip": [kald], "tjek", "tjek_mild"};
     et kald er [domæne, tjeneste, data(, hvis)]."""
 
     def __init__(self, hass: HomeAssistant, lager: Store, plan: dict) -> None:
@@ -116,7 +116,7 @@ class Noedstop:
                     self._besked("Wattlas kunne ikke indlæses, mens den styrede, og ved ikke, hvordan inverteren gives tilbage. "
                                  "Sæt inverteren i selvforbrug i dens egen app, og se Indstillinger → System → Logfiler.")
                     return
-            await self._afspil("forbrugere", "varmtvand", "inverter")
+            await self._afspil("forbrugere", "varmtvand", "inverter", "slip")  # (slip: kanalerne med styring i Python – direkte til inverteren)
             if self._tjek():  # først nu slipper kanalernes egne automationer (de læser "har overtaget")
                 if self.hass.states.get(OVERTAGET) is not None:
                     await self.hass.services.async_call("input_boolean", "turn_off", {"entity_id": OVERTAGET}, blocking=True)
@@ -140,20 +140,12 @@ class Noedstop:
                     blocking=False))
 
     async def _egen_plan(self) -> dict | None:
-        """Ingen gemt plan: for kanaler, hvis mellemled er integrationens (mellemled.py, fase 7), regnes Deye-planen her ud fra opsætningens
-        navne. Kan de moduler ikke indlæses (de fejler måske sammen med resten), None – så selvforbrugs-scriptet som før."""
+        """Ingen gemt plan: for kanaler, hvis mellemled eller styring er integrationens (fase 7), regnes planen her ud fra opsætningen
+        (noedstop_plan.egen_plan). Kan modulerne ikke indlæses (de fejler måske sammen med resten), None – så selvforbrugs-scriptet som før."""
         try:
-            imp = self.hass.async_add_import_executor_job
-            np_ = await imp(importlib.import_module, ".noedstop_plan", __package__)
-            ml = await imp(importlib.import_module, ".mellemled", __package__)
+            np_ = await self.hass.async_add_import_executor_job(importlib.import_module, ".noedstop_plan", __package__)
             e = self.hass.config_entries.async_entries(DOMAIN)
-            data = dict(e[0].data) if e else {}
-            kanal = np_.installer.KANALER.get(data.get("kanal"), (None,))[0]
-            proxier = ml.for_opsaetning(data)
-            if kanal not in np_.DEYE or not proxier:
-                return None
-            plan = np_.lav(self.hass, kanal, proxier)
-            return {k: plan[k] for k in ("inverter", "tjek", "tjek_mild")}
+            return np_.egen_plan(self.hass, dict(e[0].data) if e else {})
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Wattlas-nødstop: planen kunne ikke regnes uden resten af integrationen")
             return None

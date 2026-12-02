@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from . import installer, mellemled, mellemled_entitet
+from . import installer, kanalstyring, mellemled, mellemled_entitet
 from .const import DOMAIN
 
 EGEN = ("emhass_", "wattlas_")  # Wattlas' egne entiteter (brugerens egne "emhass_"-scripts afgøres af filerne, ikke navnet)
@@ -54,6 +54,9 @@ def find(hass: HomeAssistant, kendt: str) -> dict[str, list[str]]:
     # Deye-familien og SunMate: mellemleddene er integrationens egne entiteter, så ingen af Wattlas' automationer nævner inverteren – tag deres mål
     maal = mellemled.spec(data) if (data := mellemled_entitet.kanal_data(hass)) else None
     enheder |= {r.device_id for m in (maal or {}).values() for x in (m["e"], m["slave"]) if x and (r := reg.async_get(x)) and r.device_id}
+    # kanalerne med styring i Python (kanalstyring.py): de entiteter, styringen skriver til
+    if (k := kanalstyring.kanal(hass)) is not None:
+        enheder |= {r.device_id for x in k.SKRIVER if (r := reg.async_get(k.N(x))) and r.device_id}
     fund: dict[str, set[str]] = {}
     for d in enheder:
         for a in automation.automations_with_device(hass, d) + script.scripts_with_device(hass, d):

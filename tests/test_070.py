@@ -179,8 +179,13 @@ async def vagt_test():
                                    source='user', unique_id='wattlas', discovery_keys={}, subentries_data=None)
     await hass.config_entries.async_add(w)
     assert await vagt.tjek(hass) == {'script.mit_script': ['switch.inv_battery_grid_charging']}, 'mellemleddenes mål'
-    hass.config_entries.async_update_entry(w, data={'kanal': 'huawei', 'prefix': 'inv'})  # (kanaler med YAML-mellemled: som før, ud fra automationerne)
-    assert await vagt.tjek(hass) == {}, 'huawei'
+    hass.config_entries.async_update_entry(w, data={'kanal': 'sonnen', 'prefix': 'inv'})  # (Sonnen: kanalens YAML – som før, ud fra automationerne)
+    assert await vagt.tjek(hass) == {}, 'sonnen'
+    # kanalerne med styring i Python (kanalstyring.py): de entiteter, styringen skriver til, vogtes (her Growatts VPP-effekt på samme enhed)
+    hass.config_entries.async_update_entry(w, data={'kanal': 'growatt', 'prefix': 'inv'})
+    assert await vagt.tjek(hass) == {}, 'growatt uden sine entiteter på enheden'
+    reg.async_get_or_create('number', 'falsk_inverter', 'inv_vpp_power', device_id=dev.id, suggested_object_id='inv_vpp_power')
+    assert await vagt.tjek(hass) == {'script.mit_script': ['switch.inv_battery_grid_charging']}, 'growatt: styringens mål'
     await hass.async_stop()
     print('Vagt mod anden styring: OK')
 

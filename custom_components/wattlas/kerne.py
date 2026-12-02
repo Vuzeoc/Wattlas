@@ -27,7 +27,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
-from . import kanal_sensorer, mellemled, mellemled_entitet
+from . import kanal_sensorer, kanalstyring, mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -142,9 +142,13 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
     (gamle pakker i hukommelsen før genstarten), røres ikke."""
     reg = er.async_get(hass)
     flyttede = [(b.domaene, b.noegle) for b in sensor.SENSORER if b.kun is None or b.kun(hass)]  # (kun det, der er flyttet for den installerede kanal – ellers mistede en kørende skabelon sin registrering)
-    if mellemled_entitet.kanal_data(hass) is not None:  # (fase 7: styrekanalens mellemled er integrationens)
+    if mellemled_entitet.kanal_data(hass) is not None or kanalstyring.kanal(hass) is not None:  # (fase 7: styrekanalens mellemled er integrationens)
         flyttede += [(mellemled_entitet.domaene(u), u) for u in mellemled.NAVNE]
     gamle = {(dom, noegle): [(dom, "template", noegle), (dom, "sql", noegle)] for dom, noegle in flyttede}  # (husprognosens historik var SQL)
+    for platform, uid in kanalstyring.gamle_maalinger(hass):  # fase 7: SPF's MQTT-sensorer (samme unique_id) – også de, der stadig står i YAML
+        if not sensor.kanal_sensorer.i_yaml(hass, uid):
+            flyttede.append(("sensor", uid))
+            gamle[("sensor", uid)] = [("sensor", platform, uid)]
     for platform, gl, ny in sensor.kanal_sensorer.gamle_taellere(hass):  # fase 7: kanalens tællere (utility_meter: "<navn>_single_tariff")
         if sensor.kanal_sensorer.i_yaml(hass, ny):  # (står stadig i de installerede pakker: kører – røres ikke)
             continue
@@ -173,7 +177,8 @@ FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_{h}" for n in (1, 2, 3) for h 
                          "emhass_sidst_fuld_registrer", "emhass_diagnose_capture", "emhass_limit_audit",  # fase 5: nu i Python (forbrugere, fravaer, statusbeskeder, okonomi)
                          *drift.GAMLE,  # fase 6: driftens udløsere (drift.py)
                          "wattlas_noedstop_uden_integration", "wattlas_reguleringsvagt",  # fase 8: stubbens nødstop og reguleringsvagt (__init__.py)
-                         varmtvand.GAMMEL)  # fase 8: varmt vand (varmtvand.py)
+                         varmtvand.GAMMEL,  # fase 8: varmt vand (varmtvand.py)
+                         *(a for g in kanalstyring.GAMLE.values() for a in g))  # fase 7: styrekanalernes automationer (kanalstyring.py)
 # fase 8: YAML-nødstoppets spejl og reguleringens mærke (wattlas_noedstop.yaml) – nu stubbens plan og vagt
 FLYTTET_ANDET = (("sensor", "template", "wattlas_styrede_kontakter"), ("input_boolean", "input_boolean", "wattlas_reguleret"))
 FLYTTEDE_SCRIPTS = ("emhass_ui_send_besked", "emhass_ui_test_besked", "emhass_diagnose_log", "wattlas_hvadhvis", "wattlas_tilsidesaet",
@@ -254,6 +259,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     diagnose.opret_log(hass)  # diagnose-loggen og batterigrænsernes log (fase 5; før automationer)
     drift.opret(hass)  # regulering hvert 30. s, genberegning, genoptagelse, solsalg, tilsidesættelsens udløb (fase 6; før automationer)
     noedstop_plan.opret(hass)  # nødstoppets plan hos stubben hvert minut (fase 8; før YAML-nødstoppet)
+    kanalstyring.opret(hass)  # styrekanalerne uden tidsprogrammer i inverteren (fase 7; før kanalens automationer)
     return True
 
 

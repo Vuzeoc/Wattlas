@@ -1,4 +1,6 @@
 # SolaX-, Sofar-, Solis- og SPF-styringen kørt i en rigtig (minimal) Home Assistant: hvilke kald går til inverteren, i hvilken rækkefølge.
+# Fase 7: styringen er Python (kanalstyring.py) – samme facit; kanalens hukommelse er integrationens entiteter (switch/number/text/date).
+# Sonnen kører stadig sin YAML.
 # Kør: python tests/test_kanalstyring.py   (kræver: pip install homeassistant)
 import asyncio, pathlib, sys, tempfile, time, types
 if sys.platform == 'win32':  # Home Assistant importerer to moduler, der kun findes på Linux
@@ -20,6 +22,9 @@ async def ny_hass(kanal, svartid=0):
     assert await bootstrap.async_load_base_functionality(hass)
     await hass.config.async_set_time_zone('Europe/Copenhagen')
     hass.set_state(core.CoreState.running)
+    kald = []
+    if kanal != 'sonnen':
+        return await ny_python(hass, kanal, kald, svartid)
     k = load_yaml(str(KANALER / {'spf': 'growatt_spf'}.get(kanal, kanal) / f'wattlas_kanal_{kanal}.yaml'))
     styring = next(a for a in k['automation'] if a['id'] == f'wattlas_{kanal}_styring')
     styring['triggers'] = [t for t in styring['triggers'] if t['trigger'] != 'time_pattern']  # testen starter selv minut-kørslerne
@@ -28,7 +33,6 @@ async def ny_hass(kanal, svartid=0):
                       'automation': [styring] + [a for a in k['automation'] if a['id'].endswith('_nulstil')]}.items():
         assert await async_setup_component(hass, dom, {dom: conf}), dom
     await hass.async_block_till_done()
-    kald = []
 
     async def inverter(call):  # solax_modbus' lokale tal og valg: skrivningen ses straks i tilstanden
         await asyncio.sleep(svartid)
@@ -42,24 +46,62 @@ async def ny_hass(kanal, svartid=0):
     return hass, kald
 
 
+async def ny_python(hass, kanal, kald, svartid):
+    """Kanalens styring i Python med løberen (udløsere, mode restart/queued); minut-kørslerne starter testen selv."""
+    sys.path.insert(0, str(KANALER.parent))
+    from custom_components.wattlas import indstilling, kanalstyring as KS
+    mappe = {'spf': 'growatt_spf'}.get(kanal, kanal)
+    indstilling.kanal_mappe = lambda h: mappe
+    KS.async_track_time_change = lambda *a, **k: (lambda: None)
+
+    async def tjeneste(call):  # hukommelsen (integrationens entiteter) sættes; inverterens tal og valg ses straks i tilstanden
+        e = call.data['entity_id'][0] if isinstance(call.data['entity_id'], list) else call.data['entity_id']
+        if e.split('.', 1)[1].startswith('wattlas_'):
+            v = {'turn_on': 'on', 'turn_off': 'off'}.get(call.service)
+            hass.states.async_set(e, v or (str(float(call.data['value'])) if call.domain == 'number' else str(call.data.get('value', call.data.get('date')))))
+            return
+        await asyncio.sleep(svartid)
+        v = call.data.get('value', call.data.get('option'))
+        kald.append((time.monotonic(), call.service, e.split('.', 1)[1].replace(f'min_{kanal}_', ''), v))
+        hass.states.async_set(e, dt_util.utcnow().isoformat() if call.service == 'press' else str(float(v)) if call.service == 'set_value' else v)
+    for dom, tj in (('number', 'set_value'), ('select', 'select_option'), ('button', 'press'), ('switch', 'turn_on'), ('switch', 'turn_off'),
+                    ('text', 'set_value'), ('date', 'set_value')):
+        hass.services.async_register(dom, tj, tjeneste)
+    from custom_components.wattlas.hjaelpere import KANAL_HJAELPERE
+    for h in KANAL_HJAELPERE[mappe]:  # (hukommelsen findes fra start, som integrationens entiteter – med input_*-hjælpernes standard)
+        hass.states.async_set(h.entity_id, {'switch': 'off', 'number': str(float(h.min)), 'text': ''}.get(h.domaene, '2020-01-01'))
+    KS.opret(hass)
+    await hass.async_block_till_done()
+    return hass, kald
+
+
+def koer_python(hass, aid):
+    """En kørsel som automationens "Kør" (gennem løberen: en ny afbryder en igangværende)."""
+    hass.data['wattlas_kanalstyring'][aid]()
+
+
 def fælles(hass, kanal, soc, *, netlad='on', styrer='on', a=40):
     sæt = hass.states.async_set
     for e, v in {'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer,
                  'number.wattlas_maks_ladeeffekt_w': 10000, 'number.wattlas_maks_afladeeffekt_w': 9000}.items():
         sæt(e, str(v))
     for p in range(1, 7):  # alle perioder ens, så testen ikke afhænger af klokken
-        sæt(f'input_number.wattlas_{kanal}_p{p}_soc', '80'); sæt(f'input_number.wattlas_{kanal}_p{p}_power', '0')
-        sæt(f'input_boolean.wattlas_{kanal}_p{p}', 'on')
-    sæt(f'input_number.wattlas_{kanal}_netladestroem', str(a))
-    sæt(f'input_boolean.wattlas_{kanal}_netladning', netlad)
+        sæt(f'number.wattlas_{kanal}_p{p}_soc', '80'); sæt(f'number.wattlas_{kanal}_p{p}_power', '0')
+        sæt(f'switch.wattlas_{kanal}_p{p}', 'on')
+    sæt(f'number.wattlas_{kanal}_netladestroem', str(a))
+    sæt(f'switch.wattlas_{kanal}_netladning', netlad)
     return sæt
 
 
 async def kør(hass, kanal, kald, ryd=True):  # ryd=False: tæl også kørsler, som et tilstandsskift lige har startet
     if ryd:
         await hass.async_block_till_done(); kald.clear()
+    if kanal != 'sonnen':
+        koer_python(hass, f'wattlas_{kanal}_styring')
+        await hass.async_block_till_done()  # (venter også på Solis' 2 s mellem Prepare og Apply)
+        return [(s, e, v) for _, s, e, v in kald]
     await hass.services.async_call('automation', 'trigger', {'entity_id': f'automation.wattlas_{kanal}_styring', 'skip_condition': False}, blocking=True)
-    for _ in range(100):  # Solis venter 2 s mellem Prepare og Apply
+    for _ in range(100):
         await hass.async_block_till_done()
         if (hass.states.get(f'automation.wattlas_{kanal}_styring').attributes.get('current') or 0) == 0:
             break
@@ -84,12 +126,12 @@ async def sofar():
     # Wattlas overtager med netladning 40 A: tallene (største først), Wattlas' egen timeout, kommandoen – og først så Passive Mode
     k = await kør(hass, 'sofar', kald)
     assert k == TAL(2000.0) + OVERTAG, k
-    assert hass.states.get('input_boolean.wattlas_sofar_fjern_styret').state == 'on'
+    assert hass.states.get('switch.wattlas_sofar_fjern_styret').state == 'on'
     # uændret: fornyes – også tallene, for solax_modbus kan have erstattet dem med inverterens egne uden at vise det
     assert await kør(hass, 'sofar', kald) == TAL(2000.0) + [UPD]
     # fri, mens Wattlas styrer: også fornyet hvert minut – ellers forlader Sofar Passive Mode ved timeout
     for p in range(1, 7):
-        sæt(f'input_number.wattlas_sofar_p{p}_soc', '20'); sæt(f'input_number.wattlas_sofar_p{p}_power', '5000')
+        sæt(f'number.wattlas_sofar_p{p}_soc', '20'); sæt(f'number.wattlas_sofar_p{p}_power', '5000')
     assert await kør(hass, 'sofar', kald) == TAL(-9000) + [UPD]
     # inverteren er faldet ud af Passive Mode (fx HA var nede): Wattlas vælger den selv igen
     sæt('select.min_sofar_energy_storage_mode', 'Self Use')
@@ -99,7 +141,7 @@ async def sofar():
     kald.clear(); fælles(hass, 'sofar', 50, styrer='off')
     k = await kør(hass, 'sofar', kald, ryd=False)
     assert ('set_value', 'passive_minimum_battery_power', -9000) in k and k[-1] == UPD, k
-    assert hass.states.get('input_boolean.wattlas_sofar_fjern_styret').state == 'off'
+    assert hass.states.get('switch.wattlas_sofar_fjern_styret').state == 'off'
     assert await kør(hass, 'sofar', kald) == []
     # inverteren står allerede i Passive Mode uden timeout (din egen eller en afbrudt kørsel), når Wattlas overtager: timeouten sendes
     sæt('select.min_sofar_energy_storage_mode', 'Passive Mode')
@@ -111,7 +153,7 @@ async def sofar():
     # skygge (styring til, men ikke overtaget) med en netladning husket fra før: intet
     sæt('switch.emhass_styring_aktiv', 'on')
     await kør(hass, 'sofar', kald)
-    assert await kør(hass, 'sofar', kald) == [] and hass.states.get('input_boolean.wattlas_sofar_netladning').state == 'on'
+    assert await kør(hass, 'sofar', kald) == [] and hass.states.get('switch.wattlas_sofar_netladning').state == 'on'
     # integrationen død midt i netladningen (dens grænser og styring utilgængelige, "har overtaget" står): Sofar gives alligevel tilbage
     fælles(hass, 'sofar', 50); await kør(hass, 'sofar', kald)
     kald.clear()
@@ -119,7 +161,7 @@ async def sofar():
         sæt(e, 'unavailable')
     k = await kør(hass, 'sofar', kald, ryd=False)
     assert ('set_value', 'passive_minimum_battery_power', -20000) in k and k[-1] == UPD, k
-    assert hass.states.get('input_boolean.wattlas_sofar_fjern_styret').state == 'off'
+    assert hass.states.get('switch.wattlas_sofar_fjern_styret').state == 'off'
     # men mens Wattlas styrer, sendes intet uden grænserne
     sæt('switch.emhass_styring_aktiv', 'on'); sæt('input_boolean.emhass_har_overtaget', 'on')
     assert await kør(hass, 'sofar', kald) == []
@@ -147,7 +189,7 @@ async def solis():
                  ('set_value', 'dispatch_soc_minimum', 0), ('set_value', 'dispatch_soc_maximum', 100),
                  ('press', 'prepare_remote_dispatch', None), ('press', 'apply_remote_dispatch', None)], k
     assert kald[-1][0] - kald[-2][0] >= 1.9, 'Solis skal have 2 s mellem Prepare og Apply'
-    assert hass.states.get('input_boolean.wattlas_solis_fjern_styret').state == 'on'
+    assert hass.states.get('switch.wattlas_solis_fjern_styret').state == 'on'
     # uændret: kun Apply (fornyelsen) – Prepare kun hvert 10. minut
     k = await kør(hass, 'solis', kald)
     if datetime.now().minute % 10:
@@ -166,7 +208,7 @@ async def solis():
     sæt('sensor.min_solis_pv_total_power', '3000')
     k = await kør(hass, 'solis', kald)
     assert k == [('press', 'disable_remote_dispatch', None)], k
-    assert hass.states.get('input_boolean.wattlas_solis_fjern_styret').state == 'off'
+    assert hass.states.get('switch.wattlas_solis_fjern_styret').state == 'off'
     # styringen slået fra: intet sendes (Wattlas' egen Remote Dispatch er allerede slået fra)
     kald.clear(); fælles(hass, 'solis', 50, styrer='off')
     assert await kør(hass, 'solis', kald, ryd=False) == []
@@ -180,8 +222,8 @@ async def solis():
     await kør(hass, 'solis', kald); kald.clear()
     fælles(hass, 'solis', 50, netlad='on')
     for a in (41, 42, 43):
-        await asyncio.sleep(0.2); sæt('input_number.wattlas_solis_netladestroem', str(a))
-    await asyncio.sleep(0.2); sæt('input_boolean.wattlas_solis_netladning', 'off')
+        await asyncio.sleep(0.2); sæt('number.wattlas_solis_netladestroem', str(a))
+    await asyncio.sleep(0.2); sæt('switch.wattlas_solis_netladning', 'off')
     await asyncio.sleep(0.1); fra = len(kald)
     await asyncio.sleep(8)
     efter = [(e, v) for _, _, e, v in kald[fra:]]
@@ -217,7 +259,7 @@ async def solax():
     kald.clear(); fælles(hass, 'solax', 50, styrer='off')
     k = await kør(hass, 'solax', kald, ryd=False)                                # styringen fra: Wattlas' egen fjernstyring slås fra én gang
     assert ('select_option', 'remotecontrol_power_control_mode_1', 'Disabled') in k and k[-1] == trigger, k
-    assert await kør(hass, 'solax', kald) == [] and hass.states.get('input_boolean.wattlas_solax_fjern_styret').state == 'off'
+    assert await kør(hass, 'solax', kald) == [] and hass.states.get('switch.wattlas_solax_fjern_styret').state == 'off'
     # skygge (styring til, men ikke overtaget) med en netladning husket fra før: intet
     fælles(hass, 'solax', 50, styrer='off'); sæt('switch.emhass_styring_aktiv', 'on')
     await kør(hass, 'solax', kald)
@@ -247,8 +289,8 @@ async def langsom():
         fælles(hass, kanal, 50, netlad='off', styrer='off'); await asyncio.sleep(0.5)
         fælles(hass, kanal, 50, netlad='on')
         for a in (44, 48, 52):
-            await asyncio.sleep(0.3); sæt(f'input_number.wattlas_{kanal}_netladestroem', str(a))
-        sæt(f'input_boolean.wattlas_{kanal}_netladning', 'off')
+            await asyncio.sleep(0.3); sæt(f'number.wattlas_{kanal}_netladestroem', str(a))
+        sæt(f'switch.wattlas_{kanal}_netladning', 'off')
         await asyncio.sleep(5)  # langt før det næste hele minut gør det om
         assert not lader(lambda e: hass.states.get(e).state), (kanal, kald)
         await hass.async_stop(force=True)
@@ -278,70 +320,70 @@ async def spf():
         ordrer.clear(); ordretid.clear()
         for e, v in dict(ny).items():
             sæt(e, str(v))
-        await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.wattlas_spf_styring', 'skip_condition': False}, blocking=True)
+        koer_python(hass, 'wattlas_spf_styring')
         await hass.async_block_till_done()
         return list(ordrer)
     # Wattlas styrer ikke: intet
-    assert await skub() == [] and hass.states.get('input_boolean.wattlas_spf_styret').state == 'off'
+    assert await skub() == [] and hass.states.get('switch.wattlas_spf_styret').state == 'off'
     # overtager (gem): dine egne værdier huskes; laderen før output, 5 s imellem
     fælles(hass, 'spf', 50, netlad='off'); await hass.async_block_till_done()
     assert ordrer == [('charger_source_priority', GEM), ('output_source_priority', 'Utility first')] and ordretid[1] - ordretid[0] >= 4.9, ordrer
-    assert [hass.states.get(f'input_text.wattlas_spf_egen_{x}').state for x in ('output', 'lader')] == ['Solar first', 'Solar first']
-    assert float(hass.states.get('input_number.wattlas_spf_egen_stroem').state) == 30
+    assert [hass.states.get(f'text.wattlas_spf_egen_{x}').state for x in ('output', 'lader')] == ['Solar first', 'Solar first']
+    assert float(hass.states.get('number.wattlas_spf_egen_stroem').state) == 30
     assert await skub() == []                                                          # uændret: intet skrives (inverteren slides)
     # netladning: strømmen først (hele 10 A, aldrig over net-indgangens plads), så laderen
-    ordrer.clear(); sæt('input_number.wattlas_spf_netladestroem', '75'); sæt('input_boolean.wattlas_spf_netladning', 'on')
+    ordrer.clear(); sæt('number.wattlas_spf_netladestroem', '75'); sæt('switch.wattlas_spf_netladning', 'on')
     await hass.async_block_till_done()
     assert ordrer == [('max_grid_charge_current', '60'), ('charger_source_priority', LAD)], ordrer
     # op igen inden for 3 minutter: venter. Ned: med det samme
-    assert await skub({'input_number.wattlas_spf_netladestroem': 45}) == [('max_grid_charge_current', '40')], ordrer
+    assert await skub({'number.wattlas_spf_netladestroem': 45}) == [('max_grid_charge_current', '40')], ordrer
     assert hass.states.get('sensor.min_spf_netstroem').state == '40'
-    assert await skub({'input_number.wattlas_spf_netladestroem': 60}) == [] and hass.states.get('sensor.min_spf_netstroem').state == '40'
+    assert await skub({'number.wattlas_spf_netladestroem': 60}) == [] and hass.states.get('sensor.min_spf_netstroem').state == '40'
     # efter 3 minutter: op – men ikke, når døgnloftet er brugt
     def gammel():
-        n = hass.states.get('input_number.wattlas_spf_sat_stroem')
+        n = hass.states.get('number.wattlas_spf_sat_stroem')
         hass.states._states[n.entity_id] = type(n)(n.entity_id, n.state, n.attributes, last_changed=n.last_changed, last_updated=n.last_updated, last_reported=n.last_reported - timedelta(seconds=200))
-    skriv = lambda v: hass.services.async_call('input_number', 'set_value', {'entity_id': 'input_number.wattlas_spf_skrivninger', 'value': v}, blocking=True)
+    skriv = lambda v: hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_spf_skrivninger', 'value': v}, blocking=True)
     await skriv(40); gammel()
     assert await skub() == [], ordrer
     await skriv(5); gammel()
     assert await skub() == [('max_grid_charge_current', '60')], ordrer
     # stop: laderen først, med det samme; og ingen gem/fri-skift inden for 10 minutter, selv om solen kommer
-    ordrer.clear(); sæt('input_boolean.wattlas_spf_netladning', 'off'); await hass.async_block_till_done()
+    ordrer.clear(); sæt('switch.wattlas_spf_netladning', 'off'); await hass.async_block_till_done()
     assert ordrer == [('charger_source_priority', GEM)], ordrer
     assert await skub({'sensor.min_spf_sol': 3000}) == [], ordrer
     # døgnloftet: ingen ny netladning efter 40 skrivninger – men stop og tilbagelevering er altid tilladt
-    await hass.services.async_call('input_number', 'set_value', {'entity_id': 'input_number.wattlas_spf_skrivninger', 'value': 40}, blocking=True)
-    ordrer.clear(); sæt('input_boolean.wattlas_spf_netladning', 'on'); await hass.async_block_till_done()
+    await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_spf_skrivninger', 'value': 40}, blocking=True)
+    ordrer.clear(); sæt('switch.wattlas_spf_netladning', 'on'); await hass.async_block_till_done()
     assert ordrer == [], ordrer
-    sæt('input_boolean.wattlas_spf_netladning', 'off'); await hass.async_block_till_done()
+    sæt('switch.wattlas_spf_netladning', 'off'); await hass.async_block_till_done()
     ordrer.clear(); fælles(hass, 'spf', 50, netlad='off', styrer='off'); await hass.async_block_till_done()
     await skub()
     assert hass.states.get('sensor.min_spf_output').state == 'Solar first' and hass.states.get('sensor.min_spf_lader').state == 'Solar first' \
         and hass.states.get('sensor.min_spf_netstroem').state == '30', 'dine egne indstillinger skal tilbage'
     await skub()
-    assert hass.states.get('input_boolean.wattlas_spf_styret').state == 'off' and await skub() == []
+    assert hass.states.get('switch.wattlas_spf_styret').state == 'off' and await skub() == []
     # skygge (styring til, men ikke overtaget): intet
     sæt('switch.emhass_styring_aktiv', 'on'); await hass.async_block_till_done()
     assert await skub() == [], ordrer
     # flere udløsere på én gang giver én skrivning; en afvist ordre gentages ikke for evigt
-    await hass.services.async_call('input_number', 'set_value', {'entity_id': 'input_number.wattlas_spf_skrivninger', 'value': 0}, blocking=True)
+    await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_spf_skrivninger', 'value': 0}, blocking=True)
     ordrer.clear(); fælles(hass, 'spf', 50, netlad='off'); await hass.async_block_till_done()
     assert len(ordrer) == 2, ordrer
-    afvis.append(1); ordrer.clear(); sæt('input_boolean.wattlas_spf_netladning', 'on'); await hass.async_block_till_done()
+    afvis.append(1); ordrer.clear(); sæt('switch.wattlas_spf_netladning', 'on'); await hass.async_block_till_done()
     assert ('charger_source_priority', LAD) in ordrer, ordrer
-    o = hass.states.get('input_text.wattlas_spf_oensket')
-    hass.states._states['input_text.wattlas_spf_oensket'] = type(o)(o.entity_id, o.state, o.attributes, last_changed=o.last_changed - timedelta(seconds=400))
+    o = hass.states.get('text.wattlas_spf_oensket')
+    hass.states._states['text.wattlas_spf_oensket'] = type(o)(o.entity_id, o.state, o.attributes, last_changed=o.last_changed - timedelta(seconds=400))
     foer, k = datetime.now().minute, await skub()  # klokken læses også før: et minutskift undervejs må ikke vildlede testen
     if foer % 10 and datetime.now().minute % 10:
         assert k == [], k
     # døgntælleren nulstilles én gang pr. dato – også når HA var slukket ved midnat
-    n, D = 'input_number.wattlas_spf_skrivninger', 'input_datetime.wattlas_spf_skrivninger_dato'
+    n, D = 'number.wattlas_spf_skrivninger', 'date.wattlas_spf_skrivninger_dato'
     for dato, venter in (('2020-01-01', 0), (None, 40)):
         if dato:
-            await hass.services.async_call('input_datetime', 'set_datetime', {'entity_id': D, 'date': dato}, blocking=True)
-        await hass.services.async_call(n.split('.')[0], 'set_value', {'entity_id': n, 'value': 40}, blocking=True)
-        await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.wattlas_spf_nulstil_dagens_skrivninger', 'skip_condition': False}, blocking=True)
+            await hass.services.async_call('date', 'set_value', {'entity_id': D, 'date': dato}, blocking=True)
+        await hass.services.async_call('number', 'set_value', {'entity_id': n, 'value': 40}, blocking=True)
+        koer_python(hass, 'wattlas_spf_skrivninger_nulstil')
         await hass.async_block_till_done()
         assert float(hass.states.get(n).state) == venter, (dato, hass.states.get(n).state, hass.states.get(D).state)
     await hass.async_stop(force=True)

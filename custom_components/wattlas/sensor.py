@@ -41,6 +41,9 @@ def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
            for b in mine if b.noegle not in venter]
     if domaene == "sensor":  # kanalens kWh-tællere (fase 7: før utility_meter/integration i kanalens YAML) – venter også, mens den gamle kører
         nye += [t for t in kanal_sensorer.taellere(hass) if not ((e := reg.async_get(t.entity_id)) is not None and e.platform != DOMAIN)]
+        # SPF's målinger fra Solar Assistant (fase 7: før MQTT-sensorer i kanalens YAML) – venter også, mens den gamle kører
+        from . import kanalstyring
+        nye += [s for s in kanalstyring.sensorer(hass) if not ((e := reg.async_get(s.entity_id)) is not None and e.platform != DOMAIN)]
     return nye
 
 

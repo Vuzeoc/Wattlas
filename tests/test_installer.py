@@ -89,7 +89,7 @@ hx = {'min_luna': 'batteries', 'min_hmaaler': 'power_meter'}
 I.installer(str(h), 'huawei', 'inverter', None, 't5', hx)
 hk = ''.join(f.read_text(encoding='utf-8') for f in (h / 'packages/wattlas_kanal').glob('*.yaml'))
 assert not any(p in hk for p in ('min_huawei_', 'min_luna_', 'min_hmaaler_')), 'en pladsholder blev ikke erstattet'
-assert 'number.batteries_maximum_discharging_power' in hk
+assert 'number.batteries_maximum_discharging_power' in I.entiteter_i_kanal('huawei', 'inverter', hx)  # (fase 7: navnene står i Python)
 alle = I.entiteter_i_kanal('huawei', 'inverter', hx)  # målekildens navne er i Python (kanaldata.LAESER)
 for e_id in ('sensor.inverter_input_power', 'sensor.batteries_state_of_capacity',
              'sensor.power_meter_phase_a_active_power', 'sensor.power_meter_phase_c_voltage'):
@@ -107,7 +107,7 @@ ex = {'min_luna': 'batteries', 'min_hmaaler': 'emma|_2', 'min_emma': 'emma'}
 I.installer(str(h), 'huawei_emma', 'inverter', None, 't7', ex)
 hk = ''.join(f.read_text(encoding='utf-8') for f in (h / 'packages/wattlas_kanal').glob('*.yaml'))
 assert not any(p in hk for p in ('min_huawei_', 'min_luna_', 'min_hmaaler_', 'min_emma_')), 'en pladsholder blev ikke erstattet'
-for e_id in ('sensor.emma_total_supply_from_grid', "device_id('sensor.emma_feed_in_power')", 'select.emma_ess_control_mode',
+for e_id in ('sensor.emma_total_supply_from_grid', 'sensor.emma_feed_in_power', 'select.emma_ess_control_mode',
              'number.batteries_maximum_discharging_power'):
     assert e_id in hk or e_id in I.entiteter_i_kanal('huawei_emma', 'inverter', ex), e_id  # (kanalens sensorer: Python)
 assert 'sensor.emma_feed_in_power_2' not in hk and 'sensor.power_meter_' not in hk
@@ -190,13 +190,14 @@ assert 'Auth-Token: "Ab-12_x.y~z+/="' in ''.join(f.read_text(encoding='utf-8') f
 time.sleep(1.1)
 assert 'Ab-12_x.y~z+/=' not in i_backup(I.afinstaller(str(pl))), 'tokenet blev liggende efter fjernelsen'
 shutil.rmtree(pl, ignore_errors=True)
-# to installationer i samme sekund får hver sin backup-mappe (ellers lægger en tilbagerulning de forkerte filer tilbage)  (Growatt: dens kanalfil har stadig navnene)
+# to installationer i samme sekund får hver sin backup-mappe (ellers lægger en tilbagerulning de forkerte filer tilbage)  (Sonnen: dens kanalfil har stadig navnene)
 pl = ny('default_config:\n')
-k1 =I.installer(str(pl), 'growatt', 'inv_a1', None, 'a1'); k2 = I.installer(str(pl), 'growatt', 'inv_a2', None, 'a2')
-k3 = I.installer(str(pl), 'growatt', 'inv_a3', None, 'a3')
+SN = {'host': 'http://10.0.0.5:8080', 'token': 'Ab-12_x.y~z+/='}
+k1 =I.installer(str(pl), 'sonnen', 'inv_a1', None, 'a1', None, SN); k2 = I.installer(str(pl), 'sonnen', 'inv_a2', None, 'a2', None, SN)
+k3 = I.installer(str(pl), 'sonnen', 'inv_a3', None, 'a3', None, SN)
 assert k2['backup'] != k3['backup'], (k2['backup'], k3['backup'])  # k1 havde intet at flytte, så den lavede ingen mappe
 I.rul_tilbage(k3)
-kanal = (pl / 'packages/wattlas_kanal/wattlas_kanal_growatt.yaml').read_text(encoding='utf-8')
+kanal = (pl / 'packages/wattlas_kanal/wattlas_kanal_sonnen.yaml').read_text(encoding='utf-8')
 assert 'inv_a2_' in kanal and 'inv_a3_' not in kanal, 'tilbagerulningen lagde ikke den forrige version tilbage'
 shutil.rmtree(pl, ignore_errors=True)
 # inverter 2 gemt med hovedinverterens GEN-måling som "prefix" (0.7.2 og ældre): Teknik må ikke lede efter entiteter, der ikke findes

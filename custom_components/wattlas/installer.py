@@ -105,6 +105,8 @@ def _data_modul(navn: str):
     import importlib.util
     spec = importlib.util.spec_from_file_location(f"wattlas_{navn}_data", Path(__file__).with_name(f"{navn}.py"))
     m = importlib.util.module_from_spec(spec)
+    import sys
+    sys.modules.setdefault(spec.name, m)  # (dataclasses slår modulet op under indlæsningen)
     spec.loader.exec_module(m)
     return m
 
@@ -122,8 +124,10 @@ def entiteter_i_kanal(kanal: str, prefix: str, ekstra: dict | None = None) -> li
         from . import kanal_sensorer
     except ImportError:
         import kanal_sensorer
+    # (… og kanalens styring i Python: kanalstyring.py – hver kanal har sin egen pladsholder, så filens navne for den pladsholder er kanalens)
+    styring = Path(__file__).with_name("kanalstyring.py").read_text(encoding="utf-8") if mappe in _data_modul("hjaelpere").KANAL_HJAELPERE else ""
     for tekst in [f.read_text(encoding="utf-8") for f in (PAYLOAD / "styrekanaler" / mappe).glob("*.yaml")] + [str(mellemled.skabeloner(mappe) or ""),
-                                                                                                          str(kanal_sensorer.navne(mappe))]:
+                                                                                                          str(kanal_sensorer.navne(mappe)), styring]:
         for plads in erstat:
             for m in re.finditer(rf"\b(sensor|binary_sensor|switch|number|select|button)\.{plads}_([a-z0-9_]+)", tekst):
                 if not m.group(2).endswith("_"):  # "program_' ~ p ~ '_power" er et navn, der bygges i skabelonen

@@ -3,15 +3,15 @@ from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
 
-from . import mellemled_entitet
-from .hjaelpere import HJAELPERE, Hjaelper
-from .indstilling import Indstilling, tilfoej
+from . import kanalstyring, mellemled_entitet
+from .hjaelpere import Hjaelper
+from .indstilling import Indstilling, alle, tilfoej
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
     if discovery_info is not None:
         # indstillingerne + styrekanalens mellemled (fase 7)
-        tilfoej(hass, "number", add, lav=lambda: [Tal(h) for h in HJAELPERE if h.domaene == "number"] + mellemled_entitet.lav(hass, "number"))
+        tilfoej(hass, "number", add, lav=lambda: [Tal(h) for h in alle(hass) if h.domaene == "number"] + mellemled_entitet.lav(hass, "number") + kanalstyring.lav(hass, "number"))
 
 
 class Tal(Indstilling, NumberEntity):

@@ -4,7 +4,8 @@ resten af integrationen ikke kan indlæses.
 
 Deye-familien får de direkte kald til inverteren, som `emhass_selvforbrug` ender med gennem kanalens mellemled (bevist ens på 300 tilfældige
 udgangspunkter, port/prototype_noedstop/test_plan_tvilling.py). De andre kanaler bruger indtil videre selvforbrugs-scriptet (deres mellemled
-er YAML til fase 7, og deres egne automationer slipper inverteren, når Wattlas ikke styrer).
+er YAML til fase 7, og deres egne automationer slipper inverteren, når Wattlas ikke styrer). Kanalerne med styring i Python
+(kanalstyring.py) får desuden "slip": de direkte kald, der slipper inverteren, når integrationen er død.
 Et kald er [domæne, tjeneste, data(, hvis)]: tekster i data og hvis er skabeloner, der regnes ved afspilningen.
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.template import Template
 
-from . import indstilling, installer, mellemled
+from . import indstilling, installer, kanalstyring, mellemled
 from .hjaelpere import GAMMEL
 from .strompris import Laeser, er_tal, tal
 
@@ -126,39 +127,60 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     m = hass.states.get("number.wattlas_program_1_power")
     maks = m.attributes.get("max") if m is not None and m.state not in SPAERRET else None
     behov = {*NETLADNING, *(f"wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power"))}
+    slip: list = []
     if kanal in DEYE and proxier and behov <= set(proxier):
         inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks)
-    else:  # (kanalens egne automationer slipper inverteren; selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse)
+    else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
         inv = [["script", "emhass_selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]
         tjek = mild = TJEK_MELLEMLED
+        if (ks := kanalstyring.KANALER.get(kanal)) is not None:
+            # kanalens styring er Python (fase 7): er integrationen død, gør scriptet intet – stubben slipper inverteren direkte ("slip")
+            ks = ks(hass)
+            inv[0].append(f"{{{{ has_value('{ks.h('netladning')}') }}}}")
+            slip, tjek, mild = ks.slip()
     return {"overtaget": L.st(OVERTAGET) == "on", "kanal": kanal, "aflad_w": aflad_w, "inverter": inv, "forbrugere": forbrugere(hass),
-            "varmtvand": varmtvand(hass), "tjek": tjek, "tjek_mild": mild}
+            "varmtvand": varmtvand(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild}
+
+
+def egen_plan(hass: HomeAssistant, data: dict) -> dict | None:
+    """Stubben har ingen gemt plan (integrationen døde allerede ved den første opstart efter opdateringen): for kanalerne, hvis mellemled eller
+    styring er integrationens, regnes planen ud fra opsætningen (og kanalens gemte hukommelse). Ellers None (selvforbrugs-scriptet som før)."""
+    kanal = installer.KANALER.get(data.get("kanal"), (None,))[0]
+    proxier = mellemled.for_opsaetning(data) if kanal in DEYE else None
+    if not proxier and kanal not in kanalstyring.KANALER:
+        return None
+    plan = lav(hass, kanal, proxier)
+    return {k: plan[k] for k in ("inverter", "slip", "tjek", "tjek_mild")}
+
+
+async def gem(hass: HomeAssistant, _nu=None) -> None:
+    """Planen udregnes og gemmes hos stubben, hvis den er ændret. Inverterens navne tages fra opsætningen hver gang (mellemled.py – et
+    kanalskift før genstarten må ikke give en plan for den gamle kanal). Kaldes også, når et af kanalens flag skifter (kanalstyring.py)."""
+    ns = hass.data.get(NS)
+    # kun mens HA kører: under opstarten mangler entiteter endnu (fx stormen → for lav reserve i planen), og under nedlukningen
+    # forsvinder de (fx varmtvandets hukommelse → intet at sætte tilbage) – så står den sidste hele plan
+    if ns is None or getattr(ns, "doed", False) or hass.state is not CoreState.running:
+        return
+    e = hass.config_entries.async_entries("wattlas")
+    kanal = installer.KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
+    try:
+        proxier = mellemled.for_opsaetning(dict(e[0].data)) if e and kanal in DEYE else None  # (samme navne som kanalens mellemled)
+        plan = lav(hass, kanal, proxier, (ns.plan or {}).get("aflad_w") or 0)
+    except Exception:  # noqa: BLE001 (den gemte plan står; næste minut prøves igen)
+        _LOGGER.exception("Wattlas: nødstoppets plan kunne ikke udregnes")
+        return
+    if plan != ns.plan:
+        await ns.gem(plan)
 
 
 def opret(hass: HomeAssistant) -> None:
-    """Planen udregnes hvert minut og gemmes hos stubben, når den er ændret (og straks, når HA er startet). Inverterens navne tages fra
-    opsætningen hver gang (mellemled.py – et kanalskift før genstarten må ikke give en plan for den gamle kanal)."""
+    """Planen udregnes hvert minut og gemmes hos stubben, når den er ændret (og straks, når HA er startet)."""
+    from functools import partial
+
     from homeassistant.helpers.start import async_at_started
-
-    async def gem(_nu=None) -> None:
-        ns = hass.data.get(NS)
-        # kun mens HA kører: under opstarten mangler entiteter endnu (fx stormen → for lav reserve i planen), og under nedlukningen
-        # forsvinder de (fx varmtvandets hukommelse → intet at sætte tilbage) – så står den sidste hele plan
-        if ns is None or getattr(ns, "doed", False) or hass.state is not CoreState.running:
-            return
-        e = hass.config_entries.async_entries("wattlas")
-        kanal = installer.KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
-        try:
-            proxier = mellemled.for_opsaetning(dict(e[0].data)) if e and kanal in DEYE else None  # (samme navne som kanalens mellemled)
-            plan = lav(hass, kanal, proxier, (ns.plan or {}).get("aflad_w") or 0)
-        except Exception:  # noqa: BLE001 (den gemte plan står; næste minut prøves igen)
-            _LOGGER.exception("Wattlas: nødstoppets plan kunne ikke udregnes")
-            return
-        if plan != ns.plan:
-            await ns.gem(plan)
-
-    async_track_time_interval(hass, gem, timedelta(minutes=1))
-    async_at_started(hass, gem)
+    g = partial(gem, hass)
+    async_track_time_interval(hass, g, timedelta(minutes=1))
+    async_at_started(hass, g)
     # varmtvandets værdier står i planen: straks, når det hæves/en boost startes (ikke først om et minut)
     async_track_state_change_event(hass, [VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
-                                          "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost"], gem)
+                                          "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost"], g)

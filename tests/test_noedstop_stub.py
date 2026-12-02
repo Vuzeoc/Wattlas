@@ -31,7 +31,7 @@ class Kerne:
         return True
 
 
-async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtaget='on', script=False, data=None):
+async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtaget='on', script=False, data=None, tilst=(), husk=()):
     hass = await ny_hass()
     if data is not None:  # (opsætningens data: kanal og prefix)
         import types
@@ -44,7 +44,8 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
         if e in fejler: raise HomeAssistantError('svarer ikke')
         if call.service == 'turn_off' and not haenger: hass.states.async_set(e, 'off')
         if call.service == 'set_value' and not (soc_vaek and e == 'number.inv_p1_soc'): hass.states.async_set(e, str(float(call.data['value'])))
-    for d, t in (('switch', 'turn_off'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('input_boolean', 'turn_off')):
+        if call.service == 'select_option' and not haenger: hass.states.async_set(e, call.data['option'])
+    for d, t in (('switch', 'turn_off'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('input_boolean', 'turn_off'), ('select', 'select_option')):
         hass.services.async_register(d, t, falsk)
     if script:
         async def selvforbrug(call):
@@ -57,6 +58,15 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
         hass.states.async_set(e, v)
     if soc_vaek:
         hass.states.async_set('number.inv_p1_soc', 'unavailable')
+    for e, v in tilst:
+        hass.states.async_set(e, v)
+    if husk:  # (integrationens gemte tilstande fra sidste kørsel – fx kanalens hukommelse, når integrationen ikke kører)
+        from homeassistant.core import State
+        from homeassistant.helpers import restore_state
+        from homeassistant.util import dt as dt_util
+        rs = restore_state.async_get(hass)
+        for e, v in husk:
+            rs.last_states_by_entity_id[e] = restore_state.StoredState(State(e, v), None, dt_util.utcnow())
     if plan is not None:
         await S.Store(hass, 1, S.NS).async_save(plan)
     ur = S._indlaes_kerne
@@ -306,11 +316,11 @@ async def main():
     # 11) review-rettelser: planen for en ikke-Deye-kanal sender reserve og afladegrænse med; den sidste afladegrænse over 0 huskes
     hass = await ny_hass()
     hass.states.async_set('number.wattlas_reserve', '40'); hass.states.async_set('sensor.emhass_ui_afladegraense_w', '0')
-    p = NP.lav(hass, 'huawei', None, forrige_aflad=6000)
+    p = NP.lav(hass, 'sonnen', None, forrige_aflad=6000)  # (Sonnen: mellemled og styring stadig i kanalens YAML)
     assert p['inverter'] == [['script', 'emhass_selvforbrug', {'reserve_gemt': 40.0, 'aflad_gemt': 6000}]] and p['aflad_w'] == 6000, p['inverter']
-    assert p['tjek'] == NP.TJEK_MELLEMLED == S.TJEK_MELLEMLED
+    assert p['tjek'] == NP.TJEK_MELLEMLED == S.TJEK_MELLEMLED and p['slip'] == []
     hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4200')
-    assert NP.lav(hass, 'huawei', None, forrige_aflad=6000)['aflad_w'] == 4200
+    assert NP.lav(hass, 'sonnen', None, forrige_aflad=6000)['aflad_w'] == 4200
     # SunMates mellemled er integrationens (fase 7): er den død, når selvforbrugs-scriptet ikke inverteren – planen skal have de direkte kald
     from custom_components.wattlas import mellemled as ML
     p = NP.lav(hass, 'sunmate', ML.for_opsaetning({'kanal': 'sunmate', 'prefix': 'sm1'}))
@@ -322,6 +332,38 @@ async def main():
     await ns.minut()
     assert ('input_boolean', 'turn_off', OV, None) not in kald, 'et program på netladning: ikke givet tilbage'
     await hass.async_stop(force=True)
+    # 14) fase 7: en kanal med styring i Python (Growatt). Er integrationen død, gør selvforbrugs-scriptet intet (dets "hvis": hukommelsen findes
+    # ikke) – planens "slip" slipper Wattlas' egen VPP-styring og giver et stoppet solsalg tilbage. Først fra en gemt plan, så uden plan (den
+    # gemte hukommelse fra sidste kørsel), og en VPP, du selv har slået til (Wattlas' flag er fra), røres ikke.
+    import types
+    GW = {'kanal': 'growatt', 'prefix': 'gw'}
+    INV = (('select.gw_vpp_remote_control', 'Enabled'), ('number.gw_vpp_power', '40'), ('number.gw_grid_export_limit', '0'))
+    hass = await ny_hass()
+    hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=GW)]
+    for e_, v in (('switch.wattlas_growatt_vpp_styret', 'on'), ('switch.wattlas_growatt_salg_stoppet', 'on'), ('number.wattlas_growatt_egen_eksportgraense', '60.0'),
+                  ('switch.wattlas_growatt_netladning', 'off'), *INV):
+        hass.states.async_set(e_, v)
+    p = NP.lav(hass, 'growatt', None)
+    assert p['inverter'][0][:2] == ['script', 'emhass_selvforbrug'] and p['inverter'][0][3] == "{{ has_value('switch.wattlas_growatt_netladning') }}", p['inverter']
+    assert [(k[1], k[2]['entity_id'], k[2].get('value', k[2].get('option'))) for k in p['slip']] == [
+        ('set_value', 'number.gw_vpp_power', 0), ('select_option', 'select.gw_vpp_remote_control', 'Disabled'),
+        ('set_value', 'number.gw_grid_export_limit', 60.0)], p['slip']
+    await hass.async_stop(force=True)
+    for plan, husk, hvad in ((p, (), 'gemt plan'), (None, (('switch.wattlas_growatt_vpp_styret', 'on'), ('switch.wattlas_growatt_salg_stoppet', 'on'),
+                                                          ('number.wattlas_growatt_egen_eksportgraense', '60.0')), 'uden plan')):
+        hass, ns, kald = await opsaet(plan, None, data=GW, tilst=INV, husk=husk)
+        assert ns.doed and ('select', 'select_option', 'select.gw_vpp_remote_control', None) in kald, (hvad, kald)
+        assert hass.states.get('select.gw_vpp_remote_control').state == 'Disabled' and hass.states.get('number.gw_vpp_power').state == '0.0', hvad
+        assert hass.states.get('number.gw_grid_export_limit').state == '60.0', hvad
+        assert ('input_boolean', 'turn_off', OV, None) in kald and ('script', 'emhass_selvforbrug', '', None) not in kald, (hvad, kald)
+        kald.clear(); await ns.minut()
+        assert kald == [], ('givet tilbage: intet mere', hvad, kald)
+        await hass.async_stop(force=True)
+    # ... din egen VPP (Wattlas' flag fra): røres ikke
+    hass, ns, kald = await opsaet(None, None, data=GW, tilst=INV, husk=(('switch.wattlas_growatt_vpp_styret', 'off'),))
+    assert hass.states.get('select.gw_vpp_remote_control').state == 'Enabled' and not any(k[2] == 'select.gw_vpp_remote_control' for k in kald), kald
+    await hass.async_stop(force=True)
+    print('Kanal med styring i Python (Growatt): planens slip giver inverteren tilbage – med og uden gemt plan: OK')
     # 13) en genindlæsning, der lykkes efter en fejl, nulstiller nødstoppet
     hass, ns, kald = await opsaet(PLAN, Kerne('entry'))
     assert ns.doed

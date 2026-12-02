@@ -10,6 +10,7 @@ from homeassistant import core
 from homeassistant.helpers.template import Template
 
 REPO = pathlib.Path(__file__).parent.parent
+sys.path.insert(0, str(REPO))  # (fase 7: kanalernes styring er Python)
 # Kanalernes målekilde og styrekanal er integrationens (fase 7): deres skabeloner fra før flytningen ligger i facit, og
 # test_maalekilde/test_styrekanal beviser Python = skabelonen. Her prøves sikkerheds-scenarierne mod skabelonen.
 class FacitLoader(yaml.SafeLoader):  # (facit kan have !secret/!include)
@@ -37,6 +38,8 @@ V = find(yaml.safe_load((REPO / 'tests/tvilling/emhass_forbindelse_fase5.yaml').
 
 async def main():
     hass = core.HomeAssistant(tempfile.mkdtemp())
+    from homeassistant import config_entries
+    hass.config_entries = config_entries.ConfigEntries(hass, {})  # (kanalstyringen slår opsætningens navne op)
     sæt = hass.states.async_set
 
     def anlaeg(*, v_bat=52, lader_a=0, faser=(200, 200, 200), volt=(230, 230, 230), net=None):
@@ -150,21 +153,18 @@ async def main():
     print('Growatt fasegrænse uden fasetal og kommando-tjek: OK')
 
     # Growatt-styringens valg (lad/gem/fri) og VPP-procenten: rundes altid NED, så Growatt aldrig beder om mere end kernen
-    kanal = yaml.safe_load((REPO / 'styrekanaler/growatt/wattlas_kanal_growatt.yaml').read_text(encoding='utf-8'))
-    VAR = next(a for a in kanal['automation'] if a['id'] == 'wattlas_growatt_styring')['variables']
+    from custom_components.wattlas import kanalstyring as KS  # (fase 7: styringen er Python)
 
     def styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
-        for e, s in {'sensor.min_growatt_pv_power_total': pv, 'sensor.min_growatt_total_load_power': last, 'input_number.wattlas_growatt_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
-                     'sensor.min_growatt_battery_soc': soc, 'input_boolean.wattlas_growatt_netladning': netlad,
+        for e, s in {'sensor.min_growatt_pv_power_total': pv, 'sensor.min_growatt_total_load_power': last, 'number.wattlas_growatt_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
+                     'sensor.min_growatt_battery_soc': soc, 'switch.wattlas_growatt_netladning': netlad,
                      'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
-            sæt(f'input_number.wattlas_growatt_p{p}_soc', str(maal)); sæt(f'input_number.wattlas_growatt_p{p}_power', str(effekt))
-            sæt(f'input_boolean.wattlas_growatt_p{p}', prog)
-        v = {}
-        for k, t in VAR.items():
-            v[k] = Template(str(t), hass).async_render(v)
-        return v['tilstand'].strip(), v['procent'], v['kw']
+            sæt(f'number.wattlas_growatt_p{p}_soc', str(maal)); sæt(f'number.wattlas_growatt_p{p}_power', str(effekt))
+            sæt(f'switch.wattlas_growatt_p{p}', prog)
+        v = KS.KANALER['growatt'](hass).beslut()
+        return v['tilstand'], v['procent'], v['kw']
 
     assert styring() == ('lad', 20, 2.0), styring()                          # 40 A × 50 V = 2000 W af 10 kW → 20 %, loft 2,0 kW
     assert styring(a=47) == ('lad', 20, 2.3), styring(a=47)                  # 2350 W → 23,5 % rundes NED til 20 %
@@ -363,21 +363,18 @@ async def main():
     assert solax(-1000, -2000, (-300, -300, -400), styret='on', valg='Enabled Power Control', bedt=3000)['balance_ok'] is False
     assert solax(-1000, -2000, (-300, -300, -400))['balance_ok'] is True                                  # uden ladeordre: normal afladning
     # styringen: lad med effekt i hele 100 W og aldrig over loftet; gem kun uden soloverskud; fri, når Wattlas ikke styrer
-    kanal = yaml.safe_load((REPO / 'styrekanaler/solax/wattlas_kanal_solax.yaml').read_text(encoding='utf-8'))
-    VAR = next(a for a in kanal['automation'] if a['id'] == 'wattlas_solax_styring')['variables']
+    from custom_components.wattlas import kanalstyring as KS  # (fase 7: styringen er Python)
 
     def solax_styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
-        for e, s in {'sensor.min_solax_pv_power_total': pv, 'sensor.min_solax_house_load': last, 'input_number.wattlas_solax_netladestroem': a,
-                     'number.wattlas_maks_ladeeffekt_w': loft, 'sensor.min_solax_battery_capacity': soc, 'input_boolean.wattlas_solax_netladning': netlad,
+        for e, s in {'sensor.min_solax_pv_power_total': pv, 'sensor.min_solax_house_load': last, 'number.wattlas_solax_netladestroem': a,
+                     'number.wattlas_maks_ladeeffekt_w': loft, 'sensor.min_solax_battery_capacity': soc, 'switch.wattlas_solax_netladning': netlad,
                      'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
-            sæt(f'input_number.wattlas_solax_p{p}_soc', str(maal)); sæt(f'input_number.wattlas_solax_p{p}_power', str(effekt))
-            sæt(f'input_boolean.wattlas_solax_p{p}', prog)
-        v = {}
-        for k, t in VAR.items():
-            v[k] = Template(str(t), hass).async_render(v)
-        return v['tilstand'].strip(), v['watt'], v['valg']
+            sæt(f'number.wattlas_solax_p{p}_soc', str(maal)); sæt(f'number.wattlas_solax_p{p}_power', str(effekt))
+            sæt(f'switch.wattlas_solax_p{p}', prog)
+        v = KS.KANALER['solax'](hass).beslut()
+        return v['tilstand'], v['watt'], v['valg']
 
     assert solax_styring() == ('lad', 2000, 'Enabled Power Control'), solax_styring()     # 40 A × 50 V = 2000 W fra nettet
     assert solax_styring(a=47)[1] == 2300, solax_styring(a=47)                            # 2350 W rundes NED til hele 100 W
@@ -415,22 +412,19 @@ async def main():
     assert sofar(-3.0, 0.0, (1.0, 1.0, 1.0), last=3.0)['balance_ok'] is False
     assert sofar(0, 0, (0, 0, 0), last=0, status='Permanent fault')['values']['inverter_status'] == 'Permanent fault'
     # styringens tre tal [net-mål, mindste, største batterieffekt]: nettet giver aldrig mere end bedt; gem = ingen afladning
-    kanal = yaml.safe_load((REPO / 'styrekanaler/sofar/wattlas_kanal_sofar.yaml').read_text(encoding='utf-8'))
-    VAR = next(a for a in kanal['automation'] if a['id'] == 'wattlas_sofar_styring')['variables']
+    from custom_components.wattlas import kanalstyring as KS  # (fase 7: styringen er Python)
 
     def sofar_styring(*, a=40, loft=10000, aflad=9000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on'):
-        for e, s in {'input_number.wattlas_sofar_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
+        for e, s in {'number.wattlas_sofar_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
                      'number.wattlas_maks_afladeeffekt_w': aflad, 'sensor.min_sofar_battery_capacity_total': soc,
-                     'input_boolean.wattlas_sofar_netladning': netlad, 'switch.emhass_styring_aktiv': styrer,
+                     'switch.wattlas_sofar_netladning': netlad, 'switch.emhass_styring_aktiv': styrer,
                      'input_boolean.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
-            sæt(f'input_number.wattlas_sofar_p{p}_soc', str(maal)); sæt(f'input_number.wattlas_sofar_p{p}_power', str(effekt))
-            sæt(f'input_boolean.wattlas_sofar_p{p}', prog)
-        v = {}
-        for k, t in VAR.items():
-            v[k] = Template(str(t), hass).async_render(v)
-        return v['tilstand'].strip(), list(v['tal'])
+            sæt(f'number.wattlas_sofar_p{p}_soc', str(maal)); sæt(f'number.wattlas_sofar_p{p}_power', str(effekt))
+            sæt(f'switch.wattlas_sofar_p{p}', prog)
+        v = KS.KANALER['sofar'](hass).beslut()
+        return v['tilstand'], list(v['tal'])
 
     assert sofar_styring() == ('lad', [0, 2000, 10000]), sofar_styring()             # mindst 2000 W ind i batteriet
     assert sofar_styring(a=400)[1][1] == 10000                                         # aldrig over batteriets maks.

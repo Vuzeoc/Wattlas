@@ -155,6 +155,41 @@ STYRING: tuple[Hjaelper, ...] = (
 )
 
 HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE + GRAENSER + STYRING
+
+def _kanal(k: str, navn: str, kontakter: tuple, tal: tuple, andre: tuple = (), stroem_max: float = 1000, pnavn: str = "") -> tuple[Hjaelper, ...]:
+    """En styrekanals hukommelse (fase 7: før input_*-hjælpere i kanalens YAML): netladning, de seks programmer og kanalens egne flag.
+    Navnene er de gamle med integrationens domæne (input_boolean.wattlas_growatt_p1 → switch.wattlas_growatt_p1); værdien flyttes én gang."""
+    f, t, pt = f"wattlas_{k}_", f"Wattlas {navn}", f"Wattlas {pnavn or navn}"  # (pnavn: programmernes navne, hvis kanalen stavede dem anderledes)
+    return (*(Hjaelper("switch", f + n, f"{t} {tekst}") for n, tekst in (("netladning", "netladning (husket)"), *kontakter) if n),
+            Hjaelper("number", f + "netladestroem", f"{t} netladestrøm (husket)", None, 0, stroem_max, 1, "box", "A"),
+            *(Hjaelper("number", f + n, f"{t} {tekst}", None, mn, mx, st, "box", enh) for n, tekst, mn, mx, st, enh in tal),
+            *andre,
+            *(Hjaelper("switch", f"{f}p{i}", f"{pt} netladning program {i} (husket)") for i in range(1, 7)),
+            *(h for i in range(1, 7) for h in (Hjaelper("number", f"{f}p{i}_soc", f"{pt} program {i} SOC (husket)", None, 0, 100, 1, "box", "%"),
+                                               Hjaelper("number", f"{f}p{i}_power", f"{pt} program {i} effekt (husket)", None, 0, 50000, 10, "box", "W"))))
+
+
+_FJERN = (("fjern_styret", "har slået fjernstyring til"), ("salg_stoppet", "har stoppet solsalget"))
+# kanalens mappe → dens hukommelse (oprettes kun for den installerede kanal)
+KANAL_HJAELPERE: dict[str, tuple[Hjaelper, ...]] = {
+    "growatt": _kanal("growatt", "Growatt", (("vpp_styret", "har slået fjernstyring til"), ("salg_stoppet", "har stoppet solsalget")),
+                      (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),)),
+    "solax": _kanal("solax", "SolaX", _FJERN, (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 60000, 10, "W"),), pnavn="Solax"),
+    "solis": _kanal("solis", "Solis", (("fjern_styret", "har slået Remote Dispatch til"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 9900, 100, "W"),)),
+    **{m: _kanal("huawei", "Huawei", (("salg_stoppet", "har stoppet solsalget"), ("tvangsladning", "har startet tvungen ladning"),
+                                    ("afladegraense_sat", "har ændret batteriets afladeeffekt")),
+                 (("egen_afladeeffekt", "– din egen afladeeffekt (husket)", 0, 50000, 1, "W"),)) for m in ("huawei", "huawei_emma")},
+    "growatt_spf": _kanal("spf", "SPF", (("styret", "har overtaget indstillingerne"), ("solsalg", "solsalg (husket – off-grid sælger ikke)")),
+                          (("egen_stroem", "– din egen netladestrøm (husket)", 0, 200, 1, "A"), ("skrivninger", "skrivninger i dag", 0, 100000, 1, None),
+                           ("sat_stroem", "sidst sendte netladestrøm", 0, 200, 1, "A")),
+                          (Hjaelper("text", "wattlas_spf_tilstand_nu", "Wattlas SPF tilstand (lad, gem, fri eller slip)", max=10),
+                           Hjaelper("text", "wattlas_spf_oensket", "Wattlas SPF ønskede indstillinger", max=120),
+                           Hjaelper("text", "wattlas_spf_egen_output", "Wattlas SPF – din egen output source priority (husket)", max=60),
+                           Hjaelper("text", "wattlas_spf_egen_lader", "Wattlas SPF – din egen charger source priority (husket)", max=60),
+                           Hjaelper("date", "wattlas_spf_skrivninger_dato", "Wattlas SPF skrivninger nulstillet")),
+                          stroem_max=100, pnavn="Spf"),
+    "sofar": _kanal("sofar", "Sofar", (("fjern_styret", "har sendt egne Passive-tal"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 20000, 1, "W"),)),
+}
 _NYT = {h.gammel: h.entity_id for h in HJAELPERE}
 
 

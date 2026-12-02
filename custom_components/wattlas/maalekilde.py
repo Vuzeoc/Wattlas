@@ -46,6 +46,17 @@ def navn(erst: dict, e: str) -> str:
     return e
 
 
+def _husk_s(L: Laeser, e: str):
+    """Kanalens hukommelse (fase 7: integrationens entitet) – eller den gamle input_*-hjælper, mens de gamle pakker endnu kører (før genstarten)."""
+    from .hjaelpere import GAMMEL
+    s = L.hass.states.get(e)
+    return s if s is not None and not s.attributes.get("restored") else L.hass.states.get(GAMMEL[e.split(".")[0]] + e[e.index("."):])
+
+
+def _husk(L: Laeser, e: str) -> str:
+    return s.state if (s := _husk_s(L, e)) is not None else "unknown"
+
+
 def _rapport(L: Laeser, e: str) -> float:
     return s.last_reported.timestamp() if (s := L.hass.states.get(e)) is not None else 0
 
@@ -237,7 +248,7 @@ def solax(L: Laeser):
          "battery_temperature": st("battery_temperature"), "inverter_temperature": st("inverter_temperature"),
          **{f"external_ct_w_l{i}": -f(f"measured_power_l{i}") for i in (1, 2, 3)}, **{f"grid_current_v_l{i}": st(f"grid_voltage_l{i}") for i in (1, 2, 3)}}
     bedt = tal(L.st(N("number.min_solax_remotecontrol_active_power_mode_1")), 0)
-    lader = (L.st("input_boolean.wattlas_solax_fjern_styret") == "on"
+    lader = (_husk(L, "switch.wattlas_solax_fjern_styret") == "on"
              and L.st(N("select.min_solax_remotecontrol_power_control_mode_1")) == "Enabled Power Control" and bedt > 0)
     balance_ok = not (lader and _kommandofejl(max(0, ladning), max(0, -ladning), pv, load, max(0, net), bedt))
     return _en_kilde(L, N, t, "SolaX", "sensor.min_solax_run_mode", kanaldata.KILDER["solax"], m, balance_ok, spaerre=True)
@@ -255,7 +266,7 @@ def solis(L: Laeser):
          "battery_temperature": "unavailable", "inverter_temperature": st("inverter_temperature"), **ct,
          **{f"grid_current_v_l{i}": st(f"meter_ac_voltage_l{i}") for i in (1, 2, 3)}}
     bedt = tal(L.st(N("number.min_solis_dispatch_power")), 0)
-    lader = (L.st("input_boolean.wattlas_solis_fjern_styret") == "on" and L.st(N("select.min_solis_dispatch_control_mode")) == "Battery Charge"
+    lader = (_husk(L, "switch.wattlas_solis_fjern_styret") == "on" and L.st(N("select.min_solis_dispatch_control_mode")) == "Battery Charge"
              and bedt > 0)
     afvig, fase_afvig = abs(pv - ladning + net - load), abs(sum(faser) * 1000 + net)
     balance_ok = (afvig <= max(600, load * 0.15) and fase_afvig <= 500
@@ -275,8 +286,8 @@ def growatt(L: Laeser):
          "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal", "Standby") else status, "battery_temperature": "unavailable",
          "inverter_temperature": st("inverter_temperature"), "external_ct_w_l1": fase, "external_ct_w_l2": fase, "external_ct_w_l3": fase,
          **{f"grid_current_v_l{i}": st(f"grid_voltage_l{i}") for i in (1, 2, 3)}}
-    lader = L.st("input_boolean.wattlas_growatt_vpp_styret") == "on" and tal(L.st(N("number.min_growatt_vpp_power")), 0) > 0
-    bedt = tal(L.st("input_number.wattlas_growatt_netladestroem"), 0) * 50
+    lader = _husk(L, "switch.wattlas_growatt_vpp_styret") == "on" and tal(L.st(N("number.min_growatt_vpp_power")), 0) > 0
+    bedt = tal(_husk(L, "number.wattlas_growatt_netladestroem"), 0) * 50
     balance_ok = not (lader and _kommandofejl(chg, dis, pv, load, imp, bedt))
     return _en_kilde(L, N, t, "Growatt", "sensor.min_growatt_machine_status", kanaldata.KILDER["growatt"], m, balance_ok, spaerre=True)
 
@@ -292,11 +303,11 @@ def spf(L: Laeser):
          "battery_temperature": "unavailable", "inverter_temperature": st("temperatur"), "external_ct_w_l1": _r(net), "external_ct_w_l2": 0,
          "external_ct_w_l3": 0, "grid_current_v_l1": v, "grid_current_v_l2": v, "grid_current_v_l3": v}
     afvig = abs(pv + net - ladning - load)
-    o, sat = L.hass.states.get("input_text.wattlas_spf_oensket"), L.hass.states.get("input_number.wattlas_spf_sat_stroem")
-    styret = L.st("input_boolean.wattlas_spf_styret") == "on"
+    o, sat = _husk_s(L, "text.wattlas_spf_oensket"), _husk_s(L, "number.wattlas_spf_sat_stroem")
+    styret = _husk(L, "switch.wattlas_spf_styret") == "on"
     taget = (not styret or o is None or "|" not in o.state or t - o.last_changed.timestamp() < 180
              or o.state == st("output") + "|" + st("lader"))
-    lader = styret and L.st("input_text.wattlas_spf_tilstand_nu") == "lad" and st("lader") == "Solar and utility simultaneously"
+    lader = styret and _husk(L, "text.wattlas_spf_tilstand_nu") == "lad" and st("lader") == "Solar and utility simultaneously"
     # en lavere strøm, inverteren ikke tager imod, ville sætte net-indgangens grænse ud af kraft
     taget = taget and not (lader and sat is not None and t - sat.last_changed.timestamp() > 180 and f("netstroem") > tal(sat.state, 0))
     balance_ok = taget and afvig <= max(600, 0.25 * max(load, abs(ladning))) and not (lader and ladning < -300)

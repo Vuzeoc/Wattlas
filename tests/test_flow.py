@@ -310,15 +310,16 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['ekstra'] == {'min_luna': 'batteries', 'min_hmaaler': 'power_meter'}, entry.data
     assert entry.data['tal']['maks_ladestroem_a'] == 200 and entry.data['tal']['maks_netladestroem_a'] == 120  # 10000/50, 6000/50
-    kanal = (cfg / 'packages/wattlas_kanal/wattlas_kanal_huawei.yaml').read_text(encoding='utf-8')
-    assert 'sensor.batteries_state_of_capacity' in kanal and 'min_luna_' not in kanal
+    # (fase 7: kanalens navne står i Python – opsætningens tjek kender dem med brugerens prefixer)
+    from custom_components.wattlas import installer as INST
+    kanal = INST.entiteter_i_kanal('huawei', entry.data['prefix'], entry.data['ekstra'])
+    assert 'sensor.batteries_state_of_capacity' in kanal and not any('min_luna_' in x for x in kanal)
     print('D Huawei: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None, 'opdateringen skal kende batteri og elmåler'
     assert entry.data['version'] != '0.0.1' and 'number.batteries_maximum_discharging_power' in \
-        (cfg / 'packages/wattlas_kanal/wattlas_kanal_huawei.yaml').read_text(encoding='utf-8')
-    from custom_components.wattlas import installer as INST  # (elmålerens navne bruges nu kun af kanalens sensorer i Python)
+        INST.entiteter_i_kanal('huawei', entry.data['prefix'], entry.data['ekstra'])
     assert 'sensor.power_meter_active_power' in INST.entiteter_i_kanal('huawei', entry.data['prefix'], entry.data['ekstra'])
     print('D Huawei opdatering: OK')
     await hass.async_stop(force=True)
@@ -358,7 +359,8 @@ async def main():
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None and entry.data['version'] != '0.0.1'
-    assert "device_id('sensor.emma_feed_in_power')" in (cfg / 'packages/wattlas_kanal/wattlas_kanal_huawei.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import installer as INST
+    assert 'sensor.emma_feed_in_power' in INST.entiteter_i_kanal('huawei_emma', entry.data['prefix'], entry.data['ekstra'])
     print('E Huawei med EMMA opdatering: OK')
     await hass.async_stop(force=True)
 
@@ -383,7 +385,8 @@ async def main():
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['kanal'] == 'growatt' and entry.data['prefix'] == 'mod_10k' and entry.data['tal']['maks_ladestroem_a'] == 200, entry.data
-    assert 'number.mod_10k_vpp_power' in (cfg / 'packages/wattlas_kanal/wattlas_kanal_growatt.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import installer as INST
+    assert 'number.mod_10k_vpp_power' in INST.entiteter_i_kanal('growatt', entry.data['prefix'])
     print('G Growatt: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
@@ -411,7 +414,8 @@ async def main():
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['kanal'] == 'solax' and entry.data['prefix'] == 'x3_g4' and entry.data['tal']['maks_ladestroem_a'] == 200, entry.data
-    kanalfil = (cfg / 'packages/wattlas_kanal/wattlas_kanal_solax.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import installer as INST
+    kanalfil = str(INST.entiteter_i_kanal('solax', entry.data['prefix']))
     assert 'button.x3_g4_remotecontrol_trigger_mode_1_7' in kanalfil and 'min_solax' not in kanalfil
     print('X SolaX: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
@@ -437,7 +441,8 @@ async def main():
     assert r['type'] == 'create_entry', r
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries('wattlas')[0]
-    kanalfil = (cfg / 'packages/wattlas_kanal/wattlas_kanal_sofar.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import installer as INST
+    kanalfil = str(INST.entiteter_i_kanal('sofar', entry.data['prefix']))
     assert entry.data['prefix'] == 'hyd' and 'button.hyd_passive_update_battery_charge_discharge' in kanalfil and 'min_sofar' not in kanalfil
     print('Y Sofar: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
@@ -463,7 +468,8 @@ async def main():
     assert r['type'] == 'create_entry', r
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries('wattlas')[0]
-    kanalfil = (cfg / 'packages/wattlas_kanal/wattlas_kanal_solis.yaml').read_text(encoding='utf-8')
+    from custom_components.wattlas import installer as INST
+    kanalfil = str(INST.entiteter_i_kanal('solis', entry.data['prefix']))
     assert entry.data['prefix'] == 's6' and 'button.s6_apply_remote_dispatch' in kanalfil and 'min_solis' not in kanalfil
     print('Z Solis: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
@@ -497,8 +503,9 @@ async def main():
     CF._sa_svarer = rigtig
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries('wattlas')[0]
-    kanalfil = (cfg / 'packages/wattlas_kanal/wattlas_kanal_spf.yaml').read_text(encoding='utf-8')
-    assert entry.data['prefix'] == 'min_spf' and 'solar_assistant/inverter_1/load_power/state' in kanalfil and entry.data['tal'].get('maks_ladestroem_a')
+    from custom_components.wattlas import installer as INST
+    kanalfil = str(INST.entiteter_i_kanal('spf', entry.data['prefix']))
+    assert entry.data['prefix'] == 'min_spf' and 'sensor.min_spf_forbrug' in kanalfil and entry.data['tal'].get('maks_ladestroem_a')
     print('SPF via Solar Assistant: OK')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
@@ -528,7 +535,7 @@ async def main():
     ny = reg.async_get_or_create('sensor', 'integration', 'wattlas_total_koebt', suggested_object_id='wattlas_total_koebt')
     assert ny.entity_id == 'sensor.wattlas_total_koebt_2', ny.entity_id  # sådan ser fejlen ud
     hass.states.async_set(ny.entity_id, '1.2')
-    reg.async_get_or_create('automation', 'automation', 'wattlas_huawei_netladning', suggested_object_id='wattlas_huawei_netladning')
+    reg.async_get_or_create('automation', 'automation', 'wattlas_skygge_skift', suggested_object_id='wattlas_skygge_skift')
     reg.async_get_or_create('automation', 'automation', 'wattlas_min_egen', suggested_object_id='wattlas_min_egen',
                             disabled_by=er.RegistryEntryDisabler.USER)  # brugerens egen, slået fra: har ingen tilstand
     reg.async_get_or_create('sensor', 'template', 'wattlas_i_dag_ladet', suggested_object_id='wattlas_i_dag_ladet')  # står i filerne
@@ -536,13 +543,14 @@ async def main():
     reg.async_get_or_create('sensor', 'template', 'emhass_min_egen', suggested_object_id='emhass_min_egen')  # brugerens egen EMHASS-sensor
     for uid in ('min_spf_soc', 'min_spf_egen'):  # SPF-kanalens mqtt-sensorer, og brugerens egen med samme forstavelse
         reg.async_get_or_create('sensor', 'mqtt', uid, suggested_object_id=uid)
-    for e in ('sensor.wattlas_total_koebt', 'automation.wattlas_huawei_netladning', 'sensor.wattlas_i_dag_ladet', 'sensor.helt_anden',
+    for e in ('sensor.wattlas_total_koebt', 'automation.wattlas_skygge_skift', 'sensor.wattlas_i_dag_ladet', 'sensor.helt_anden',
               'sensor.emhass_min_egen', 'sensor.min_spf_soc', 'sensor.min_spf_egen'):
         hass.states.async_set(e, 'unavailable', {'restored': True})  # sådan står efterladte registreringer efter en genstart
     kendt = sys.modules['custom_components.wattlas.installer'].kendt_tekst()
-    assert 'wattlas_huawei_netladning' in kendt and 'emhass_min_egen' not in kendt
+    assert 'wattlas_skygge_skift' in kendt and 'emhass_min_egen' not in kendt
     ryddet = W._ryd_efterladte(hass, 'unique_id: wattlas_i_dag_ladet\nunique_id: wattlas_total_koebt\n', kendt)
-    assert sorted(ryddet) == ['automation.wattlas_huawei_netladning', 'sensor.min_spf_soc', 'sensor.wattlas_total_koebt'], ryddet
+    # (fase 7: SPF's målinger er integrationens – deres registrering flyttes (kerne._fra_skabeloner), den ryddes ikke)
+    assert sorted(ryddet) == ['automation.wattlas_skygge_skift', 'sensor.wattlas_total_koebt'], ryddet
     assert reg.async_get_entity_id('sensor', 'integration', 'wattlas_total_koebt') == 'sensor.wattlas_total_koebt'
     behold = ('sensor.wattlas_i_dag_ladet', 'sensor.helt_anden', 'automation.wattlas_min_egen', 'sensor.emhass_min_egen', 'sensor.min_spf_egen')
     assert all(reg.async_get(e) for e in behold), [e for e in behold if not reg.async_get(e)]

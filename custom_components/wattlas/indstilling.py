@@ -16,7 +16,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
-from .hjaelpere import GAMMEL, HJAELPERE, Hjaelper
+from .hjaelpere import GAMMEL, HJAELPERE, KANAL_HJAELPERE, Hjaelper
 
 TILFOEJ = f"{DOMAIN}_indstillinger"   # hass.data: domæne → (add_entities, klasse)
 FJERNET = f"{DOMAIN}_indstillinger_fjernet"
@@ -47,6 +47,18 @@ def _gammel(hass: HomeAssistant, h: Hjaelper) -> State | None:
     return gemt.state if gemt else None
 
 
+def kanal_mappe(hass: HomeAssistant) -> str | None:
+    """Den installerede styrekanals mappe (opsætningens kanal)."""
+    from .installer import KANALER
+    e = hass.config_entries.async_entries(DOMAIN)
+    return KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
+
+
+def alle(hass: HomeAssistant) -> tuple[Hjaelper, ...]:
+    """Indstillingerne + den installerede styrekanals hukommelse (fase 7: kanalerne med egen styring, kanalstyring.py)."""
+    return HJAELPERE + KANAL_HJAELPERE.get(kanal_mappe(hass), ())
+
+
 def eid(hass: HomeAssistant, nyt: str) -> str:
     """Det navn, der gælder nu: den gamle hjælper, så længe den lever (gamle pakker i hukommelsen indtil genstarten), ellers Wattlas' egen."""
     h = next((h for h in HJAELPERE if h.entity_id == nyt), None)
@@ -59,13 +71,13 @@ async def opret(hass: HomeAssistant, config: ConfigType) -> None:
     if hass.data.get(TILFOEJ) is not None:  # én gang pr. kørsel (platformene kan sætte integrationen op igen undervejs)
         return
     hass.data[TILFOEJ] = {}
-    for domaene in sorted({h.domaene for h in HJAELPERE} | {"sensor", "binary_sensor"}):
+    for domaene in sorted({h.domaene for h in HJAELPERE + tuple(h for hs in KANAL_HJAELPERE.values() for h in hs)} | {"sensor", "binary_sensor"}):
         await discovery.async_load_platform(hass, domaene, DOMAIN, {}, config)
 
 
 def tilfoej(hass: HomeAssistant, domaene: str, add: Callable, klasse: type[Indstilling] | None = None, lav: Callable[[], list] | None = None) -> None:
     """Opretter platformens entiteter – indstillingerne fra listen, eller det, `lav` giver (sensorerne) – og husker hvordan (genopret)."""
-    lav = lav or (lambda: [klasse(h) for h in HJAELPERE if h.domaene == domaene])
+    lav = lav or (lambda: [klasse(h) for h in alle(hass) if h.domaene == domaene])
     hass.data.setdefault(TILFOEJ, {})[domaene] = (add, lav)
     add(lav())
 
@@ -83,7 +95,11 @@ def fjern(hass: HomeAssistant) -> None:
     reg = er.async_get(hass)
     from .mellemled import NAVNE
     from .mellemled_entitet import domaene
-    for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + [(b.domaene, b.noegle) for b in SENSORER] + [(domaene(u), u) for u in NAVNE]:
+    from .kanalstyring import SPF_MAALINGER
+    from .sonnen import MAALINGER
+    kanaler = [(h.domaene, h.noegle) for hs in KANAL_HJAELPERE.values() for h in hs] + [("sensor", f"min_spf_{m[0]}") for m in SPF_MAALINGER]
+    kanaler += [("sensor", f"min_sonnen_{m[0]}") for _sti, _s, maal in MAALINGER for m in maal]
+    for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + kanaler + [(b.domaene, b.noegle) for b in SENSORER] + [(domaene(u), u) for u in NAVNE]:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
     hass.data[FJERNET] = True
@@ -92,7 +108,7 @@ def fjern(hass: HomeAssistant) -> None:
 def ryd_gamle(hass: HomeAssistant) -> list[str]:
     """De gamle hjælperes registreringer (YAML-hjælpere med samme nøgle), når de ikke længere findes – værdien er flyttet ved opstart."""
     reg, ryddet = er.async_get(hass), []
-    for h in HJAELPERE:
+    for h in HJAELPERE + tuple(h for hs in KANAL_HJAELPERE.values() for h in hs):
         gl = GAMMEL[h.domaene]
         if (e := reg.async_get_entity_id(gl, gl, h.noegle)) and ((s := hass.states.get(e)) is None or s.attributes.get("restored")):
             reg.async_remove(e)

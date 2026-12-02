@@ -252,6 +252,13 @@ def _effekt(e: str, faktor: float = 1, vend: bool = False):
     return beregn, (e,)
 
 
+def _to(e1: str, e2: str):
+    """[0, x1 + x2] | max | round(0) (Solis' husforbrug: hus + bypass). Tilgængelig, når x1 er et tal."""
+    def beregn(L, N):
+        return _rund0(max(0, _tal(L.st(N(e1))) + _tal(L.st(N(e2))))), {}, _er_tal(L, N(e1))
+    return beregn, (e1, e2)
+
+
 def _modbus(navn: str, pv: str, pv_kw: bool, netto: str, net_kw: bool, ladet: str, afladet: str, status: str, tidsprogram: tuple, husforbrug: str | None):
     """Sofar, SolaX og Solis (solax_modbus): samme sensorer med kanalens navne; *_kw = den effekt er i kW (× 1000; husforbruget som solen)."""
     P = f"min_{navn}"
@@ -342,10 +349,10 @@ SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "de
         "solax": _modbus("solax", "pv_power_total", False, "grid_feed_in_power", False, "battery_input_energy_today", "battery_output_energy_today",
                          "run_mode", (("select.{P}_remotecontrol_power_control_mode_1", None), ("button.{P}_remotecontrol_trigger_mode_1_7", FINDES)),
                          None),
-        # Solis: husforbruget (wattlas_solis_husforbrug) bliver YAML – kanalens automation bruger det i sin beslutning (også, hvis integrationen er død)
         "solis": _modbus("solis", "pv_total_power", False, "meter_active_power_total", True, "battery_charge_today", "battery_discharge_today",
                          "inverter_status", (("button.{P}_apply_remote_dispatch", FINDES),
-                                             ("sensor.{P}_remote_dispatch_function_version", lambda s: _tal(s) >= 1)), None)}
+                                             ("sensor.{P}_remote_dispatch_function_version", lambda s: _tal(s) >= 1)), None)
+        | {"wattlas_solis_husforbrug": _to("sensor.min_solis_house_load", "sensor.min_solis_bypass_load")}}  # (fase 7: styringen er også Python nu)
 # navn, enhed, device_class, state_class (som skabelonerne – ens i alle kanaler)
 _E = ("kWh", "energy", "total_increasing")
 META = {"wattlas_maks_ladestroem": ("Wattlas maks. ladestrøm", "A", None, None),
@@ -364,6 +371,7 @@ META = {"wattlas_maks_ladestroem": ("Wattlas maks. ladestrøm", "A", None, None)
         **{f"wattlas_{k}_{x}": (f"Wattlas {n} {t}", "W", "power", "measurement") for k, n in (("sofar", "Sofar"), ("solax", "SolaX"), ("solis", "Solis"))
            for x, t in (("netkoeb", "netkøb"), ("solgt", "solgt"))},
         "wattlas_sofar_husforbrug": ("Wattlas Sofar husforbrug", "W", "power", "measurement"),
+        "wattlas_solis_husforbrug": ("Wattlas Solis husforbrug", "W", "power", "measurement"),
         "wattlas_spf_netkoeb": ("Wattlas SPF netkøb", "W", "power", "measurement"), "wattlas_spf_solgt": ("Wattlas SPF solgt", "W", "power", "measurement"),
         "wattlas_spf_lader_med": ("Wattlas SPF lader med", "W", "power", "measurement"),
         "wattlas_spf_aflader_med": ("Wattlas SPF aflader med", "W", "power", "measurement"),
@@ -395,7 +403,7 @@ TAELLERE["growatt_spf"] = {
     "wattlas_total_koebt": ("energi", "sensor.wattlas_spf_netkoeb"), "wattlas_total_solgt": ("energi", "sensor.wattlas_spf_solgt"),
     "wattlas_total_ladet": ("energi", "sensor.wattlas_spf_lader_med"), "wattlas_total_afladet": ("energi", "sensor.wattlas_spf_aflader_med"),
     **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt", "ladet", "afladet")}}
-BLIVER = {"solis": ("wattlas_solis_husforbrug",)}  # skabeloner, der bevidst bliver i kanalens YAML (læst af kanalens egen automation)
+BLIVER: dict = {}  # skabeloner, der bevidst bliver i kanalens YAML (fase 7: ingen – Solis' husforbrug fulgte med styringen til Python)
 GAMMEL = {"dag": ("utility_meter", "{}_single_tariff"), "energi": ("integration", "{}")}  # (platform, unique_id) i HA's register for YAML-tælleren
 BINAERE = ("wattlas_tidsprogram_aktiv", "wattlas_forbindelse", "wattlas_pv_maaling_ok")
 FRISK = ("wattlas_forbindelse",)  # bruger now() hos de fleste kanaler (last_reported/last_changed): genberegnes også hvert minut
