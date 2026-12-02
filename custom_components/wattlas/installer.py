@@ -206,17 +206,10 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
             for f in (pkg / "wattlas_kanal").glob("*.yaml"):
                 t = f.read_text(encoding="utf-8").replace("__SONNEN_HOST__", sonnen["host"]).replace("__SONNEN_TOKEN__", sonnen["token"])
                 f.write_text(t, encoding="utf-8")
-        kanal_sensorer = _data_modul("kanal_sensorer")  # (fase 7: Deye-familiens og SunMates solproduktion er integrationens – den lægger inverter 2 til)
-        if inv2 and inv2.get("ac") and inv2.get("effekt") and mappe in kanal_sensorer.SPEC:
-            if mappe not in kanal_sensorer.INV2:
-                raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
-        elif inv2 and inv2.get("ac") and inv2.get("effekt"):  # inverter 2 AC-koblet: dens effekt lægges til solproduktionen i styrekanalen
-            f = pkg / "wattlas_kanal" / "wattlas_kanal_deye.yaml"
-            t = f.read_text(encoding="utf-8")
-            gl = f"states('sensor.{prefix}_microinverter_power') | float(0)] | max) | round(0)"
-            if gl not in t:
-                raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
-            f.write_text(t.replace(gl, gl[:-len(") | round(0)")] + f" + [0, states('{inv2['effekt']}') | float(0)] | max) | round(0)"), encoding="utf-8")
+        # inverter 2 AC-koblet: Deye-familiens solproduktion lægger den til (kanal_sensorer.py, læst fra filen – også under en opdatering);
+        # de andre kanaler har ingen plads til den
+        if inv2 and inv2.get("ac") and inv2.get("effekt") and mappe not in _data_modul("kanal_sensorer").INV2:
+            raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
         # kortene leveres af integrationen selv (kerne._kort). En kopi fra en ældre version i www/wattlas flyttes efter genstarten (ryd_www)
         if ny_conf is not None:
             shutil.copy2(conf, cfg / f"configuration.yaml.wattlas_{time.strftime('%Y%m%d-%H%M%S')}")

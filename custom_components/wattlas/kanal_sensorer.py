@@ -4,7 +4,7 @@ entity_id som skabelonerne (kerne._fra_skabeloner flytter registreringen), så h
 
 Hver sensor regnes præcis som skabelonen (tvilling: tests/test_kanal_sensorer.py mod tests/tvilling/kanaler_skriv). Navnene står med
 pladsholderne (min_inverter, min_slave, min_sunmate) og erstattes ved hver læsning med opsætningens (som installeren gjorde i YAML).
-Tællerne, HA selv laver (utility_meter, integration – ESPHome og SunMate), står stadig i kanalens YAML.
+Tællerne, HA lavede i kanalens YAML (utility_meter, integration – ESPHome og SunMate), er taellere.py's (TAELLERE herunder).
 Bevidst forskel: ESPHome's samlede sol lytter på pv0–pv9 (skabelonen gennemløb alle sensorer, højst én gang i minuttet) – her straks.
 Toppen er kun data (installer.entiteter_i_kanal og bygget læser den uden Home Assistant)."""
 from __future__ import annotations
@@ -22,9 +22,10 @@ def _har(L, e: str) -> bool:
     return s is not None and s.state not in UKENDT
 
 
-def _tal(v) -> float:
+def _tal(v, std: float = 0) -> float:
+    """Som `| float(std)`."""
     from .strompris import tal
-    return tal(v, 0)
+    return tal(v, std)
 
 
 def _er_tal(L, e: str) -> bool:
@@ -78,14 +79,11 @@ def _tidsprogram_valg(*valg: str):
 
 def _kontakt(e: str, styring: str | None = None):
     def beregn(L, N):
-        ok = L.st(N(e)) == "on" and (styring is None or _tal_std(L.st(N(styring)), -1) == 2)
+        ok = L.st(N(e)) == "on" and (styring is None or _tal(L.st(N(styring)), -1) == 2)
         return ok, {}, _har(L, N(e))
     return beregn, (e,) + ((styring,) if styring else ())
 
 
-def _tal_std(v, std: float) -> float:
-    from .strompris import tal
-    return tal(v, std)
 
 
 def _forbundet(*e: str):
@@ -180,6 +178,37 @@ def _sunmate():
     }
 
 
+def _fra_effekt(indstilling: str):
+    """Kanalen melder ingen maks. strøm: brugerens maks. effekt (W) ÷ 50 V, rundet ned (HA's round(0, 'floor') giver et heltal)."""
+    def beregn(L, _N):
+        import math
+        w = _tal(L.st(indstilling))
+        return int(math.floor(w / 50)), {}, w > 0
+    return beregn, (indstilling,)
+
+
+def _alle(*krav: tuple):
+    """Tidsprogram uden programmer: sand, når hver (entitet, værdi) står sådan (værdi None = har en værdi). Altid tilgængelig."""
+    def beregn(L, N):
+        return all((L.st(N(e)) == x) if x is not None else _har(L, N(e)) for e, x in krav), {}, True
+    return beregn, tuple(e for e, _x in krav)
+
+
+def _growatt():
+    G = "min_growatt"
+    sen = lambda k: f"sensor.{G}_{k}"  # noqa: E731
+    return {
+        "wattlas_maks_ladestroem": _fra_effekt("number.wattlas_maks_ladeeffekt_w"),
+        "wattlas_maks_afladestroem": _fra_effekt("number.wattlas_maks_afladeeffekt_w"),
+        "emhass_solproduktion_samlet": _sol(sen("pv_power_total"), (sen("pv_power_total"),)),
+        "wattlas_i_dag_ladet": _sum((sen("today_s_battery_input_energy"),), som_tal=True),
+        "wattlas_i_dag_afladet": _sum((sen("today_s_battery_output_energy"),), som_tal=True),
+        "wattlas_tidsprogram_aktiv": _alle((f"select.{G}_vpp_status", "Enabled"), (f"select.{G}_vpp_remote_control", None)),
+        "wattlas_forbindelse": _frisk(sen("machine_status")),
+        "wattlas_pv_maaling_ok": _pv_ok((sen("pv_power_total"),)),
+    }
+
+
 INV2 = ("deye_solarman", "deye_parallel")  # kanalerne, hvor en AC-koblet inverter 2 lægges til solproduktionen (de andre afviser den)
 SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate()}
 # navn, enhed, device_class, state_class (som skabelonerne – ens i alle kanaler)
@@ -211,14 +240,23 @@ FRISK = ("wattlas_forbindelse",)  # bruger now() hos ESPHome/SunMate: genberegne
 def navne(mappe: str) -> list[str]:
     """Inverterens navne (med pladsholderne), kanalens sensorer læser – til opsætningens tjek (ikke pv0–pv9: dem søgte skabelonen)."""
     return sorted({e for uid, (_f, k) in SPEC.get(mappe, {}).items() for e in k if not (mappe == "deye_esphome" and uid == "emhass_solproduktion_samlet")}
-                  | {k for _a, k in TAELLERE.get(mappe, {}).values() if M in k or SM in k})
+                  | {k for _a, k in TAELLERE.get(mappe, {}).values() if ".min_" in k})  # (pladsholderne begynder alle med "min_")
+
+
+INSTALLERET = "wattlas_installeret_ved_start"  # hass.data: de installerede pakkers tekst ved opstarten (kerne.async_setup)
+
+
+def i_yaml(hass, uid: str) -> bool:
+    """Står tælleren stadig i de installerede pakker (de gamle, før genstarten efter en opdatering)? Så kører den dér."""
+    import re
+    return re.search(rf"^\s+unique_id: {uid}\s*$", hass.data.get(INSTALLERET) or "", re.M) is not None
 
 
 def taellere(hass) -> list:
-    """Den installerede kanals tællere som entiteter (taellere.py)."""
+    """Den installerede kanals tællere som entiteter (taellere.py) – ikke dem, der stadig står i YAML (de venter til genstarten)."""
     from .taellere import KLASSER
     N = _navngiver(hass)
-    return [KLASSER[art](uid, META[uid][0], N(kilde)) for uid, (art, kilde) in TAELLERE.get(_mappe(hass), {}).items()]
+    return [KLASSER[art](uid, META[uid][0], N(kilde)) for uid, (art, kilde) in TAELLERE.get(_mappe(hass), {}).items() if not i_yaml(hass, uid)]
 
 
 def gamle_taellere(hass) -> list[tuple[str, str, str]]:

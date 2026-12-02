@@ -126,8 +126,21 @@ async def main():
     _fra_skabeloner(hass)
     assert reg.async_get(kb.entity_id).platform == 'utility_meter' and 'wattlas_i_dag_koebt' not in {uid(x) for x in SEN._nye(hass)}, 'kørende tæller: venter'
     hass.states.async_remove(kb.entity_id)
+    # opdatering fra før 0.10.0: første opstart med de gamle pakker – tælleren står i YAML, men er endnu ikke tilføjet (ingen tilstand)
+    hass.data[KS.INSTALLERET] = 'utility_meter:\n  wattlas_i_dag_koebt:\n    name: Wattlas købt i dag\n    unique_id: wattlas_i_dag_koebt\n'
+    _fra_skabeloner(hass)
+    assert reg.async_get(kb.entity_id).platform == 'utility_meter', 'står i de installerede pakker: kører – røres ikke'
+    assert 'wattlas_i_dag_koebt' not in {uid(x) for x in KS.taellere(hass)}, '… og Wattlas’ tæller venter'
+    hass.data[KS.INSTALLERET] = ''
     _fra_skabeloner(hass)
     assert reg.async_get(kb.entity_id).platform == 'wattlas', 'efter genstarten: flyttet'
+    # et navn, brugeren selv har givet sensoren, bevares (kun et "_2"-navn rettes tilbage)
+    reg.async_update_entity(kb.entity_id, new_entity_id='sensor.husets_koeb_i_dag')
+    _fra_skabeloner(hass)
+    assert reg.async_get_entity_id('sensor', 'wattlas', 'wattlas_i_dag_koebt') == 'sensor.husets_koeb_i_dag', 'brugerens eget navn'
+    reg.async_update_entity('sensor.husets_koeb_i_dag', new_entity_id='sensor.wattlas_i_dag_koebt_2')
+    _fra_skabeloner(hass)
+    assert reg.async_get_entity_id('sensor', 'wattlas', 'wattlas_i_dag_koebt') == 'sensor.wattlas_i_dag_koebt', '"_2" får sit rigtige navn'
     e = reg.async_get(ig.entity_id)
     assert (e.platform, e.unique_id, e.id) == ('wattlas', 'wattlas_total_forbrug', ig.id), e
     assert {uid(x) for x in SEN._nye(hass)} >= set(KS.TAELLERE['sunmate']) and 'wattlas_total_forbrug' not in KS.SPEC['sunmate']

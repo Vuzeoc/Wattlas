@@ -148,6 +148,26 @@ async def main():
         midnat.add(hass.states.get(par[0][0]).attributes.get('last_reset'))
         n['midnat'] = len(midnat)
     assert n['utilgængelig'] and n['overtaget'] == 2 and n['genstartet'] >= 5 and n['midnat'] > 20, n
+    # HA's egen tæller kunne gemme NaN (integration med en "nan"-kilde): Wattlas' fortsætter fra den sidst viste værdi – ikke fra NaN (stod fast) og
+    # ikke fra 0 (en total, der falder, ses som negativ energi)
+    from homeassistant.core import State
+    for kl, eid, kilde in ((TA.EnergiTaeller, 'sensor.nan_energi', W), (TA.DagsTaeller, 'sensor.nan_dag', KWH)):
+        gemt_nan = {'native_value': {'__type': "<class 'decimal.Decimal'>", 'decimal_str': 'NaN'}, 'native_unit_of_measurement': 'kWh',
+                    'last_valid_state': 'NaN', 'source_entity': kilde, 'last_period': '0', 'last_reset': NU[0].isoformat(), 'status': 'collecting',
+                    'input_device_class': 'energy'}
+        ny = kl(eid.split('.')[1], 'x', kilde)
+        ny.platform_name_test = 'wattlas'
+        await start(ny, StoredState(State(eid, '123.45'), RestoredExtraData(gemt_nan), NU[0]))
+        assert hass.states.get(eid).state == '123.45', (eid, hass.states.get(eid))
+    S(W, '1000', aw); S(KWH, str(kwh[0] + 50), akwh)
+    await gaa(hass, NU[0] + timedelta(seconds=5))
+    S(KWH, str(kwh[0] + 52), akwh)
+    await gaa(hass, NU[0] + timedelta(seconds=3600))
+    S(W, '0', aw)
+    await gaa(hass, NU[0] + timedelta(seconds=5))
+    assert hass.states.get('sensor.nan_energi').state == '124.45' and abs(float(hass.states.get('sensor.nan_dag').state) - 175.45) < 1e-6, (
+        hass.states.get('sensor.nan_energi'), hass.states.get('sensor.nan_dag'))
+    kwh[0] += 52
     # nan/uendelig er ugyldige for Wattlas' tællere (bevidst forskel: HA lagde uendelig til og fejlede på nan) – summen står
     for kilde, x in ((KWH, 'nan'), (KWH, 'inf'), (KWH, str(kwh[0] + 1)), (W, 'inf'), (W, '-inf'), (W, 'nan'), (W, '1000')):
         foer = {e: hass.states.get(e).state for _y, e in par}

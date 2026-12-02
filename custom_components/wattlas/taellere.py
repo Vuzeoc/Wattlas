@@ -25,13 +25,20 @@ UKENDT = ("unknown", "unavailable")
 MAKS_TRIN = timedelta(minutes=1)  # (integration: max_sub_interval)
 
 
-def _dec(s: State | None) -> Decimal | None:
-    """Tilstanden som Decimal, ellers None. Bevidst forskel fra HA's tællere: nan/uendelig er ugyldige (HA lagde uendelig til og fejlede på nan)."""
+def _dec(s: State | str | None) -> Decimal | None:
+    """Tilstanden (eller teksten) som Decimal, ellers None. Bevidst forskel fra HA's tællere: nan/uendelig er ugyldige (HA lagde uendelig til og
+    fejlede på nan)."""
+    t = s.state if isinstance(s, State) else s
     try:
-        d = None if s is None or s.state in UKENDT else Decimal(s.state)
+        d = None if t is None or t in UKENDT else Decimal(t)
     except DecimalException:
         return None
     return d if d is not None and d.is_finite() else None
+
+
+def _endelig(x: Any) -> Decimal | None:
+    """Et gemt tal, hvis det er endeligt (HA's egen tæller kunne gemme NaN/uendelig – så ville tælleren stå fast)."""
+    return x if x is None else _dec(str(x))
 
 
 def _naeste_midnat(t: datetime) -> datetime:
@@ -102,6 +109,9 @@ class DagsTaeller(RestoreSensor):
         if (x := await self.async_get_last_extra_data()) is not None and (g := _laes_dag(x.as_dict())) is not None:
             (self._attr_native_value, self._attr_native_unit_of_measurement, self._sidste_periode, self._nulstillet, self._sidste_gyldige,
              _status, self._kilde_dc) = g
+            if self._attr_native_value is not None and _endelig(self._attr_native_value) is None:  # NaN/uendelig gemt: den sidst viste værdi
+                self._attr_native_value = _dec(await self.async_get_last_state())
+            self._sidste_gyldige = _endelig(self._sidste_gyldige)
         # første nulstilling: midnat efter den sidste (er den gået, nulstilles straks – og igen for hver overset midnat)
         self._naeste = _naeste_midnat(self._nulstillet or dt_util.utcnow())
         self._planlaeg()
@@ -214,6 +224,9 @@ class EnergiTaeller(RestoreSensor):
         if (x := await self.async_get_last_extra_data()) is not None and (g := _laes_energi(x.as_dict())) is not None:
             vaerdi, self._enhed, self._sidste_gyldige = g
             self._sum = Decimal(str(vaerdi)) if vaerdi else self._sidste_gyldige  # (som HA: fra det rundede tal)
+            if _endelig(self._sum) is None:  # NaN/uendelig gemt: fra den sidst viste værdi (ikke 0 – en total, der falder, ses som negativ energi)
+                self._sum = _dec(await self.async_get_last_state())
+            self._sidste_gyldige = _endelig(self._sidste_gyldige)
         self._uret(self.hass.states.get(self._kilde))
         self.async_on_remove(lambda: self._ur())
         if (s := self.hass.states.get(self._kilde)) is not None and s.state != "unavailable":
@@ -262,7 +275,7 @@ class EnergiTaeller(RestoreSensor):
         if gl_tid is None and gl is None:
             self.async_write_ha_state()
             return
-        if (w := _dec(State("x.x", gl_tilstand))) is None:  # venstre sum: den gamle måling skal være et tal
+        if (w := _dec(gl_tilstand)) is None:  # venstre sum: den gamle måling skal være et tal
             self.async_write_ha_state()
             return
         self._laeg_til(w, Decimal(((ny_tid - self._sidst_talt) if self._efter_tid else (ny_tid - gl_tid)).total_seconds()))

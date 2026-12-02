@@ -27,7 +27,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
-from . import mellemled, mellemled_entitet
+from . import kanal_sensorer, mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
@@ -146,6 +146,8 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
         flyttede += [(mellemled_entitet.domaene(u), u) for u in mellemled.NAVNE]
     gamle = {(dom, noegle): [(dom, "template", noegle), (dom, "sql", noegle)] for dom, noegle in flyttede}  # (husprognosens historik var SQL)
     for platform, gl, ny in sensor.kanal_sensorer.gamle_taellere(hass):  # fase 7: kanalens tællere (utility_meter: "<navn>_single_tariff")
+        if sensor.kanal_sensorer.i_yaml(hass, ny):  # (står stadig i de installerede pakker: kører – røres ikke)
+            continue
         flyttede.append(("sensor", ny))
         gamle[("sensor", ny)] = [("sensor", platform, gl)]
     for dom, noegle in flyttede:
@@ -158,9 +160,10 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
             except ValueError:  # skabelonen er indlæst alligevel – røres ikke
                 continue
             reg.async_remove(eid)
-        # fik Wattlas' sensor et andet navn (fx "_2", fordi skabelonen stadig kørte), får den sit rigtige tilbage, når det er ledigt
-        if (egen := reg.async_get_entity_id(dom, DOMAIN, noegle)) and egen != (rigtig := f"{dom}.{noegle}") and reg.async_get(rigtig) is None \
-                and hass.states.async_available(rigtig):
+        # fik Wattlas' sensor et andet navn (fx "_2", fordi skabelonen stadig kørte), får den sit rigtige tilbage, når det er ledigt – kun et
+        # "_<tal>"-navn: et navn, brugeren selv har givet den, røres ikke
+        if (egen := reg.async_get_entity_id(dom, DOMAIN, noegle)) and re.fullmatch(rf"{re.escape(rigtig := f'{dom}.{noegle}')}_\d+", egen) \
+                and reg.async_get(rigtig) is None and hass.states.async_available(rigtig):
             reg.async_update_entity(egen, new_entity_id=rigtig)
 
 
@@ -227,6 +230,12 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    # de installerede pakker ved opstarten: står en YAML-tæller der endnu (opdatering fra før 0.10.0: første opstart med de gamle pakker),
+    # kører den – også selv om den ikke er tilføjet endnu (så vidste _fra_skabeloner det ikke ud fra tilstanden)
+    try:
+        hass.data[kanal_sensorer.INSTALLERET] = await hass.async_add_executor_job(installer.installeret_tekst, hass.config.config_dir)
+    except (OSError, UnicodeDecodeError) as e:  # (må aldrig vælte opsætningen: uden teksten flyttes tællerne som før – efter tilstanden)
+        _LOGGER.warning("Wattlas: de installerede pakker kunne ikke læses (%s)", e)
     _fra_skabeloner(hass)  # de flyttede skabeloners registreringer, før sensorerne oprettes (samme entity_id)
     async_at_started(hass, _fjern_automationer)
     tjenester.opret(hass)  # det, der før var scripts (fase 5½) – før sensorerne: findes en Wattlas-sensor, findes tjenesterne også

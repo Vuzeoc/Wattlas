@@ -239,5 +239,14 @@ assert sorted(str(x) for x in pd.rglob('*')) == foer, 'intet ændret'
 PD.opdater(str(pd), {'kanal': 'deye', 'prefix': 'min_inverter', 'version': '0.10.0'}, '0.10.1')  # (fra 0.10.0: som før, én genstart)
 I.opdater(str(pd), {'kanal': 'deye', 'prefix': 'min_inverter', 'version': '0.9.0'}, '0.10.0')  # (den nye kode selv efter genstarten: som før)
 shutil.rmtree(pd, ignore_errors=True)
+# under en opdatering læses installeren fra disken uden pakken og uden sys.path (kerne._ny_installer): inverter 2 skal stadig kunne afgøres
+import subprocess  # noqa: E402
+pdisk = ny('default_config:\n')
+kode = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('wattlas_installer_paa_disk', sys.argv[1]); m = importlib.util.module_from_spec(s); "
+        "s.loader.exec_module(m); inv = {'navn': 'SMA', 'ac': True, 'effekt': 'sensor.sma_power', 'relae': '', 'prefix': 'sma'}; m.installer(sys.argv[2], 'deye', 'mit_deye', inv, 'd1')\n"
+        "try:\n    m.installer(sys.argv[2], 'deye_esphome', 'sun12k', inv, 'd2'); print('ikke afvist')\nexcept m.InstallFejl:\n    print('afvist')")
+r = subprocess.run([sys.executable, '-I', '-c', kode, str(pathlib.Path(I.__file__).resolve()), str(pdisk)], capture_output=True, text=True)
+assert r.returncode == 0 and r.stdout.strip() == 'afvist', (r.stdout, r.stderr[-800:])
+shutil.rmtree(pdisk, ignore_errors=True)
 print('installer: alle tjek OK')
 for x in (d, e, h): shutil.rmtree(x, ignore_errors=True)
