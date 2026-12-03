@@ -23,7 +23,7 @@ from homeassistant.loader import async_get_integration
 
 from . import indstilling, installer, lader, lader_find, tariffer
 from .hjaelpere import nyt
-from .const import DOMAIN, EMHASS_SLUG, GAMLE, GENSTART, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
+from .const import DOMAIN, EMHASS_SLUG, FLYT_VED_STOP, GAMLE, GENSTART, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
 
 VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 SUFFIX = {"deye": ("sensor", "_pv_power"), "sunmate": ("number", "_timepoint_1_power"), "huawei": ("sensor", "_input_power"),
@@ -432,6 +432,8 @@ async def laeg_paa_plads(hass, inst, d: dict, version: str) -> dict:
 async def _laeg_filer(hass, d: dict) -> str | None:
     """Lægger Wattlas' filer på plads for opsætningen d og tjekker konfigurationen (rulles tilbage ved fejl).
     Returnerer en fejltekst – eller None: filerne ligger der, og Home Assistant skal genstartes (reparationen oprettes)."""
+    if hass.data.get(FLYT_VED_STOP):  # (en ældre versions pakker styrer til genstarten og flyttes først dér – kerne.py)
+        return "En ældre versions pakker kører stadig. Genstart Home Assistant først, og prøv så igen."
     if (ny := await hass.async_add_executor_job(paa_disk)) not in (VERSION, None):  # den nye version lægger selv sine filer ved genstarten
         return f"Wattlas {ny} er hentet, men ikke indlæst endnu. Genstart Home Assistant først, og prøv så igen."
     try:

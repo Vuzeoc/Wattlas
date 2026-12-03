@@ -24,5 +24,6 @@ class Valg(Indstilling, SelectEntity):
             self._attr_current_option = v
 
     async def async_select_option(self, option: str) -> None:
+        await self._videre(option)
         self._attr_current_option = option
         self.async_write_ha_state()

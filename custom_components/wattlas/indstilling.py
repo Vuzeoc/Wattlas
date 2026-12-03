@@ -38,6 +38,12 @@ class Indstilling(RestoreEntity):
         k = [s for s in (await self.async_get_last_state(), _gammel(self.hass, self._h)) if s is not None and s.state not in ("unknown", "unavailable")]
         return max(k, key=lambda s: s.last_changed).state if k else None
 
+    async def _videre(self, vaerdi) -> None:
+        """Vinduet før anden genstart efter en opdatering: de gamle pakker styrer og hører kun den gamle hjælper – en skrivning hertil (panelet,
+        egne automationer, fjernelsen) sendes videre til den. Fejler den, rejses fejlen, og Wattlas' egen ændres ikke."""
+        if eid(self.hass, self._h.entity_id) != self._h.entity_id:
+            await saet(self.hass, self._h.entity_id, vaerdi)
+
 
 def _gammel(hass: HomeAssistant, h: Hjaelper) -> State | None:
     """Den gamle hjælper: levende (de gamle pakker kører endnu, før genstarten), ellers dens gemte tilstand fra sidste kørsel."""

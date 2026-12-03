@@ -24,9 +24,11 @@ class Kontakt(Indstilling, SwitchEntity):
         self._attr_is_on = self._h.initial if self._h.initial is not None else await self._forrige() == "on"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._videre(True)
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._videre(False)
         self._attr_is_on = False
         self.async_write_ha_state()

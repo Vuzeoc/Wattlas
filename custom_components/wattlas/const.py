@@ -8,6 +8,7 @@ from .hjaelpere import HJAELPERE
 
 DOMAIN = "wattlas"
 GENSTART = "wattlas_genstart_mangler"  # hass.data: nye filer ligger på disken, men HA kører stadig de gamle (væk ved genstart)
+FLYT_VED_STOP = "wattlas_flyt_ved_stop"  # hass.data: en ældre versions pakker kører og flyttes først ved nedlukningen (kerne.py)
 EMHASS_SLUG = "5b918bf2_emhass"
 
 # Knapper til det, der mangler (my.home-assistant.io åbner den rigtige side i brugerens egen HA)

@@ -1,0 +1,292 @@
+# Vinduet mellem første og anden genstart efter en opdatering fra en version med YAML-pakker (Fable-review 3/12 fund 7, 8, 10, 29, 41) og
+# nedgradering (fund 11) – i en RIGTIG Home Assistant: 0.8.0's egne pakker (git: v0.8.0, lagt på plads af 0.8.0's egen installer) kører side om
+# side med denne version, med rigtige inverter-entiteter (test_fjernelse) og HA's egne genindlæsninger (script/automation/input_boolean.reload).
+# - panelet/egne automationer slår switch.emhass_styring_aktiv fra → den gamle hovedafbryder giver inverteren tilbage (fund 7/10)
+# - scripts, automationer og hjælpere genindlæses i vinduet → de gamle pakker er der stadig, og den gamle regulering kører (fund 8/29/41)
+# - fjernelse i vinduet → inverteren givet tilbage af den gamle YAML, varmtvandet slået fra, beskeden "fjernet" (fund 10)
+# - nedlukning → pakkerne flyttes til backup, versionen gemmes; anden opstart: Python styrer
+# - en ældre version hentes (også lige før en genstart) → ingen pakker lagt på plads, inverteren givet tilbage, reparation (fund 11)
+# Kør: python tests/test_vindue.py [navne]   (kræver git-tagget v0.8.0)
+import asyncio, importlib.util, io, pathlib, shutil, subprocess, sys, tarfile, tempfile
+from test_fjernelse import FKontakt, FTal, FValg, INV, REPO, inverter, opsaet, st, til
+import test_fjernelse as F
+from homeassistant import bootstrap, config as ha_config, config_entries, core, loader
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
+
+P = 'mit_anlaeg'
+STYRING, OVERTAGET = 'switch.emhass_styring_aktiv', 'switch.emhass_har_overtaget'
+GL = {'styring': 'input_boolean.emhass_styring_aktiv', 'overtaget': 'input_boolean.emhass_har_overtaget',
+      'klar': 'input_boolean.emhass_opstart_klar', 'varmtvand': 'input_boolean.wattlas_varmtvand'}
+HJAELPERE = ('input_boolean', 'input_number', 'input_text', 'input_datetime', 'input_select')
+
+
+def v080() -> pathlib.Path:
+    """0.8.0's integration fra git-tagget (den eneste udgivne version med pakker)."""
+    d = pathlib.Path(tempfile.mkdtemp())
+    tar = subprocess.run(['git', '-C', str(REPO), 'archive', 'v0.8.0', 'custom_components/wattlas'], capture_output=True, check=True).stdout
+    tarfile.open(fileobj=io.BytesIO(tar)).extractall(d, filter='data')
+    return d / 'custom_components' / 'wattlas'
+
+
+V080 = v080()
+
+
+def inverter_e():
+    return [FKontakt(f'switch.{P}_battery_grid_charging', True), FKontakt(f'switch.{P}_export_surplus', True),
+            FTal(f'number.{P}_battery_grid_charging_current', 60),
+            *(FValg(f'select.{P}_program_{i}_charging', 'Grid', ['Disabled', 'Grid', 'Gen', 'Both']) for i in range(1, 7)),
+            *(FTal(f'number.{P}_program_{i}_soc', 90) for i in range(1, 7)),
+            *(FTal(f'number.{P}_program_{i}_power', 5000, 12000) for i in range(1, 7))]
+
+
+def netlader(hass):
+    return st(hass, f'switch.{P}_battery_grid_charging') == 'on' or any(st(hass, f'select.{P}_program_{i}_charging') != 'Disabled' for i in range(1, 7))
+
+
+async def netlad(hass):
+    """Inverteren står i Wattlas' netladning (det sidste program, Wattlas gav den)."""
+    for e in [f'switch.{P}_battery_grid_charging', *(f'select.{P}_program_{i}_charging' for i in range(1, 7))]:
+        ent = hass.data['entity_components'][e.split('.')[0]].get_entity(e)
+        ent.v = True if e.startswith('switch.') else 'Grid'
+        ent.async_write_ha_state()
+    await hass.async_block_till_done()
+    assert netlader(hass)
+
+
+async def vent(hass, ok, sek=30.0):
+    for _ in range(int(sek / 0.1)):
+        if ok():
+            return True
+        await asyncio.sleep(0.1)
+    return ok()
+
+
+DATA = {}
+
+
+async def data():
+    """Opsætningens data (som 0.8.0's opsætning havde dem) – fra denne versions opsætning i en anden HA."""
+    if not DATA:
+        hass = await F.ny_hass()
+        await inverter(hass, inverter_e())
+        entry = await opsaet(hass, 'deye', f'sensor.{P}_pv_power')
+        DATA.update({k: v for k, v in entry.data.items() if k != 'ny'})
+        await hass.async_stop(force=True)
+    return dict(DATA)
+
+
+async def ny_hass(cfg: pathlib.Path):
+    hass = core.HomeAssistant(str(cfg))
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    loader.async_setup(hass)
+    assert await bootstrap.async_load_base_functionality(hass)
+    hass.config.language = 'da'
+    hass.config.skip_pip = True
+    hass.config.components.add('repairs')
+    hass.set_state(core.CoreState.running)
+    from datetime import datetime, timedelta
+    t0 = datetime.now().astimezone().replace(minute=0, second=0, microsecond=0)
+    hass.states.async_set('sensor.energi_data_service', '1.5', {'raw_today': []})
+    hass.states.async_set('binary_sensor.workday_sensor', 'on')
+    hass.states.async_set('sensor.helios_power_now', '0', {'forecast': [{'datetime': (t0 + timedelta(minutes=15 * i)).isoformat(), 'watts': 0} for i in range(96)]})
+    hass.states.async_set('weather.test', 'sunny', {'temperature': 5})
+    hass.states.async_set(f'sensor.{P}_pv_power', '0')
+    for d in ('switch', 'select', 'number'):
+        assert await async_setup_component(hass, d, {})
+    await inverter(hass, inverter_e())
+    return hass
+
+
+async def wattlas(hass, data_, version):
+    e = config_entries.ConfigEntry(version=1, minor_version=1, domain='wattlas', title='Wattlas', data={**data_, 'version': version}, options={},
+                                   source='user', unique_id=None, discovery_keys={}, subentries_data=None)
+    await hass.config_entries.async_add(e)
+    await hass.async_block_till_done()
+    return hass.config_entries.async_entries('wattlas')[0]
+
+
+async def vindue():
+    """Første opstart efter opdateringen fra 0.8.0: 0.8.0's pakker ligger i /config (lagt af 0.8.0's installer), og denne version er hentet."""
+    cfg = pathlib.Path(tempfile.mkdtemp())
+    (cfg / 'configuration.yaml').write_text('homeassistant:\n', encoding='utf-8')
+    spec = importlib.util.spec_from_file_location('wattlas080_installer', V080 / 'installer.py')
+    inst = importlib.util.module_from_spec(spec); spec.loader.exec_module(inst)
+    inst.installer(str(cfg), 'deye', P, None, '0.8.0')
+    assert 'packages:' in (cfg / 'configuration.yaml').read_text(encoding='utf-8')
+    shutil.copytree(REPO / 'custom_components', cfg / 'custom_components')
+    d = await data()
+    hass = await ny_hass(cfg)
+    conf = await ha_config.async_hass_config_yaml(hass)
+    assert 'emhass_reguler' in conf['script'], 'pakkerne er flettet ind'
+    for dom in HJAELPERE:
+        assert await async_setup_component(hass, dom, conf), dom
+    for e in ('styring', 'overtaget', 'klar'):  # 0.8.0 styrer og har overtaget (før automationerne: ingen hovedafbryder-skift)
+        await hass.services.async_call('input_boolean', 'turn_on', {'entity_id': GL[e]}, blocking=True)
+    for dom in ('template', 'script', 'automation'):
+        assert await async_setup_component(hass, dom, conf), dom
+    await hass.async_block_till_done()
+    entry = await wattlas(hass, d, '0.8.0')
+    assert entry.state is config_entries.ConfigEntryState.LOADED, entry.state
+    assert ir.async_get(hass).async_get_issue('wattlas', 'genstart') is not None, 'genstart mangler'
+    return hass, cfg, entry
+
+
+def automationer(hass):
+    return {s.entity_id for s in hass.states.async_all('automation') if not s.attributes.get('restored') and s.state != 'unavailable'}
+
+
+async def panel_og_genindlaes():
+    """Fund 7/10 og 8/29/41: i vinduet."""
+    hass, cfg, entry = await vindue()
+    assert (cfg / 'packages/wattlas/emhass_forbindelse.yaml').exists(), 'pakkerne flyttes først ved nedlukningen'
+    for dom in ('script', 'automation', 'input_boolean'):  # (fx et script eller en automation gemt i UI'et; Udviklerværktøjer → YAML)
+        foer = automationer(hass)
+        await hass.services.async_call(dom, 'reload', blocking=True)
+        await hass.async_block_till_done()
+        assert hass.services.has_service('script', 'emhass_reguler') and st(hass, GL['styring']) == 'on', (dom, 'de gamle pakker er væk')
+        assert automationer(hass) == foer and 'automation.emhass_hovedafbryder' in foer, (dom, foer ^ automationer(hass))
+    # nogen regulerer stadig: den gamle periodiske regulering kører sit script
+    await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.emhass_reguler_periodisk', 'skip_condition': True}, blocking=True)
+    assert await vent(hass, lambda: hass.states.get('script.emhass_reguler').attributes.get('last_triggered') is not None), 'reguleringen kørte ikke'
+    print('vinduet: script/automation/input_boolean.reload – de gamle pakker regulerer stadig: OK')
+    # panelet/egne automationer: den nye hovedafbryder slås fra → den gamle giver inverteren tilbage
+    await netlad(hass)
+    await hass.services.async_call('switch', 'turn_off', {'entity_id': STYRING}, blocking=True)
+    assert st(hass, GL['styring']) == 'off' and st(hass, STYRING) == 'off', 'den nye hovedafbryder går videre til den gamle'
+    assert await vent(hass, lambda: not netlader(hass) and st(hass, GL['overtaget']) == 'off'), \
+        ('inverteren givet tilbage af 0.8.0', st(hass, f'switch.{P}_battery_grid_charging'), st(hass, GL['overtaget']))
+    print('vinduet: switch.emhass_styring_aktiv fra → selvforbrug (0.8.0\'s hovedafbryder): OK')
+    # en Konfigurer, der lægger filer, venter til genstarten (ellers flyttede den pakkerne midt i vinduet)
+    CF = sys.modules['custom_components.wattlas.config_flow']
+    assert 'Genstart' in (await CF._laeg_filer(hass, dict(entry.data)) or ''), 'Konfigurer i vinduet'
+    assert (cfg / 'packages/wattlas/emhass_forbindelse.yaml').exists()
+    # nedlukning: pakkerne flyttes, versionen gemmes
+    K = sys.modules['custom_components.wattlas.kerne']
+    await hass.async_stop()
+    assert not (cfg / 'packages').exists() and list(cfg.glob('wattlas_backup_*/packages_wattlas/emhass_forbindelse.yaml')), 'flyttet ved nedlukningen'
+    assert 'packages' not in (cfg / 'configuration.yaml').read_text(encoding='utf-8'), 'Wattlas\' egen packages-linje fjernes'
+    assert entry.data['version'] == K.VERSION, entry.data['version']
+    print('nedlukning: pakkerne flyttet, versionen gemt: OK')
+    return cfg, dict(entry.data)
+
+
+async def anden_opstart(cfg, d):
+    """Anden opstart (samme /config): ingen pakker – Python styrer."""
+    hass = await ny_hass(cfg)
+    conf = await ha_config.async_hass_config_yaml(hass)
+    assert 'script' not in conf and 'automation' not in conf, 'ingen pakker'
+    entry = await wattlas(hass, d, d['version'])
+    K, KO = sys.modules['custom_components.wattlas.kerne'], sys.modules['custom_components.wattlas.kontrol']
+    K.VENT_S, KO.VENT_S = 2, 2
+    await F.overtag(hass)
+    await netlad(hass)
+    await til(hass, STYRING, False)
+    assert await vent(hass, lambda: not netlader(hass) and st(hass, OVERTAGET) == 'off'), 'Python giver tilbage'
+    print('anden opstart: Python styrer: OK')
+    return hass, entry
+
+
+async def nedgrader(hass, cfg, entry, stopper=False):
+    """Fund 11: Markedspladsen henter 0.8.0, mens denne version styrer (netladning i gang). Med stopper=True: genstartet, før tjekket nåede det."""
+    K = sys.modules['custom_components.wattlas.kerne']
+    hass.data.pop(K.FORSOEGT, None); ir.async_delete_issue(hass, 'wattlas', 'nedgradering')
+    await til(hass, STYRING)
+    await til(hass, OVERTAGET)
+    await netlad(hass)
+    if stopper:
+        NP = sys.modules['custom_components.wattlas.noedstop_plan']
+        await NP.gem(hass)  # (planen hos stubben, som den levende kode gemmer hvert minut)
+        assert hass.data['wattlas_noedstop'].plan.get('overtaget'), hass.data['wattlas_noedstop'].plan
+    mappe = pathlib.Path(K.__file__).parent  # (integrationens mappe – den kørende kode blev indlæst derfra)
+    gem = pathlib.Path(tempfile.mkdtemp()) / 'ny'
+    shutil.copytree(mappe, gem)
+    shutil.copytree(V080, mappe, dirs_exist_ok=True)  # (Markedspladsen skriver den ældre version)
+    assert K._paa_disk() == '0.8.0'
+    try:
+        if stopper:
+            hass.set_state(core.CoreState.stopping)
+        await K._forbered_opdatering(hass, entry, K.RO_STOP_S if stopper else K.RO_S)  # (filerne er lige skrevet: ingen ventetid ved nedgradering)
+        await hass.async_block_till_done()
+    finally:
+        shutil.rmtree(mappe); shutil.copytree(gem, mappe)
+        hass.set_state(core.CoreState.running)
+    assert not (cfg / 'packages').exists() and 'packages' not in (cfg / 'configuration.yaml').read_text(encoding='utf-8'), 'den ældre versions pakker lægges ikke på plads'
+    assert entry.data['version'] == K.VERSION, entry.data['version']
+    assert not netlader(hass), ('inverteren givet tilbage', st(hass, f'switch.{P}_battery_grid_charging'))
+    assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering') is not None
+    if not stopper:
+        assert st(hass, STYRING) == 'off' and st(hass, OVERTAGET) == 'off', (st(hass, STYRING), st(hass, OVERTAGET))
+    print(f'nedgradering{" lige før genstarten" if stopper else ""}: ingen pakker, inverteren givet tilbage, reparation: OK')
+
+
+async def fjernelse():
+    """Fund 10: Wattlas fjernes i vinduet (inverteren træg: 0.8.0's selvforbrug skriver længere end ventetiden)."""
+    hass, cfg, entry = await vindue()
+    K = sys.modules['custom_components.wattlas.kerne']
+    K.VENT_S = 2
+    await hass.services.async_call('input_boolean', 'turn_on', {'entity_id': GL['varmtvand']}, blocking=True)
+    # (0.8.0's eget kort skriver kun de gamle hjælpere: Wattlas' kopier kan vise andet end det, de gamle pakker styrer efter)
+    hass.states.async_set(STYRING, 'off'); hass.states.async_set('switch.wattlas_varmtvand', 'off')
+    await netlad(hass)
+    INV.forsinkelse = 0.3  # (12 tal × 0,3 s > ventetiden)
+    try:
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    finally:
+        INV.forsinkelse = 0.0
+    assert not netlader(hass), 'inverteren givet tilbage af 0.8.0'
+    assert st(hass, GL['styring']) == 'off' and st(hass, GL['overtaget']) == 'off'
+    assert st(hass, GL['varmtvand']) == 'off', 'varmtvandet slået fra i den gamle hjælper'
+    i = ir.async_get(hass).async_get_issue('wattlas', 'fjernet')
+    assert i and i.translation_key == 'fjernet', i and i.translation_key
+    assert not (cfg / 'packages/wattlas').exists(), 'fjernelsen flytter pakkerne'
+    print('fjernelse i vinduet: givet tilbage, varmtvand fra, "fjernet": OK')
+    await hass.async_stop(force=True)
+
+
+async def growatt():
+    """Fund 41: en kanal med styring i Python (Growatt). I vinduet styrer 0.8.0's kanal-automationer; en fuld genindlæsning af automationerne
+    indlæser dem igen (før: de forsvandt, og Python-kanalen tilmeldte sig aldrig – ingen oversatte til inverteren)."""
+    g = 'mod_10k'
+    hass0 = await F.ny_hass()
+    hass0.states.async_set(f'sensor.{g}_battery_soc', '50')
+    d = {k: v for k, v in (await opsaet(hass0, 'growatt', f'sensor.{g}_battery_soc')).data.items() if k != 'ny'}
+    await hass0.async_stop(force=True)
+    cfg = pathlib.Path(tempfile.mkdtemp())
+    (cfg / 'configuration.yaml').write_text('homeassistant:\n', encoding='utf-8')
+    spec = importlib.util.spec_from_file_location('wattlas080_installer', V080 / 'installer.py')
+    inst = importlib.util.module_from_spec(spec); spec.loader.exec_module(inst)
+    inst.installer(str(cfg), 'growatt', g, None, '0.8.0')
+    hass = await ny_hass(cfg)
+    hass.states.async_set(f'sensor.{g}_battery_soc', '50')
+    conf = await ha_config.async_hass_config_yaml(hass)
+    for dom in (*HJAELPERE, 'template', 'script', 'automation'):
+        assert await async_setup_component(hass, dom, conf), dom
+    await hass.async_block_till_done()
+    await wattlas(hass, d, '0.8.0')
+    KS = sys.modules['custom_components.wattlas.kanalstyring']
+    foer = automationer(hass)
+    assert 'automation.wattlas_growatt_styring' in foer and 'wattlas_growatt_styring' not in hass.data.get(KS.KOERERE, {}), 'i vinduet styrer 0.8.0'
+    await hass.services.async_call('automation', 'reload', blocking=True)
+    await hass.async_block_till_done()
+    assert automationer(hass) == foer, ('Growatts automationer efter automation.reload', foer ^ automationer(hass))
+    print('vinduet, Growatt: automation.reload – 0.8.0\'s kanal-automationer styrer stadig: OK')
+    await hass.async_stop(force=True)
+
+
+async def main(valg):
+    if not valg or {'vindue', 'nedgrader'} & set(valg):
+        cfg, d = await panel_og_genindlaes()
+        hass, entry = await anden_opstart(cfg, d)
+        await nedgrader(hass, cfg, entry)
+        await nedgrader(hass, cfg, entry, stopper=True)
+        await hass.async_stop(force=True)
+    if not valg or 'fjern' in valg:
+        await fjernelse()
+    if not valg or 'growatt' in valg:
+        await growatt()
+
+
+asyncio.run(main(sys.argv[1:]))
+print('OK')

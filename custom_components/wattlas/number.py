@@ -33,5 +33,6 @@ class Tal(Indstilling, NumberEntity):
             self._attr_native_value = float(self._h.initial)
 
     async def async_set_native_value(self, value: float) -> None:
+        await self._videre(value)
         self._attr_native_value = float(value)
         self.async_write_ha_state()

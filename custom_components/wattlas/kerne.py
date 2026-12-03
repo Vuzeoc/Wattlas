@@ -33,7 +33,7 @@ from .hjaelpere import nyt
 from .strompris import Laeser
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
-from .const import DOMAIN, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
+from .const import DOMAIN, FLYT_VED_STOP, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
 
 _LOGGER = logging.getLogger(__name__)
 STYRING = "switch.emhass_styring_aktiv"
@@ -110,6 +110,10 @@ async def _forbered_opdatering(hass: HomeAssistant, entry: ConfigEntry, ro_s: fl
     version = await hass.async_add_executor_job(_paa_disk)
     if version in (None, VERSION, entry.data.get("version"), hass.data.get(FORSOEGT)):
         return
+    if installer._version(version) < installer._version(VERSION):  # nedgradering: straks (ingen ventetid – at give tilbage er altid sikkert)
+        hass.data[FORSOEGT] = version
+        await _nedgradering(hass, version)
+        return
     if await hass.async_add_executor_job(_ro) < ro_s or hass.data.get(FORSOEGT) == version:  # igen efter ventetiden: tjek og nedlukning kan køre samtidig
         return
     hass.data[FORSOEGT] = version  # ét forsøg pr. version (intet await mellem tjek og mærke)
@@ -124,6 +128,20 @@ async def _forbered_opdatering(hass: HomeAssistant, entry: ConfigEntry, ro_s: fl
     _LOGGER.info("Wattlas %s er lagt på plads. Én genstart af Home Assistant fuldfører opdateringen.", version)
     ir.async_create_issue(hass, DOMAIN, "genstart", is_fixable=True, is_persistent=True,
                           severity=ir.IssueSeverity.WARNING, translation_key="genstart")
+
+
+async def _nedgradering(hass: HomeAssistant, version: str) -> None:
+    """Der er hentet en ældre version: dens filer lægges ikke på plads, og inverteren gives tilbage nu – efter genstarten kører den ældre kode,
+    som lægger sine pakker på plads med nye hjælpere og hverken kender Wattlas' overtagelse eller kan stoppe en netladning (fund 11)."""
+    _LOGGER.error("Wattlas: der er hentet %s, som er ældre end den kørende %s. Styringen slås fra, og inverteren gives tilbage. Fjern Wattlas, "
+                  "før Home Assistant genstartes, og tilføj den igen bagefter.", version, VERSION)
+    ir.async_create_issue(hass, DOMAIN, "nedgradering", is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.ERROR,
+                          translation_key="nedgradering", translation_placeholders={"version": version, "koerende": VERSION})
+    if hass.is_stopping:  # (genstartet før tjekket nåede det: kernens kørsler starter ikke under nedlukningen – nødstoppets plan kalder inverteren direkte)
+        if (ns := hass.data.get(noedstop_plan.NS)) is not None and ns._overtaget():
+            await ns._afspil("forbrugere", "varmtvand", "inverter", "slip")
+        return
+    await _giv_tilbage(hass)
 
 
 def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -281,19 +299,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # ny version fra markedspladsen: læg de nye filer på plads. Kun når koden, der kører, er den på disken – er der hentet en
     # endnu nyere, som først indlæses ved genstart, er dens filer allerede lagt på plads (eller bliver det efter genstarten).
     if d.get("version") != VERSION and await hass.async_add_executor_job(_paa_disk) in (VERSION, None):
-        try:
-            await laeg_paa_plads(hass, installer, d, VERSION)  # passer den nye version ikke til denne HA, lægges den gamle tilbage
-            hass.config_entries.async_update_entry(entry, data={**entry.data, "version": VERSION})
-            ir.async_delete_issue(hass, DOMAIN, "opdatering_fejlede")
-            hass.data[GENSTART] = True
+        if await hass.async_add_executor_job(installer.installeret_tekst, hass.config.config_dir):
+            # en ældre versions pakker kører fra hukommelsen til genstarten og styrer. De flyttes først ved nedlukningen: genindlæses YAML
+            # (scripts, automationer, hjælpere, skabeloner) i mellemtiden, indlæses de samme pakker – ellers styrede ingen (fund 8, 29, 41).
+            # En nedlukning, der ikke når det (strømsvigt), gentager blot vinduet ved næste start.
+            hass.data[GENSTART] = hass.data[FLYT_VED_STOP] = True
             ir.async_create_issue(hass, DOMAIN, "genstart", is_fixable=True, is_persistent=True,
                                   severity=ir.IssueSeverity.WARNING, translation_key="genstart")
-        except Exception as e:  # filerne er rullet tilbage; den gamle version kører videre
-            _LOGGER.error("Wattlas: opdatering til %s fejlede: %s", VERSION, e)
-            # ikke gemt: forsøget gentages ved næste genstart og opretter den igen, hvis det stadig fejler
-            ir.async_create_issue(hass, DOMAIN, "opdatering_fejlede", is_fixable=False, is_persistent=False,
-                                  severity=ir.IssueSeverity.ERROR, translation_key="opdatering_fejlede",
-                                  translation_placeholders={"version": VERSION, "fejl": str(e)[:300]})
+
+            async def flyt(_e) -> None:
+                if await hass.async_add_executor_job(_paa_disk) in (VERSION, None):  # (er en anden version hentet siden, flytter den selv – en ældre har brug for pakkerne)
+                    await _opdater(hass, entry, ved_stop=True)
+            entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, flyt))
+        else:
+            await _opdater(hass, entry)
 
     async def overfoer(_hass: HomeAssistant) -> None:
         """Sætter indstillingerne fra opsætningen i hjælperne – hver indstilling én gang, og kun hvis den står tom (0/tekst mangler).
@@ -374,6 +393,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def _opdater(hass: HomeAssistant, entry: ConfigEntry, ved_stop: bool = False) -> None:
+    """De nye filer på plads (en ældre versions pakker til backup), og versionen gemmes – først efter et vellykket flyt. Passer den nye version
+    ikke til denne HA, lægges den gamle tilbage og kører videre; ved nedlukningen gemmes fejlen, så den ses efter genstarten."""
+    try:
+        await laeg_paa_plads(hass, installer, entry.data, VERSION)
+    except Exception as e:  # filerne er rullet tilbage; den gamle version kører videre
+        _LOGGER.error("Wattlas: opdatering til %s fejlede: %s", VERSION, e)
+        # ved opstart ikke gemt: forsøget gentages ved næste genstart og opretter den igen, hvis det stadig fejler
+        ir.async_create_issue(hass, DOMAIN, "opdatering_fejlede", is_fixable=False, is_persistent=ved_stop,
+                              severity=ir.IssueSeverity.ERROR, translation_key="opdatering_fejlede",
+                              translation_placeholders={"version": VERSION, "fejl": str(e)[:300]})
+        return
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "version": VERSION})
+    ir.async_delete_issue(hass, DOMAIN, "opdatering_fejlede")
+    if not ved_stop:
+        hass.data[GENSTART] = True
+        ir.async_create_issue(hass, DOMAIN, "genstart", is_fixable=True, is_persistent=True,
+                              severity=ir.IssueSeverity.WARNING, translation_key="genstart")
+
+
 def _tal(v: str) -> float:
     try:
         return float(v)
@@ -396,8 +435,8 @@ async def _forbrugere_fra(hass: HomeAssistant) -> None:
 
 async def _varmtvand_tilbage(hass: HomeAssistant) -> None:
     """Har Wattlas hævet varmtvandsbeholderens mål, sættes brugerens eget tilbage (automationen forsvinder ved genstarten)."""
-    if hass.states.get(VARMTVAND) is not None:
-        await hass.services.async_call("switch", "turn_off", {"entity_id": VARMTVAND}, blocking=True)
+    if hass.states.get(indstilling.eid(hass, VARMTVAND)) is not None:
+        await indstilling.saet(hass, VARMTVAND, False)
     g_e, f_e = indstilling.eid(hass, "number.wattlas_varmtvand_brugerens"), indstilling.eid(hass, "text.wattlas_varmtvand_foer")  # (gamle i vinduet før anden genstart)
     gemt = _tal(s.state) if (s := hass.states.get(g_e)) else 0.0
     ent = s.state if (s := hass.states.get("text.wattlas_varmtvand_entitet")) else ""
@@ -460,16 +499,17 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
         _LOGGER.exception("Wattlas: kanalens tilbagelevering kunne ikke regnes")
         tjek = "{{ false }}"
     t0 = tid.monotonic()
-    selvforbrug_ = kontrol.koersel(hass, "emhass_selvforbrug")
 
     def overtaget() -> bool:
         return Laeser(hass).st("switch.emhass_har_overtaget") == "on"
-    if hass.states.is_state(STYRING, "on"):
+    # (indstilling.eid/saet: i vinduet før anden genstart efter en opdatering er det den gamle hjælper, de gamle pakker styrer efter – fund 7/10)
+    if hass.states.is_state(indstilling.eid(hass, STYRING), "on"):
         # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen – højst VENT_S, og
         # altid (højst LOFT_S), mens selvforbruget stadig skriver: ellers fjernes entiteterne midt i det (oprydningen kan slukke "har
         # overtaget", før skrivningen er færdig)
-        await hass.services.async_call("switch", "turn_off", {"entity_id": STYRING}, blocking=True)
-        while (selvforbrug_.koerer or (overtaget() and tid.monotonic() - t0 < VENT_S)) and tid.monotonic() - t0 < LOFT_S:
+        await indstilling.saet(hass, STYRING, False)
+        # (kontrol.koerer: Python-kørslen – eller det gamle YAML-script, mens det findes)
+        while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S)) and tid.monotonic() - t0 < LOFT_S:
             await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
     selvforbrug = not overtaget()

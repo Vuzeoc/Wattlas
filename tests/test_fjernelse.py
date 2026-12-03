@@ -260,4 +260,5 @@ async def main(valg):
             k.close()
 
 
-asyncio.run(main(sys.argv[1:]))  # (et eller flere navne: kun dem)
+if __name__ == '__main__':  # (test_vindue.py låner inverteren og opsætningen herfra)
+    asyncio.run(main(sys.argv[1:]))  # (et eller flere navne: kun dem)

@@ -307,6 +307,10 @@
     "opdatering_fejlede": {
       "title": "Wattlas-opdateringen til {version} blev ikke gennemført",
       "description": "Den nye version bestod ikke Home Assistants konfigurationstjek, så den gamle er lagt tilbage og kører videre. Wattlas prøver igen ved næste genstart.\n\nFejl: {fejl}"
+    },
+    "nedgradering": {
+      "title": "Der er hentet en ældre Wattlas ({version})",
+      "description": "Wattlas {koerende} kører, men {version} er hentet. En ældre version kan ikke overtage efter denne, så styringen er slået fra, og inverteren er sat til selvforbrug. Hent {koerende} igen i Markedspladsen – eller fjern Wattlas (Indstillinger → Enheder og tjenester), genstart Home Assistant, og tilføj Wattlas igen."
     }
   },
   "services": {

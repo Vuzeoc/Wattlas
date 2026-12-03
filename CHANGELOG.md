@@ -28,7 +28,12 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   Nu gives inverteren tilbage for alle kanaler, Wattlas venter (op til 4 min), til den viser det – også en træg inverter og kanalernes egen
   fjernstyring (fx Growatts VPP og din eksportgrænse) – og beskeden beder dig tjekke inverteren, hvis det ikke lykkedes
 - **Nedgradering til en ældre version:** fjern Wattlas først (Indstillinger → Enheder og tjenester), og tilføj det igen efter
-  nedgraderingen. Ellers kan den ældre versions startspærre få navnet `binary_sensor.wattlas_konfigureret_2`, og styringen starter ikke
+  nedgraderingen. Ellers kan den ældre versions startspærre få navnet `binary_sensor.wattlas_konfigureret_2`, og styringen starter ikke.
+  Hentes en ældre version alligevel, lægger Wattlas ikke dens filer på plads, slår styringen fra og sætter inverteren til selvforbrug
+  (en reparation siger, hvad du skal gøre) – før kunne inverteren blive stående i Wattlas' sidste program uden styring
+- **Mellem de to genstarter efter en opdatering fra en version med pakker:** de gamle pakker flyttes først, når Home Assistant lukker ned.
+  Gemmer du et script eller en automation (eller genindlæser YAML) imens, styrer de gamle pakker videre – før kunne de forsvinde, så intet
+  styrede eller vogtede inverteren til genstarten. Hovedafbryderen, skygge, grænserne og fjernelse af Wattlas virker nu også i vinduet
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

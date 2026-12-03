@@ -25,5 +25,6 @@ class Tekst(Indstilling, TextEntity):
             self._attr_native_value = v
 
     async def async_set_value(self, value: str) -> None:
+        await self._videre(value)
         self._attr_native_value = value
         self.async_write_ha_state()
