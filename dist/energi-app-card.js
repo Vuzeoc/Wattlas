@@ -353,9 +353,10 @@ class EnergiAppCard extends HTMLElement {
       const ch = this.n('sensor.wattlas_i_dag_ladet') || 0, dis = this.n('sensor.wattlas_i_dag_afladet') || 0;
       const sparet = this.n('sensor.solcelle_sparet_i_dag'), maal = this.maal();
       // hvem forsyner hvem lige nu
-      const lad = Math.max(0, -bat), afl = Math.max(0, bat);
-      const solHus = Math.min(pv, load), solRest = pv - solHus, solBat = Math.min(solRest, lad), solNet = Math.max(0, solRest - solBat);
-      const husRest = load - solHus, batHus = Math.min(afl, husRest), netHus = Math.max(0, husRest - batHus), netBat = Math.max(0, lad - solBat);
+      const lad = Math.max(0, -bat), afl = Math.max(0, bat), udW = Math.max(0, -grid), indW = Math.max(0, grid);
+      // strømmene til og fra nettet højst det, nettet måler: resten er inverterens eget forbrug og tab, ikke salg/køb
+      const solHus = Math.min(pv, load), solRest = pv - solHus, solBat = Math.min(solRest, lad), solNet = Math.min(udW, Math.max(0, solRest - solBat));
+      const husRest = load - solHus, batHus = Math.min(afl, husRest), netHus = Math.min(indW, Math.max(0, husRest - batHus)), netBat = Math.min(indW - netHus, Math.max(0, lad - solBat));
       // elbilen: kun når den er koblet på (eller trækker strøm). Den er en del af husets måling, så huset vises uden den
       const lad_ = this.st('sensor.wattlas_lader'), lx = lad_?.attributes || {}, frisk = lx.tid && Date.now() - new Date(lx.tid) < 6e5;
       const evW = Math.max(0, this.n('sensor.wattlas_elbil_effekt') || 0), ev = evW > 50 || (frisk && lx.tilsluttet === true), bilSoc = ev && frisk && lx.bil_soc != null ? parseFloat(lx.bil_soc) : NaN;
@@ -402,10 +403,13 @@ class EnergiAppCard extends HTMLElement {
       const tx = (x, y, s, c, cls = 'ex', anc = 'middle') => `<text x="${x}" y="${y}" text-anchor="${anc}" class="${cls}" fill="${c}">${s}</text>`;
       const bx = ev ? 262 : 404, ba = ev ? 'end' : 'start';  // bilen står, hvor batteriets tal ellers er
       const extras =
-        tx(100, 178, koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb') + tx(100, 192, salg !== null ? `salg ${nf(salg, 2)} kr` : '', C.net) +
+        // kroner i timen ved den effekt, nettet måler nu (salg +, køb −); priserne pr. kWh nedenunder
+        tx(100, 178, udW > 30 && salg !== null ? `+${nf(udW / 1000 * salg, 2)} kr/t` : indW > 30 && koeb !== null ? `−${nf(indW / 1000 * koeb, 2)} kr/t` : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb') +
+        tx(100, 192, [koeb !== null ? `køb ${nf(koeb, 2)}` : '', salg !== null ? `salg ${nf(salg, 2)} kr/kWh` : ''].filter(Boolean).join(' · '), C.net) +
         tx(100, 342, ph.every(v => v !== null) ? ph.map((v, i) => `L${i + 1} ${nf(v / 1000, 1)}`).join(' · ') + ' kW' : '', 'var(--secondary-text-color)') +
-        tx(560, 178, tjener != null ? `tjener ${nf(tjener, 2)} kr/kWh` : husK !== null ? `${nf(husK, 2)} kr/kWh` : '', C.hus, 'exb') +
-        tx(560, 192, tjener == null && husS !== null ? `med slid ${nf(husS, 2)}` : '', C.hus) +
+        // husets forbrug i kroner i timen: sælges der, er strømmen værd salgsprisen (den kunne være solgt), ellers husets pris
+        tx(560, 178, (tjener ?? husK) != null ? `${nf(load / 1000 * (tjener ?? husK), 2)} kr/t` : '', C.hus, 'exb') +
+        tx(560, 192, tjener != null ? `${nf(tjener, 2)} kr/kWh – kunne være solgt` : husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus) +
         anl.map(([n, v], k) => tx(398, 52 + 16 * k, v !== null ? `${esc(n)}: ${kw(Math.max(0, v))}` : '', C.sol, 'ex', 'start')).join('') +
         tx(bx, 410, bK !== null ? `${nf(bK, 1)} kWh over reserven` : '', C.bat, 'exb', ba) +
         tx(bx, 426, [bV !== null && !['Huawei', 'Growatt', 'SolaX', 'Sofar', 'Solis'].includes(this.st('sensor.emhass_maalekilde')?.state) ? nf(bV, 1) + ' V' : '',  /* Huawei: kanalens beregningsspænding, ikke batteriets */ bT !== null ? nf(bT, 1) + ' °C' : '', batPris !== null ? nf(batPris, 2) + ' kr/kWh' : ''].filter(Boolean).join(' · '), 'var(--secondary-text-color)', 'ex', ba) +
