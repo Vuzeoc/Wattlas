@@ -486,6 +486,17 @@ async def main():
         await ns.minut()
         assert http == RUNDE and ns.plan['blind_n'] == 1, http
         await hass.async_stop(force=True)
+        # ... svarer det aldrig: efter 10 min beder beskeden dig kontrollere batteriet (men der prøves stadig, til loftet)
+        http.clear(); fejl[0] = 10 ** 6; NU[0] = 1000.0
+        hass, ns, kald = await opsaet(None, None, data=SN, husk=HUSK)
+        assert not any('Kontrollér' in x for x in beskeder(hass))
+        NU[0] += 700; f0 = fejl[0]; await ns.minut()
+        b = beskeder(hass)
+        assert any('Kontrollér batteriet/inverteren' in x for x in b) and not any('givet tilbage' in x for x in b), b
+        await ns.minut()
+        assert fejl[0] < f0 - 3 and ('input_boolean', 'turn_off', OV, None) not in kald, (f0, fejl[0], kald)
+        fejl[0] = 0
+        await hass.async_stop(force=True)
         # kan statussensoren læses (fx fejlede kun opsætningen, ikke kernen), bekræfter batteriet: givet tilbage, derefter intet mere
         http.clear(); svarer[0] = True
         hass, ns, kald = await opsaet(None, None, data=SN, husk=HUSK)
@@ -537,22 +548,26 @@ async def main():
     plan_spf = NP.lav(hass, 'growatt_spf', None)  # (planen, som den levende kode gemmer den)
     assert plan_spf['slip'] and plan_spf['blind'], plan_spf
     await hass.async_stop(force=True)
-    for plan, hvad in ((plan_spf | {'overtaget': True}, 'gemt plan'), (None, 'uden plan')):
+    for plan, hvad in ((plan_spf | {'overtaget': True, 'forbrugere': PLAN['forbrugere']}, 'gemt plan'), (None, 'uden plan')):
         hass, ns, kald = await opsaet(plan, None, data=SP, husk=SPH)
-        assert kald == SPR, (hvad, 'død kerne: dine egne værdier i blinde', kald)
+        mq = lambda: [k for k in kald if k[0] == 'mqtt']  # noqa: E731
+        assert mq() == SPR, (hvad, 'død kerne: dine egne værdier i blinde', kald)
         for _ in range(4):
-            NU[0] += 300; await ns.minut()
-        assert kald == SPR * S.BLIND_N, (hvad, 'højst BLIND_N gange', len(kald))
+            NU[0] += 700; await ns.minut()  # (efter 10 min, før loftet: det milde tjek kvitterer heller ikke)
+        assert mq() == SPR * S.BLIND_N, (hvad, 'højst BLIND_N gange', len(kald))
         b = beskeder(hass)
         assert any('Kontrollér batteriet/inverteren' in x for x in b) and not any('givet tilbage' in x for x in b), (hvad, b)
+        # opgivet: forbrugerne (og varmtvandet) slukkes/sættes ikke tilbage hvert minut for evigt
+        hass.states.async_set('switch.forbruger', 'on'); kald.clear(); await ns.minut()
+        assert kald == [], (hvad, 'opgivet: intet mere', kald)
         await hass.async_stop(force=True)
     print('SPF: den døde stub giver dine egne værdier tilbage i blinde (højst 3 gange) og beder dig kontrollere inverteren: OK')
     print('Sonnen: den døde stub giver batteriet tilbage gennem dets API: OK')
     # 13) en genindlæsning, der lykkes efter en fejl, nulstiller nødstoppet
     hass, ns, kald = await opsaet(PLAN, Kerne('entry'))
     assert ns.doed
-    hass.data[S._KERNE] = Kerne()
-    assert await S.async_setup_entry(hass, None) and not ns.doed and not NP.noedstop_aktiv(hass)
+    hass.data[S._KERNE] = Kerne(); ns._opgivet = True
+    assert await S.async_setup_entry(hass, None) and not ns.doed and not NP.noedstop_aktiv(hass) and not ns._opgivet
     await hass.async_stop(force=True)
     # 14) vagten tier, mens den gamle YAML-regulering kører (første opstart efter opdatering fra 0.8.0 – den melder ingen runder)
     NU[0] = 1000.0

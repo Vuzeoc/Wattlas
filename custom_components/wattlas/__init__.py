@@ -87,7 +87,7 @@ class Noedstop:
         self.runde_t = tid.monotonic()
         self.vagt_udloest = False    # én gang pr. stop
         self._koerer = False         # (en afspilning, der venter på en inverter, der ikke svarer, må ikke få en ny oven i)
-        self._kontroller_vist = False  # (beskeden om at kontrollere inverteren: én gang pr. opstart)
+        self._opgivet = False        # "slip" kan ikke bekræftes (blindt): beskeden er vist, og resten afspilles ikke mere (til kernen kører igen)
 
     # --- kaldes af den levende kode ---
     async def gem(self, plan: dict) -> None:
@@ -139,29 +139,33 @@ class Noedstop:
                     _LOGGER.exception("Wattlas-nødstop: %s.%s fejlede", domaene, tjeneste)
         return ok
 
-    async def _slip(self) -> None:
+    async def _slip(self) -> bool:
         """Kanalens egen tilbagelevering ("slip"). Kan inverteren ikke læses (planens "blind" – fx Sonnens og SPF's målinger er Wattlas' egne og
         findes ikke, når resten er død), sendes den i blinde: højst BLIND_N gange (kun gennemførte tæller, husket i planen, til resten kører
-        igen). Det kan ikke bekræftes – så beder beskeden dig kontrollere inverteren (aldrig "givet tilbage")."""
+        igen). Det kan ikke bekræftes – efter loftet (eller STRENG_S) beder beskeden dig kontrollere inverteren (aldrig "givet tilbage"),
+        og der opgives: sand."""
         if not self.plan.get("slip"):
-            return
+            return False
         try:
             blind = bool(_r(self.hass, self.plan.get("blind") or "{{ false }}"))
         except Exception:  # noqa: BLE001 (kan det ikke regnes, er det blindt)
             blind = True
         if not blind:
             await self._afspil("slip")
-            return
+            return False
         n = self.plan.get("blind_n", 0)
         if n < BLIND_N and await self._afspil("slip"):
             n += 1
             await self.gem({**self.plan, "blind_n": n})
-        if n >= BLIND_N and not self._kontroller_vist:
-            self._kontroller_vist = True
+        if n < BLIND_N and not (self.doed_t is not None and tid.monotonic() - self.doed_t > STRENG_S):
+            return False
+        if not self._opgivet:
+            self._opgivet = True
             self._besked("Wattlas' integration kunne ikke indlæses, mens den styrede. Ordren om at give batteriet/inverteren tilbage er sendt, "
                          "men Wattlas kan ikke læse batteriet/inverteren og ved ikke, om den er udført. Kontrollér batteriet/inverteren i dens "
                          "egen app (selvforbrug, ingen ladning fra nettet). Se Indstillinger → System → Logfiler, og genstart Home Assistant, "
                          "når fejlen er rettet.")
+        return True
 
     def _tjek(self) -> bool:
         mild = self.doed_t is not None and tid.monotonic() - self.doed_t > STRENG_S
@@ -192,6 +196,9 @@ class Noedstop:
                 await self._slip()
                 return
             self.doed_t = self.doed_t or tid.monotonic()
+            if self._opgivet:  # (blindt sendt og beskeden vist: forbrugere og varmtvand må ikke slukkes/sættes tilbage hvert minut for evigt)
+                await self._slip()  # (et fejlet kald prøves stadig, til loftet)
+                return
             if not self.plan.get("inverter") or not self._kan(self.plan["inverter"]):  # ingen (brugbar) plan – fx resten fejlede allerede ved den første opstart efter opdateringen
                 if egen := await self._egen_plan():  # (Deye-familien: mellemleddene er integrationens – scriptet kan ikke skrive gennem dem)
                     self.plan = {**self.plan, **egen}
@@ -202,7 +209,7 @@ class Noedstop:
                                  "Sæt inverteren i selvforbrug i dens egen app, og se Indstillinger → System → Logfiler.")
                     return
             await self._afspil("forbrugere", "varmtvand", "inverter")
-            await self._slip()  # (kanalerne med styring i Python – direkte til inverteren)
+            await self._slip()  # (kanalerne med styring i Python – direkte til inverteren; blindt kan tjekket ikke holde)
             if self._tjek():  # først nu slipper kanalernes egne automationer (de læser "har overtaget")
                 for e in OVERTAGET:  # (den gamle hjælper, mens de gamle pakker kører; integrationens er utilgængelig, når den er død)
                     if (s := self.hass.states.get(e)) is not None and s.state == "on":
@@ -280,7 +287,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return True  # (resten kunne ikke indlæses: intet at sætte op – nødstoppet tager sig af inverteren)
     try:
         if await kerne.async_setup_entry(hass, entry):
-            ns.doed, ns.doed_t = False, None  # (fx "Genindlæs" efter en forbigående fejl: kernen kører igen)
+            ns.doed, ns.doed_t, ns._opgivet = False, None, False  # (fx "Genindlæs" efter en forbigående fejl: kernen kører igen)
             return True
         _LOGGER.error("Wattlas' opsætning fejlede – nødstoppet giver inverteren tilbage")
     except Exception:  # noqa: BLE001
