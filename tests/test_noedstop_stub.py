@@ -424,6 +424,11 @@ async def main():
     hass.data[INSTALLERET] = 'input_boolean:\n  wattlas_growatt_netladning:\n    name: x\n'
     assert KSM.kanal(hass) is None and not any(h.noegle.startswith('wattlas_growatt_') for h in IND.alle(hass)), 'gammel kanal-YAML: Python venter'
     await hass.async_stop(force=True)
+    # ... den gemte plans selvforbrug kan ikke bruges (scriptet findes ikke), og ingen egen plan (opsætningen kan ikke læses): planens "slip"
+    # afspilles alligevel – kanalens egen tilbagelevering må ikke vente på et selvforbrug, der ikke findes
+    hass, ns, kald = await opsaet({**p, 'inverter': [['script', 'emhass_selvforbrug', {}]]}, None, tilst=INV)
+    assert ns.doed and hass.states.get('select.gw_vpp_remote_control').state == 'Disabled', ('gemt slip uden brugbar inverterplan', kald)
+    await hass.async_stop(force=True)
     # ... din egen VPP (Wattlas' flag fra): røres ikke
     hass, ns, kald = await opsaet(None, None, data=GW, tilst=INV, husk=(('switch.wattlas_growatt_vpp_styret', 'off'),))
     assert hass.states.get('select.gw_vpp_remote_control').state == 'Enabled' and not any(k[2] == 'select.gw_vpp_remote_control' for k in kald), kald
