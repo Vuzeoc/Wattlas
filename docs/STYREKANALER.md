@@ -1,7 +1,7 @@
 # Styrekanaler
 
-Kernen (`packages/wattlas/`) kender ikke din inverter. Den læser og skriver kun **Wattlas-entiteter**. En styrekanal er en
-pakke, der oversætter dem til inverterens rigtige entiteter. Installér præcis én.
+Kernen kender ikke din inverter. Den læser og skriver kun **Wattlas-entiteter**. En styrekanal oversætter dem til inverterens
+rigtige entiteter. Den er en del af integrationen og vælges i opsætningen (trinnet *Din inverter*) – præcis én.
 
 **Eksperimentel kanal eller nyt anlæg?** Kør først med **Skygge (vis kun)** slået til (Wattlas Styring → Styring): Wattlas
 viser så, hvad den ville skrive til inverteren, uden at skrive det. Ser det rigtigt ud et døgn, så slå skyggen fra.
@@ -41,7 +41,7 @@ temperatur, eksterne CT pr. fase (W) og netspænding pr. fase (V), plus `sensor.
 `SunMate`, `Huawei`, `Growatt`, `ESPHome`, `Sonnen`, `SolaX`, `Sofar`, `Solis` eller `SPF`). Hvert sæt kontrolleres for alder (højst 90 s), før det bruges.
 `binary_sensor.emhass_styrekanal_ok` er også integrationens; begge læser kanalens entiteter med dit prefix.
 
-## Deye via Solarman (`styrekanaler/deye_solarman`)
+## Deye via Solarman
 
 Til Deye SUN-xxK-SG0xLP3 (3-faset, 48 V-batteri) med [ha-solarman](https://github.com/davidrapan/ha-solarman). Prefix:
 `min_inverter`. Netladning pr. program skrives som valget `Grid`/`Disabled` i `select.min_inverter_program_N_charging`.
@@ -58,7 +58,7 @@ programmet stående: inverteren lader fra nettet i programmets tidsrum, også de
 fasegrænse. Sæt inverterens egen grænse for køb fra nettet, hvis din model har en, og slå netladningen fra i Deyes app, hvis HA er
 nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 
-## To Deye i parallel (`styrekanaler/deye_parallel`) – eksperimentel
+## To Deye i parallel – eksperimentel
 
 Til to ens Deye-hybrid-invertere i master/slave med fælles batteri, hver med sin egen Solarman-logger i ha-solarman.
 Opsætningen spørger først efter masterens *PV power* (den, CT'erne/elmåleren sidder på) og derefter slavens.
@@ -75,7 +75,7 @@ Opsætningen spørger først efter masterens *PV power* (den, CT'erne/elmåleren
 - Ikke kørt på et rigtigt parallelanlæg endnu – kør et døgn i skygge først, og hold øje med den første nat med styring: at begge invertere får de samme programmer, og at
   købet holder sig under fasegrænsen.
 
-## Deye via ESPHome (`styrekanaler/deye_esphome`) – eksperimentel
+## Deye via ESPHome – eksperimentel
 
 Til Deye 3-fasede lavvolt-invertere med en ESP32 + RS485-modul direkte på inverterens Modbus-port, sat op med
 [klatremis/esphome-for-deye](https://github.com/klatremis/esphome-for-deye) (bekræftet af forfatteren på SUN-12K-SG04LP3; 5–12 kW
@@ -91,7 +91,7 @@ SG04LP3 nævnes). Samme registre og samme styring som Deye-kanalen – bare uden
 - Inverterforbindelsen vurderes ud fra, hvornår *Running Status* sidst blev læst.
 - Kræver hardware (ESP32 + RS485-modul). Testet med HA's konfigurationstjek – **ikke** på en rigtig inverter.
 
-## SunMate (`styrekanaler/sunmate`) – ikke testet
+## SunMate – ikke testet
 
 Til dig, der i dag lader SunMate.IO pulse styre inverteren. Wattlas overtager styringen gennem SunMate-boksen. Prefix:
 `min_sunmate`. Krav: SunMates *inverter control mode* = 2 (Home Assistant) og *Time of use* slået til.
@@ -102,7 +102,7 @@ Følg den nøje den første dag, og meld gerne tilbage.
 
 **Ingen nedtælling:** som Deye (se ovenfor). Går Home Assistant ned under netladning, bliver SunMates tidsprogram stående.
 
-## Huawei (`styrekanaler/huawei`) – ikke kørt i drift
+## Huawei – ikke kørt i drift
 
 Til Huawei SUN2000 hybrid-invertere (fx SUN2000-10KTL-M1) med LUNA2000-batteri og Huawei-elmåler (fx DTSU666-H),
 tilsluttet direkte via [Huawei Solar](https://github.com/wlcrs/huawei_solar). Opsætningen spørger efter tre enheder:
@@ -140,7 +140,7 @@ Den **er ikke kørt på et rigtigt anlæg endnu**. Følg den nøje den første d
 (lader det, skal *Charge/Discharge power* være positiv) – og meld gerne tilbage. Ikke understøttet endnu: SmartLogger,
 1-fasede invertere og flere invertere.
 
-### Med EMMA (`styrekanaler/huawei_emma`) – eksperimentel, ikke kørt i drift
+### Med EMMA – eksperimentel, ikke kørt i drift
 
 Har du en **EMMA** (Huawei Energy Management Assistant), sidder elmåleren på den, og EMMA bestemmer over batteriet.
 Vælg *EMMA* i opsætningen og EMMA's **Feed in power**. Huawei Solar opretter to sæt målersensorer: den indbyggede måler
@@ -163,7 +163,7 @@ skævt øjeblik er normalt), bruges målingerne ikke, og Wattlas styrer ikke. De
 fortegn på batteriet (og med EMMA også på salg og faser) inden for et par minutter – men det erstatter ikke, at du selv
 ser efter den første dag. Se `balance_ok` på `sensor.emhass_maalekilde`.
 
-## Growatt (`styrekanaler/growatt`) – eksperimentel, ikke kørt i drift
+## Growatt – eksperimentel, ikke kørt i drift
 
 Til trefasede Growatt-hybrid-invertere af typen GEN4 (fx MOD 5–10K TL3-XH, MID 15–30K TL3-XH) med Growatt-elmåler og
 højvoltbatteri (ARK/APX), tilsluttet **lokalt** via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus)
@@ -203,7 +203,7 @@ Kanalen er bygget ud fra Growatts VPP-protokol (V2.05) og solax_modbus' kildekod
 konfigurationstjek og regnestykke-tests – **ikke** på en rigtig Growatt. Hold øje med den første nat: at batteriet lader
 ved netladning, at *VPP Remote Control* slås fra igen bagefter, og at købet ikke overstiger din fasegrænse.
 
-## SolaX (`styrekanaler/solax`) – eksperimentel, ikke kørt i drift
+## SolaX – eksperimentel, ikke kørt i drift
 
 Til trefasede SolaX-hybrider af generation 4 (X3-Hybrid G4) med SolaX-elmåler, tilsluttet **lokalt** via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus)
 (Modbus TCP eller RS485). Opsætningen spørger efter batteriets SOC (`sensor.<navn>_battery_capacity`); navnet på
@@ -231,7 +231,7 @@ Sådan styres:
 Afprøvet i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter (hele kæden: priser, plan,
 netladning, fasegrænse, genstart) – **ikke** på en rigtig SolaX.
 
-## Sofar (`styrekanaler/sofar`) – eksperimentel, ikke kørt i drift
+## Sofar – eksperimentel, ikke kørt i drift
 
 Til trefasede Sofar HYD-hybrider (fx HYD 5–20KTL-3PH) via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus). Opsætningen spørger efter
 `sensor.<navn>_battery_capacity_total`.
@@ -254,7 +254,7 @@ Sådan styres (tre tal med *Passive: Update Battery Charge/Discharge*):
 Afprøvet i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter (hele kæden,
 forkerte fortegn, timeout, genstart) – **ikke** på en rigtig Sofar.
 
-## Solis (`styrekanaler/solis`) – eksperimentel, ikke kørt i drift
+## Solis – eksperimentel, ikke kørt i drift
 
 Til trefasede Solis-hybrider med Solis-elmåler via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus), plugin *Solis FB00*, hvor inverteren kan
 *Remote Dispatch* (*Remote Dispatch Function Version* 1 eller mere – den bruger opsætningen også til at finde prefixet).
@@ -277,7 +277,7 @@ Sådan styres (*Remote Dispatch*: registrene ligger kun i inverterens arbejdshuk
 Afprøvet i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter (hele kæden,
 forkerte fortegn, failsafe, genstart af inverter og Home Assistant) – **ikke** på en rigtig Solis.
 
-## Growatt SPF (`styrekanaler/growatt_spf`) – eksperimentel, ikke kørt i drift
+## Growatt SPF – eksperimentel, ikke kørt i drift
 
 Til Growatts off-grid-invertere (enfaset, 48 V, fx SPF 5000 ES), der er koblet til **Solar Assistant**. Wattlas bruger Solar
 Assistants MQTT-emner direkte (`solar_assistant/…`), så det er ligegyldigt, hvad entiteterne hedder i Home Assistant.
@@ -311,7 +311,7 @@ Begrænsninger – læs dem, før du slår styringen til:
 Afprøvet i en test-Home Assistant med en rigtig MQTT-broker mod en **falsk** Solar Assistant (hele kæden, fasegrænse, afviste ordrer,
 død Solar Assistant, forkert fortegn, genstart) – **ikke** på en rigtig SPF eller Solar Assistant.
 
-## SonnenBatterie (`styrekanaler/sonnen`) – eksperimentel, ikke kørt i drift
+## SonnenBatterie – eksperimentel, ikke kørt i drift
 
 Bidrag fra [hornbech](https://github.com/hornbech). Til SonnenBatterie med det lokale API v2 (firmware 1.40 eller nyere) –
 ingen HA-integration: kanalen læser batteriet med REST-sensorer og styrer det med `rest_command`. Kræver, at
@@ -342,11 +342,8 @@ hver opdatering. Får batteriet en ny adresse eller et nyt token, rettes det und
 
 ## Lav din egen
 
-1. Kopiér `styrekanaler/deye_solarman/` til en ny mappe.
-2. I `wattlas_kanal_*.yaml`: peg hver template-switch og -number på din inverters entiteter (`state`, `turn_on`/`turn_off`,
-   `set_value`, `min`/`max`/`step`).
-3. Målingerne og styrekanalen er en del af integrationen (`kanaldata.py`, `maalekilde.py`, `styrekanal.py`): en ny inverter kræver en
+1. Målingerne og styrekanalen er en del af integrationen (`kanaldata.py`, `maalekilde.py`, `styrekanal.py`): en ny inverter kræver en
    kanal dér (målingernes navne og fortegn – net positiv = køb, batteri positiv = afladning – og de skrive-entiteter, der skal have en værdi).
    Bed om det som et ønske på GitHub med inverterens entiteter.
-4. Test først med styringen **slået fra**. Tjek i Udviklerværktøjer → Tilstande, at alle Wattlas-entiteter har værdier,
+2. Test først med styringen **slået fra**. Tjek i Udviklerværktøjer → Tilstande, at alle Wattlas-entiteter har værdier,
    og at fortegnene er rigtige.

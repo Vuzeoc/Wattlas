@@ -621,7 +621,7 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 blok.append(f"❌ **{navn}** mangler – " + (f"[tilføj den]({link}), {hjælp}" if link else hjælp))
         if priser_fejl(hass, self.d.get("priser") or "sensor.energi_data_service"):
-            blok.append("❌ **Energi Data Service** skal give ren spotpris pr. kWh: slå *tariffer* og *vis i øre* fra, og vælg *kWh*, i dens indstillinger. Wattlas lægger selv tarifferne på.")
+            blok.append("❌ **Energi Data Service** skal give ren spotpris **inkl. moms** pr. kWh: slå *moms* til, *tariffer* og *vis i øre* fra, og vælg *kWh*, i dens indstillinger. Wattlas lægger selv tarifferne på.")
         alle = await hass.async_add_executor_job(installer.entiteter_i_kanal, self.d["kanal"], self.d["prefix"], self.d.get("ekstra"))
         mangler = [e for e in alle if hass.states.get(e) is None and not e.endswith("_microinverter_power")] if self.d["kanal"] not in EGNE else []
         if mangler:

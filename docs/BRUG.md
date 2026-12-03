@@ -38,7 +38,7 @@ Normalt skal du ingenting. Det, folk typisk bruger:
 | Netselskabet skifter tarif (sommer/vinter) | Indstillinger → Enheder og tjenester → Wattlas → **Konfigurer** → *Netselskab* (følger selv med) eller *Priser* |
 | Forkert tal i opsætningen (fx fasegrænse, strømme i A) | samme sted: **Konfigurer** → *Batteri* eller *Elnet* – ændringen bruges med det samme |
 | Arbejde på inverter eller batteri | slå **Wattlas styrer batteriet** fra først |
-| Ny version af Wattlas | opdatér *Wattlas* i Markedspladsen, vent til reparationen *Genstart for at fuldføre Wattlas* kommer (under et minut), og tryk *Genstart*; dine indstillinger bevares. Genstarter du med det samme, beder Wattlas om én genstart mere |
+| Ny version af Wattlas | opdatér *Wattlas* i Markedspladsen, vent til reparationen *Genstart for at fuldføre Wattlas* kommer (under et minut), og tryk *Genstart*; dine indstillinger bevares. Genstarter du med det samme, beder Wattlas om én genstart mere. Fra en version med YAML-pakker (før 1.0.0) kræver det altid to genstarter |
 
 ## Wattlas Styring → Styring
 
@@ -296,15 +296,7 @@ Er du i tvivl: slå **Wattlas styrer batteriet** fra. Så kører inverteren almi
 ### Én inverter (det normale)
 Wattlas er bygget til **én hybrid-inverter med batteri**, og det er det, de fleste har. Du skal ikke gøre noget
 særligt: styrekanalen læser solproduktion, batteri, net og hus fra den ene inverter, og appens energiflow viser
-den samlede sol. Lad `pv_anlaeg` og `inverter2_…` være udkommenteret i dashboards.
-
-Vil du se dine to strenge (MPPT 1 og 2) hver for sig i energiflowet, så tilføj fx i `dashboards/wattlas.yaml`:
-
-```yaml
-pv_anlaeg:
-  - {navn: Syd, entitet: sensor.min_inverter_pv1_power}
-  - {navn: Vest, entitet: sensor.min_inverter_pv2_power}
-```
+den samlede sol.
 
 ### En ekstra inverter uden batteri
 Har du også en almindelig streng-inverter (fx et ældre anlæg), afhænger det af, hvor den sidder:
@@ -312,21 +304,10 @@ Har du også en almindelig streng-inverter (fx et ældre anlæg), afhænger det 
 | Tilslutning | Hvad Wattlas gør | Hvad du skal gøre |
 |---|---|---|
 | **På Deyes GEN-/mikroinverter-port** | tæller den automatisk med i solproduktionen (`…_microinverter_power`) og i planen | intet. Valgfrit: vis den i *Teknik* og i energiflowet (se nedenfor) |
-| **Direkte i husets eltavle** (AC-koblet) | Deyes CT ser den som lavere husforbrug. Styringen virker, men uden mere ved Wattlas ikke, at det er sol | vælg *I eltavlen* og dens effekt-sensor i opsætningen (eller læg den til `sensor.emhass_solproduktion_samlet` i styrekanal-filen), og sørg for at solprognosen dækker begge anlæg |
+| **Direkte i husets eltavle** (AC-koblet) | Deyes CT ser den som lavere husforbrug. Styringen virker, men uden mere ved Wattlas ikke, at det er sol | vælg *I eltavlen* og dens effekt-sensor i opsætningen , og sørg for at solprognosen dækker begge anlæg |
 
-**Nemmest:** slå *Jeg har også en ekstra inverter uden batteri* til i opsætningen (trinnet *Din inverter*), så klarer
-Wattlas det hele. Se [BILLEDGUIDE.md](BILLEDGUIDE.md).
-
-Eller i hånden i `dashboards/wattlas_styring.yaml` og `dashboards/wattlas.yaml`:
-
-```yaml
-inverter2_prefix: min_strenginverter_      # Teknik-fanen: inverter 2's entiteter
-inverter2_navn: streng-inverter
-inverter2_relae: switch.min_strenginverter_relae   # valgfri: relæ der kan afbryde den
-pv_anlaeg:
-  - {navn: Hybrid, entitet: sensor.min_inverter_pv_power}
-  - {navn: Streng, entitet: sensor.min_inverter_microinverter_power}
-```
+Slå *Jeg har også en ekstra inverter uden batteri* til i opsætningen (trinnet *Din inverter*, eller **Konfigurer** bagefter), så klarer
+Wattlas det hele – også *Teknik*-fanen og energiflowet. Se [BILLEDGUIDE.md](BILLEDGUIDE.md).
 
 Kan streng-inverteren ikke selv begrænse eksport, så kan den afbrydes med et relæ ved negativ salgspris. Se
 [eksempler/strenginverter_negativ_pris.yaml](../eksempler/strenginverter_negativ_pris.yaml).

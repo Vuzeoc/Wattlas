@@ -130,8 +130,7 @@ Rul ned i samme vindue for at se de sidste felter:
 
 ## 9. Færdig – genstart
 
-Tryk *Indsend*. Wattlas lægger automationer, kort og de to dashboards på plads og tjekker Home Assistants
-konfiguration. Går noget galt, rulles alt tilbage, og du får at vide hvad.
+Tryk *Indsend*. Wattlas lægger intet i `/config` – styringen, kortene og de to sidepaneler er integrationens egne.
 
 ![Fuldført](billeder/installation/12-fuldfoert.jpg)
 
@@ -173,12 +172,10 @@ Herfra: se [BRUG.md](BRUG.md) for, hvordan du bruger Wattlas i hverdagen.
 | Du ser | Gør dette |
 |---|---|
 | *Der findes allerede en batteristyring i …* | Du har en anden EMHASS-styring i forvejen. Fjern den først – to styringer på samme inverter er farligt |
-| *configuration.yaml kan ikke rettes automatisk* | Tilføj `packages: !include_dir_named packages` under `homeassistant:` med app'en *File editor*, og prøv igen |
 | *Installationen blev ikke gennemført …* | Intet er ændret. Teksten fortæller, hvad Home Assistant brokkede sig over |
 | *EMHASS – beregning fejlede* (401) efter start | API-nøglen i Wattlas og i EMHASS-app'en er ikke ens |
 | Gul linje øverst i appen: *ikke færdigindstillet* | En indstilling mangler – linjen siger hvilken |
 
 **Fjerne Wattlas:** Indstillinger → Enheder og tjenester → Wattlas → ⋮ → Slet. Wattlas slår selv styringen fra og sætter
-inverteren til selvforbrug (det kan tage op til et minut). Tryk derefter *Genstart* under **Reparationer**. Filerne
-flyttes til `/config/wattlas_backup_<tidspunkt>/` (ældre backup-mapper ryddes ved næste installation, så de 3 nyeste gemmes). Tjek bagefter inverterens
+inverteren til selvforbrug (det kan tage op til et minut). Tryk derefter *Genstart* under **Reparationer**. Tjek bagefter inverterens
 tidsprogrammer.

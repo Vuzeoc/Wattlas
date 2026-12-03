@@ -43,7 +43,7 @@ Ikke i alpha. Spændingsvinduet 45–58 V er bygget ind som sikkerhedsgrænse.
 
 **Hvor ser jeg, hvad Wattlas har gjort?**
 *Overvågning* viser alarmer og de seneste beskeder. Logbogen viser hver skrivning (`emhass.solsalg`, diagnoselog).
-Traces på `script.emhass_reguler` viser hver regulering.
+*Planens logik* viser planen, reguleringen følger.
 
 **Kan Wattlas styre min varmepumpe, mine radiatorer eller min ladestander?**
 Kun med tænd/sluk: der er op til tre *fleksible forbrugere* (en kontakt, fx varmtvand eller pool, som planen lægger i de bedste

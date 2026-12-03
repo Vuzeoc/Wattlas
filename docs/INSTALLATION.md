@@ -73,10 +73,9 @@ Styringen kan ikke starte, før trin 6 er gjort færdigt. Den har en startspærr
 
 ## 0. Krav
 
-- Home Assistant 2026.11 (testet). Ældre versioner kan mangle `default_entity_id` i template-entiteter.
+- Home Assistant 2026.11 (testet).
 - En maskine med mindst 4 GB RAM til EMHASS – eller EMHASS på en anden maskine (se *Før du starter* øverst).
 - En hybrid-inverter med batteri, som HA kan **både læse og skrive** (se [STYREKANALER.md](STYREKANALER.md)).
-- Adgang til `/config` (fx app'en *File editor*, *Studio Code Server* eller *Terminal & SSH*).
 - **Tag en backup af HA først** (Indstillinger → System → Sikkerhedskopier).
 
 ## 1. Integrationer og apps
@@ -86,7 +85,6 @@ Styringen kan ikke starte, før trin 6 er gjort færdigt. Den har en startspærr
 | **EMHASS** (app/add-on, version 0.18 eller nyere) | laver planen | Indstillinger → Apps → Butik → tilføj `https://github.com/davidusb-geek/emhass-add-on` |
 | **Energi Data Service** (HACS) – *eller Nordpool* | spotpriser → `sensor.energi_data_service` | HACS → søg "Energi Data Service". Sæt pris **inkl. moms**, uden tariffer. Bruger du **Nordpool** (HACS), så vælg dens sensor under *Spotpriser* i opsætningen, og sæt hak, hvis den er uden moms. Øre og MWh klarer Wattlas selv |
 | **Workday** (indbygget) | hverdage/fridage i regler → `binary_sensor.workday_sensor` | Indstillinger → Enheder og tjenester → Tilføj → Workday, land Danmark. Hedder entiteten `binary_sensor.workday_sensor_dk` (HA 2026.11), så omdøb den til `binary_sensor.workday_sensor` |
-| **SQL** (indbygget) | husprognose og historik fra HA's database – kræver standarddatabasen (SQLite), ikke MariaDB/PostgreSQL | aktiveres automatisk af pakken |
 | En **solprognose** med attributten `forecast` (liste af `{datetime, watts}`) | solen i planen | **Helios Forecast** (HACS) anbefales, Wattlas er bygget til den. Andre kræver samme format med kvarterstal, se [SOLPROGNOSE.md](SOLPROGNOSE.md) |
 | En **vejr-entitet** (`weather.…`) med timeprognose | temperatur-justeret husforbrug | fx Met.no (indbygget) |
 | En **udetemperatur-sensor** (valgfri) | samme | hvilken som helst `sensor.…` i °C. Udelader du den, bruges vejr-entitetens temperatur |

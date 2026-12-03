@@ -2,7 +2,24 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 0.10.0 (under arbejde – Wattlas uden YAML i din config)
+## 1.0.0 (under arbejde – Wattlas uden YAML i din config)
+- **Ingen YAML i din config:** Wattlas lægger ingen filer i `/config/packages` og tilføjer ingen `packages:`-linje længere – alt kører i
+  integrationen. Ved opdateringen flyttes Wattlas' gamle pakker og dashboards til en backup-mappe (`/config/wattlas_backup_…`), og
+  `packages:`-linjen fjernes kun, hvis Wattlas selv lagde den, og mappen er tom. **Opdatering fra en version med pakker kræver to genstarter:**
+  til den anden genstart styrer de gamle scripts videre (ingen dobbelt styring); så overtager integrationen af sig selv
+- **Kernens styring er integrationens:** startspærren (`binary_sensor.wattlas_konfigureret`, samme navn og historik), start, genoptag,
+  selvforbrug, netladning fra, skrivningen til inverteren, hovedafbryderen, skygge-skiftet og oprydningen – samme forløb, tider og vagter.
+  Scriptindpakningerne og automationerne, som punkterne nedenfor nævner (`script.emhass_test_helios`, `script.emhass_reguler`,
+  `script.wattlas_besked`, `script.emhass_selvforbrug`, stop, tilbagelevering, nødstop og reguleringsvagten), findes ikke længere.
+  **Kalder dine egne automationer dem**, så brug tjenesterne `wattlas.planlaeg`, `wattlas.reguler`, `wattlas.besked` og `wattlas.selvforbrug`.
+  Nødstoppet og reguleringsvagten ligger i en lille del af integrationen, der virker, selv når resten ikke kan indlæses
+- **Wattlas' driftsflag er integrationens egne** (værdierne flyttes med): `input_boolean.emhass_har_overtaget`, `_opstart_klar`,
+  `_opstartsfejl` og `_plan_gyldig` → `switch.…`; planens tal, de bogførte besparelser, forbrugernes og laderens kørte timer/reserve,
+  tilsidesættelsen og solsalgsstoppet → `number.`/`select.`/`datetime.`/`date.`/`text.` med samme navn efter punktummet
+- **Nedgradering til en ældre version:** fjern Wattlas først (Indstillinger → Enheder og tjenester), og tilføj det igen efter
+  nedgraderingen. Ellers kan den ældre versions startspærre få navnet `binary_sensor.wattlas_konfigureret_2`, og styringen starter ikke
+
+## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på
   den første friske måling bagefter. Nu skal der igen være plads i et helt minut uden afbrydelse, før strømmen hæves (ned går det stadig straks)
 - **Målekilden giver "ingen kilde", hvis et af inverterens tal ikke kan læses** (fx en sensor, der melder et uendeligt tal) – før blev alle

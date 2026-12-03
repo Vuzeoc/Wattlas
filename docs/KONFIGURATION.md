@@ -1,6 +1,7 @@
 # Konfiguration
 
-Alle tal er helpers (`input_number.wattlas_…` / `input_text.wattlas_…`) fra `packages/wattlas/wattlas_indstillinger.yaml`.
+Alle tal er integrationens egne entiteter (`number.wattlas_…`, `switch.wattlas_…`, `text.wattlas_…` – før 1.0.0 `input_number.…` osv. i YAML).
+Tabellerne nedenfor nævner dem uden domæne.
 De nemmeste at rette er i **Indstillinger → Enheder og tjenester → Wattlas → Konfigurer** (samme felter som opsætningen, udfyldt med de nuværende værdier).
 0 eller tom betyder "ikke sat". Så længe et påkrævet felt mangler, er `binary_sensor.wattlas_konfigureret` **off**, og
 Wattlas skriver intet til inverteren og kalder ikke EMHASS.
@@ -52,7 +53,7 @@ Købspris = spot (inkl. moms) + (nettarif + elafgift) × 1,25 + tillæg. Salgspr
 
 **Automatisk:** vælg netselskab under Wattlas → Konfigurer → *Netselskab*. De fire første tal hentes så én gang om dagen fra Energinets
 åbne liste (DatahubPricelist, CC BY 4.0, Kilde: Energinet, www.energidataservice.dk). Du ser tallene, før de gemmes, og får besked, når de
-skifter. Passer en pris ikke (0, mangler, dobbelt, andre tidsrum eller en forkert rabat), beholdes de gamle tal. `input_text.wattlas_tarif_hentet` viser,
+skifter. Passer en pris ikke (0, mangler, dobbelt, andre tidsrum eller en forkert rabat), beholdes de gamle tal. `text.wattlas_tarif_hentet` viser,
 hvornår de sidst blev hentet. Elselskabets tillæg, indfødningstarif og gebyr taster du altid selv.
 
 **Manuelt:** tallene står på din elregning eller netselskabets hjemmeside, og du skifter selv sommer- og vintertarif.
@@ -115,7 +116,7 @@ Planen bruger kun batteriet, når prisforskellen er større end tab og slid.
 |---|---|
 | `number.solcelle_investering` | samlet pris for anlægget (tilbagebetaling, ROI) |
 | `date.solcelle_start_dato` | dagen anlægget startede |
-| `input_number.solcelle_sparet_bogfoert` | har du sparet penge før Wattlas, så sæt beløbet her ved start |
+| `number.solcelle_sparet_bogfoert` | har du sparet penge før Wattlas, så sæt beløbet her ved start |
 
 Kortet kan også vise en startsaldo i grafen:
 
