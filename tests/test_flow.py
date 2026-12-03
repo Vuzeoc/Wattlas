@@ -994,8 +994,12 @@ async def main():
     assert priser_fejl(hass, 'sensor.eds_t|1.25') is True
     # ... og tjekket ved opstart og i diagnostikken ser på den pris, Wattlas bruger (indstillingen, fx skiftet i Konfigurer), ikke opsætningens
     entry = hass.config_entries.async_entries('wattlas')[0]
+    # første fulde start efter opsætningen: indstillingen er tom – opsætningens pris tjekkes (og overføres); derefter vinder indstillingen
+    await hass.services.async_call('text', 'set_value', {'entity_id': 'text.wattlas_pris_entitet', 'value': ''}, blocking=True)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'pris': 'sensor.eds_t'})
+    entry = await genindlaes(hass, genstart=True)
+    assert issue(hass, 'priser_dobbelt') is not None and hass.states.get('text.wattlas_pris_entitet').state == 'sensor.eds_t'
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'pris': 'sensor.nordpool_mwh|0.001'})
-    await genindlaes(hass, genstart=True)  # (første fulde start efter opsætningen: overførslen er sket – derefter vinder indstillingen)
     for brugt, fejl in (('sensor.eds_t', True), ('sensor.nordpool_mwh|0.001', False), ('sensor.eds_t|1.25', True), ('sensor.eds_moms', False)):
         await hass.services.async_call('text', 'set_value', {'entity_id': 'text.wattlas_pris_entitet', 'value': brugt}, blocking=True)
         entry = await genindlaes(hass, genstart=True)

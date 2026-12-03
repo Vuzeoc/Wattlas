@@ -375,6 +375,19 @@ async def tilbage():
     await K.hovedafbryder(hass, False)
     hass.set_state(core.CoreState.running)
     assert ov() == 'on' and hass.states.get('number.wattlas_program_1_soc').state == '100', 'under nedlukningen blev flaget slukket uden selvforbrug'
+    # 6) fund 22/36: styring til + opstart klar + "har overtaget" fra uden skygge (efter nødstop + vellykket Genindlæs): den automatiske
+    # genoptagelse (drift.genoptag) går hele vejen – netladning fra, data, start – og Wattlas har overtaget og regulerer igen
+    from custom_components.wattlas import drift as DR
+    await fra(styring='on')
+    ctx['port'] = None
+    for e in PROG:
+        S(e, '15', hass.states.get(e).attributes)
+    for n, s in (('emhass_har_overtaget', 'off'), ('emhass_opstart_klar', 'on')):
+        S(flag(True, n), s)
+    hass.data['_log'].clear()
+    await DR.genoptag(hass)
+    await hass.async_block_till_done()
+    assert ov() == 'on' and hass.states.get(flag(True, 'emhass_opstart_klar')).state == 'on' and ('reguler',) in hass.data['_log'], (ov(), hass.data['_log'])
     await hass.async_stop(force=True)
     print('"har overtaget" slukkes kun, når selvforbruget er færdigt (oprydning, hovedafbryder, skygge, nedlukning, styring slået til): OK')
 
