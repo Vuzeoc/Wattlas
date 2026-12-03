@@ -30,6 +30,7 @@ async def koer(vej, seed):
         assert await async_setup_component(hass, 'script', {'script': {k: SCRIPTS[k] for k in ('wattlas_besked', 'emhass_ui_send_besked', 'emhass_ui_test_besked')}})
     else:
         TJ.opret(hass)
+        hass.states.async_set('input_text.emhass_ui_seneste_besked', '')  # (facit skriver den gamle hjælper; Python gennem aliaset – som før genstarten)
     log, runder = [], []
 
     async def falsk(call):
@@ -100,7 +101,7 @@ async def main():
             n['test'] += x[:2] == ('wattlas', 'testbesked')
         assert not any(x[:2] == ('light', 'turn_on') for r in y for x in r), seed  # (kun notify.… og script.… udføres)
     assert all(x > 20 for x in n.values()), n
-    # de flyttede scripts' gamle registrering fjernes efter opdateringen (kun når de ikke er indlæst); script.wattlas_besked bliver (YAML til fase 6)
+    # de flyttede scripts' gamle registrering fjernes efter opdateringen (kun når de ikke er indlæst) – fase 8: også script.wattlas_besked
     from custom_components.wattlas.kerne import _fjern_automationer
     from homeassistant.helpers import entity_registry as er
     hass = await ny_hass()
@@ -108,7 +109,7 @@ async def main():
     a, b, c = (reg.async_get_or_create('script', 'script', k).entity_id for k in ('emhass_ui_send_besked', 'emhass_ui_test_besked', 'wattlas_besked'))
     hass.states.async_set(a, 'unavailable', {'restored': True}); hass.states.async_set(b, 'off'); hass.states.async_set(c, 'unavailable', {'restored': True})
     _fjern_automationer(hass)
-    assert reg.async_get(a) is None and reg.async_get(b) and reg.async_get(c), 'kun det gamle, ikke-indlæste script fjernes'
+    assert reg.async_get(a) is None and reg.async_get(b) and reg.async_get(c) is None, 'kun de gamle, ikke-indlæste scripts fjernes'
     await hass.async_stop(force=True)
     # en modtager, der hænger eller selv kalder wattlas.besked, låser ikke de senere beskeder (højst MODTAGER_S pr. modtager)
     hass = await ny_hass()

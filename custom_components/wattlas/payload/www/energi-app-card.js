@@ -154,7 +154,8 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
   };
 
   // ---------- Kortet ----------
-  class EnergiAppCard extends HTMLElement {
+  const GAMMEL = {'date.emhass_sidst_fuld': 'input_datetime.emhass_sidst_fuld', 'date.solcelle_sparet_bogfoert_dato': 'input_datetime.solcelle_sparet_bogfoert_dato', 'datetime.emhass_plan_tid': 'input_datetime.emhass_plan_tid', 'datetime.wattlas_alle_vaek_siden': 'input_datetime.wattlas_alle_vaek_siden', 'datetime.wattlas_solsalg_stop_til': 'input_datetime.wattlas_solsalg_stop_til', 'datetime.wattlas_tilsidesaet_til': 'input_datetime.wattlas_tilsidesaet_til', 'number.emhass_plan_batteri_w': 'input_number.emhass_plan_batteri_w', 'number.emhass_plan_net_w': 'input_number.emhass_plan_net_w', 'number.emhass_plan_soc': 'input_number.emhass_plan_soc', 'number.solcelle_sparet_bogfoert': 'input_number.solcelle_sparet_bogfoert', 'number.wattlas_forbruger1_koert': 'input_number.wattlas_forbruger1_koert', 'number.wattlas_forbruger1_reserve': 'input_number.wattlas_forbruger1_reserve', 'number.wattlas_forbruger2_koert': 'input_number.wattlas_forbruger2_koert', 'number.wattlas_forbruger2_reserve': 'input_number.wattlas_forbruger2_reserve', 'number.wattlas_forbruger3_koert': 'input_number.wattlas_forbruger3_koert', 'number.wattlas_forbruger3_reserve': 'input_number.wattlas_forbruger3_reserve', 'number.wattlas_lader_ladet': 'input_number.wattlas_lader_ladet', 'number.wattlas_lader_reserve': 'input_number.wattlas_lader_reserve', 'number.wattlas_tilsidesaet_soc': 'input_number.wattlas_tilsidesaet_soc', 'select.wattlas_tilsidesaettelse': 'input_select.wattlas_tilsidesaettelse', 'switch.emhass_har_overtaget': 'input_boolean.emhass_har_overtaget', 'switch.emhass_opstart_klar': 'input_boolean.emhass_opstart_klar', 'switch.emhass_opstartsfejl': 'input_boolean.emhass_opstartsfejl', 'switch.emhass_plan_gyldig': 'input_boolean.emhass_plan_gyldig', 'text.emhass_ui_seneste_besked': 'input_text.emhass_ui_seneste_besked', 'text.wattlas_hvadhvis_status': 'input_text.wattlas_hvadhvis_status', 'text.wattlas_systemtest': 'input_text.wattlas_systemtest', 'text.wattlas_tarif_hentet': 'input_text.wattlas_tarif_hentet'};  // hjaelpere.DRIFT: nyt → gammelt navn
+class EnergiAppCard extends HTMLElement {
     constructor() {
       super(); this.attachShadow({mode: 'open'});
       this._tab = (location.hash || '').replace('#', '') || 'live';
@@ -190,7 +191,10 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
     w(kind) { const cw = this.shadowRoot.querySelector('.app')?.clientWidth || Math.min(this.clientWidth || 1200, 1560); // samme brudpunkter som @container app i CSS
       const v = kind === 'half' ? (cw < 800 ? cw - 64 : (cw - 40) / 2 - 40) : kind === 'main' ? (cw < 1100 ? cw - 64 : (cw - 40) * 2 / 3 - 40) : kind === 'side' ? (cw < 1100 ? cw - 64 : (cw - 40) / 3 - 40) : cw - 64;
       return Math.max(300, v); }
-    st(id) { return this._hass?.states[id]; }
+    st(id) {  // (driftsflagene: den gamle hjælper, mens en ældre versions pakker kører – til HA er genstartet efter opdateringen)
+      const g = GAMMEL[id] && this._hass?.states[GAMMEL[id]];
+      return g && !g.attributes?.restored ? g : this._hass?.states[id];
+    }
     prog(k) { const e = this.st('text.wattlas_solprognose_entitet')?.state || ''; return k === 'power_now' ? e : e.replace(/_power_now$/, '_' + k); }
     n(id) { const s = this.st(id); const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? null : v; }
     a(id, k) { return this.st(id)?.attributes?.[k]; }
@@ -262,7 +266,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         [['reserve', 'wattlas_reserve'], ['slut_soc', 'wattlas_slut_soc'], ['max_net_kw', 'wattlas_max_net_kw'], ['slid', 'wattlas_slid']].filter(([k]) => B[k] !== S0[k])
           .forEach(([k, id]) => this._hass.callService('number', 'set_value', {entity_id: 'number.' + id, value: B[k]})); return; }
       else if (a === 'lt') { this._hass.callService('select', 'select_option', {entity_id: 'select.wattlas_lader_tilstand', option: v}); this._last = 0; return; }
-      else if (a === 'ln') { this._hass.callService('input_number', 'set_value', {entity_id: 'input_number.wattlas_lader_ladet', value: 0}); this._last = 0; return; }
+      else if (a === 'ln') { const e = this.st('number.wattlas_lader_ladet')?.entity_id || 'number.wattlas_lader_ladet'; this._hass.callService(e.split('.')[0], 'set_value', {entity_id: e, value: 0}); this._last = 0; return; }  // (den gamle hjælper, til HA er genstartet efter opdateringen)
       else if (a === 'num') { const [id, d, loft] = v.split('|'), s = this.st(id); if (!s) return;  // loft: fx laderens grænse fra opsætningen
         const x = Math.max(s.attributes.min, Math.min(s.attributes.max, loft ? Number(loft) : Infinity, Math.round((parseFloat(s.state) + Number(d)) * 100) / 100));
         this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: x}); this._last = 0; return; }
@@ -415,7 +419,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         ${node(100, 250, C.net, 'mdi:transmission-tower', kw(Math.abs(grid)), grid < -30 ? 'SÆLGER' : 'KØBER', `${nf(ind, 1)} kWh købt · ${nf(ud, 1)} solgt`)}
         ${node(560, 250, C.hus, 'mdi:home-lightning-bolt', kw(Math.max(0, load - evW)), 'HUS', `${nf(lastD, 1)} kWh i dag`)}
         ${node(330, 400, C.bat, 'mdi:battery-charging-high', nf(soc) + ' %', 'BATTERI', `${batTxt} ${kw(Math.abs(bat))} · ${nf(ch, 1)} ladet / ${nf(dis, 1)} afladet`, socArc)}
-        ${ev ? node(560, 420, C.ev, 'mdi:car-electric', kw(evW), 'ELBIL', isNaN(bilSoc) ? (frisk ? `${nf(this.n('input_number.wattlas_lader_ladet') || 0, 1)} kWh ladet` : '') : `${nf(bilSoc)} % · mål ${nf(this.n('number.wattlas_lader_maal') || 0)} %`) : ''}
+        ${ev ? node(560, 420, C.ev, 'mdi:car-electric', kw(evW), 'ELBIL', isNaN(bilSoc) ? (frisk ? `${nf(this.n('number.wattlas_lader_ladet') || 0, 1)} kWh ladet` : '') : `${nf(bilSoc)} % · mål ${nf(this.n('number.wattlas_lader_maal') || 0)} %`) : ''}
         ${extras}${labels}</svg>`;
       const fraNet = Math.min(lastD, Math.max(0, ind - ch)), fraBat = Math.max(0, Math.min(dis, lastD - fraNet)), fraSol = Math.max(0, lastD - fraNet - fraBat);
       const tot = lastD || 1, autark = load > 0 ? 100 * (solHus + batHus) / load : 0;
@@ -476,7 +480,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
       const slid = Number.isFinite(v('number.wattlas_slid')) ? v('number.wattlas_slid') : 0.25;  // 0 er et gyldigt valg (som i den rigtige plan)
       if (!this._hh) { this._hh = {reserve: v('number.wattlas_reserve') || 15, slut_soc: v('number.wattlas_slut_soc') || 30,
         max_net_kw: v('number.wattlas_max_net_kw') || (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; this._hhStart = {...this._hh}; }
-      const H = this._hh, status = (this.st('input_text.wattlas_hvadhvis_status')?.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = status.startsWith('beregner');
+      const H = this._hh, status = (this.st('text.wattlas_hvadhvis_status')?.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = status.startsWith('beregner');
       const base = this.planKr('', slid), alt = this.planKr('hh_', H.slid);
       const frisk = alt && status.startsWith('ok') && this._hhKoert;
       // andet batteri: procenter kan ikke sammenlignes, så batteriet vises i kWh
@@ -522,7 +526,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         <div class="set"><div><b>Kontakt</b><span>${gyldig ? (es ? `nu: ${esc(es.state)}` : '<b style="color:#fb7185">findes ikke</b>') : 'switch.…, light.… eller input_boolean.…'}</span></div><input class="inp" data-set="text|text.${F}entitet" value="${esc(ent)}" placeholder="switch.varmtvand" ${on && es?.state === 'on' ? 'disabled title="låst, mens den kører – ellers ville den gamle kontakt blive stående tændt"' : ''}></div>
         ${'' /* effekt og timer */}<div class="set"><div><b>Effekt</b><span>det, den bruger, når den kører (typeskilt), fx varmtvand 3000 W. Planen regner med præcis den effekt. Under 100 W planlægges den ikke</span></div><div class="stp"><button data-a="num" data-v="number.${F}effekt|-100">−</button><em>${nf(parseFloat(v(`number.${F}effekt`)))} W</em><button data-a="num" data-v="number.${F}effekt|100">+</button></div></div>
         <div class="set"><div><b>Faser</b><span>3 for fx en 11 kW-lader. Er du i tvivl, så 1 – så holdes der mest plads. Forbrugeren tændes kun, når fasegrænsen og importloftet har plads${(parseFloat(v(`number.${F}faser`)) || 1) < 3 && parseFloat(v(`number.${F}effekt`)) > (parseFloat(v('number.wattlas_fase_graense_a')) || 0) * 230 ? ' · <b style="color:#fb7185">effekten er større end fasegrænsen – den tændes ikke. Sæt Faser til 3, hvis den er trefaset</b>' : ''}</span></div><div class="stp"><button data-a="num" data-v="number.${F}faser|-2">−</button><em>${nf(parseFloat(v(`number.${F}faser`)) || 1)}</em><button data-a="num" data-v="number.${F}faser|2">+</button></div></div>
-        <div class="set"><div><b>Timer pr. døgn</b><span>inden færdig-tidspunktet · kørt ${nf(parseFloat(v(`input_number.${F}koert`)), 1)} t i denne periode</span></div><div class="stp"><button data-a="num" data-v="number.${F}timer|-0.5">−</button><em>${nf(parseFloat(v(`number.${F}timer`)), 1)} t</em><button data-a="num" data-v="number.${F}timer|0.5">+</button></div></div>
+        <div class="set"><div><b>Timer pr. døgn</b><span>inden færdig-tidspunktet · kørt ${nf(parseFloat(v(`number.${F}koert`)), 1)} t i denne periode</span></div><div class="stp"><button data-a="num" data-v="number.${F}timer|-0.5">−</button><em>${nf(parseFloat(v(`number.${F}timer`)), 1)} t</em><button data-a="num" data-v="number.${F}timer|0.5">+</button></div></div>
         <div class="set"><div><b>Skal være færdig kl.</b><span>ny periode starter her</span></div><input class="inp" type="time" data-set="time|time.${F}faerdig" value="${tid}"></div>
         <div class="set"><div><b>Wattlas styrer forbrugeren</b><span>${on ? (plan.length ? 'planlagt: ' + plan.map(kl).join(', ') : 'ingen kørsel i planen lige nu') : (n === 1 ? 'slået fra – prøv den i hvad-hvis først' : 'slået fra')}</span></div><button class="sw ${on ? 'on' : ''}" data-a="tog" data-v="switch.${F}aktiv" ${gyldig && es ? '' : 'disabled'}><i></i></button></div>`, {icon: 'mdi:power-socket-eu'});
     }
@@ -549,8 +553,8 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
       const wA = Number(x.w_pr_a), minA = Number(x.min_a), gA = Number(x.graense_a) || 32;  // W pr. ampere (faser × V), laveste strøm, opsætningens grænse
       const maksA = x.fast_a ? minA : Math.min(tal('number.wattlas_lader_maks_a'), gA);
       const pw = wA > 0 ? maksA * wA : Number(x.p_maks_w), lt = kwh => { const s = ladetid(kwh, pw); return s ? ` · ${(s + ' ved ' + nf(pw / 1000, 1) + ' kW').replace(/ /g, ' ')}` : ''; };  // knækker ikke midt i skønnet
-      const mangler = Math.max(0, tal('number.wattlas_lader_kwh') - tal('input_number.wattlas_lader_ladet')), tilskud = tal('number.wattlas_lader_tilskud_w');
-      return this.card('Elbil', `<div class="cmp"><div><span>Lige nu</span><b>${kw}</b></div><div><span>Ladet</span><b>${nf(tal('input_number.wattlas_lader_ladet'), 1)} kWh</b></div><div><span>Strøm</span><b>${x.ordre_a == null ? '–' : nf(x.ordre_a) + ' A'}</b></div></div>
+      const mangler = Math.max(0, tal('number.wattlas_lader_kwh') - tal('number.wattlas_lader_ladet')), tilskud = tal('number.wattlas_lader_tilskud_w');
+      return this.card('Elbil', `<div class="cmp"><div><span>Lige nu</span><b>${kw}</b></div><div><span>Ladet</span><b>${nf(tal('number.wattlas_lader_ladet'), 1)} kWh</b></div><div><span>Strøm</span><b>${x.ordre_a == null ? '–' : nf(x.ordre_a) + ' A'}</b></div></div>
         <p class="note" style="margin:10px 0"><b>${esc(GRUND[st?.state] || st?.state || '–')}</b> · ${bil}${x.skygge ? ' · skygge: vises kun' : ''}${x.noed ? ' · lader nu for at nå det til tiden' : ''}</p>
         <div class="seg" style="flex-wrap:wrap">${VALG.map(([k, n, i]) => `<button class="${til === k ? 'on' : ''}" data-a="lt" data-v="${k}"><ha-icon icon="${i}"></ha-icon> ${n}</button>`).join('')}</div>
         <p class="note">${FORKLAR[til] || ''}</p>
@@ -603,7 +607,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
       const forb = `<div class="chips">${chip(['Deye', 'Solarman', 'SunMate', 'Huawei', 'Growatt', 'ESPHome', 'Sonnen', 'SolaX', 'Sofar', 'Solis', 'SPF'].includes(s('sensor.emhass_maalekilde')?.state), 'Måling: ' + (s('sensor.emhass_maalekilde')?.state || '–'))}${chip(on('binary_sensor.emhass_ui_data_frisk'), 'Målekontrol')}
         ${chip(on('binary_sensor.emhass_styrekanal_ok'), 'Inverterstyring')}${chip(['Frisk', 'Reserve'].includes(s('sensor.emhass_planvalg')?.state), 'Plan: ' + (s('sensor.emhass_planvalg')?.state || '–'))}
         ${chip(s('sensor.optim_status')?.state === 'Optimal', 'EMHASS: ' + (s('sensor.optim_status')?.state || '–'))}${chip(on('binary_sensor.wattlas_forbindelse'), 'Inverterforbindelse')}
-        ${chip(on('input_boolean.emhass_har_overtaget'), 'Har overtaget')}${chip(on('input_boolean.emhass_opstart_klar'), 'Opstart klar')}</div>`;
+        ${chip(on('switch.emhass_har_overtaget'), 'Har overtaget')}${chip(on('switch.emhass_opstart_klar'), 'Opstart klar')}</div>`;
       const tog = (id, t, d) => `<div class="set"><div><b>${t}</b><span>${d}</span></div><button class="sw ${on(id) ? 'on' : ''}" data-a="tog" data-v="${id}"><i></i></button></div>`;
       const knap = (script, t) => `<button class="act" data-a="script" data-v="${script}">${t}</button>`;
       const tj = (tjeneste, t) => `<button class="act" data-a="tj" data-v="${tjeneste}">${t}</button>`;  // Wattlas' egne tjenester (wattlas.…)
@@ -618,7 +622,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         <div class="stack">${this.card('Forbindelser og plan', forb, {icon: 'mdi:lan-connect'})}
         ${this.card('Beskeder til telefonen', tog('switch.emhass_ui_push', 'Push til mobilen', 'Advarsler sendes som push-besked til mobilen') + tog('switch.emhass_ui_recovery', 'Besked når det er normalt igen', '') +
           `<div class="set"><div><b>Send også til</b><span>notify.mobile_app_… eller dit eget script.…</span></div><input class="inp" data-set="text|text.wattlas_besked_handling" value="${esc((s('text.wattlas_besked_handling')?.state || '').replace(/^(unknown|unavailable)$/, ''))}" placeholder="notify.mobile_app_din_telefon"></div>` +
-          `<p class="note">Seneste: ${esc((s('input_text.emhass_ui_seneste_besked')?.state || '').replace(/^(unknown|unavailable)$/, '') || 'ingen endnu')}</p><div class="toolbar">${tj('testbesked', 'Send testbesked')}${tj('diagnose', 'Gem diagnose nu')}${knap('emhass_test_helios', 'Beregn ny plan nu')}</div>`, {icon: 'mdi:cellphone-message'})}
+          `<p class="note">Seneste: ${esc((s('text.emhass_ui_seneste_besked')?.state || '').replace(/^(unknown|unavailable)$/, '') || 'ingen endnu')}</p><div class="toolbar">${tj('testbesked', 'Send testbesked')}${tj('diagnose', 'Gem diagnose nu')}${tj('planlaeg', 'Beregn ny plan nu')}</div>`, {icon: 'mdi:cellphone-message'})}
         ${this.systemtest()}${this.card('Teknik i styringen', per, {icon: 'mdi:cog-outline'})}</div></div>`;
     }
 
@@ -732,8 +736,8 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
     }
     bilBanner() {
       const w = Number(this.st('sensor.wattlas_elbil_effekt')?.state), kw = w > 0 ? ` (${nf(w / 1000, 1)} kW)` : '';
-      const on = e => this.st(e)?.state === 'on', brug = (on('binary_sensor.wattlas_tilsidesaettelse_aktiv') ? this.st('input_select.wattlas_tilsidesaettelse') : this.st('sensor.wattlas_aktiv_regel'))?.state === 'brug';
-      return !on('binary_sensor.wattlas_elbil_hold') || !on('input_boolean.emhass_har_overtaget') || !on('input_boolean.emhass_plan_gyldig') || brug ? '' : `<div class="ovb"><ha-icon icon="mdi:car-electric"></ha-icon><div><b>Elbilen lader${kw}: batteriet aflader ikke</b><span>Batteriet må stadig lades. Holdet slippes 5 min. efter, at bilen er færdig.</span></div></div>`;
+      const on = e => this.st(e)?.state === 'on', brug = (on('binary_sensor.wattlas_tilsidesaettelse_aktiv') ? this.st('select.wattlas_tilsidesaettelse') : this.st('sensor.wattlas_aktiv_regel'))?.state === 'brug';
+      return !on('binary_sensor.wattlas_elbil_hold') || !on('switch.emhass_har_overtaget') || !on('switch.emhass_plan_gyldig') || brug ? '' : `<div class="ovb"><ha-icon icon="mdi:car-electric"></ha-icon><div><b>Elbilen lader${kw}: batteriet aflader ikke</b><span>Batteriet må stadig lades. Holdet slippes 5 min. efter, at bilen er færdig.</span></div></div>`;
     }
     ferieBanner() {
       const fe = this.st('binary_sensor.wattlas_ferie'), st = this.st('binary_sensor.wattlas_storm');
@@ -742,7 +746,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
         const f = Object.fromEntries(new Intl.DateTimeFormat('da-DK', {timeZone: this._hass?.config?.time_zone, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(d).map(x => [x.type, x.value]));
         return `${f.day}/${f.month} kl. ${f.hour}:${f.minute}`; };
       let h = '';
-      if (st?.state === 'on') h += `<div class="ovb"><ha-icon icon="mdi:weather-windy"></ha-icon><div><b>${this.st('input_boolean.emhass_har_overtaget')?.state === 'on' ? 'Stormvarsel: batteriet fyldes og holdes over 80 %' : 'Stormvarsel – Wattlas styrer ikke batteriet lige nu'}</b><span>${esc(st.attributes.tekst || '')}${st.attributes.til ? ' · til ' + kl(st.attributes.til) : ''}</span></div></div>`;
+      if (st?.state === 'on') h += `<div class="ovb"><ha-icon icon="mdi:weather-windy"></ha-icon><div><b>${this.st('switch.emhass_har_overtaget')?.state === 'on' ? 'Stormvarsel: batteriet fyldes og holdes over 80 %' : 'Stormvarsel – Wattlas styrer ikke batteriet lige nu'}</b><span>${esc(st.attributes.tekst || '')}${st.attributes.til ? ' · til ' + kl(st.attributes.til) : ''}</span></div></div>`;
       if (fe?.state === 'on') h += `<div class="ovb" style="border-color:${C.cyan};background:rgba(34,211,238,.1)"><ha-icon icon="mdi:palm-tree" style="color:${C.cyan}"></ha-icon><div><b>${fe.attributes.ingen_hjemme ? 'Ingen hjemme' : 'Ferie'}: planen regner kun med husets standby-forbrug</b><span>${fe.attributes.til_ts && !fe.attributes.ingen_hjemme ? 'Normalt forbrug igen fra ' + kl(fe.attributes.til_ts * 1000) + ' – så batteriet er klar, når I kommer hjem' : 'Normalt igen, så snart den første kommer hjem'}</span></div></div>`;
       return h;
     }
@@ -774,7 +778,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
     async _hentLog() {
       this._log = [];
       try {
-        const r = await this._hass.callWS({type: 'logbook/get_events', start_time: new Date(Date.now() - 7 * 864e5).toISOString(), entity_ids: ['input_select.wattlas_tilsidesaettelse']});
+        const r = await this._hass.callWS({type: 'logbook/get_events', start_time: new Date(Date.now() - 7 * 864e5).toISOString(), entity_ids: ['select.wattlas_tilsidesaettelse', 'input_select.wattlas_tilsidesaettelse']});
         this._log = (r || []).filter(e => e.message).reverse().slice(0, 8);
       } catch (e) { this._log = []; }
       this._last = 0; this._render();
@@ -783,7 +787,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
       if (this._log === null) this._hentLog();
       const on = this.st('switch.emhass_styring_aktiv')?.state === 'on', mode = this.st('sensor.emhass_planvalg')?.state;
       const skygge = this.st('switch.wattlas_skygge')?.state === 'on', ville = this.st('sensor.wattlas_skygge')?.state;
-      const pb = this.n('input_number.emhass_plan_batteri_w') || 0, pn = this.n('input_number.emhass_plan_net_w') || 0, ps = this.n('input_number.emhass_plan_soc');
+      const pb = this.n('number.emhass_plan_batteri_w') || 0, pn = this.n('number.emhass_plan_net_w') || 0, ps = this.n('number.emhass_plan_soc');
       const handling = !on ? 'Styringen er slukket – inverteren kører selvforbrug' : pb < -150 ? (pn > 150 ? 'Lader batteriet fra elnettet' : 'Lader batteriet fra solen') + ` mod ${nf(ps)} %` : pb > 150 ? `Batteriet forsyner huset (${nf(pb / 1000, 1)} kW)` : 'Batteriet hviler';
       const ov = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv')?.state === 'on', aktivMode = ov ? this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv').attributes.tilstand : 'ingen';
       const salgStop = this.st('binary_sensor.wattlas_solsalg_stoppet')?.state === 'on';
@@ -1040,7 +1044,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
       this._pvHenter = false; this._last = 0; this._render();
     }
     systemtest() {
-      const t = this.st('input_text.wattlas_systemtest');
+      const t = this.st('text.wattlas_systemtest');
       if (!t || !this.avanceret()) return '';
       // kører = teksten undervejs (en afbrudt test skrives om af integrationen ved start: tjenester.AFBRUDT)
       const raa = (t.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = /^(Lader fra|Bruger batteriet)/.test(raa), tekst = raa;

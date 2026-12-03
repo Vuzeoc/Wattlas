@@ -19,7 +19,7 @@ class L_(yaml.SafeLoader):
 
 L_.add_multi_constructor('!', lambda loader, s, n: None)
 GAMMEL = yaml.load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8'), L_)
-STYRING = yaml.load((REPO / 'packages/wattlas/wattlas_styring.yaml').read_text(encoding='utf-8'), L_)
+STYRING = yaml.load((REPO / 'tests/tvilling/fase8/wattlas_styring.yaml').read_text(encoding='utf-8'), L_)
 
 
 async def ny(scenarie, rnd):

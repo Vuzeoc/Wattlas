@@ -3,8 +3,8 @@ tilbage, udregnet af den levende kode hvert minut og gemt hos stubben (__init__.
 resten af integrationen ikke kan indlæses.
 
 Deye-familien får de direkte kald til inverteren, som `emhass_selvforbrug` ender med gennem kanalens mellemled (bevist ens på 300 tilfældige
-udgangspunkter, port/prototype_noedstop/test_plan_tvilling.py). De andre kanaler bruger indtil videre selvforbrugs-scriptet (deres mellemled
-er YAML til fase 7, og deres egne automationer slipper inverteren, når Wattlas ikke styrer). Kanalerne med styring i Python
+udgangspunkter, port/prototype_noedstop/test_plan_tvilling.py). De andre kanaler får selvforbruget gennem kernen (wattlas.selvforbrug, kontrol.py – kaldet springes over,
+når integrationen er død), og deres egen styring slipper inverteren, når Wattlas ikke styrer. Kanalerne med styring i Python
 (kanalstyring.py) får desuden "slip": de direkte kald, der slipper inverteren, når integrationen er død.
 Et kald er [domæne, tjeneste, data(, hvis)]: tekster i data og hvis er skabeloner, der regnes ved afspilningen.
 """
@@ -27,7 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 NS = "wattlas_noedstop"  # hass.data: stubbens nødstop
 DEYE = set(mellemled.KANALER)  # (kanalerne, hvis mellemled er integrationens: Deye-familien og SunMate – direkte kald, ikke selvforbrugs-scriptet gennem døde mellemled)
 NETLADNING = ["wattlas_netladning"] + [f"emhass_netladning_p{i}" for i in range(1, 7)]
-OVERTAGET = "input_boolean.emhass_har_overtaget"
+OVERTAGET = "switch.emhass_har_overtaget"
 SPAERRET = ("", "unknown", "unavailable")
 VV_GEMT, VV_FOER = "number.wattlas_varmtvand_brugerens", "text.wattlas_varmtvand_foer"  # (som varmtvand.GEMT/FOER)
 # selvforbrugets vent gennem mellemleddene: hovedkontakten fra, og intet program står på netladning (også stubbens plan uden gemt plan)
@@ -131,7 +131,7 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     if kanal in DEYE and proxier and behov <= set(proxier):
         inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks)
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
-        inv = [["script", "emhass_selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]
+        inv = [["wattlas", "selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]  # (fase 8: kontrol.py)
         tjek = mild = TJEK_MELLEMLED
         from . import kanalstyring  # (først her: en fejl i kanalstyringen må ikke tage Deye-familiens plan med sig)
         if (ks := kanalstyring.KANALER.get(kanal)) is not None:

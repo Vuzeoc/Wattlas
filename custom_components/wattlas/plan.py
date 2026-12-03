@@ -62,7 +62,7 @@ def planvalg(L: Laeser) -> Resultat:
     gyldig = len(valgt) == 1
     mode = ("Frisk" if age < 720 and ct // 1800 == t // 1800 else "Reserve") if gyldig else "Ingen"
     return mode, {"row": valgt[0] if gyldig else [], "generated": ct, "age_minutes": rund(age / 60, 1)}, True
-STYRING, KLAR, FRISK, KANAL = "switch.emhass_styring_aktiv", "input_boolean.emhass_opstart_klar", "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emhass_styrekanal_ok"
+STYRING, KLAR, FRISK, KANAL = "switch.emhass_styring_aktiv", "switch.emhass_opstart_klar", "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emhass_styrekanal_ok"
 
 
 def plan_brugbar(L: Laeser) -> Resultat:

@@ -145,6 +145,6 @@ SENSORER = (
                 enhed=None, domaene="binary_sensor"),
     Beskrivelse("wattlas_spotpris", "Wattlas spotpris", "mdi:cash", spotpris, lambda L: (PRIS, _pris(L)[0]), enhed="kr/kWh", state_class="measurement"),
     Beskrivelse("wattlas_solprognose_solcast", "Wattlas solprognose Solcast", "mdi:solar-power-variant", solcast, _solcast_kilder,
-                enhed="W", device_class="power", minut=True),
+                enhed="W", device_class="power", minut=True, klasse="uden_attributter"),  # (listen er for stor til databasen – før recorder: exclude)
     Beskrivelse("wattlas_problem", "Wattlas problem", None, problem, ALARMER, enhed=None, device_class="problem", domaene="binary_sensor"),
 )

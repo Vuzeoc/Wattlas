@@ -1,5 +1,5 @@
 """Hvornår den sidste gik (omskrivningen fase 5 – før: automationen wattlas_alle_vaek i wattlas_ferie.yaml). Personernes last_changed
-nulstilles ved hver genstart, så "ingen hjemme i et døgn" (regler.py) regnes fra input_datetime.wattlas_alle_vaek_siden: sættes, når den
+nulstilles ved hver genstart, så "ingen hjemme i et døgn" (regler.py) regnes fra datetime.wattlas_alle_vaek_siden: sættes, når den
 sidste kendte person går, og nulstilles, når nogen kommer hjem (og ved start, hvis nogen er hjemme). Som skabelon-udløserne: kun ved
 skift fra falsk til sand. tests/test_fravaer.py."""
 from __future__ import annotations
@@ -11,8 +11,9 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .udloesere import efter_start
+from . import indstilling
 
-SIDEN = "input_datetime.wattlas_alle_vaek_siden"
+SIDEN = "datetime.wattlas_alle_vaek_siden"
 
 
 def _tilstand(hass: HomeAssistant) -> tuple[bool, bool]:
@@ -24,10 +25,10 @@ def _tilstand(hass: HomeAssistant) -> tuple[bool, bool]:
 
 async def trin(hass: HomeAssistant, udloeser: str) -> None:
     """Automationens handlinger for udløseren "vaek" eller "hjemme"."""
-    if udloeser == "vaek" and ((s := hass.states.get(SIDEN)) is None or (s.attributes.get("timestamp") or 0) <= 0):
-        await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": SIDEN, "timestamp": dt_util.now().timestamp()}, blocking=True)
+    if udloeser == "vaek" and ((s := hass.states.get(indstilling.eid(hass, SIDEN))) is None or (s.attributes.get("timestamp") or 0) <= 0):
+        await indstilling.saet(hass, SIDEN, dt_util.now().timestamp())
     elif _tilstand(hass)[1]:
-        await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": SIDEN, "timestamp": 0}, blocking=True)
+        await indstilling.saet(hass, SIDEN, 0)
 
 
 def opret(hass: HomeAssistant):

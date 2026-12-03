@@ -1,6 +1,0 @@
-# Wattlas styrekanal – Deye via ESPHome (klatremis/esphome-for-deye, ESP32 + RS485 direkte på inverteren). EKSPERIMENTEL.
-# Enhedsnavnene er klatremis' (device_type = prefix, fx sun12k_*). Har du omdøbt sensorerne, finder opsætningens tjek dem ikke.
-# Kernen (emhass_*.yaml, wattlas_styring.yaml) taler KUN med disse Wattlas-entiteter. Vil man bruge en anden
-# inverter (fx SunMate eller Sunsynk), udskiftes denne fil med en anden styrekanal med samme entiteter.
-# Netladning pr. tidsprogram: kontakten "Time point N charge enable" (netladning til/fra).
-  # Målinger til økonomi, rapport og app (kWh-tællere). Produktion = Deye + evt. inverter på GEN-porten (mikroinverter).

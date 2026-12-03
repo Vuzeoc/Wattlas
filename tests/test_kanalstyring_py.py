@@ -237,13 +237,14 @@ async def kanal(mappe, runder):
             if mappe == 'sonnen':
                 attr.get('sensor.min_sonnen_status', {}).update(OperatingMode=vaelg(1, 2, 10))
             yhuk[KS.Kanal.h(K, 'netladestroem')] = vaelg('20.0', '40.0', '200.0')
+        # (fase 8: facit læser den gamle hjælper input_boolean.emhass_har_overtaget – Python gennem aliaset, som før genstarten efter en opdatering)
         tider = {h.entity_id: vaelg(30, 200, 700, 4000) for h in KANAL_HJAELPERE[mappe] if h.noegle.endswith(('tilstand_nu', 'oensket', 'sat_stroem'))}
-        faelles = {KS.STYRING: vaelg('on', 'off'), KS.OVERTAGET: vaelg('on', 'off'), 'number.wattlas_fase_graense_a': vaelg('0', '16', '25'),
+        faelles = {KS.STYRING: vaelg('on', 'off'), 'input_boolean.emhass_har_overtaget': vaelg('on', 'off'), 'number.wattlas_fase_graense_a': vaelg('0', '16', '25'),
                    **{w: vaelg('0', '5000', '10000', '40000') for w in maks_w}, **{a: vaelg('0', '100', '200') for a in maks_a},
                    **{e: vaelg(*SENS) for e in egne}}
         maalekilde = vaelg({'balance_ok': True}, {'balance_ok': False}, {})
         if bedt and rnd.random() < .7:
-            faelles |= {KS.STYRING: 'on', KS.OVERTAGET: 'on'}
+            faelles |= {KS.STYRING: 'on', 'input_boolean.emhass_har_overtaget': 'on'}
         nu = datetime(2026, 12, 2, rnd.randrange(24), rnd.choice((0, 10, 17, 30, 59)), tzinfo=dt_util.get_default_time_zone())
 
         async def gendan():

@@ -143,7 +143,7 @@ async def main():
     I.genopret(hass)  # kun én gang
     await hass.async_block_till_done()
     await indstillinger.opret(hass)  # opret igen (fx når en platform sætter integrationen op): intet dobbelt
-    assert len([e for e in hass.states.async_entity_ids('number') if e.startswith('number.wattlas_forbruger')]) == 9
+    assert len([e for e in hass.states.async_entity_ids('number') if e.startswith('number.wattlas_forbruger')]) == 15  # (3 × effekt, timer, faser + fase 8: venter på plads, kørt)
     assert not FEJL, FEJL
     await hass.async_stop(force=True)
     print('Fjernelse og tilføjelse uden genstart: OK')

@@ -68,12 +68,51 @@ def alle(hass: HomeAssistant) -> tuple[Hjaelper, ...]:
     return HJAELPERE + (() if gammel_kanal(hass) else KANAL_HJAELPERE.get(kanal_mappe(hass), ()))
 
 
+_GAMMEL_AF = {h.entity_id: h.gammel for h in HJAELPERE}
+
+
 def eid(hass: HomeAssistant, nyt: str) -> str:
     """Det navn, der gælder nu: den gamle hjælper, så længe den lever (gamle pakker i hukommelsen indtil genstarten), ellers Wattlas' egen."""
-    h = next((h for h in HJAELPERE if h.entity_id == nyt), None)
-    if h is not None and (s := hass.states.get(h.gammel)) is not None and not s.attributes.get("restored"):
-        return h.gammel
+    if (g := _GAMMEL_AF.get(nyt)) is not None and (s := hass.states.get(g)) is not None and not s.attributes.get("restored"):
+        return g
     return nyt
+
+
+def med_gamle(entiteter) -> list[str]:
+    """Til at lytte: navnene + de gamle navne på driftsflagene (fase 8) – mens de gamle pakker kører (første opstart efter en opdatering),
+    er det dem, der skifter."""
+    from .hjaelpere import DRIFT_GAMMEL
+    ud = list(entiteter)
+    return ud + [g for e in ud if (g := DRIFT_GAMMEL.get(e)) is not None and g not in ud]
+
+
+async def saet(hass: HomeAssistant, nyt: str, vaerdi) -> None:
+    """Skriver en indstilling eller et driftsflag under det navn, der gælder nu (eid): til/fra (bool), tal, tekst, valg, tidspunkt (datetime
+    med tidszone eller et tidsstempel) og dato (date eller "ÅÅÅÅ-MM-DD")."""
+    from datetime import date, datetime
+
+    from homeassistant.util import dt as dt_util
+    e = eid(hass, nyt)
+    dom = e.split(".", 1)[0]
+    kald = hass.services.async_call
+    if dom in ("switch", "input_boolean"):
+        await kald(dom, "turn_on" if vaerdi else "turn_off", {"entity_id": [e]}, blocking=True)
+    elif dom in ("number", "input_number", "text", "input_text"):
+        await kald(dom, "set_value", {"entity_id": [e], "value": vaerdi}, blocking=True)
+    elif dom in ("select", "input_select"):
+        await kald(dom, "select_option", {"entity_id": [e], "option": vaerdi}, blocking=True)
+    elif dom == "date" or (dom == "input_datetime" and _GAMMEL_AF.get(nyt) == e and nyt.startswith("date.")):
+        d = vaerdi if isinstance(vaerdi, date) and not isinstance(vaerdi, datetime) else dt_util.parse_date(str(vaerdi)[:10])
+        await kald(dom, "set_value" if dom == "date" else "set_datetime", {"entity_id": [e], "date": d if dom == "date" else d.isoformat()}, blocking=True)
+    elif dom in ("datetime", "input_datetime"):
+        t = vaerdi if isinstance(vaerdi, datetime) else dt_util.utc_from_timestamp(float(vaerdi))
+        if dom == "datetime":
+            await kald(dom, "set_value", {"entity_id": [e], "datetime": t}, blocking=True)
+        else:
+            # (den gamle hjælper: som før – et tidspunkt som tekst, et tal som tidsstempel)
+            await kald(dom, "set_datetime", {"entity_id": [e], **({"datetime": vaerdi.isoformat()} if isinstance(vaerdi, datetime) else {"timestamp": vaerdi if isinstance(vaerdi, (int, float)) else float(vaerdi)})}, blocking=True)
+    else:
+        raise ValueError(f"Wattlas: {e} kan ikke skrives")
 
 
 async def opret(hass: HomeAssistant, config: ConfigType) -> None:

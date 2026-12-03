@@ -49,14 +49,14 @@ async def beslutning(hass):
 
 async def forloeb(hass):
     kald = []
-    hass.services.async_register('input_number', 'set_value', lambda call: kald.append(call.data['entity_id']))
+    hass.services.async_register('number', 'set_value', lambda call: kald.append(call.data['entity_id'][0]))  # (fase 8: de kørte timer er integrationens)
     for i in (1, 2, 3):
         hass.states.async_set(f'time.wattlas_forbruger{i}_faerdig', (dt_util.now() - timedelta(minutes=10)).strftime('%H:%M:%S'))
     sidst = {}
     assert not await FB.nulstil(hass, 2, sidst) and not kald, 'første kørsel efter flytningen: ingen nulstilling'
     assert not await FB.nulstil(hass, 2, sidst), 'perioden er allerede regnet som nulstillet'
     sidst['2'] -= timedelta(days=1)  # (som om den blev misset)
-    assert await FB.nulstil(hass, 2, sidst) and kald == ['input_number.wattlas_forbruger2_koert'], kald
+    assert await FB.nulstil(hass, 2, sidst) and kald == ['number.wattlas_forbruger2_koert'], kald
     assert not await FB.nulstil(hass, 2, sidst), 'kun én gang pr. periode'
     hass.states.async_set('time.wattlas_forbruger2_faerdig', 'unavailable'); sidst2 = {}
     assert not await FB.nulstil(hass, 2, sidst2) and sidst2 == {}, 'ugyldigt tidspunkt: intet huskes'
@@ -72,7 +72,7 @@ async def forloeb(hass):
     for _ in range(20):
         await asyncio.sleep(.05); await hass.async_block_till_done()
     stop()
-    assert kald == ['input_number.wattlas_forbruger1_koert'], kald  # (3: ingen gemt dato = som første gang efter flytningen: ingen nulstilling)
+    assert kald == ['number.wattlas_forbruger1_koert'], kald  # (3: ingen gemt dato = som første gang efter flytningen: ingen nulstilling)
     gemt = await Store(hass, 1, 'wattlas.forbrugere_periode').async_load()
     assert gemt['2'] == gl['2'] and gemt['1'] > (dt_util.now() - timedelta(minutes=1)).isoformat(), gemt
 

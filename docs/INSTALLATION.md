@@ -38,19 +38,23 @@ Maskinen skal være tændt hele tiden. Er EMHASS væk, holder Wattlas op med at 
    - **Forbindelser:** EMHASS-adressen udfyldes selv, når app'en findes. Indsæt API-nøglen fra EMHASS-app'en, og vælg
      solprognose og vejr på listen.
    - **Batteri, elnet og priser:** tallene fra datablade og elregning. Hvert felt har en forklaring.
-4. Wattlas lægger automationer, kort og de to dashboards (*Wattlas* og *Wattlas Styring*) på plads og tjekker
-   konfigurationen. Går noget galt, rulles alt tilbage.
+4. Wattlas sætter sig selv op: styringen, sensorerne, kortene og de to sidepaneler (*Wattlas* og *Wattlas Styring*) er
+   integrationens egne – der lægges intet i `/config` (ingen YAML, ingen `packages`).
 5. Under **Indstillinger → Reparationer** står *Genstart for at fuldføre Wattlas* → tryk **Genstart**.
-6. Efter genstarten overfører Wattlas dine indstillinger. Kun Deye: sæt de 6 tidsprogrammer (se trin 4 nedenfor).
-   Fortsæt med [8. Første start](#8-første-start).
+6. Efter genstarten overfører Wattlas dine indstillinger. Kun Deye: sæt de 6 tidsprogrammer (se trin 3 nedenfor).
+   Fortsæt med [6. Første start](#6-første-start).
 
-Dashboards fra integrationen er i YAML-tilstand og kan ikke redigeres i HA's editor. En ny version installeres fra
-Markedspladsen (den ser nye versioner inden for 2 døgn – vil du se dem med det samme: *Markedspladsen → Wattlas → ⋮ → Opdater oplysninger*); Wattlas lægger selv de nye filer på plads og beder om en genstart. Dashboard-filerne
-(`/config/wattlas/dashboards/`) overskrives ved en ny version – de gamle gemmes i backup-mappen. Dine indstillinger bevares. Fejler en opdatering, lægges den gamle
-version tilbage, og der står en besked under *Reparationer*.
+En ny version installeres fra Markedspladsen (den ser nye versioner inden for 2 døgn – vil du se dem med det samme:
+*Markedspladsen → Wattlas → ⋮ → Opdater oplysninger*); Wattlas beder selv om en genstart. Dine indstillinger bevares. Fejler en
+opdatering, lægges den gamle version tilbage, og der står en besked under *Reparationer*.
 
-Fjernes integrationen, slår Wattlas først styringen fra (inverteren sættes til selvforbrug) og flytter derefter filerne til
-`/config/wattlas_backup_<tidspunkt>/`. Ved hver installation og opdatering beholder Wattlas de 3 nyeste backup-mapper og sletter ældre.
+**Opdatering fra en version med YAML-pakker (før omskrivningen):** den gamle version styrer gennem sine pakker, til Home Assistant er
+genstartet. Efter genstarten flytter Wattlas de gamle pakker (`/config/packages/wattlas`, `/config/packages/wattlas_kanal` og
+`/config/wattlas`) til `/config/wattlas_backup_<tidspunkt>/` og fjerner `packages`-linjen i `configuration.yaml` – kun hvis Wattlas
+selv lagde den, og mappen er tom bagefter (dine egne pakker røres aldrig). Så beder den om én genstart mere. Wattlas beholder de 3
+nyeste backup-mapper.
+
+Fjernes integrationen, slår Wattlas først styringen fra (inverteren sættes til selvforbrug) og beder om en genstart.
 
 **Uden Markedspladsen:** åbn app'en *Terminal & SSH*, og kør de to linjer nedenfor. Scriptet kopierer kun integrationen
 (`custom_components/wattlas`). Genstart derefter HA, og fortsæt fra trin 3 ovenfor. Kør det igen for at opdatere.
@@ -98,51 +102,21 @@ I EMHASS-app'ens indstillinger:
 
 Notér adressen: normalt `http://<din-HA-ip>:5000`. Tjek, at du kan åbne EMHASS' webside på den adresse.
 
-## 3. Kopiér filerne
+## 3. Installér integrationen
 
-Har du ikke packages i forvejen, så tilføj det i `configuration.yaml`:
-
-```yaml
-homeassistant:
-  packages: !include_dir_named packages
-```
-
-Kopiér derefter:
-
-- `packages/wattlas/` → `/config/packages/wattlas/` (alle filer)
-- **én** styrekanal-mappe, fx `styrekanaler/deye_solarman/` → `/config/packages/wattlas_kanal/`
-
-> Brug aldrig to styrekanaler på én gang. Begge definerer de samme entiteter.
-
-## 4. Styrekanalens navne
-
-Styrekanalen forventer, at inverterens entiteter starter med `min_inverter_` (Deye) eller `min_sunmate_` (SunMate).
-Du kan gøre det på én af to måder:
-
-- **A (nemmest):** omdøb enheden i HA (Indstillinger → Enheder → inverteren → ✏️) til `min_inverter`, og sig **ja** til
-  at omdøbe entitets-ID'erne.
-- **B:** søg og erstat `min_inverter` med dit eget prefix i de to filer
-  i `/config/packages/wattlas_kanal/`.
+Kopiér mappen `custom_components/wattlas` til `/config/custom_components/wattlas` (eller brug `install.sh` ovenfor), genstart
+Home Assistant, og tilføj integrationen: Indstillinger → Enheder og tjenester → Tilføj integration → Wattlas. Opsætningen er den
+samme som fra Markedspladsen. Der skal intet i `configuration.yaml`, og intet kopieres til `/config/packages` eller `/config/www`.
 
 **Kun Deye:** Wattlas bruger Deyes 6 tidsprogrammer med faste skift kl. **01, 05, 09, 13, 17 og 21**. Sæt programtiderne i
 inverteren (eller via Solarman) til de tider. Wattlas skriver kun SOC, effekt og netladning pr. program, ikke tiderne.
 "Time of use" skal være slået til.
 
-## 5. Genstart og kort
-
-1. Indstillinger → System → Genstart (fuld genstart første gang, fordi SQL og nye helpers kræver det).
-
-2. Kopiér `dist/` → `/config/www/wattlas/` (alle tre filer).
-3. Indstillinger → Dashboards → ⋮ → Ressourcer → Tilføj: `/local/wattlas/energi-app-card.js?v=1`, type **JavaScript-modul**.
-   (Planens-logik-kortet hentes automatisk fra samme mappe.)
-4. Opret to dashboards med URL'erne `wattlas-energi` og `wattlas-styring` (navne: *Wattlas* og *Wattlas Styring*). Indsæt konfigurationen fra
-   `dashboards/wattlas.yaml` og `dashboards/wattlas_styring.yaml` (⋮ → Rediger → ⋮ → Rå konfigurationseditor).
-
-## 6. Indstillinger (påkrævet)
+## 4. Indstillinger (påkrævet)
 
 Øverst i Wattlas-appen står en gul linje med, hvad der mangler, så længe styringen er spærret
 (attributten `mangler` på `binary_sensor.wattlas_konfigureret`). Alle tal er forklaret i
-[KONFIGURATION.md](KONFIGURATION.md). Sæt dem under Indstillinger → Enheder og tjenester → Hjælpere (søg "Wattlas"):
+[KONFIGURATION.md](KONFIGURATION.md). Sæt dem under Indstillinger → Enheder og tjenester → Wattlas → Konfigurer:
 
 - batteri, effekter og strømme (fra inverterens og batteriets datablad)
 - sikringer: strøm pr. fase og importloft
@@ -154,14 +128,14 @@ inverteren (eller via Solarman) til de tider. Wattlas skriver kun SOC, effekt og
 
 Når `binary_sensor.wattlas_konfigureret` er **on**, er spærren væk.
 
-## 7. Beskeder
+## 5. Beskeder
 
 Skriv din telefon i *Send også beskeder til* (Wattlas Styring → Overvågning), fx `notify.mobile_app_din_telefon` – eller dit eget
 `script.…`, der sender til flere. Beskeden kommer altid også som meddelelse i HA. Test med *Send testbesked* (tjenesten `wattlas.testbesked`).
 
-## 8. Første start
+## 6. Første start
 
-1. Kør *EMHASS – beregn og publicer Helios-plan* (`script.emhass_test_helios`) én gang manuelt. Tjek **Planens logik**:
+1. Tryk *Beregn ny plan nu* (Wattlas Styring → Overvågning – tjenesten `wattlas.planlaeg`) én gang. Tjek **Planens logik**:
    er tallene rimelige? Består de 7 tjek?
 2. Slå `switch.emhass_styring_aktiv` (**Wattlas styrer**) til **mens du er hjemme og kan se inverteren**.
 3. Følg **Overvågning** den første dag. Slå styringen fra, hvis noget ser forkert ud. Wattlas går så tilbage til selvforbrug.
@@ -171,7 +145,6 @@ Skriv din telefon i *Send også beskeder til* (Wattlas Styring → Overvågning)
 **Med integrationen:** Indstillinger → Enheder og tjenester → Wattlas → ⋮ → Slet, og tryk *Genstart* under Reparationer.
 Wattlas slår selv styringen fra først.
 
-**Manuelt:** slå styringen fra og vent 1 minut (selvforbrug sættes). Slet derefter mapperne fra trin 3 og 5 og genstart:
-`/config/packages/wattlas`, `/config/packages/wattlas_kanal` og `/config/www/wattlas` (stien til packages kan være en
-anden hos dig).
+**Manuelt:** slå styringen fra og vent 1 minut (selvforbrug sættes). Slet derefter `/config/custom_components/wattlas`, og
+genstart.
 Tjek bagefter inverterens tidsprogrammer, og sæt dem som du vil have dem.

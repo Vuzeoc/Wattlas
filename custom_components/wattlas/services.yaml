@@ -72,3 +72,16 @@ historik:
       selector:
         date:
 reguler:
+planlaeg:
+  fields:
+    hvadhvis:
+      selector:
+        object:
+selvforbrug:
+  fields:
+    reserve_gemt:
+      selector:
+        number: {min: 5, max: 100}
+    aflad_gemt:
+      selector:
+        number: {min: 0, max: 50000}

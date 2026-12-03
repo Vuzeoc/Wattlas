@@ -1,0 +1,48 @@
+# Navne fra Wattlas' pakker før omskrivningen (fase 8) – genkendes, mens en ældre versions pakker kører. Bygget af byg_udgivelse.py.
+  actions:
+  alias:
+  conditions:
+  customize:
+  emhass_genoptag:
+  emhass_har_overtaget:
+  emhass_netopladning_fra:
+  emhass_opstart_klar:
+  emhass_opstartsfejl:
+  emhass_plan_batteri_w:
+  emhass_plan_gyldig:
+  emhass_plan_net_w:
+  emhass_plan_soc:
+  emhass_plan_tid:
+  emhass_reguler:
+  emhass_selvforbrug:
+  emhass_sidst_fuld:
+  emhass_skriv_tal:
+  emhass_start:
+  emhass_test_helios:
+  emhass_ui_seneste_besked:
+  exclude:
+  mode:
+  solcelle_sparet_bogfoert:
+  solcelle_sparet_bogfoert_dato:
+  triggers:
+  wattlas_alle_vaek_siden:
+  wattlas_besked:
+  wattlas_forbruger1_koert:
+  wattlas_forbruger1_reserve:
+  wattlas_forbruger2_koert:
+  wattlas_forbruger2_reserve:
+  wattlas_forbruger3_koert:
+  wattlas_forbruger3_reserve:
+  wattlas_hvadhvis_status:
+  wattlas_lader_ladet:
+  wattlas_lader_reserve:
+  wattlas_solsalg_stop_til:
+  wattlas_systemtest:
+  wattlas_tarif_hentet:
+  wattlas_tilsidesaet_soc:
+  wattlas_tilsidesaet_til:
+  wattlas_tilsidesaettelse:
+- id: emhass_hovedafbryder
+- id: emhass_oprydning_efter_genstart
+- id: wattlas_skygge_skift
+unique_id: wattlas_konfigureret

@@ -14,7 +14,7 @@ from .kilder import as_timestamp, rund
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
 PLAN, RESERVE, MAKS, STORM, OVERTAGET = ("sensor.emhass_gemt_plan", "number.wattlas_reserve", "number.wattlas_maks_soc", "binary_sensor.wattlas_storm",
-                                         "input_boolean.emhass_har_overtaget")
+                                         "switch.emhass_har_overtaget")
 SPOT = "sensor.wattlas_spotpris"
 LAV, HOEJ, SPIDS, AFGIFT, TILLAEG = ("number.wattlas_nettarif_lav", "number.wattlas_nettarif_hoej", "number.wattlas_nettarif_spids",
                                      "number.wattlas_elafgift", "number.wattlas_tillaeg")

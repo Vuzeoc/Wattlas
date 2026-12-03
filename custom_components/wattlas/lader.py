@@ -20,6 +20,8 @@ from homeassistant.util import dt as dt_util
 
 from . import lader_logik as logik
 from .const import DOMAIN
+from . import indstilling
+from .strompris import Laeser
 
 _LOGGER = logging.getLogger(__name__)
 TRIN_S = 10
@@ -199,7 +201,7 @@ class Styring:
 
     # --- aflæsning ---
     def _v(self, e: str, std: float | None = None) -> float | None:
-        v = _tal(self.hass.states.get(e))
+        v = _tal(self.hass.states.get(indstilling.eid(self.hass, e)))  # (driftsflagene: det gamle navn, mens de gamle pakker kører)
         return std if v is None else v
 
     def _ny_maaling(self, nu: float) -> bool:
@@ -333,8 +335,8 @@ class Styring:
         antal_e = 1 if antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
         faerdig, noed = logik.noedvendig(rest, maks, antal_e, volt, timer) if maks > 0 else (False, False)
         # solens overskud pr. fase, bilen lader på (antal_e: tre, til en enfaset bil er målt): det, huset ikke selv bruger, og som planen ikke lader husbatteriet med (planens tal, ikke det målte – bilen ændrer det målte)
-        styrer = all(self.hass.states.is_state(e, "on") for e in ("switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget", "input_boolean.emhass_plan_gyldig"))
-        batt = max(0.0, -self._v("input_number.emhass_plan_batteri_w", 0.0)) if styrer else 0.0  # en gammel planværdi tæller ikke
+        styrer = all(Laeser(self.hass).st(e) == "on" for e in ("switch.emhass_styring_aktiv", "switch.emhass_har_overtaget", "switch.emhass_plan_gyldig"))
+        batt = max(0.0, -self._v("number.emhass_plan_batteri_w", 0.0)) if styrer else 0.0  # en gammel planværdi tæller ikke
         # Solladning: brugerens tilskud fra net/batteri lægges oven i (0 = kun sol). Ikke i "Klar til tid", hvor solen skal være gratis
         tilskud = min(max(0.0, self._v(TILSKUD, 0.0)), TILSKUD_MAKS_W) if tilstand == "sol" else 0.0
         sol = (self._v("sensor.emhass_solproduktion_samlet", 0.0) - self._v("sensor.emhass_m_load_w_totalpower", 1e9) + egen - batt + tilskud) / (antal_e * volt)
@@ -437,12 +439,12 @@ class Styring:
 
     async def _tael(self, nu: float, effekt, tilsluttet, ny_periode: bool = False) -> float:
         """Energi siden bilen blev tilsluttet, eller siden sidste "klar kl." (hjælperen, så den overlever en genstart)."""
-        e = "input_number.wattlas_lader_ladet"
+        e = "number.wattlas_lader_ladet"
         ladet = self._v(e, 0.0)
         if ny_periode or tilsluttet is False and self.tilsluttet_foer is not False:
             self.rest, self.soc = 0.0, (None, 0.0)
             if ladet:
-                await self.hass.services.async_call("input_number", "set_value", {"entity_id": e, "value": 0}, blocking=True)
+                await indstilling.saet(self.hass, e, 0)
                 ladet = 0.0
         if tilsluttet is not None:
             self.tilsluttet_foer = tilsluttet
@@ -452,15 +454,15 @@ class Styring:
         if self.rest >= .05:
             ladet = min(500.0, ladet + self.rest)
             self.rest = 0.0
-            await self.hass.services.async_call("input_number", "set_value", {"entity_id": e, "value": round(ladet, 2)}, blocking=True)
+            await indstilling.saet(self.hass, e, round(ladet, 2))
         return ladet + self.rest
 
     async def _reserve(self, vil: int, ordre: int) -> None:
         """Netladning af batteriet viger for bilen (emhass_reguler læser reserven, højst i fem minutter)."""
-        e = "input_number.wattlas_lader_reserve"
+        e = "number.wattlas_lader_reserve"
         w = round(3 * max(0, vil - ordre) * MAAL_V) if vil and self.hass.states.is_state("switch.wattlas_netladning", "on") else 0
         if (nu := self._v(e)) is not None and nu != w:
-            await self.hass.services.async_call("input_number", "set_value", {"entity_id": e, "value": w}, blocking=True)
+            await indstilling.saet(self.hass, e, w)
 
     def _problem(self, navn: str) -> None:
         ir.async_create_issue(self.hass, DOMAIN, navn, is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.ERROR, translation_key=navn)

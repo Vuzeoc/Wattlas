@@ -9,6 +9,7 @@ import logging
 import math
 from typing import Any
 
+from . import indstilling, kontrol
 from .kilder import as_datetime, as_timestamp
 from .fasevagt import STOP as FASEVAERN
 from .strompris import Laeser, er_tal, som_skabelon, tal
@@ -26,7 +27,7 @@ def _ceil5(x: float) -> float:
 
 
 def _alder(L: Laeser, e: str) -> float | None:
-    s = L.hass.states.get(e)
+    s = L._s(e)  # (et driftsflag: det gamle navn, mens de gamle pakker kører)
     return (L.nu() - s.last_changed).total_seconds() if s is not None else None
 
 
@@ -50,14 +51,14 @@ def _valgt(L: Laeser) -> dict:
 def beslut(L: Laeser) -> dict | None:
     """Scriptets variabler (trin 0–12 og 18), eller None, når scriptet stopper ved sine første betingelser."""
     st, nu = L.st, L.nu()
-    if not (st("binary_sensor.wattlas_konfigureret") == "on" or st("input_boolean.emhass_har_overtaget") == "on"):
+    if not (st("binary_sensor.wattlas_konfigureret") == "on" or st("switch.emhass_har_overtaget") == "on"):
         return None
-    if st("switch.emhass_styring_aktiv") != "on" or not (st("input_boolean.emhass_har_overtaget") == "on" or st("switch.wattlas_skygge") == "on"):
+    if st("switch.emhass_styring_aktiv") != "on" or not (st("switch.emhass_har_overtaget") == "on" or st("switch.wattlas_skygge") == "on"):
         return None
     v: dict[str, Any] = {}
     v["selected"] = sel = _v(_valgt(L))
     t = nu.timestamp()
-    v["plan_alder"] = _v(t - as_timestamp(st("input_datetime.emhass_plan_tid"), 0))
+    v["plan_alder"] = _v(t - as_timestamp(st("datetime.emhass_plan_tid"), 0))
     h = nu.hour
     v["periode"] = 6 if h < 1 else 1 if h < 5 else 2 if h < 9 else 3 if h < 13 else 4 if h < 17 else 5 if h < 21 else 6
     v["soc"] = soc = _v(tal(st("sensor.emhass_m_battery_soc"), -1))
@@ -67,7 +68,7 @@ def beslut(L: Laeser) -> dict | None:
     v["drift_ok"] = (st("binary_sensor.wattlas_konfigureret") == "on" and sel["valid"] and st("binary_sensor.emhass_ui_data_frisk") == "on"
                      and st("binary_sensor.emhass_styrekanal_ok") == "on" and 0 <= soc <= 100)
     # fuldladning (cellebalancering)
-    s = as_datetime(st("input_datetime.emhass_sidst_fuld"))
+    s = as_datetime(st("date.emhass_sidst_fuld"))
     v["fuld_kraevet"] = fk = st("switch.emhass_fuld_opladning") == "on" and s is not None and s.year > 2000 and (nu.date() - s.date()).days >= 7
     netlad_w = tal(st("number.wattlas_maks_netladeeffekt_w"), 0)
     v["fuld_minutter"] = fm = _v(max(100 - soc, 0) * tal(st("number.wattlas_batteri_kwh"), 0) / 100 / 0.95 / max(netlad_w / 1000, 1) * 60)
@@ -81,8 +82,8 @@ def beslut(L: Laeser) -> dict | None:
     # tilsidesættelse > tidsregel > planen
     tilsid = st("binary_sensor.wattlas_tilsidesaettelse_aktiv") == "on"
     regel = st("sensor.wattlas_aktiv_regel")
-    ts = _v(st("input_select.wattlas_tilsidesaettelse") if tilsid else regel if regel in ("lad", "ingen_netladning", "gem", "brug") else "ingen")
-    ts_soc = _v(tal(st("input_number.wattlas_tilsidesaet_soc"), 80) if tilsid else max(20, min(100, tal(L.attr("sensor.wattlas_aktiv_regel", "soc"), 80))))
+    ts = _v(st("select.wattlas_tilsidesaettelse") if tilsid else regel if regel in ("lad", "ingen_netladning", "gem", "brug") else "ingen")
+    ts_soc = _v(tal(st("number.wattlas_tilsidesaet_soc"), 80) if tilsid else max(20, min(100, tal(L.attr("sensor.wattlas_aktiv_regel", "soc"), 80))))
     # stormvarsel
     sv = L.hass.states.get("binary_sensor.wattlas_storm")
     net_nede = all(tal(st(f"sensor.emhass_m_grid_current_v_l{i}"), 230) < 100 for i in (1, 2, 3))
@@ -135,11 +136,11 @@ def beslut(L: Laeser) -> dict | None:
     desired = max(0, -p_batt - surplus)
     reserve = 0
     for i in (1, 2, 3):
-        if reserve == 0 and (a := _alder(L, f"input_number.wattlas_forbruger{i}_reserve")) is not None and a < 300 \
+        if reserve == 0 and (a := _alder(L, f"number.wattlas_forbruger{i}_reserve")) is not None and a < 300 \
                 and st(st(f"text.wattlas_forbruger{i}_entitet")) == "off":
-            reserve = tal(st(f"input_number.wattlas_forbruger{i}_reserve"), 0)
-    if (a := _alder(L, "input_number.wattlas_lader_reserve")) is not None and a < 300:
-        reserve += tal(st("input_number.wattlas_lader_reserve"), 0)
+            reserve = tal(st(f"number.wattlas_forbruger{i}_reserve"), 0)
+    if (a := _alder(L, "number.wattlas_lader_reserve")) is not None and a < 300:
+        reserve += tal(st("number.wattlas_lader_reserve"), 0)
     vb = tal(st("sensor.emhass_m_battery_voltage"), 0)
     hardware = max(0, min(tal(st("number.wattlas_maks_ladestroem_a"), 0), tal(st("sensor.wattlas_maks_ladestroem"), 0)) * vb / 0.95 - surplus)
     budget = tal(st("number.wattlas_import_graense_w"), 0) - tal(st("sensor.emhass_m_grid_out_total_power"), 99999) + existing - reserve
@@ -184,27 +185,27 @@ async def koer(hass, vente: dict | None = None) -> str | None:
         # en værdi, beregningen ikke kan bruge: selvforbrug straks (ikke først når reguleringsvagten griber ind efter 3 min), og fejlen sendes
         # videre, så runden ikke tæller som gennemført – vagten giver så også besked (test_fuzz_reguler)
         _LOGGER.warning("Wattlas: reguleringen kunne ikke regnes – selvforbrug")
-        await kald("input_boolean", "turn_off", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
-        await kald("script", "emhass_selvforbrug", {}, blocking=True)
+        await indstilling.saet(hass, "switch.emhass_plan_gyldig", False)
+        await kontrol.kald(hass, "emhass_selvforbrug")
         raise
     if v is None:
         return "betingelse"
 
     async def skriv(entitet: str, vaerdi: Any) -> None:
-        await kald("script", "emhass_skriv_tal", {"entitet": entitet, "vaerdi": _v(vaerdi)}, blocking=True)
+        await kontrol.kald(hass, "emhass_skriv_tal", entitet=entitet, vaerdi=_v(vaerdi))
     if not v["drift_ok"]:
-        await kald("input_boolean", "turn_off", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
-        await kald("script", "emhass_selvforbrug", {}, blocking=True)
+        await indstilling.saet(hass, "switch.emhass_plan_gyldig", False)
+        await kontrol.kald(hass, "emhass_selvforbrug")
         return "Ingen brugbar tidsplan, målinger eller styrekanal. Selvforbrug forsøgt."
-    await kald("input_boolean", "turn_on", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
-    for e, x in (("input_number.emhass_plan_batteri_w", v["p_batt"]), ("input_number.emhass_plan_net_w", v["p_net"]), ("input_number.emhass_plan_soc", v["maal"])):
-        await kald("input_number", "set_value", {"entity_id": e, "value": x}, blocking=True)
+    await indstilling.saet(hass, "switch.emhass_plan_gyldig", True)
+    for e, x in (("number.emhass_plan_batteri_w", v["p_batt"]), ("number.emhass_plan_net_w", v["p_net"]), ("number.emhass_plan_soc", v["maal"])):
+        await indstilling.saet(hass, e, x)
     periode, soc, maal, p_batt = v["periode"], v["soc"], v["maal"], v["p_batt"]
     if v["netladning"]:
         try:
             await skriv("number.wattlas_netladestroem", int(float(v["ladeamp"])))
             await skriv(f"number.wattlas_program_{periode}_soc", _kap(maal, True))
-            if L.st("switch.wattlas_skygge") == "on" and L.st("input_boolean.emhass_har_overtaget") != "on":
+            if L.st("switch.wattlas_skygge") == "on" and L.st("switch.emhass_har_overtaget") != "on":
                 if (L.attr("sensor.wattlas_skygge", "ville") or {}).get("switch.wattlas_netladning") != "on":
                     hass.bus.async_fire("wattlas_skygge", {"entitet": "switch.wattlas_netladning", "vaerdi": "on"})
                 return "Skygge – netladningen slås ikke til."
@@ -212,7 +213,7 @@ async def koer(hass, vente: dict | None = None) -> str | None:
                 if i != int(periode) and L.st(f"switch.emhass_netladning_p{i}") != "off":
                     await kald("switch", "turn_off", {"entity_id": f"switch.emhass_netladning_p{i}"}, blocking=True)
             if not tal(L.st("number.wattlas_netladestroem"), 9999) <= tal(v["ladeamp"], 0) + 0.5:
-                await kald("script", "emhass_netopladning_fra", {}, blocking=True)
+                await kontrol.kald(hass, "emhass_netopladning_fra")
                 return "Ladestrømmen blev ikke sat – netladningen slås ikke til (prøves igen næste runde)."
             if L.st("switch.emhass_styring_aktiv") != "on":
                 return "betingelse"
@@ -220,11 +221,11 @@ async def koer(hass, vente: dict | None = None) -> str | None:
             return None
         except Exception:  # bevidst forskel (scriptet stoppede blot): fejler en skrivning undervejs, slås netladningen fra, før fejlen sendes videre
             try:
-                await kald("script", "emhass_netopladning_fra", {}, blocking=True)
+                await kontrol.kald(hass, "emhass_netopladning_fra")
             except Exception:  # noqa: BLE001 (den oprindelige fejl er den vigtige; nødstop/vagt tager over)
                 _LOGGER.exception("Wattlas: netladningen kunne ikke slås fra efter en fejl")
             raise
-    await kald("script", "emhass_netopladning_fra", {}, blocking=True)
+    await kontrol.kald(hass, "emhass_netopladning_fra")
     await skriv(f"number.wattlas_program_{periode}_soc", 100 if soc >= 99 and p_batt <= 150 else _kap(maal, False))
     cap = math.floor(tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) / 500) / 1 * 500  # hele 500 W: Deyes tidsplan skrives ikke om for småting
     kap = _kap(maal, False)

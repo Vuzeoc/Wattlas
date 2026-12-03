@@ -18,6 +18,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from .noedstop_plan import noedstop_aktiv
+from . import indstilling
 from .prognoser import billig
 from .strompris import Laeser, tal
 from .udloesere import efter_start
@@ -33,7 +34,7 @@ STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL = ("select.wattlas_varmtvand_styr
 KOEBSPRIS = "sensor.emhass_ui_koebspris"
 MAADER = {"maal": ("water_heater", "number"), "liste": ("select", "input_select"), "kontakt": ("switch", "input_boolean"), "knap": ("button",)}
 _DEL = {"fjerdedel": 4, "halvdel": 2}
-UDLOESERE = (VV, "sensor.wattlas_prisniveau", "binary_sensor.emhass_ui_datafejl", "switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget",
+UDLOESERE = (VV, "sensor.wattlas_prisniveau", "binary_sensor.emhass_ui_datafejl", "switch.emhass_styring_aktiv", "switch.emhass_har_overtaget",
              STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL, KOEBSPRIS)
 GAMMEL = "wattlas_varmtvand"  # automationen, det afløser
 VENT_S = 120
@@ -127,7 +128,7 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     maade = L.st(STYRING)
     passer = maade not in MAADER or dom in MAADER[maade]  # (automatisk: efter entiteten; et valg, entiteten ikke passer til: intet startes)
     maa = (not noedstop_aktiv(hass) and passer and L.st(VV) == "on" and (boost or ekstra > 0 and maks is not None) and L.st("binary_sensor.emhass_ui_datafejl") != "on"
-           and L.st("switch.emhass_styring_aktiv") == "on" and L.st("input_boolean.emhass_har_overtaget") == "on" and (graense <= 0 or net < graense)
+           and L.st("switch.emhass_styring_aktiv") == "on" and L.st("switch.emhass_har_overtaget") == "on" and (graense <= 0 or net < graense)
            and fase_plads)
     oensket = maa and (krav(L, net) or (gemt > 0 and siden < 1800) or (foer != "" and siden_b < 1800))
     hoej = min(nu + ekstra, maks) if maks is not None and nu is not None else None
@@ -216,6 +217,6 @@ def opret(hass: HomeAssistant):
     def tilmeld() -> list:
         udloes()  # (HA er startet: som automationens "homeassistant start")
         return [async_track_time_change(hass, udloes, minute=list(range(0, 60, 5)), second=0),
-                async_track_state_change_event(hass, list(UDLOESERE), udloes)]
+                async_track_state_change_event(hass, indstilling.med_gamle(UDLOESERE), udloes)]
     return efter_start(hass, (GAMMEL,), tilmeld)
 

@@ -7,7 +7,7 @@ from homeassistant.util import dt as dt_util
 
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
-PLAN_TID = "input_datetime.emhass_plan_tid"  # Wattlas' driftsflag (YAML) – flyttes med planen i fase 4
+PLAN_TID = "datetime.emhass_plan_tid"  # Wattlas' driftsflag (YAML) – flyttes med planen i fase 4
 
 
 def _ts(v: str, std: float) -> float:
@@ -43,8 +43,8 @@ def _fase(i: int):
 
 
 def plan_batteri_dc(L: Laeser) -> Resultat:
-    ok = L.st("binary_sensor.emhass_plan_brugbar") == "on" and er_tal(L.st("input_number.emhass_plan_batteri_w"))
-    b = tal(L.st("input_number.emhass_plan_batteri_w"), 0)
+    ok = L.st("binary_sensor.emhass_plan_brugbar") == "on" and er_tal(L.st("number.emhass_plan_batteri_w"))
+    b = tal(L.st("number.emhass_plan_batteri_w"), 0)
     return (round(b / 0.95 if b >= 0 else b * 0.95, 1) if ok else None), \
         {"forklaring": "Planens AC-effekt omregnet til estimeret batterieffekt med 95 % effektivitet, til sammenligning med rå DC-måling."}, ok
 
@@ -71,7 +71,8 @@ def salgspris(L: Laeser) -> Resultat:
 
 _TARIF = tuple(f"number.wattlas_{e}" for e in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg"))
 SENSORER = (
-    Beskrivelse("emhass_ui_koebspris", "EMHASS beregnet købspris", None, koebspris, (_SPOT,) + _TARIF, minut=True),
+    Beskrivelse("emhass_ui_koebspris", "EMHASS beregnet købspris", None, koebspris, (_SPOT,) + _TARIF, minut=True,
+                state_class="measurement"),  # (fase 8: før homeassistant: customize i energi_okonomi.yaml – statistikken fortsætter)
     Beskrivelse("emhass_ui_salgspris", "EMHASS foreløbig salgspris", None, salgspris,
                 (_SPOT, "number.wattlas_salg_nettarif", "number.wattlas_salg_gebyr")),
     Beskrivelse("emhass_ui_plan_alder", "EMHASS planens alder", None, plan_alder, (PLAN_TID,), enhed="min", minut=True),
@@ -81,5 +82,5 @@ SENSORER = (
     *(Beskrivelse(f"emhass_ui_fase_{i}", f"EMHASS fase {i} strømestimat", None, _fase(i),
                   (f"sensor.emhass_m_external_ct_w_l{i}", f"sensor.emhass_m_grid_current_v_l{i}"), enhed="A") for i in (1, 2, 3)),
     Beskrivelse("emhass_ui_plan_batteri_dc_w", "EMHASS plan batteri DC W", None, plan_batteri_dc,
-                ("binary_sensor.emhass_plan_brugbar", "input_number.emhass_plan_batteri_w"), enhed="W", device_class="power", state_class="measurement"),
+                ("binary_sensor.emhass_plan_brugbar", "number.emhass_plan_batteri_w"), enhed="W", device_class="power", state_class="measurement"),
 )

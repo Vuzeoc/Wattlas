@@ -105,5 +105,8 @@ def _udgiv(hass: HomeAssistant, plan: dict, pre: str, egne: list, antal: int) ->
 def opret(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "emhass", _kald, supports_response=SupportsResponse.OPTIONAL,
                                  schema=vol.Schema({vol.Required("handling"): vol.In(TIMEOUT_S), vol.Required("data"): dict}))
-    from .bestilling import planlaeg_tjeneste  # (omskrivningen fase 4: bestillingen – script.emhass_test_helios kalder den)
-    hass.services.async_register(DOMAIN, "planlaeg", planlaeg_tjeneste, schema=vol.Schema({vol.Optional("hvadhvis"): vol.Any(None, dict)}))
+    from . import kontrol  # (fase 8: planens kørsel – single, som script.emhass_test_helios, der før kaldte tjenesten)
+
+    async def planlaeg(call) -> None:
+        await kontrol.koersel(hass, "emhass_test_helios")(hvadhvis=call.data.get("hvadhvis"))
+    hass.services.async_register(DOMAIN, "planlaeg", planlaeg, schema=vol.Schema({vol.Optional("hvadhvis"): vol.Any(None, dict)}))

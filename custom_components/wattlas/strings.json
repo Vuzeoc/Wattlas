@@ -236,7 +236,7 @@
         "step": {
           "confirm": {
             "title": "Genstart Home Assistant",
-            "description": "Wattlas er lagt på plads. Home Assistant skal genstarte én gang, før automationer, kort og dashboards virker. Det tager et par minutter."
+            "description": "Wattlas er opdateret. Home Assistant skal genstarte én gang, før den nye version styrer, og appen virker. Det tager et par minutter."
           }
         },
         "abort": {
@@ -250,7 +250,7 @@
         "step": {
           "confirm": {
             "title": "Genstart Home Assistant",
-            "description": "Styringen er slået fra, og inverteren er sat til selvforbrug, hvis Wattlas styrede den. Filerne er flyttet til `{backup}`. Automationer og dashboards forsvinder først, når Home Assistant genstarter. Tjek bagefter inverterens tidsprogrammer."
+            "description": "Styringen er slået fra, og inverteren er sat til selvforbrug, hvis Wattlas styrede den. Wattlas stopper helt, når Home Assistant genstarter. Tjek bagefter inverterens tidsprogrammer.{backup}"
           }
         },
         "abort": {
@@ -264,7 +264,7 @@
         "step": {
           "confirm": {
             "title": "Genstart Home Assistant",
-            "description": "**Inverteren svarede ikke**, da Wattlas ville sætte den til selvforbrug. Den står derfor i det sidste program, Wattlas gav den. Sæt selv tidsprogrammerne i inverterens app.\n\nFilerne er flyttet til `{backup}`. Automationer og dashboards forsvinder først, når Home Assistant genstarter."
+            "description": "**Inverteren svarede ikke**, da Wattlas ville sætte den til selvforbrug. Den står derfor i det sidste program, Wattlas gav den. Sæt selv tidsprogrammerne i inverterens app.\n\nWattlas stopper helt, når Home Assistant genstarter.{backup}"
           }
         },
         "abort": {
@@ -406,7 +406,31 @@
     },
     "reguler": {
       "name": "Regulér nu",
-      "description": "Bruges af Wattlas selv (script.emhass_reguler): regulerer batteriet efter den gemte plan og alle grænser. Kald scriptet, ikke tjenesten."
+      "description": "Regulerer batteriet efter den gemte plan og alle grænser (én runde – Wattlas gør det selv hvert 30. sekund)."
+    },
+    "planlaeg": {
+      "name": "Beregn ny plan",
+      "description": "Beregner og publicerer en ny plan nu (Wattlas gør det selv hvert 5. minut).",
+      "fields": {
+        "hvadhvis": {
+          "name": "Hvad-hvis",
+          "description": "Bruges af wattlas.hvadhvis – lad den stå tom."
+        }
+      }
+    },
+    "selvforbrug": {
+      "name": "Tilbage til selvforbrug",
+      "description": "Slår netladningen fra og sætter inverteren tilbage til selvforbrug (reserven og afladegrænsen). Wattlas genoptager selv styringen, når den er slået til.",
+      "fields": {
+        "reserve_gemt": {
+          "name": "Reserve",
+          "description": "Bruges af nødstoppet: reserven, hvis indstillingen mangler."
+        },
+        "aflad_gemt": {
+          "name": "Afladegrænse",
+          "description": "Bruges af nødstoppet: afladegrænsen, hvis den ikke kan læses."
+        }
+      }
     },
     "historik": {
       "name": "Daglig historik",

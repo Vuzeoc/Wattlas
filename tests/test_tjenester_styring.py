@@ -23,6 +23,18 @@ FALSKE = (('input_number', 'set_value'), ('input_select', 'select_option'), ('in
           ('script', 'emhass_reguler'), ('script', 'emhass_test_helios'), ('input_text', 'set_value'))
 
 
+from custom_components.wattlas.hjaelpere import DRIFT_GAMMEL  # noqa: E402
+# (fase 8: tilsidesættelsens, hvad-hvis' og systemtestens hjælpere er integrationens – facit skriver de gamle; Python gennem aliaset, som før
+# genstarten efter en opdatering: de gamle findes her i begge HA'er)
+G = {n: DRIFT_GAMMEL[n] for n in (TJ.TS, TJ.TS_TIL, TJ.TS_SOC, TJ.SOLSALG_TIL, TJ.HV_STATUS, TJ.SYSTEMTEST)}
+
+
+def gamle(hass):
+    for g in G.values():
+        hass.states.async_set(g, 'ingen' if g.startswith('input_select') else '')
+    hass.states.async_set('script.emhass_reguler', 'off')  # (det gamle script findes: kontrol.kald bruger det)
+
+
 async def koer(vej, seed):
     rnd, rsvar = random.Random(seed), random.Random(seed + 500)
     hass = await ny_hass()
@@ -31,6 +43,7 @@ async def koer(vej, seed):
         assert await async_setup_component(hass, 'script', {'script': {k: SCRIPTS[k] for k in ('wattlas_tilsidesaet', 'wattlas_hvadhvis', 'wattlas_systemtest')}})
     else:
         TJ.opret(hass)
+    gamle(hass)
     log = []
     S = hass.states.async_set
 
@@ -38,11 +51,11 @@ async def koer(vej, seed):
         await asyncio.sleep(0)  # (en rigtig tjeneste venter: ellers kører HA kaldene færdige med det samme, og kø/rækkefølge prøves ikke)
         d = call.data
         if (call.domain, call.service) == ('input_select', 'select_option'):
-            S(TJ.TS, d['option'])
+            S(G[TJ.TS], d['option'])
         elif (call.domain, call.service) == ('input_text', 'set_value'):
             S(d['entity_id'][0] if isinstance(d['entity_id'], list) else d['entity_id'], d['value'])
         elif (call.domain, call.service) == ('script', 'emhass_reguler'):  # (batteriet svarer på tilsidesættelsen: straks, sent eller aldrig)
-            ts = hass.states.get(TJ.TS).state if hass.states.get(TJ.TS) else 'ingen'
+            ts = hass.states.get(G[TJ.TS]).state if hass.states.get(G[TJ.TS]) else 'ingen'
             w = {'lad': rsvar.choice((-2500, -2500, 0, -200)), 'brug': rsvar.choice((1200, 1200, 50)), 'ingen': 0}.get(ts)
             if w is not None:
                 forsink = rsvar.choice((0, 0, .15, 3))
@@ -148,13 +161,13 @@ async def main():
     for tekst, afbrudt in (('Lader fra elnettet … (10:00)', True), ('Bruger batteriet til huset … (10:02)', True), ('04/03 10:05 · Lader: OK · Aflader: OK', False)):
         hass2 = await ny_hass()
         assert await async_setup_component(hass2, 'input_text', {'input_text': {'wattlas_systemtest': {'max': 255}}})
-        hass2.states.async_set(TJ.SYSTEMTEST, tekst)
+        hass2.states.async_set(G[TJ.SYSTEMTEST], tekst)
         hass2.set_state(core.CoreState.starting)
         TJ.opret(hass2)
         hass2.set_state(core.CoreState.running)
         hass2.bus.async_fire('homeassistant_started')
         await hass2.async_block_till_done()
-        assert (hass2.states.get(TJ.SYSTEMTEST).state == TJ.AFBRUDT) is afbrudt, (tekst, hass2.states.get(TJ.SYSTEMTEST).state)
+        assert (hass2.states.get(G[TJ.SYSTEMTEST]).state == TJ.AFBRUDT) is afbrudt, (tekst, hass2.states.get(G[TJ.SYSTEMTEST]).state)
         await hass2.async_stop(force=True)
     await hass.async_stop(force=True)
     print('Ukendt tilstand afvist, afbrudt systemtest vist efter start: OK')
@@ -169,10 +182,11 @@ async def main():
             if hv == 'fejl' and valg[-1] == 'brug':
                 raise vol.Invalid('inverteren svarer ikke')
         hass.services.async_register('script', 'emhass_reguler', reguler)
+        gamle(hass)
         for d, t in FALSKE:
             if (d, t) != ('script', 'emhass_reguler'):
                 hass.services.async_register(d, t, lambda call: valg.append(call.data['option']) if call.service == 'select_option' else
-                                             hass.states.async_set(TJ.SYSTEMTEST, call.data['value']) if call.service == 'set_value' and 'systemtest' in str(call.data['entity_id']) else None)
+                                             hass.states.async_set(G[TJ.SYSTEMTEST], call.data['value']) if call.service == 'set_value' and 'systemtest' in str(call.data['entity_id']) else None)
         for e, x in (('switch.emhass_styring_aktiv', 'on'), ('input_boolean.emhass_har_overtaget', 'on'), ('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'off'),
                      ('binary_sensor.emhass_ui_data_frisk', 'on'), ('binary_sensor.emhass_styrekanal_ok', 'on'), ('sensor.emhass_m_battery_soc', '52'), (TJ.BATT, '0')):
             hass.states.async_set(e, x)
@@ -188,7 +202,7 @@ async def main():
         except BaseException:  # noqa: BLE001
             pass
         await hass.async_block_till_done()
-        assert valg[-1] == 'ingen' and hass.states.get(TJ.SYSTEMTEST).state == TJ.STOPPET, (hvordan, valg, hass.states.get(TJ.SYSTEMTEST).state)
+        assert valg[-1] == 'ingen' and hass.states.get(G[TJ.SYSTEMTEST]).state == TJ.STOPPET, (hvordan, valg, hass.states.get(G[TJ.SYSTEMTEST]).state)
         assert not hass.data.get('wattlas_koerer_systemtest'), 'kan køres igen'
         await hass.async_stop(force=True)
     print('Systemtesten stopper tilsidesættelsen ved fejl og afbrydelse: OK')

@@ -16,7 +16,7 @@ from homeassistant.util.yaml import load_yaml
 
 import indstillinger  # noqa: E402
 
-PK = pathlib.Path(__file__).parent.parent / 'packages/wattlas'
+PK = pathlib.Path(__file__).parent / 'tvilling/fase8'  # (fase 8: hjælperne fra før – Python læser og skriver dem gennem aliaset, som før genstarten efter en opdatering)
 AUTO = {1: 'automation.wattlas_fleksibel_forbruger_folger_planen', 2: 'automation.wattlas_fleksibel_forbruger_2_folger_planen',
         3: 'automation.wattlas_fleksibel_forbruger_3_folger_planen'}
 PLAN = {1: 'sensor.p_deferrable0', 2: 'sensor.wattlas_forbruger2_plan', 3: 'sensor.wattlas_forbruger3_plan'}
@@ -162,7 +162,7 @@ async def main():
     print('Prioritet, fælles fasevagt og rækkefølge ved for lidt plads: OK')
 
     # 4) netladningen viger for den første friske reserve i prioritetsorden
-    fb = load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase5.yaml'))  # (reguleringen: Python = den, test_reguler)
+    fb = load_yaml(str(PK.parent / 'emhass_forbindelse_fase5.yaml'))  # (reguleringen: Python = den, test_reguler)
     V = find(fb, lambda o: isinstance(o, dict) and 'ladebudget_w' in o)['ladebudget_w']
     for e, v in (('number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
         sæt(e, v)
@@ -195,7 +195,7 @@ async def main():
     print('Summen af forbrugerne: OK')
 
     # 6) EMHASS-kaldet: forbrugerne i prioritetsorden med egne planer; hvad-hvis-knappen gælder dem alle
-    fbx = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase3.yaml')), lambda o: isinstance(o, dict) and 'fb_ekstra' in o and isinstance(o['fb_ekstra'], str) and 'range(1, 4)' in o['fb_ekstra'])['fb_ekstra']
+    fbx = find(load_yaml(str(PK.parent / 'emhass_forbindelse_fase3.yaml')), lambda o: isinstance(o, dict) and 'fb_ekstra' in o and isinstance(o['fb_ekstra'], str) and 'range(1, 4)' in o['fb_ekstra'])['fb_ekstra']
     for n in (1, 2, 3):
         sæt(f'time.wattlas_forbruger{n}_faerdig', (dt_util.now() + timedelta(hours=6)).strftime('%H:%M:%S'))
     await tal('number.wattlas_forbruger2_effekt', 1000)
@@ -213,7 +213,7 @@ async def main():
     print('EMHASS-kaldet med flere forbrugere: OK')
 
     # 7) kan planen ikke løses: forbrugerne tages ud én ad gangen (laveste prioritet først), elbilen sidst – højst fire genforsøg
-    trin = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase3.yaml')), lambda o: isinstance(o, dict) and 'repeat' in o and 'fb_ekstra' in str(o['repeat'].get('while')))
+    trin = find(load_yaml(str(PK.parent / 'emhass_forbindelse_fase3.yaml')), lambda o: isinstance(o, dict) and 'repeat' in o and 'fb_ekstra' in str(o['repeat'].get('while')))
     kald, beholdt = [], []
 
     async def emhass(call):

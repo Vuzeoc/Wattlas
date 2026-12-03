@@ -15,7 +15,7 @@ TAL = {'batteri': {'batteri_kwh': 20, 'maks_ladeeffekt_w': 10000, 'maks_afladeef
        'elnet': {'fase_graense_a': 16, 'import_graense_w': 11000, 'maks_netimport_w': 9000, 'maks_eksport_w': 6000},
        'netselskab': {'netselskab': 'manuel'},
        'priser': {'nettarif_lav': 0.1, 'nettarif_hoej': 0.3, 'nettarif_spids': 0.9, 'elafgift': 0.8}}
-STYRING, OVERTAGET = 'switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget'
+STYRING, OVERTAGET = 'switch.emhass_styring_aktiv', 'switch.emhass_har_overtaget'
 GENSTART = 'wattlas_genstart_mangler'
 
 
@@ -78,7 +78,8 @@ def fang_kald(hass, selvforbrug=True):
     kald = []
 
     async def fang(call):
-        kald.append((call.domain, call.service, call.data.get('entity_id'), call.data.get('value')))
+        e = call.data.get('entity_id'); e = e[0] if isinstance(e, list) and len(e) == 1 else e  # (en liste med ét navn = navnet)
+        kald.append((call.domain, call.service, e, call.data.get('value')))
         if call.service == 'turn_off':
             hass.states.async_set(STYRING, 'off')
             if selvforbrug:
@@ -109,7 +110,8 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert issue(hass, 'genstart') is not None
     assert entry.data['tal']['slid'] == 0.25, 'slidprisen skal være forudfyldt'
-    assert 'packages: !include_dir_named packages' in (cfg / 'configuration.yaml').read_text(encoding='utf-8')
+    assert (cfg / 'configuration.yaml').read_text(encoding='utf-8') == 'homeassistant:\n  name: Test\n' and not (cfg / 'packages').exists(), \
+        'fase 8: Wattlas skriver intet i /config'
     r = await hass.config_entries.flow.async_init('wattlas', context={'source': 'user'})
     assert r['type'] == 'abort', 'kun én opsætning'
     kald = fang_kald(hass)  # "efter genstart": hjælperne findes nu (tomme)
@@ -146,8 +148,8 @@ async def main():
     assert ('switch', 'turn_off', STYRING, None) in kald, 'styringen skal slås fra, før filerne flyttes'
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is None and er_reg.async_get(hass).async_get('switch.wattlas_forbruger1_aktiv') is None, 'fjernet med integrationen'
     assert er_reg.async_get(hass).async_get('sensor.solcelle_sparet_i_alt') is None, 'sensorerne fjernes også – først efter tilbageleveringen'
-    assert not (cfg / 'packages/wattlas').exists() and list(cfg.glob('wattlas_backup_*/packages_wattlas'))
-    assert issue(hass, 'fjernet').translation_key == 'fjernet' and not issue(hass, 'fjernet').is_persistent
+    assert not (cfg / 'packages').exists() and not list(cfg.glob('wattlas_backup_*')), 'intet at flytte – intet ligger i /config'
+    assert issue(hass, 'fjernet').translation_key == 'fjernet' and not issue(hass, 'fjernet').is_persistent, 'der bedes stadig om genstart'
     print('A fjernelse: OK')
     # tilføjet igen uden genstart: de gamle pakker (og sensoren) lever stadig i hukommelsen
     kald.clear()
@@ -155,7 +157,7 @@ async def main():
     assert issue(hass, 'genstart') is not None, 'der skal stadig bedes om genstart'
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is not None, 'tilføjet igen: indstillingerne er tilbage'
     assert er_reg.async_get(hass).async_get('sensor.solcelle_sparet_i_alt') is not None, 'tilføjet igen: sensorerne er tilbage'
-    assert not kald, 'intet må overføres til de gamle hjælpere'
+    assert not kald, ('intet må overføres til de gamle hjælpere', kald)
     await genindlaes(hass)  # "Genindlæs" på integrationen er ikke en genstart
     assert issue(hass, 'genstart') is not None and not kald
     hass.states.async_set('number.wattlas_batteri_kwh', '0.0')
@@ -221,8 +223,8 @@ async def main():
     print('A Workday under andet navn: bruges, omdøbes ikke: OK')
     await hass.async_stop(force=True)
 
-    # B: Deye + ekstra AC-koblet inverter → opdatering → opdatering der fejler
-    hass, cfg = await ny_hass('default_config:\n')
+    # B: Deye + ekstra AC-koblet inverter → opdatering (fra en version med pakker) → opdatering der fejler
+    hass, cfg = await ny_hass('homeassistant:\n  packages: !include_dir_named packages\n')
     await opsaet(hass, 'deye', 'sensor.min_inverter_pv_power',
                  {'inverter2_navn': 'SMA', 'inverter2_tilslutning': 'ac', 'inverter2_effekt': 'sensor.sma_power'})
     assert hass.config_entries.async_entries('wattlas')[0].data['inverter2']['effekt'] == 'sensor.sma_power'  # (lægges til i Python: kanal_sensorer)
@@ -233,11 +235,11 @@ async def main():
     hass.states.async_set('binary_sensor.wattlas_konfigureret', 'on')
     entry = await genindlaes(hass, genstart=True)
     ny_version = entry.data['version']
-    fil = cfg / 'packages/wattlas/emhass_forbindelse.yaml'
-    fil.write_text('# gammel\n', encoding='utf-8')
+    fil = cfg / 'packages/wattlas/emhass_forbindelse.yaml'  # (en ældre versions pakke)
+    fil.parent.mkdir(parents=True, exist_ok=True); fil.write_text('# gammel\n', encoding='utf-8')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)  # genstart efter at markedspladsen har hentet en ny version
-    assert 'gammel' not in fil.read_text(encoding='utf-8')
+    assert not fil.exists(), 'den ældre versions pakker flyttes til backup'
     assert issue(hass, 'genstart') is not None, 'efter en opdatering skal brugeren bedes om at genstarte'
     assert entry.data['version'] == ny_version and list(cfg.glob('wattlas_backup_*/packages_wattlas'))
     # efter genstarten: reparationen væk, ingen ny installation, og overførslen har ikke skrevet den gamle version tilbage
@@ -252,7 +254,7 @@ async def main():
     CF = sys.modules['custom_components.wattlas.config_flow']  # tjekket ligger i den fælles laeg_paa_plads
     rigtigt_tjek, CF.async_check_ha_config_file = CF.async_check_ha_config_file, tjek_fejler
     await asyncio.sleep(1.1)  # backup-mappen navngives pr. sekund
-    fil.write_text('# gammel\n', encoding='utf-8')
+    fil.parent.mkdir(parents=True, exist_ok=True); fil.write_text('# gammel\n', encoding='utf-8')
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert 'gammel' in fil.read_text(encoding='utf-8'), 'den gamle version skal lægges tilbage'
@@ -262,7 +264,7 @@ async def main():
         raise OSError('tjekket kunne ikke køre')
     CF.async_check_ha_config_file = tjek_i_stykker
     await asyncio.sleep(1.1)
-    fil.write_text('# gammel2\n', encoding='utf-8')
+    fil.parent.mkdir(parents=True, exist_ok=True); fil.write_text('# gammel2\n', encoding='utf-8')
     entry = await genindlaes(hass, genstart=True)
     assert 'gammel2' in fil.read_text(encoding='utf-8') and entry.data['version'] == '0.0.1', 'opstarten rullede ikke tilbage, da tjekket fejlede'
     CF.async_check_ha_config_file = rigtigt_tjek
@@ -272,8 +274,7 @@ async def main():
     # C: SunMate → fjernelse, hvor inverteren ikke svarer
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'sunmate', 'number.min_sunmate_timepoint_1_power')
-    assert (cfg / 'packages/wattlas_kanal/wattlas_kanal_sunmate.yaml').exists()
-    assert 'homeassistant:' in (cfg / 'configuration.yaml').read_text(encoding='utf-8')
+    assert not (cfg / 'packages').exists() and (cfg / 'configuration.yaml').read_text(encoding='utf-8') == 'default_config:\n'
     print('C SunMate: OK')
     fang_kald(hass, selvforbrug=False)
     W.VENT_S = 2
@@ -518,8 +519,6 @@ async def main():
     await opsaet(hass, 'deye_esphome', 'sensor.sun12k_pv1_power')
     entry = hass.config_entries.async_entries('wattlas')[0]
     assert entry.data['kanal'] == 'deye_esphome' and entry.data['prefix'] == 'sun12k', entry.data
-    _k = (cfg / 'packages/wattlas_kanal/wattlas_kanal_deye.yaml').read_text(encoding='utf-8')
-    assert 'min_inverter_' not in _k  # (mellemled, sensorer og tællere er Python – deres navne: test_installer/test_kanal_sensorer)
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None and entry.data['version'] != '0.0.1', 'ESPHome-kanalen skal bestå konfigurationstjekket'
@@ -962,27 +961,30 @@ async def main():
     await hass.async_stop(force=True)
 
     # U: én genstart – en nyere version på disken (hentet af Markedspladsen, endnu ikke indlæst) lægges på plads af den
-    #    kørende version med den NYE versions installer. Efter genstarten passer kode og filer, så der ikke skal genstartes igen.
+    #    kørende version med den NYE versions installer (fase 8: den rydder kun op – intet lægges i /config). Efter genstarten passer
+    #    kode og opsætning, så der ikke skal genstartes igen.
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'deye', 'sensor.deye_x_pv_power')
     W = sys.modules['custom_components.wattlas.kerne']  # (fase 8: resten bag stubben)
+    CF = sys.modules['custom_components.wattlas.config_flow']
     W.TJEK_S = 10 ** 6  # Wattlas' eget minut-tjek må ikke køre i baggrunden samtidig med testens kald (de ville dele samme opdatering)
     entry = await genindlaes(hass, genstart=True)
     her = W.HER  # integrationens mappe på "disken" (den, modulet blev indlæst fra)
     original = pathlib.Path(tempfile.mkdtemp()) / 'wattlas'
     shutil.copytree(her, original, ignore=shutil.ignore_patterns('__pycache__'))
-    overblik, installeret = her / 'payload/packages/wattlas/emhass_overblik.yaml', cfg / 'packages/wattlas/emhass_overblik.yaml'
 
-    def hentet(version, tillaeg, alder_s, bevaret=False):
+    def hentet(version, alder_s, bevaret=False):
         """Som når Markedspladsen har lagt en ny version i mappen for alder_s sekunder siden (Wattlas' ur flyttes frem: ctime kan ikke
         sættes tilbage). bevaret: en kopi, der bevarer ændringstiden (Samba, cp -p, unzip) – gammel mtime, men skrevet lige nu."""
         m = json.loads((original / 'manifest.json').read_text(encoding='utf-8'))
         (her / 'manifest.json').write_text(json.dumps({**m, 'version': version}), encoding='utf-8')
-        overblik.write_text((original / 'payload/packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8') + tillaeg, encoding='utf-8')
         for f in her.rglob('*'):
             if f.is_file():
                 os.utime(f, (time.time() - (1000 if bevaret else 0),) * 2)
         W.tid = types.SimpleNamespace(time=lambda: time.time() + (0 if bevaret else alder_s))
+
+    async def tjek_fejler(_hass):
+        return types.SimpleNamespace(errors=[types.SimpleNamespace(message='testfejl')])
 
     def backups():
         return len(list(cfg.glob('wattlas_backup_*')))
@@ -990,59 +992,60 @@ async def main():
         ir.async_delete_issue(hass, 'wattlas', 'genstart')
         hass.data.pop(GENSTART, None)
         # 1) filerne skrives stadig (lige ændret): der ventes
-        hentet('9.9.9', '\n# ny-9.9.9\n', 0)
+        hentet('9.9.9', 0)
         await W._forbered_opdatering(hass, entry)
-        assert entry.data['version'] == W.VERSION and 'ny-9.9.9' not in installeret.read_text(encoding='utf-8'), 'en halvt hentet version må ikke lægges på plads'
+        assert entry.data['version'] == W.VERSION and issue(hass, 'genstart') is None, 'en halvt hentet version må ikke lægges på plads'
         # 1b) en kopi, der bevarer ændringstiden (gammel mtime), mens den skrives: der ventes stadig (ctime – på Linux, som Home Assistant kører på)
         if sys.platform != 'win32':
-            hentet('9.9.9', '\n# ny-9.9.9\n', 0, bevaret=True)
+            hentet('9.9.9', 0, bevaret=True)
             await W._forbered_opdatering(hass, entry)
-            assert entry.data['version'] == W.VERSION and 'ny-9.9.9' not in installeret.read_text(encoding='utf-8'), 'bevarede tidsstempler: ikke lagt på plads halvt'
+            assert entry.data['version'] == W.VERSION, 'bevarede tidsstempler: ikke lagt på plads halvt'
         # 2) filerne har ligget stille: den nye version lægges på plads nu, og der bedes om én genstart
-        hentet('9.9.9', '\n# ny-9.9.9\n', 100)
+        hentet('9.9.9', 100)
         await W._forbered_opdatering(hass, entry)
-        assert entry.data['version'] == '9.9.9' and 'ny-9.9.9' in installeret.read_text(encoding='utf-8'), entry.data['version']
+        assert entry.data['version'] == '9.9.9', entry.data['version']
         assert issue(hass, 'genstart') is not None and hass.data.get(GENSTART), 'brugeren skal bedes om (én) genstart, også efter "Genindlæs"'
-        # 3) efter genstarten kører den nye kode: filerne passer allerede, så der installeres ikke igen og bedes ikke om genstart
+        assert (cfg / 'configuration.yaml').read_text(encoding='utf-8') == 'default_config:\n' and not (cfg / 'packages').exists()
+        # 3) efter genstarten kører den nye kode: opsætningen passer allerede, så der installeres ikke igen og bedes ikke om genstart
         n = backups()
         rigtig, W.VERSION = W.VERSION, '9.9.9'
         ir.async_delete_issue(hass, 'wattlas', 'genstart')
         entry = await genindlaes(hass, genstart=True)
         W.VERSION = rigtig
         assert backups() == n and issue(hass, 'genstart') is None and issue(hass, 'opdatering_fejlede') is None, 'der blev bedt om en genstart mere'
-        # 4) genindlæses Wattlas, mens den gamle kode stadig kører, må den ikke lægge sine egne (gamle) filer tilbage
+        # 4) genindlæses Wattlas, mens den gamle kode stadig kører, må den ikke "installere" sin egne (gamle) version
         hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
         entry = await genindlaes(hass)
         assert backups() == n and entry.data['version'] == '0.0.1', 'den gamle kode installerede oven i den nye version'
         hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '9.9.9'})
         # 5) en ny version, der ikke består konfigurationstjekket: alt rulles tilbage, og der prøves ikke igen før genstarten
-        hentet('9.9.10', '\nautomation: {{{\n', 100)
+        rigtigt, CF.async_check_ha_config_file = CF.async_check_ha_config_file, tjek_fejler
+        hentet('9.9.10', 100)
         await W._forbered_opdatering(hass, entry)
-        tekst = installeret.read_text(encoding='utf-8')
-        assert entry.data['version'] == '9.9.9' and 'ny-9.9.9' in tekst and '{{{' not in tekst, 'den fejlende version blev ikke rullet tilbage'
+        CF.async_check_ha_config_file = rigtigt
+        assert entry.data['version'] == '9.9.9', 'den fejlende version blev ikke rullet tilbage'
         n = backups()
         await W._forbered_opdatering(hass, entry)
         assert backups() == n and hass.data[W.FORSOEGT] == '9.9.10'
         # 6) selve konfigurationstjekket går i stykker: også da rulles der tilbage
         async def i_stykker(_hass):
             raise OSError('tjekket kunne ikke køre')
-        CF = sys.modules['custom_components.wattlas.config_flow']
         rigtigt, CF.async_check_ha_config_file = CF.async_check_ha_config_file, i_stykker
-        hentet('9.9.11', '\n# ny-9.9.11\n', 100)
+        hentet('9.9.11', 100)
         await W._forbered_opdatering(hass, entry)
         CF.async_check_ha_config_file = rigtigt
-        assert entry.data['version'] == '9.9.9' and 'ny-9.9.11' not in installeret.read_text(encoding='utf-8'), 'der blev ikke rullet tilbage'
+        assert entry.data['version'] == '9.9.9', 'der blev ikke rullet tilbage'
         # 7) genstartes der lige efter hentningen (før tjekket har nået det), lægges den på plads, mens HA lukker ned: stadig én genstart
-        hentet('9.9.12', '\n# ny-9.9.12\n', 10)
+        hentet('9.9.12', 10)
         await W._forbered_opdatering(hass, entry)
         assert entry.data['version'] == '9.9.9', 'filer, der kun har ligget stille i 10 s, må ikke lægges på plads af tjekket'
         from homeassistant.const import EVENT_HOMEASSISTANT_STOP
         hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
         await hass.async_block_till_done()
-        assert entry.data['version'] == '9.9.12' and 'ny-9.9.12' in installeret.read_text(encoding='utf-8'), 'nedlukningen lagde ikke den nye version på plads'
-        # Konfigurer (fx Sonnen eller inverter 2), mens en nyere version ligger på disken: den gamle installer må ikke lægge filer oven i den
+        assert entry.data['version'] == '9.9.12', 'nedlukningen lagde ikke den nye version på plads'
+        # Konfigurer (fx Sonnen eller inverter 2), mens en nyere version ligger på disken: den gamle installer må ikke køre
         tekst = await CF._laeg_filer(hass, dict(entry.data))
-        assert tekst and 'Genstart' in tekst and 'ny-9.9.12' in installeret.read_text(encoding='utf-8'), tekst
+        assert tekst and 'Genstart' in tekst, tekst
         # 8) reparationens genstartknap: en afvist genstart ("Another job is running") må ikke fjerne reparationen
         from homeassistant.exceptions import HomeAssistantError
         from custom_components.wattlas import repairs as R
@@ -1061,6 +1064,32 @@ async def main():
     finally:
         shutil.copytree(original, her, dirs_exist_ok=True)
         W.tid = time
+    await hass.async_stop(force=True)
+
+    # U2: opdatering fra en version, der styrer gennem sine pakker: den kørende (gamle) kode læser den nye installer fra disken – den rører
+    #     intet før genstarten (en genindlæsning af YAML'en ville ellers tage scripts og automationer midt i styringen). Efter genstarten
+    #     rydder den nye kode op (pakker til backup, Wattlas' egen packages-linje væk) og beder om én genstart mere.
+    hass, cfg = await ny_hass('default_config:\n')
+    await opsaet(hass, 'deye', 'sensor.deye_x_pv_power')
+    W = sys.modules['custom_components.wattlas.kerne']
+    CF = sys.modules['custom_components.wattlas.config_flow']
+    entry = await genindlaes(hass, genstart=True)
+    (cfg / 'configuration.yaml').write_text('homeassistant:\n  name: Test\n  packages: !include_dir_named packages\n', encoding='utf-8')
+    (cfg / 'configuration.yaml.wattlas_20251101-120000').write_text('default_config:\n', encoding='utf-8')  # (Wattlas lagde linjen)
+    (cfg / 'packages/wattlas').mkdir(parents=True); (cfg / 'packages/wattlas/emhass_forbindelse.yaml').write_text('script: {}\n', encoding='utf-8')
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.9.5'})  # (en ældre version end den, der ligger på disken)
+    try:
+        await CF.laeg_paa_plads(hass, await hass.async_add_executor_job(W._ny_installer), dict(entry.data), W.VERSION)
+        raise AssertionError('den gamle kode må ikke rydde op før genstarten')
+    except Exception as x:  # noqa: BLE001
+        assert type(x).__name__ == 'InstallFejl', repr(x)
+    assert (cfg / 'packages/wattlas/emhass_forbindelse.yaml').exists() and 'packages' in (cfg / 'configuration.yaml').read_text(encoding='utf-8')
+    entry = await genindlaes(hass, genstart=True)  # genstart: den nye kode kører
+    assert not (cfg / 'packages').exists() and (cfg / 'configuration.yaml').read_text(encoding='utf-8') == 'homeassistant:\n  name: Test\n', \
+        ('oprydningen efter genstarten', issue(hass, 'opdatering_fejlede'))
+    assert list(cfg.glob('wattlas_backup_*/packages_wattlas/emhass_forbindelse.yaml')) and entry.data['version'] == W.VERSION
+    assert issue(hass, 'genstart') is not None, 'én genstart mere (de gamle pakker kører i hukommelsen til da)'
+    print('U2 opdatering fra en version med pakker: oprydning efter genstarten: OK')
     await hass.async_stop(force=True)
 
     # kortene: én statisk sti og én modul-adresse pr. HA-kørsel (ingen dobbelt indlæsning ved genindlæsning), og adressen fjernes ved unload

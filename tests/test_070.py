@@ -142,7 +142,7 @@ async def vagt_test():
         assert await async_setup_component(hass, dom, conf), dom
     await hass.async_block_till_done()
     assert await vagt.tjek(hass) == {}, 'i skygge må andre gerne styre'
-    hass.states.async_set('input_boolean.emhass_har_overtaget', 'on')
+    hass.states.async_set('switch.emhass_har_overtaget', 'on')
     fund = await vagt.tjek(hass)
     assert fund == {'automation.min_egen_batteristyring': ['number.inv_program_2_power'], 'script.emhass_mit_gamle': ['number.inv_program_1_power'],
                     'script.mit_script': ['switch.inv_netladning']}, fund
@@ -236,13 +236,13 @@ async def varmtvand_test():
     temp = lambda: hass.states.get('water_heater.vv').attributes['temperature']  # noqa: E731
     gemt = lambda: float(hass.states.get('number.wattlas_varmtvand_brugerens').state)  # noqa: E731
     S('water_heater.vv', 'eco', {'temperature': 50, 'max_temp': 65}); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
-    S('sensor.emhass_m_grid_out_total_power', '500'); S('switch.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'off')
+    S('sensor.emhass_m_grid_out_total_power', '500'); S('switch.emhass_styring_aktiv', 'on'); S('switch.emhass_har_overtaget', 'off')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='water_heater.vv')
     S('number.wattlas_varmtvand_ekstra', '10.0')  # testen erstatter number.set_value med udstyrets
     aeld(); await koer(); assert temp() == 50 and not kald, 'slået fra: intet'
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); aeld(); await koer()
     assert temp() == 50 and not kald, 'skygge: intet'
-    S('input_boolean.emhass_har_overtaget', 'on'); await koer()
+    S('switch.emhass_har_overtaget', 'on'); await koer()
     assert temp() == 60 and gemt() == 50, ('billig: hævet', temp(), gemt())
     await koer(); assert temp() == 60 and len(kald) == 1, 'hævet: intet nyt'
     S('sensor.wattlas_prisniveau', 'normal'); await koer()
@@ -376,7 +376,7 @@ async def boost_test():
     vp = lambda: hass.states.get('select.vp_boost').state  # noqa: E731
     BOOST, OPT = 'One-time in\u00adcrease', {'options': ['Off', 'One-time in\u00adcrease', '3 hr']}
     S('select.vp_boost', 'Off', OPT); S('sensor.wattlas_prisniveau', 'billig'); S('binary_sensor.emhass_ui_data_frisk', 'on')
-    S('sensor.emhass_m_grid_out_total_power', '500'); S('switch.emhass_styring_aktiv', 'on'); S('input_boolean.emhass_har_overtaget', 'on')
+    S('sensor.emhass_m_grid_out_total_power', '500'); S('switch.emhass_styring_aktiv', 'on'); S('switch.emhass_har_overtaget', 'on')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='select.vp_boost')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value='One-time increase')  # skrevet af, uden den usynlige bindestreg
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(99999); await koer()
@@ -403,8 +403,8 @@ async def boost_test():
     assert len(kald) == n and foer() == '', ('allerede i gang: intet', kald[n:], foer(), vp())
     # skygge stopper straks, også inden for de 30 min
     S('select.vp_boost', 'Off', OPT); await koer(); assert vp() == BOOST and foer() == 'Off'
-    S('input_boolean.emhass_har_overtaget', 'off'); await koer(); assert vp() == 'Off' and foer() == '', 'skygge: tilbage'
-    S('input_boolean.emhass_har_overtaget', 'on')
+    S('switch.emhass_har_overtaget', 'off'); await koer(); assert vp() == 'Off' and foer() == '', 'skygge: tilbage'
+    S('switch.emhass_har_overtaget', 'on')
     # utilgængelig: intet, og når den svarer igen, sættes den tilbage
     await pause(11000); await koer(); assert vp() == BOOST
     S('select.vp_boost', 'unavailable', OPT); await k('switch', 'turn_off', entity_id='switch.wattlas_varmtvand'); await koer()
@@ -476,7 +476,7 @@ async def systemtest_test():
     hass, _ = await ny_hass('')
     S = hass.states.async_set
     from custom_components.wattlas import tjenester as TJ  # (systemtesten er tjenesten wattlas.systemtest, fase 5½)
-    pk = load_yaml(str(REPO / 'packages/wattlas/wattlas_systemtest.yaml'))
+    pk = load_yaml(str(REPO / 'tests/tvilling/fase8/wattlas_systemtest.yaml'))  # (fase 8: den gamle hjælper – Python skriver den gennem aliaset)
     assert await async_setup_component(hass, 'input_text', {'input_text': pk['input_text']})
     assert 'script' not in pk, 'scriptet er flyttet'
     TJ.opret(hass)
@@ -491,11 +491,11 @@ async def systemtest_test():
     async def koer(**d):
         ordrer.clear()
         await hass.services.async_call('wattlas', 'systemtest', {'vent_s': 1, **d}, blocking=True); await hass.async_block_till_done()
-    klar = {'switch.emhass_styring_aktiv': 'on', 'input_boolean.emhass_har_overtaget': 'on', 'binary_sensor.wattlas_tilsidesaettelse_aktiv': 'off',
+    klar = {'switch.emhass_styring_aktiv': 'on', 'switch.emhass_har_overtaget': 'on', 'binary_sensor.wattlas_tilsidesaettelse_aktiv': 'off',
             'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.emhass_styrekanal_ok': 'on', 'sensor.emhass_m_battery_soc': '52', 'sensor.wattlas_elbil_effekt': '0',
             'sensor.emhass_m_load_w_totalpower': '900', 'sensor.emhass_m_battery_output_w_power': '0'}
     for e, x in klar.items(): S(e, x)
-    for e, x, hvorfor in (('input_boolean.emhass_har_overtaget', 'off', 'skygge'), ('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'on', 'tilsidesættelse'),
+    for e, x, hvorfor in (('switch.emhass_har_overtaget', 'off', 'skygge'), ('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'on', 'tilsidesættelse'),
                           ('binary_sensor.emhass_styrekanal_ok', 'off', 'styrekanal'), ('sensor.emhass_m_battery_soc', '90', 'fuldt'), ('sensor.emhass_m_battery_soc', '15', 'tomt'),
                           ('sensor.emhass_m_battery_soc', 'unavailable', 'ukendt'), ('sensor.wattlas_elbil_effekt', '7000', 'elbil')):
         S(e, x); await koer()

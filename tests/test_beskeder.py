@@ -55,7 +55,7 @@ async def main():
         for e in list(hass.states.async_entity_ids()):
             hass.states.async_remove(e)
         for e in (BS.STYRING, BS.OVERTAGET, BS.SKYGGE, BS.FRISK, BS.BRUGBAR, BS.START, BS.HELIOS, 'binary_sensor.wattlas_konfigureret',
-                  'input_boolean.emhass_opstart_klar', 'binary_sensor.emhass_styrekanal_ok', 'binary_sensor.emhass_reserveplan_aktiv',
+                  'switch.emhass_opstart_klar', 'binary_sensor.emhass_styrekanal_ok', 'binary_sensor.emhass_reserveplan_aktiv',
                   'switch.wattlas_netladning', 'binary_sensor.emhass_ui_netdata_ok', *(f'switch.emhass_netladning_p{i}' for i in range(1, 7))):
             S(e, vaelg('on', 'off', 'on', 'unavailable'))
         S('binary_sensor.wattlas_konfigureret', vaelg('on', 'off'), {'mangler': vaelg(None, [], ['number.wattlas_slid', 'text.wattlas_vejr_entitet'])})

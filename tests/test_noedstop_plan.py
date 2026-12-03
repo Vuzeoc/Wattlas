@@ -1,4 +1,4 @@
-# Fase 8 – tvilling: nødstop-planen (noedstop_plan.deye) afspillet direkte på inverteren = emhass_selvforbrug gennem kanalens mellemled (YAML, 0.10.0-bygget),
+# Fase 8 – tvilling: nødstop-planen (noedstop_plan.deye) afspillet direkte på inverteren = emhass_selvforbrug gennem kanalens mellemled (YAML, facit fra før fase 8: tests/tvilling/fase8),
 # når integrationen er død (styringen utilgængelig). Samme tilfældige udgangspunkt → samme tilstand i inverteren bagefter, og planens tjek =
 # selvforbrugets vent. Deye-familien (Solarman, parallel, ESPHome). Kør: python tests/test_noedstop_plan.py
 import asyncio, os, random
@@ -10,7 +10,7 @@ from homeassistant.helpers.template import Template  # noqa: E402
 from homeassistant.setup import async_setup_component  # noqa: E402
 
 L = type('L', (yaml.SafeLoader,), {}); L.add_multi_constructor('!', lambda l, s, n: None)
-SCRIPTS = yaml.load((REPO / 'custom_components/wattlas/payload/packages/wattlas/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L)['script']
+SCRIPTS = yaml.load((REPO / 'tests/tvilling/fase8/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L)['script']
 
 
 async def kanal(navn, runder):

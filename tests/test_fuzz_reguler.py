@@ -93,6 +93,8 @@ async def main():
     kald = []
     for d, s in (('script', 'emhass_selvforbrug'), ('input_boolean', 'turn_off')):
         hass.services.async_register(d, s, lambda c, d=d, s=s: kald.append(f'{d}.{s}'))
+    # (de gamle scripts og hjælpere findes her: kernen bruger dem, som før genstarten efter en opdatering)
+    hass.states.async_set('script.emhass_selvforbrug', 'off'); hass.states.async_set('input_boolean.emhass_plan_gyldig', 'on')
     gl, RG.beslut = RG.beslut, lambda L: 1 / 0
     try:
         await RG.koer(hass)

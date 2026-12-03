@@ -16,6 +16,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from . import installer, kanalstyring, mellemled, mellemled_entitet
 from .const import DOMAIN
+from .strompris import Laeser
 
 EGEN = ("emhass_", "wattlas_")  # Wattlas' egne entiteter (brugerens egne "emhass_"-scripts afgøres af filerne, ikke navnet)
 SKRIV = ("number", "select", "switch", "button", "time")
@@ -70,7 +71,7 @@ def find(hass: HomeAssistant, kendt: str) -> dict[str, list[str]]:
 
 async def tjek(hass: HomeAssistant) -> dict[str, list[str]]:
     """Viser fundet under Reparationer (eller fjerner meddelelsen, når der intet er). I skygge må andre gerne styre."""
-    if not hass.states.is_state("input_boolean.emhass_har_overtaget", "on"):
+    if Laeser(hass).st("switch.emhass_har_overtaget") != "on":
         ir.async_delete_issue(hass, DOMAIN, ISSUE)
         return {}
     fund = find(hass, await hass.async_add_executor_job(installer.kendt_tekst))

@@ -1,7 +1,0 @@
-# Wattlas styrekanal – to Deye i parallel (master + slave, fælles batteri) via Solarman. EKSPERIMENTEL.
-# min_inverter_* = masteren (CT'erne sidder på den), min_slave_* = slaven. Der skrives kun til masteren; strøm og effekt halveres.
-# Kernen (emhass_*.yaml, wattlas_styring.yaml) taler KUN med disse Wattlas-entiteter. Vil man bruge en anden
-# inverter (fx SunMate eller Sunsynk), udskiftes denne fil med en anden styrekanal med samme entiteter.
-# Netladning pr. tidsprogram: Deye har en valgmenu pr. program (Disabled/Grid/Generator/Both) – til = Grid, fra = Disabled.
-# Solarman viser en skrivning med det samme, men genlæser først efter ca. 5 min.
-  # Målinger til økonomi, rapport og app (kWh-tællere). Produktion = Deye + evt. inverter på GEN-porten (mikroinverter).

@@ -138,6 +138,25 @@ async def main():
     assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('number', 'set_value', 'number.inv_program_1_soc', 15) in kald, kald
     assert ('script', 'emhass_selvforbrug', '', None) not in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
     await hass.async_stop(force=True)
+    # … fase 8: en plan gemt af en ældre version kan nævne selvforbrugs-scriptet, som ikke findes mere – den regnes så forfra (Deye: direkte)
+    gl_plan = {**PLAN, 'inverter': [['script', 'emhass_selvforbrug', {}]], 'tjek': '{{ false }}', 'tjek_mild': '{{ false }}'}
+    hass, ns, kald = await opsaet(gl_plan, None, data={'kanal': 'deye', 'prefix': 'inv'})
+    assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('number', 'set_value', 'number.inv_program_1_soc', 15) in kald, kald
+    assert ('input_boolean', 'turn_off', OV, None) in kald, ('givet tilbage: har overtaget slukkes', kald)
+    await hass.async_stop(force=True)
+    # … men et kald med "hvis" (kanalerne med styring i Python: selvforbruget gennem kernen) må mangle – kanalens "slip" står i planen
+    #    og afspilles, også når planen ikke kan regnes forfra (resten kan ikke indlæses)
+    vogtet = {**PLAN, 'inverter': [['wattlas', 'selvforbrug', {}, "{{ has_value('switch.wattlas_growatt_netladning') }}"]],
+              'slip': [['switch', 'turn_off', {'entity_id': 'switch.inv_netladning'}]], 'tjek': "{{ is_state('switch.inv_netladning', 'off') }}",
+              'tjek_mild': "{{ is_state('switch.inv_netladning', 'off') }}"}
+    hass, ns, kald = await opsaet(vogtet, None)
+    assert ('switch', 'turn_off', 'switch.inv_netladning', None) in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
+    assert not any('egen app' in b for b in beskeder(hass)), beskeder(hass)
+    await hass.async_stop(force=True)
+    # … og med integrationens egne driftsflag (fase 8: switch.emhass_har_overtaget): det, der står "on", slås fra, når inverteren er givet tilbage
+    hass, ns, kald = await opsaet(PLAN, None, overtaget='off', tilst=(('switch.emhass_har_overtaget', 'on'),))
+    assert ('switch', 'turn_off', 'switch.emhass_har_overtaget', None) in kald and ('input_boolean', 'turn_off', OV, None) not in kald, kald
+    await hass.async_stop(force=True)
     # 8) kernen kører: intet nødstop – men vagten (3 min uden gennemført regulering) sætter inverteren i selvforbrug, én gang pr. stop,
     #    og beholder styringen (kun inverterens kald, "har overtaget" står)
     NU[0] = 1000.0
@@ -154,6 +173,26 @@ async def main():
         ns.runde(); NU[0] += 400; hass.states.async_set(e, v); n = len(kald); await ns.minut()
         assert len(kald) == n, e
         hass.states.async_set(e, {'input_boolean.emhass_opstart_klar': 'on', 'script.emhass_start': 'off', OV: 'on'}[e])
+    await hass.async_stop(force=True)
+    # 8b) fase 8: vagten med integrationens egne flag (switch.emhass_har_overtaget, switch.emhass_opstart_klar) og kernens kørsler (ingen
+    #     script-entitet: start-kørslen melder selv, om den kører) – fyrer efter 3 min; ikke, mens start kører; ikke uden kørsler (kernen er ikke klar)
+    import types
+    NU[0] = 1000.0
+    hass, ns, kald = await opsaet(PLAN, Kerne(), tilst=(('switch.emhass_har_overtaget', 'on'), ('switch.emhass_opstart_klar', 'on')))
+    for e in (OV, 'input_boolean.emhass_opstart_klar', 'script.emhass_start'):
+        hass.states.async_remove(e)
+    start = types.SimpleNamespace(koerer=True)
+    hass.data['wattlas_koersler'] = {'script.emhass_start': start}
+    NU[0] += 200; await ns.minut(); assert kald == [], 'start kører: reguleringen kommer bagefter'
+    start.koerer = False; await ns.minut()
+    assert [k[2] for k in kald] == ['switch.inv_netladning', 'number.inv_p1_soc'], kald
+    ns.runde(); NU[0] += 400; kald.clear(); hass.data.pop('wattlas_koersler'); await ns.minut()
+    assert kald == [], 'uden kernens kørsler fyrer vagten ikke'
+    hass.data['wattlas_koersler'] = {'script.emhass_start': start}; hass.states.async_set('switch.emhass_opstart_klar', 'off'); await ns.minut()
+    assert kald == [], 'opstarten er ikke klar'
+    # review: i vinduet før genstart 2 gælder den levende gamle hjælper – integrationens kan stå forældet på "on"
+    hass.states.async_set('switch.emhass_opstart_klar', 'on'); hass.states.async_set(OV, 'off'); ns.runde(); NU[0] += 400; await ns.minut()
+    assert kald == [], 'den gamle hjælper siger: ikke overtaget'
     await hass.async_stop(force=True)
 
     # 9) planens forbrugere og varmtvand (noedstop_plan): kun aktive forbrugere med en gyldig kontakt; varmtvand pr. styringsmåde
@@ -239,7 +278,7 @@ async def main():
     async def reguler_script(call):
         regul.append(1)
     hass.services.async_register('script', 'emhass_reguler', reguler_script)
-    for e, v in (('input_boolean.emhass_opstart_klar', 'on'), ('switch.emhass_styring_aktiv', 'on'), ('script.emhass_start', 'off'),
+    for e, v in (('input_boolean.emhass_opstart_klar', 'on'), ('switch.emhass_styring_aktiv', 'on'), ('script.emhass_start', 'off'), ('script.emhass_reguler', 'off'),  # (det gamle script findes: kontrol.kald bruger det)
                  ('switch.wattlas_forbruger1_aktiv', 'on'), ('text.wattlas_forbruger1_entitet', 'switch.pumpe'), ('switch.pumpe', 'off')):
         hass.states.async_set(e, v)
     hass.data[S.NS] = type('NS', (), {'doed': False, 'runde': lambda self: None})()
@@ -253,7 +292,7 @@ async def main():
     fb_kald = []
     async def fb(call):
         fb_kald.append((call.domain, call.service))
-    for d, t in (('input_number', 'set_value'), ('homeassistant', 'turn_off'), ('logbook', 'log')):
+    for d, t in (('input_number', 'set_value'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('logbook', 'log')):  # (fase 8: forbrugerens tal er integrationens)
         hass.services.async_register(d, t, fb)
     hass.states.async_set('switch.pumpe', 'on')  # (kører: ellers tæller eller slukker forbrugeren altid)
     await forbrugere.trin(hass, 1); assert tændt == [] and fb_kald == [], ('nødstoppet aktivt: forbrugeren røres ikke', fb_kald)
@@ -318,7 +357,7 @@ async def main():
     hass = await ny_hass()
     hass.states.async_set('number.wattlas_reserve', '40'); hass.states.async_set('sensor.emhass_ui_afladegraense_w', '0')
     p = NP.lav(hass, 'deye_solarman', None, forrige_aflad=6000)  # (uden mellemled: selvforbrugs-scriptet med reserve og afladegrænse)
-    assert p['inverter'] == [['script', 'emhass_selvforbrug', {'reserve_gemt': 40.0, 'aflad_gemt': 6000}]] and p['aflad_w'] == 6000, p['inverter']
+    assert p['inverter'] == [['wattlas', 'selvforbrug', {'reserve_gemt': 40.0, 'aflad_gemt': 6000}]] and p['aflad_w'] == 6000, p['inverter']
     assert p['tjek'] == NP.TJEK_MELLEMLED == S.TJEK_MELLEMLED and p['slip'] == []
     hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4200')
     assert NP.lav(hass, 'deye_solarman', None, forrige_aflad=6000)['aflad_w'] == 4200
@@ -345,7 +384,7 @@ async def main():
                   ('switch.wattlas_growatt_netladning', 'off'), *INV):
         hass.states.async_set(e_, v)
     p = NP.lav(hass, 'growatt', None)
-    assert p['inverter'][0][:2] == ['script', 'emhass_selvforbrug'] and p['inverter'][0][3] == "{{ has_value('switch.wattlas_growatt_netladning') }}", p['inverter']
+    assert p['inverter'][0][:2] == ['wattlas', 'selvforbrug'] and p['inverter'][0][3] == "{{ has_value('switch.wattlas_growatt_netladning') }}", p['inverter']
     assert [(k[1], k[2]['entity_id'], k[2].get('value', k[2].get('option'))) for k in p['slip']] == [
         ('set_value', 'number.gw_vpp_power', 0), ('select_option', 'select.gw_vpp_remote_control', 'Disabled'),
         ('set_value', 'number.gw_grid_export_limit', 60.0)], p['slip']

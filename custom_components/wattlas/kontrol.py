@@ -1,0 +1,523 @@
+"""Kernens styring i Python (omskrivningen fase 8 – før: scripts og automationer i emhass_forbindelse.yaml og wattlas_skygge.yaml): skriv et tal
+til inverteren, slå netladningen fra, tilbage til selvforbrug, start og genoptag – og hovedafbryderen, oprydningen efter en genstart og skiftet
+mellem skygge og styring. Hvert stykke er det gamle script trin for trin; facit er YAML'en, som den var (tests/tvilling/fase8), og
+tests/test_kontrol_py.py kører begge side om side.
+
+Kørslerne opfører sig som scripts (Koersel): "single" springer et kald over, mens den kører; "queued" kører ét ad gangen; stop() er
+script.turn_off (kalderen fortsætter, som når et kaldt script stoppes), og en afbrudt kalder stopper kørslen.
+Første opstart efter en opdatering (de gamle pakker kører stadig, til HA er genstartet): kalds() bruger det gamle YAML-script, mens det
+findes, og hovedafbryderen, oprydningen og skygge-skiftet tilmeldes først, når de gamle automationer er væk – én ejer pr. skrivning.
+Stop og tilbagelevering er stadig vogtet som før: startspærren ELLER "har overtaget" (ikke spærren alene). Er resten af integrationen død,
+giver stubbens nødstop inverteren tilbage (__init__.py) – det afhænger ikke af noget her.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_SERVICE_REMOVED
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
+
+from . import indstilling
+from .const import PAAKRAEVET
+from .strompris import KOERSLER, Beskrivelse, Laeser, Resultat, er_tal, tal
+from .udloesere import efter_start
+
+_LOGGER = logging.getLogger(__name__)
+KONFIG, STYRING, SKYGGE = "binary_sensor.wattlas_konfigureret", "switch.emhass_styring_aktiv", "switch.wattlas_skygge"
+OVERTAGET, KLAR, FEJL, GYLDIG = "switch.emhass_har_overtaget", "switch.emhass_opstart_klar", "switch.emhass_opstartsfejl", "switch.emhass_plan_gyldig"
+NETLADNING = "switch.wattlas_netladning"
+PROGRAMMER = tuple(f"switch.emhass_netladning_p{i}" for i in range(1, 7))
+FRISK, KANAL, BRUGBAR = "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emhass_styrekanal_ok", "binary_sensor.emhass_plan_brugbar"
+GAMLE = ("emhass_hovedafbryder", "emhass_oprydning_efter_genstart", "wattlas_skygge_skift")  # de afløste automationer
+SCRIPTS = ("emhass_skriv_tal", "emhass_netopladning_fra", "emhass_selvforbrug", "emhass_start", "emhass_genoptag", "emhass_reguler",
+           "emhass_test_helios")  # de afløste scripts (samme navne i hass.data[KOERSLER] og for Laeser: "script.<navn>" = kørslens on/off)
+HAENDELSE = "wattlas_koersel"  # en kørsel er startet eller slut (sensorer, der læste scriptets tilstand, regnes igen)
+VENT_S, START_VENT_S, SKYGGE_VENT_S = 15, 180, 120
+OPSTARTSFEJL = ("EMHASS afventer automatisk genoptagelse", "Friske målinger, inverterkontakt eller en ny godkendt plan mangler. Netopladning er "
+                "forsøgt stoppet og selvforbrug forsøgt valgt. Kontrollér faktisk drift. Der prøves automatisk igen.")
+
+
+# ---------------- startspærren (før: skabelonen binary_sensor.wattlas_konfigureret i wattlas_indstillinger.yaml) ----------------
+SPAERRE_TAL = tuple(PAAKRAEVET)
+
+
+def _workday(L: Laeser) -> str:
+    wd = L.st("text.wattlas_workday_entitet")
+    return wd if wd.startswith("binary_sensor.") else "binary_sensor.workday_sensor"
+
+
+def konfigureret(L: Laeser) -> Resultat:
+    """Startspærren: alle grænser og tariffer er sat (over 0), og solprognose, vejr, spotpris og Workday findes. Egenskaben "mangler" er listen."""
+    m = [f"number.wattlas_{k}" for k in SPAERRE_TAL if not tal(L.st(f"number.wattlas_{k}"), 0) > 0]
+    if L.attr(L.st("text.wattlas_solprognose_entitet"), "forecast") is None:
+        m.append("text.wattlas_solprognose_entitet")
+    if not L.st("text.wattlas_vejr_entitet").startswith("weather."):
+        m.append("text.wattlas_vejr_entitet")
+    if L.st("sensor.wattlas_spotpris") in ("unknown", "unavailable"):
+        m.append("sensor.wattlas_spotpris (spotpriser fra Energi Data Service eller Nordpool)")
+    if L.hass.states.get(wd := _workday(L)) is None:
+        m.append(f"{wd} (integrationen Workday)")
+    return not m, {"mangler": m}, True
+
+
+def _spaerre_kilder(L: Laeser) -> tuple[str, ...]:
+    return (*(f"number.wattlas_{k}" for k in SPAERRE_TAL), "text.wattlas_solprognose_entitet", L.st("text.wattlas_solprognose_entitet"),
+            "text.wattlas_vejr_entitet", "sensor.wattlas_spotpris", "text.wattlas_workday_entitet", _workday(L))
+
+
+SENSORER = (Beskrivelse("wattlas_konfigureret", "Wattlas konfigureret", "mdi:shield-check", konfigureret, _spaerre_kilder, enhed=None,
+                        domaene="binary_sensor"),)
+
+
+class Koersel:
+    """Et script i Python: mode single (stille: ingen advarsel) eller queued (højst `maks` i kø), stop() = script.turn_off."""
+
+    def __init__(self, hass: HomeAssistant, navn: str, f: Callable[..., Awaitable[Any]], mode: str = "single", maks: int = 10,
+                 stille: bool = False) -> None:
+        self.hass, self.navn, self.f, self.mode, self.maks, self.stille = hass, navn, f, mode, maks, stille
+        self.loeb: list[asyncio.Task] = []
+        self._laas = asyncio.Lock()
+
+    @property
+    def koerer(self) -> bool:
+        return bool(self.loeb)
+
+    async def __call__(self, **data: Any) -> Any:
+        if self.hass.is_stopping:  # (som HA: ingen nye scripts under nedlukningen)
+            return None
+        if self.loeb and (self.mode == "single" or len(self.loeb) >= self.maks):
+            if not self.stille:
+                _LOGGER.warning("Wattlas: %s kører allerede", self.navn)
+            return None
+        t = self.hass.async_create_task(self._koer(data), f"wattlas_{self.navn}", eager_start=False)
+        self.loeb.append(t)
+        t.add_done_callback(self._slut)  # (også en opgave, der afbrydes, før den når at starte)
+        self._skift()
+        try:
+            return await asyncio.shield(t)
+        except asyncio.CancelledError:
+            if t.cancelled() and not ((c := asyncio.current_task()) is not None and c.cancelling()):
+                return None  # stoppet (script.turn_off): kalderen fortsætter
+            t.cancel()  # kalderen er afbrudt: kørslen stoppes også (som HA)
+            with contextlib.suppress(BaseException):
+                await t
+            raise
+
+    async def _koer(self, data: dict) -> Any:
+        if self.mode == "queued":
+            async with self._laas:
+                return await self.f(self.hass, **data)
+        return await self.f(self.hass, **data)
+
+    def _slut(self, t: asyncio.Task) -> None:
+        if t in self.loeb:
+            self.loeb.remove(t)
+            self._skift()
+
+    def _skift(self) -> None:
+        self.hass.bus.async_fire(HAENDELSE, {"entity_id": f"script.{self.navn}", "koerer": self.koerer})
+
+    async def stop(self) -> None:
+        loeb = list(self.loeb)
+        for t in loeb:
+            t.cancel()
+        if loeb:
+            await asyncio.gather(*loeb, return_exceptions=True)
+
+
+def _L(hass: HomeAssistant) -> Laeser:
+    return Laeser(hass)
+
+
+def _on(hass: HomeAssistant, e: str) -> bool:
+    return _L(hass).st(e) == "on"
+
+
+def _vogtet(hass: HomeAssistant) -> bool:
+    """Stop, skriv og genoptag: startspærren er oppe ELLER Wattlas har overtaget (stop må aldrig afhænge af spærren alene)."""
+    return _on(hass, KONFIG) or _on(hass, OVERTAGET)
+
+
+def _skygge(hass: HomeAssistant) -> bool:
+    """Skygge: planlæg og vis, men skriv intet til inverteren (når Wattlas ikke har overtaget)."""
+    return _on(hass, SKYGGE) and not _on(hass, OVERTAGET)
+
+
+def _netladning_fra(hass: HomeAssistant) -> bool:
+    return _L(hass).st(NETLADNING) == "off" and all(_L(hass).st(p) == "off" for p in PROGRAMMER)
+
+
+async def vent(hass: HomeAssistant, entiteter, ok: Callable[[], bool], sek: float) -> bool:
+    """wait_template: sand med det samme, hvis betingelsen gælder, ellers ved den første ændring af en af entiteterne, der opfylder den –
+    falsk, når tiden er gået (wait.completed)."""
+    if ok():
+        return True
+    f = hass.loop.create_future()
+
+    @callback
+    def skift(_ev: Event) -> None:
+        if not f.done() and ok():
+            f.set_result(True)
+    afmeld = async_track_state_change_event(hass, indstilling.med_gamle(entiteter), skift)
+    try:
+        async with asyncio.timeout(sek):
+            return await f
+    except TimeoutError:
+        return False
+    finally:
+        afmeld()
+
+
+async def _coe(aw: Awaitable) -> None:
+    """continue_on_error: en fejl fra en tjeneste (HomeAssistantError) logges, og der fortsættes."""
+    try:
+        await aw
+    except HomeAssistantError as e:
+        _LOGGER.warning("Wattlas: %s", e)
+
+
+def _skygge_meld(hass: HomeAssistant, entitet: str, vaerdi: Any) -> None:
+    """Skygge: det, Wattlas ville have skrevet, meldes som hændelse (sensor.wattlas_skygge) – kun når det er nyt."""
+    if (_L(hass).attr("sensor.wattlas_skygge", "ville") or {}).get(entitet) != vaerdi:
+        hass.bus.async_fire("wattlas_skygge", {"entitet": entitet, "vaerdi": vaerdi})
+
+
+# ---------------- scriptene ----------------
+
+async def skriv_tal(hass: HomeAssistant, entitet: str, vaerdi: Any) -> None:
+    """emhass_skriv_tal (queued, højst 30): skriv kun et ændret tal, og vent (højst 15 s) på, at inverteren viser det."""
+    if not _vogtet(hass):
+        return
+    L = _L(hass)
+    # (scriptets "stop … error: true": kørslen afbrydes, men kalderen fortsætter – HA sluger et afbrudt scripts fejl hos kalderen, så fx
+    # selvforbruget skriver de andre programmer, selv om ét mangler)
+    if not er_tal(L.st(entitet)):
+        _LOGGER.warning("Wattlas: %s – styringsentiteten mangler", entitet)
+        return
+    if not er_tal(vaerdi) or float(vaerdi) < tal(L.attr(entitet, "min"), -999999) or float(vaerdi) > tal(L.attr(entitet, "max"), 999999):
+        _LOGGER.warning("Wattlas: %s = %s er uden for entitetens gyldige område", entitet, vaerdi)
+        return
+    v = float(vaerdi)
+    if _skygge(hass):
+        _skygge_meld(hass, entitet, v)
+        return  # (Skygge – skriver ikke til inverteren.)
+    if abs(float(L.st(entitet)) - v) > 0.1:
+        await hass.services.async_call("number", "set_value", {"entity_id": [entitet], "value": v}, blocking=True)
+        if not await vent(hass, [entitet], lambda: abs(tal(_L(hass).st(entitet), -99999) - v) < 0.1, VENT_S):
+            _LOGGER.debug("Wattlas: %s viste ikke %s inden for 15 s", entitet, v)  # (continue_on_timeout: false – scriptet stoppede stille)
+
+
+async def netopladning_fra(hass: HomeAssistant) -> None:
+    """emhass_netopladning_fra (queued): hovedkontakten og de seks programmers netladning fra."""
+    if not _vogtet(hass):
+        return
+    if _skygge(hass):
+        _skygge_meld(hass, NETLADNING, "off")
+        return  # (Skygge – netladningen slås ikke fra.)
+    for e in (NETLADNING, *PROGRAMMER):
+        if _L(hass).st(e) != "off":
+            await _coe(hass.services.async_call("switch", "turn_off", {"entity_id": [e]}, blocking=True))
+
+
+async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt: Any = None) -> None:
+    """emhass_selvforbrug (single): netladningen fra, og alle seks programmer på reserven (og afladegrænsen) – så kører inverteren selv."""
+    from .noedstop_plan import aflad
+    if _skygge(hass):
+        return
+    await kald(hass, "emhass_netopladning_fra")
+    if not await vent(hass, [NETLADNING, *PROGRAMMER], lambda: _L(hass).st(NETLADNING) == "off"
+                      and all(_L(hass).st(p) in ("off", "unavailable", "unknown") for p in PROGRAMMER), VENT_S):
+        return  # (continue_on_timeout: false)
+    L = _L(hass)
+    reserve = tal(L.st("number.wattlas_reserve"), tal(15 if reserve_gemt is None else reserve_gemt, 15))
+    storm = L.st("binary_sensor.wattlas_storm") == "on" and L.st(STYRING) == "on"
+    min_soc = int(min(max(5, reserve, 80 if storm else 0), 100))
+    x = (tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) or tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0)
+         or tal(0 if aflad_gemt is None else aflad_gemt, 0))
+    aflad_w = aflad(x)
+    for i in range(1, 7):
+        await kald(hass, "emhass_skriv_tal", entitet=f"number.wattlas_program_{i}_soc", vaerdi=min_soc)
+        if aflad_w > 0:
+            await kald(hass, "emhass_skriv_tal", entitet=f"number.wattlas_program_{i}_power", vaerdi=aflad_w)
+    L = _L(hass)
+    if L.st("switch.wattlas_solsalg") == "off" and L.st(STYRING) == "off":
+        await _coe(hass.services.async_call("switch", "turn_on", {"entity_id": ["switch.wattlas_solsalg"]}, blocking=True))
+
+
+async def start(hass: HomeAssistant) -> None:
+    """emhass_start (single): overtag (ikke i skygge), og regulér med planen – eller selvforbrug, ny plan, regulering."""
+    if not _on(hass, KONFIG):
+        return
+    if not _on(hass, SKYGGE):
+        await indstilling.saet(hass, OVERTAGET, True)
+    if not (_on(hass, FRISK) and _on(hass, KANAL)):
+        return
+    if _on(hass, BRUGBAR):
+        await kald(hass, "emhass_reguler")
+        saet_i_gang(hass, "emhass_test_helios")  # (script.turn_on: startes, der ventes ikke)
+    else:
+        await kald(hass, "emhass_selvforbrug")
+        await _coe(kald(hass, "emhass_test_helios"))
+        await kald(hass, "emhass_reguler")
+
+
+async def _opstartsfejl(hass: HomeAssistant) -> None:
+    await _coe(kald(hass, "emhass_netopladning_fra"))
+    await _coe(kald(hass, "emhass_selvforbrug"))
+    if _L(hass).st(FEJL) == "off":
+        await indstilling.saet(hass, FEJL, True)
+        await hass.services.async_call("persistent_notification", "create", {"notification_id": "emhass_opstartsfejl", "title": OPSTARTSFEJL[0],
+                                                                           "message": OPSTARTSFEJL[1]}, blocking=True)
+        await _coe(_besked(hass, "EMHASS kan ikke genoptage endnu", "Kontrollér forbindelsen til inverteren og EMHASS. Netopladning er forsøgt "
+                           "stoppet. Automatisk genoptagelse forsøges igen.", "emhass_opstart"))
+
+
+async def _besked(hass: HomeAssistant, titel: str, tekst: str, tag: str, url: str = "/wattlas-styring/app#overvaagning") -> None:
+    from .tjenester import besked
+    await besked(hass, titel, tekst, {"tag": tag, "group": "emhass", "url": url})
+
+
+def _programmer_klar(hass: HomeAssistant) -> bool:
+    L = _L(hass)
+    ok = L.st(FRISK) == "on" and L.st(KONFIG) == "on"
+    for i in range(1, 7):
+        if (not er_tal(L.st(f"number.wattlas_program_{i}_soc")) or not er_tal(L.st(f"number.wattlas_program_{i}_power"))
+                or L.st(f"switch.emhass_netladning_p{i}") in ("unknown", "unavailable")):
+            ok = False
+    return ok and L.st(NETLADNING) not in ("unknown", "unavailable") and L.st("binary_sensor.wattlas_tidsprogram_aktiv") == "on"
+
+
+async def genoptag(hass: HomeAssistant) -> None:
+    """emhass_genoptag (single, stille): netladningen fra, vent på målinger og inverter (højst 3 min), start – og meld opstartsfejl."""
+    if not _vogtet(hass) or not _on(hass, STYRING):
+        return
+    await indstilling.saet(hass, KLAR, False)
+    await _coe(kald(hass, "emhass_netopladning_fra"))
+    await vent(hass, [NETLADNING], lambda: _L(hass).st(NETLADNING) not in ("unknown", "unavailable"), START_VENT_S)
+    await _coe(kald(hass, "emhass_netopladning_fra"))
+    if _on(hass, SKYGGE) and _on(hass, OVERTAGET):
+        await _coe(kald(hass, "emhass_selvforbrug"))
+        if not _netladning_fra(hass):
+            return  # (Skygge – inverteren er ikke givet tilbage endnu; Wattlas skriver ikke videre – prøves igen.)
+        await indstilling.saet(hass, OVERTAGET, False)
+    faerdig = await vent(hass, [FRISK, KONFIG, NETLADNING, "binary_sensor.wattlas_tidsprogram_aktiv", *PROGRAMMER,
+                                *(f"number.wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power"))],
+                         lambda: _programmer_klar(hass), START_VENT_S)
+    if not _on(hass, STYRING):
+        return
+    if not faerdig:
+        await _opstartsfejl(hass)
+        return  # (Afventer data. Nyt forsøg ved næste minuttjek.)
+    await _coe(kald(hass, "emhass_start"))
+    if not _on(hass, STYRING):
+        return
+    if _on(hass, BRUGBAR) and _on(hass, FRISK) and _on(hass, KANAL):
+        await indstilling.saet(hass, KLAR, True)
+        if _on(hass, FEJL):
+            await hass.services.async_call("persistent_notification", "dismiss", {"notification_id": "emhass_opstartsfejl"}, blocking=True)
+            reserve = _L(hass).st("sensor.emhass_planvalg") == "Reserve"
+            await _coe(_besked(hass, "EMHASS er genoptaget", "Forbindelsen er godkendt. Styringen er genoptaget med "
+                               + ("den gemte reserveplan." if reserve else "en frisk plan."), "emhass_opstart"))
+        await indstilling.saet(hass, FEJL, False)
+    else:
+        await _opstartsfejl(hass)
+
+
+async def _reguler(hass: HomeAssistant) -> None:
+    """emhass_reguler (single): én reguleringsrunde (wattlas.reguler)."""
+    from . import reguler
+    if getattr(hass.data.get("wattlas_noedstop"), "doed", False):  # (en halvt opsat kerne skriver ikke imod nødstoppet)
+        return
+    if stop := await reguler.koer(hass):
+        _LOGGER.debug("Wattlas: reguleringen stoppede: %s", stop)
+    if (ns := hass.data.get("wattlas_noedstop")) is not None:  # en gennemført runde: stubbens reguleringsvagt
+        ns.runde()
+
+
+async def _planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
+    """emhass_test_helios (single, stille): beregn og publicér planen (wattlas.planlaeg)."""
+    from .bestilling import Stop, planlaeg
+    try:
+        await planlaeg(hass, hvadhvis if isinstance(hvadhvis, dict) else None)
+    except Stop as e:
+        _LOGGER.warning("Wattlas: ingen ny plan – %s", e)
+
+
+_KOERSLER: dict[str, tuple[Callable, str, int, bool]] = {
+    "emhass_skriv_tal": (skriv_tal, "queued", 30, False), "emhass_netopladning_fra": (netopladning_fra, "queued", 10, False),
+    "emhass_selvforbrug": (selvforbrug, "single", 1, False), "emhass_start": (start, "single", 1, False),
+    "emhass_genoptag": (genoptag, "single", 1, True), "emhass_reguler": (_reguler, "single", 1, True),
+    "emhass_test_helios": (_planlaeg, "single", 1, True),
+}
+
+
+def koersel(hass: HomeAssistant, navn: str) -> Koersel:
+    k = hass.data.setdefault(KOERSLER, {})
+    if (j := k.get(f"script.{navn}")) is None:
+        f, mode, maks, stille = _KOERSLER[navn]
+        j = k[f"script.{navn}"] = Koersel(hass, navn, f, mode, maks, stille)
+    return j
+
+
+def _yaml(hass: HomeAssistant, navn: str) -> bool:
+    """Det gamle YAML-script kører stadig (første opstart efter en opdatering, før genstarten)."""
+    s = hass.states.get(f"script.{navn}")
+    return s is not None and not s.attributes.get("restored") and s.state != "unavailable" and hass.services.has_service("script", navn)
+
+
+async def kald(hass: HomeAssistant, navn: str, **data: Any) -> Any:
+    """Kald kernens "script": det gamle YAML-script, mens det findes, ellers Python-kørslen. Venter, som et script-kald."""
+    if _yaml(hass, navn):
+        return await hass.services.async_call("script", navn, data, blocking=True)
+    return await koersel(hass, navn)(**data)
+
+
+def saet_i_gang(hass: HomeAssistant, navn: str) -> None:
+    """script.turn_on: start kørslen uden at vente på den."""
+    if _yaml(hass, navn):
+        hass.async_create_task(hass.services.async_call("script", "turn_on", {"entity_id": f"script.{navn}"}, blocking=False))
+        return
+    j = koersel(hass, navn)
+    if not j.koerer:
+        hass.async_create_task(j(), f"wattlas_{navn}_start")
+
+
+async def stop(hass: HomeAssistant, *navne: str) -> None:
+    """script.turn_off: stopper kørslerne (og et gammelt YAML-script, der kører)."""
+    yaml_ = [f"script.{n}" for n in navne if _yaml(hass, n)]
+    if yaml_:
+        await _coe(hass.services.async_call("script", "turn_off", {"entity_id": yaml_}, blocking=True))
+    await asyncio.gather(*(koersel(hass, n).stop() for n in navne))
+
+
+def koerer(hass: HomeAssistant, navn: str) -> bool:
+    return _L(hass).st(f"script.{navn}") == "on"
+
+
+async def vent_faerdig(hass: HomeAssistant, navn: str, sek: float) -> bool:
+    """Vent (højst sek), til kørslen (eller det gamle script) ikke kører."""
+    if not koerer(hass, navn):
+        return True
+    f = hass.loop.create_future()
+
+    @callback
+    def skift(_ev: Event | None = None) -> None:
+        if not f.done() and not koerer(hass, navn):
+            f.set_result(True)
+    afmeld = [hass.bus.async_listen(HAENDELSE, skift), async_track_state_change_event(hass, f"script.{navn}", skift)]
+    try:
+        async with asyncio.timeout(sek):
+            return await f
+    except TimeoutError:
+        return False
+    finally:
+        for a in afmeld:
+            a()
+
+
+# ---------------- automationerne ----------------
+
+async def hovedafbryder(hass: HomeAssistant, til: bool) -> None:
+    """emhass_hovedafbryder (restart): slået til = genoptag; slået fra = stop alt, og giv inverteren tilbage (har den overtaget)."""
+    if til:
+        await kald(hass, "emhass_genoptag")
+        return
+    await stop(hass, "emhass_genoptag", "emhass_test_helios", "emhass_start", "emhass_reguler", "emhass_skriv_tal")
+    await indstilling.saet(hass, KLAR, False)
+    await indstilling.saet(hass, GYLDIG, False)
+    if _on(hass, OVERTAGET):
+        await kald(hass, "emhass_selvforbrug")
+        if _netladning_fra(hass):  # (først når inverteren bevisligt er givet tilbage)
+            await indstilling.saet(hass, OVERTAGET, False)
+
+
+async def oprydning(hass: HomeAssistant) -> None:
+    """emhass_oprydning_efter_genstart (single; ved start og hvert minut): styringen er slået fra, men Wattlas har stadig overtaget (fx en
+    genstart midt i et stop) – giv inverteren tilbage."""
+    if _on(hass, STYRING) or not _on(hass, OVERTAGET):
+        return
+    await kald(hass, "emhass_selvforbrug")
+    if _netladning_fra(hass):
+        await indstilling.saet(hass, OVERTAGET, False)
+
+
+async def skygge_skift(hass: HomeAssistant) -> None:
+    """wattlas_skygge_skift (queued, højst 3): skift mellem skygge og styring – styringen fra (inverteren gives tilbage), så til igen."""
+    if not _vogtet(hass) or not _on(hass, STYRING):
+        return
+    await hass.services.async_call("switch", "turn_off", {"entity_id": [STYRING]}, blocking=True)
+    if not await vent(hass, [OVERTAGET], lambda: _L(hass).st(OVERTAGET) == "off", SKYGGE_VENT_S):
+        await _coe(_besked(hass, "Wattlas er stoppet", f"Skiftet til {'skygge' if _on(hass, SKYGGE) else 'styring'} kunne ikke gennemføres, fordi "
+                           "inverteren ikke blev sat tilbage til selvforbrug. Styringen er slået fra – kontrollér inverteren, og slå den til igen.",
+                           "wattlas_skygge", "/wattlas-styring/app#styring"))
+        return  # (Inverteren blev ikke givet tilbage – styringen bliver slået fra.)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": [STYRING]}, blocking=True)
+    await hass.services.async_call("logbook", "log", {"name": "Wattlas", "entity_id": SKYGGE, "message": (
+        "skygge: planlægger og viser, men styrer ikke inverteren" if _on(hass, SKYGGE) else "styrer inverteren igen")}, blocking=True)
+
+
+def opret(hass: HomeAssistant) -> Callable[[], None]:
+    """Kørslerne findes straks (tjenester og nødstop kan kalde dem); automationernes udløsere tilmeldes, når HA er startet og de gamle
+    automationer ikke kører mere. Lever, så længe HA kører – også under en fjernelse (kerne._giv_tilbage slår styringen fra og venter på
+    hovedafbryderen)."""
+    for n in SCRIPTS:
+        koersel(hass, n)
+    hoved: list[asyncio.Task] = []
+    skygge = Koersel(hass, "wattlas_skygge_skift", lambda h: skygge_skift(h), "queued", 3, True)
+    ryd = Koersel(hass, "emhass_oprydning_efter_genstart", lambda h: oprydning(h), "single", 1, True)
+
+    def fjernet() -> bool:  # (integrationen er fjernet: entiteterne er væk, og intet må styres, til HA er genstartet eller den er tilføjet igen)
+        return bool(hass.data.get(indstilling.FJERNET))
+
+    @callback
+    def styring(ev: Event) -> None:
+        gl, ny = ev.data.get("old_state"), ev.data.get("new_state")
+        if gl is None or ny is None or {gl.state, ny.state} != {"on", "off"} or fjernet():
+            return  # (kun fra off til on og fra on til off – ikke fra unavailable)
+        afbrudte = list(hoved)
+        for t in afbrudte:  # mode: restart – den nye venter, til de afbrudte er stoppet (deres kørsler med)
+            t.cancel()
+        t = hass.async_create_task(_job(hovedafbryder(hass, ny.state == "on"), "hovedafbryderen", afbrudte), "wattlas_hovedafbryder")
+        hoved.append(t)
+        t.add_done_callback(lambda x: hoved.remove(x) if x in hoved else None)
+
+    @callback
+    def skift(ev: Event) -> None:
+        gl, ny = ev.data.get("old_state"), ev.data.get("new_state")
+        if gl is None or ny is None or gl.state not in ("on", "off") or ny.state not in ("on", "off") or gl.state == ny.state or fjernet():
+            return
+        hass.async_create_task(_job(skygge(), "skygge-skiftet"), "wattlas_skygge_skift")
+
+    @callback
+    def oprydning_nu(*_a) -> None:
+        if not ryd.koerer and not hass.is_stopping and not fjernet():
+            hass.async_create_task(_job(ryd(), "oprydningen"), "wattlas_oprydning")
+
+    def tilmeld() -> list:
+        oprydning_nu()  # (som automationens "homeassistant start")
+        return [async_track_state_change_event(hass, indstilling.med_gamle([STYRING]), styring),
+                async_track_state_change_event(hass, indstilling.med_gamle([SKYGGE]), skift),
+                async_track_time_change(hass, oprydning_nu, second=0)]
+
+    async def ved_stop(_ev: Event) -> None:  # (HA stopper scripts og automationer ved nedlukningen – kørslerne ligeså)
+        for t in hoved:
+            t.cancel()
+        await asyncio.gather(stop(hass, *SCRIPTS), skygge.stop(), ryd.stop(), return_exceptions=True)
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, ved_stop)
+    # (de gamle automationer styrer kun, så længe de gamle scripts findes – genindlæses scripts før genstarten, tager Python over)
+    return efter_start(hass, GAMLE, tilmeld, styrer=lambda: _yaml(hass, "emhass_selvforbrug"), genlyt=EVENT_SERVICE_REMOVED)
+
+
+async def _job(aw: Awaitable, navn: str, foer: list | None = None) -> None:
+    if foer:
+        await asyncio.gather(*foer, return_exceptions=True)
+    try:
+        await aw
+    except HomeAssistantError as e:
+        _LOGGER.warning("Wattlas: %s fejlede: %s", navn, e)

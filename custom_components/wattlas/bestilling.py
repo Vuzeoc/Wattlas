@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from . import indstilling
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -223,7 +224,7 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
         aktiv = L.st(f"switch.{f}_aktiv") == "on"
         med = aktiv if hh is None else (hh.get("forbruger", aktiv) and (aktiv or i == 1))
         P = tal(L.st(f"number.{f}_effekt"), 0)
-        rest = rund(max(0, tal(L.st(f"number.{f}_timer"), 0) - tal(L.st(f"input_number.{f}_koert"), 0)) * 2, 0) / 2
+        rest = rund(max(0, tal(L.st(f"number.{f}_timer"), 0) - tal(L.st(f"number.{f}_koert"), 0)) * 2, 0) / 2
         if med and P >= 100 and rest > 0:
             dl = _today_at(L, L.st(f"time.{f}_faerdig"))
             if dl <= nu:
@@ -384,8 +385,7 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     if hh is not None:  # hvad-hvis: kun status og hh_-sensorerne – den rigtige plan røres ikke
         st = svar.get("status") if isinstance(svar, Mapping) else None
         tekst = "ok (uden forbruger) " if _status(svar) == 200 and udeladt else "ok " if _status(svar) == 200 else f"fejl {st} "
-        await hass.services.async_call("input_text", "set_value", {"entity_id": "input_text.wattlas_hvadhvis_status", "value": tekst + L.nu().strftime("%H:%M")},
-                                       blocking=True)
+        await indstilling.saet(hass, "text.wattlas_hvadhvis_status", tekst + L.nu().strftime("%H:%M"))
         if _status(svar) == 200:
             await emhass("publish-data", {**publ, "publish_prefix": "hh_", "number_of_deferrable_loads": 0, **laster})
         return
@@ -401,11 +401,11 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     ud = plan_ud(L)
     if not kandidat({"input": {"start_ts": start_ts}, "output": ud, "time": L.nu().isoformat()}, L)[0]:
         raise Stop("Den publicerede tidsplan er ufuldstændig eller ugyldig. Den gemte plan bevares.")
-    for e, kilde in (("input_number.emhass_plan_batteri_w", "sensor.p_batt_forecast"), ("input_number.emhass_plan_soc", "sensor.soc_batt_forecast"),
-                     ("input_number.emhass_plan_net_w", "sensor.p_grid_forecast")):
-        await hass.services.async_call("input_number", "set_value", {"entity_id": e, "value": float(L.st(kilde))}, blocking=True)
-    await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": "input_datetime.emhass_plan_tid", "timestamp": L.nu().timestamp()}, blocking=True)
-    await hass.services.async_call("input_boolean", "turn_on", {"entity_id": "input_boolean.emhass_plan_gyldig"}, blocking=True)
+    for e, kilde in (("number.emhass_plan_batteri_w", "sensor.p_batt_forecast"), ("number.emhass_plan_soc", "sensor.soc_batt_forecast"),
+                     ("number.emhass_plan_net_w", "sensor.p_grid_forecast")):
+        await indstilling.saet(hass, e, float(L.st(kilde)))
+    await indstilling.saet(hass, "datetime.emhass_plan_tid", L.nu().timestamp())
+    await indstilling.saet(hass, "switch.emhass_plan_gyldig", True)
     persistent_notification.async_dismiss(hass, "emhass_planfejl")
     hass.bus.async_fire("emhass_plan_record", {
         "input": {"pv": p["pv"], "buy": p["koeb"], "sell": p["salg"], "soc_init": soc / 100, "charge_limit": cl, "discharge_limit": dl, "start_ts": start_ts},

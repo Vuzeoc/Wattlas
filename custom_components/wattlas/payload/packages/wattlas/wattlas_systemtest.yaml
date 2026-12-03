@@ -1,8 +1,0 @@
-# Wattlas – test dit system (eksperimentel): lader et par minutter fra elnettet og bruger så batteriet til huset, gennem den almindelige
-# tilsidesættelse, så alle grænser gælder (faseloft, importloft, reserve), og den udløber af sig selv, også hvis HA genstarter midt i.
-# Svaret bygger på den målte batterieffekt. Kun når Wattlas styrer (ikke i skyggedrift), og aldrig oven i en tilsidesættelse, brugeren har sat.
-input_text:
-  wattlas_systemtest:
-    name: Wattlas · systemtest
-    max: 255
-    icon: mdi:clipboard-check-outline

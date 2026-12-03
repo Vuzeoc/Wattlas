@@ -9,8 +9,8 @@ from .strompris import som_skabelon, Beskrivelse, Laeser, Resultat, er_tal, tal
 
 ELBIL, LOAD, HOLD = "text.wattlas_elbil_entitet", "sensor.emhass_m_load_w_totalpower", "switch.wattlas_elbil_hold"
 EFFEKT = "sensor.wattlas_elbil_effekt"
-TS, TS_TIL, TS_SOC = "input_select.wattlas_tilsidesaettelse", "input_datetime.wattlas_tilsidesaet_til", "input_number.wattlas_tilsidesaet_soc"
-SALG_TIL, SOC = "input_datetime.wattlas_solsalg_stop_til", "sensor.emhass_m_battery_soc"
+TS, TS_TIL, TS_SOC = "select.wattlas_tilsidesaettelse", "datetime.wattlas_tilsidesaet_til", "number.wattlas_tilsidesaet_soc"
+SALG_TIL, SOC = "datetime.wattlas_solsalg_stop_til", "sensor.emhass_m_battery_soc"
 
 
 def heltal(v, std):
@@ -112,7 +112,7 @@ SENSORER = (
 )
 
 
-SIDST_FULD, FULDT, VENT_FULD = "input_datetime.emhass_sidst_fuld", "binary_sensor.emhass_batteri_fuldt", 3600
+SIDST_FULD, FULDT, VENT_FULD = "date.emhass_sidst_fuld", "binary_sensor.emhass_batteri_fuldt", 3600
 
 
 async def sidst_fuld(hass, udloeser: str) -> None:
@@ -121,11 +121,12 @@ async def sidst_fuld(hass, udloeser: str) -> None:
     from homeassistant.util import dt as dt_util
 
     from .kilder import as_datetime
-    s = hass.states.get(SIDST_FULD)
+    from . import indstilling
+    s = hass.states.get(indstilling.eid(hass, SIDST_FULD))
     st = s.state if s else "unknown"
     if not (udloeser == "fuldt" or as_datetime(st) is None or st < "2000"):
         return
-    await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": SIDST_FULD, "date": dt_util.now().date().isoformat()}, blocking=True)
+    await indstilling.saet(hass, SIDST_FULD, dt_util.now().date())
     await hass.services.async_call("system_log", "write", {"logger": "emhass.fuldt", "level": "info", "message": f"Batteri registreret som fuldt: {udloeser}"},
                                    blocking=True)
 

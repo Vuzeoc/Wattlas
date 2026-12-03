@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorEntity
+from homeassistant.const import MATCH_ALL
 from homeassistant.core import CoreState, Event, HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
@@ -10,13 +11,14 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 import logging
 
-from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal
+from .indstilling import med_gamle
+from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal, kontrol
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalekilde.SENSORER + maalinger.SENSORER + styrekanal.SENSORER + kanal_sensorer.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalekilde.SENSORER + maalinger.SENSORER + styrekanal.SENSORER + kanal_sensorer.SENSORER + kontrol.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -37,7 +39,8 @@ def _nye(hass: HomeAssistant, domaene: str = "sensor", klasse=None) -> list:
     venter = [b.noegle for b in mine if optaget(b)]
     if venter:
         _LOGGER.warning("Wattlas: %s kommer først efter genstarten (de gamle skabeloner kører stadig)", ", ".join(venter))
-    nye = [(storm.StormSensor if b.klasse == "storm" else historik.HistorikSensor if b.klasse == "historik" else klasse or (HaendelseSensor if b.haendelse else HuskendeSensor if b.husk else BeregnetSensor))(b)
+    nye = [(storm.StormSensor if b.klasse == "storm" else historik.HistorikSensor if b.klasse == "historik"
+             else BeregnetUdenAttributter if b.klasse == "uden_attributter" else klasse or (HaendelseSensor if b.haendelse else HuskendeSensor if b.husk else BeregnetSensor))(b)
            for b in mine if b.noegle not in venter]
     if domaene == "sensor":  # kanalens kWh-tællere (fase 7: før utility_meter/integration i kanalens YAML) – venter også, mens den gamle kører
         nye += [t for t in kanal_sensorer.taellere(hass) if not ((e := reg.async_get(t.entity_id)) is not None and e.platform != DOMAIN)]
@@ -75,7 +78,10 @@ class Beregnet:
             return
         if self._lytter:
             self._lytter()
-        self._kilder, self._lytter = k, async_track_state_change_event(self.hass, list(k), self._aendret)
+        afmeld = [async_track_state_change_event(self.hass, med_gamle(k), self._aendret)]
+        if koersler := {e for e in k if e.startswith("script.")}:  # (fase 8: kernens scripts er Python-kørsler – de melder sig med en hændelse)
+            afmeld.append(self.hass.bus.async_listen("wattlas_koersel", self._aendret, event_filter=callback(lambda d: d.get("entity_id") in koersler)))
+        self._kilder, self._lytter = k, lambda: [a() for a in afmeld]
 
     @callback
     def _stop(self) -> None:
@@ -146,6 +152,11 @@ class BeregnetSensor(Beregnet, SensorEntity):
         super().__init__(b)
         # enhed og klasse som skabelonen: langtidsstatistikken fortsætter på samme entity_id
         self._attr_native_unit_of_measurement, self._attr_state_class = b.enhed, b.state_class
+
+
+class BeregnetUdenAttributter(BeregnetSensor):
+    """En sensor, hvis egenskaber er for store til databasen (fase 8: før recorder: exclude i emhass_husprognose.yaml). Tilstanden gemmes stadig."""
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
 
 class HuskendeSensor(BeregnetSensor, RestoreEntity):

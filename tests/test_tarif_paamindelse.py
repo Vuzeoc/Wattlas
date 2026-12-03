@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import yaml
 from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import tariffer as TF
+HENTET_G = 'input_text.wattlas_tarif_hentet'  # (fase 8: facit læser den gamle hjælper – Python gennem aliaset)
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import callback
 from homeassistant.setup import async_setup_component
@@ -44,7 +45,7 @@ async def main():
         m, d = rnd.choice(((1, 1), (4, 1), (10, 1), (4, 2), (7, 1), (10, 31)))
         nu[0] = datetime(2030, m, d, 9, 0, tzinfo=dt_util.get_default_time_zone())
         hentet = rnd.choice((None, 1, 2, 3.5, 10))
-        hass.states.async_set(TF.HENTET, rnd.choice(('', 'unknown', 'x')) if hentet is None else (nu[0] - timedelta(days=hentet)).isoformat())
+        hass.states.async_set(HENTET_G, rnd.choice(('', 'unknown', 'x')) if hentet is None else (nu[0] - timedelta(days=hentet)).isoformat())
         res = {}
         for vej in ('yaml', 'python'):
             kald.clear()
@@ -54,7 +55,7 @@ async def main():
                 await TF.paamindelse(hass)
             await hass.async_block_till_done()
             res[vej] = [{**k, '_t': 'wattlas.besked'} if vej == 'yaml' and k['_t'] == 'script.wattlas_besked' else k for k in kald]  # (Python skal kalde tjenesten)
-        assert res['yaml'] == res['python'], (runde, nu[0], hass.states.get(TF.HENTET).state, res)
+        assert res['yaml'] == res['python'], (runde, nu[0], hass.states.get(HENTET_G).state, res)
         n['sendt' if res['yaml'] else 'intet'] += 1
     dt_util.now = ur
     assert n['sendt'] > 50 and n['intet'] > 50, n

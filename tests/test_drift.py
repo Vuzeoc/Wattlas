@@ -23,6 +23,11 @@ FALSKE = (('script', 'emhass_reguler'), ('script', 'emhass_test_helios'), ('scri
           ('switch', 'turn_on'), ('switch', 'turn_off'), ('input_select', 'select_option'), ('logbook', 'log'))
 
 
+from custom_components.wattlas.hjaelpere import DRIFT_GAMMEL  # noqa: E402
+from custom_components.wattlas.indstilling import med_gamle  # noqa: E402
+TS_G, TS_TIL_G = DRIFT_GAMMEL[DR.TS], DRIFT_GAMMEL[DR.TS_TIL]  # (fase 8: tilsidesættelsen er integrationens – facit læser de gamle navne)
+
+
 async def betingelser():
     hass = await ny_hass()
     assert await async_setup_component(hass, 'automation', {'automation': [{k: v for k, v in a.items() if k != 'triggers'}
@@ -60,12 +65,13 @@ async def betingelser():
                      ('switch.wattlas_skygge', v('off', 'off', 'on')), ('binary_sensor.emhass_styrekanal_ok', v('on', 'on', 'off')),
                      (DR.SOLSALG, v('on', 'off', 'unavailable')), ('sensor.emhass_ui_salgspris', v('0.85', '1.250', '-0.12', '0', '0.0', 'unknown', 'x', '1e-3')),
                      ('binary_sensor.wattlas_solsalg_stoppet', v('off', 'off', 'on')), ('sensor.wattlas_aktiv_regel', v('ingen', 'ingen', 'solsalg_stop', 'lad')),
-                     (DR.TS, v('ingen', 'lad', 'brug', 'gem')),
-                     (DR.TS_TIL, v((nu[0] - timedelta(minutes=rnd.randint(-90, 90))).strftime('%Y-%m-%d %H:%M:%S'), 'unknown', '2030-01-01 00:00:00'))):
-            if rnd.random() < .97:
+                     (TS_G, v('ingen', 'lad', 'brug', 'gem')),
+                     (TS_TIL_G, v((nu[0] - timedelta(minutes=rnd.randint(-90, 90))).strftime('%Y-%m-%d %H:%M:%S'), 'unknown', '2030-01-01 00:00:00'))):
+            if rnd.random() < .97 or e in (TS_G, TS_TIL_G):  # (de gamle hjælpere forsvinder ikke midt i vinduet – begge sider kalder så noget, der ikke findes)
                 S(e, x)
             else:
                 hass.states.async_remove(e)
+        S('script.emhass_reguler', 'off'); S('script.emhass_test_helios', 'off')  # (facit kalder scriptene: Python bruger dem, mens de findes – kontrol.kald)
         S('sensor.wattlas_skygge', 'ok', {'ville': v({}, {DR.SOLSALG: 'on'}, {DR.SOLSALG: 'off'})})
         fejl[0] = rnd.random() < .2
         navn = rnd.choice(list(AUT))
@@ -100,10 +106,10 @@ async def udloesere():
     assert {(a['id'], t.get('minutes'), t.get('seconds')) for a in AUT.values() for t in a['triggers'] if t['trigger'] == 'time_pattern'} == {
         ('emhass_reguler_periodisk', None, '/30'), ('emhass_genberegn', '/5', '10'), ('emhass_automatisk_genoptagelse', '/1', '20'),
         ('emhass_solsalg_efter_netto_salgspris', None, '/30')}, tid
-    assert next(t for t in AUT['emhass_solsalg_efter_netto_salgspris']['triggers'] if t['trigger'] == 'state')['entity_id'] == list(DR.SOLSALG_KILDER)
+    assert next(t for t in AUT['emhass_solsalg_efter_netto_salgspris']['triggers'] if t['trigger'] == 'state')['entity_id'] == [DRIFT_GAMMEL.get(e, e) for e in DR.SOLSALG_KILDER]
     assert {a['id'] for a in AUT.values() for t in a['triggers'] if t.get('event') == 'start'} == {'emhass_automatisk_genoptagelse', 'wattlas_tilsidesaettelse_udloeb'}
     skab = next(t for t in AUT['wattlas_tilsidesaettelse_udloeb']['triggers'] if t['trigger'] == 'template')['value_template']
-    assert DR.TS in skab and DR.TS_TIL in skab and 'now()' in skab  # (genberegnes hvert minut og ved skift i de to)
+    assert TS_G in skab and TS_TIL_G in skab and 'now()' in skab  # (genberegnes hvert minut og ved skift i de to)
     hass = await ny_hass()
     hass.set_state(core.CoreState.starting)
     tider, skift = [], []
@@ -116,8 +122,8 @@ async def udloesere():
         kald.append(call.service); await asyncio.sleep(.3)
     for d, t in FALSKE:
         hass.services.async_register(d, t, langsom)
-    for e, x in (('switch.emhass_styring_aktiv', 'on'), ('input_boolean.emhass_opstart_klar', 'off'), ('script.emhass_genoptag', 'off'), (DR.TS, 'lad'),
-                 (DR.TS_TIL, '2001-01-01 00:00:00')):
+    for e, x in (('switch.emhass_styring_aktiv', 'on'), ('input_boolean.emhass_opstart_klar', 'off'), ('script.emhass_genoptag', 'off'), (TS_G, 'lad'),
+                 (TS_TIL_G, '2001-01-01 00:00:00')):
         hass.states.async_set(e, x)
     DR.opret(hass)
     await hass.async_block_till_done()
@@ -128,7 +134,7 @@ async def udloesere():
     navne = {f: k for f, k in tider}
     assert sorted(map(str, navne.values())) == sorted(map(str, ({'second': [0, 30]}, {'minute': list(range(0, 60, 5)), 'second': 10}, {'second': 20},
                                                                   {'second': [0, 30]}, {'second': 0}))), navne
-    assert sorted(e for _f, e in skift) == sorted((DR.SOLSALG_KILDER, (DR.TS, DR.TS_TIL))), skift
+    assert sorted(e for _f, e in skift) == sorted((tuple(med_gamle(DR.SOLSALG_KILDER)), tuple(med_gamle((DR.TS, DR.TS_TIL))))), skift
     # kun ét løb ad gangen (mode: single): en udløsning, mens den kører, springes over
     g = next(f for f, k in tider if k == {'second': 20})
     kald.clear(); hass.states.async_set('input_boolean.emhass_opstart_klar', 'off')

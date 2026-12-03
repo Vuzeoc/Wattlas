@@ -9,9 +9,9 @@ import re
 from .kilder import rund
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, som_skabelon, tal
 
-STYRING, OVERTAGET, SKYGGE = "switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget", "switch.wattlas_skygge"
+STYRING, OVERTAGET, SKYGGE = "switch.emhass_styring_aktiv", "switch.emhass_har_overtaget", "switch.wattlas_skygge"
 RESERVE = "number.wattlas_reserve"
-PLAN_B, PLAN_NET, PLAN_SOC = "input_number.emhass_plan_batteri_w", "input_number.emhass_plan_net_w", "input_number.emhass_plan_soc"
+PLAN_B, PLAN_NET, PLAN_SOC = "number.emhass_plan_batteri_w", "number.emhass_plan_net_w", "number.emhass_plan_soc"
 SOC, BATT, FRISK, BRUGBAR = "sensor.emhass_m_battery_soc", "sensor.emhass_m_battery_output_w_power", "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emhass_plan_brugbar"
 START, HELIOS = "script.emhass_start", "script.emhass_test_helios"
 KILDE, BESKED = "sensor.emhass_maalekilde", "binary_sensor.emhass_ui_beskeddata_ok"
@@ -32,7 +32,7 @@ def _program(felt: str):
 def drift(L: Laeser) -> Resultat:
     on = lambda e: L.st(e) == "on"  # noqa: E731
     b = tal(L.st(PLAN_B), 0)
-    v = ("Styring slukket" if not on(STYRING) else "Afventer automatisk genoptagelse" if not on("input_boolean.emhass_opstart_klar")
+    v = ("Styring slukket" if not on(STYRING) else "Afventer automatisk genoptagelse" if not on("switch.emhass_opstart_klar")
          else "Starter styringen" if on(START) else "Opdaterer planen" if on(HELIOS)
          else "Styringens målekontrol afviser data" if not on(FRISK) else "Mangler inverterstyring" if not on("binary_sensor.emhass_styrekanal_ok")
          else "Ingen brugbar tidsplan" if not on(BRUGBAR) else "Kører gemt reserveplan" if on("binary_sensor.emhass_reserveplan_aktiv")
@@ -144,7 +144,7 @@ SENSORER = (
     Beskrivelse("emhass_ui_periode_effekt", "EMHASS periodens effektgrænse", None, _program("power"), _PROG, enhed="W", minut=True),
     Beskrivelse("emhass_ui_periode_soc", "EMHASS periodens SOC-grænse", None, _program("soc"), _PROG, enhed="%", minut=True),
     Beskrivelse("emhass_ui_drift", "EMHASS drift", "mdi:state-machine", drift,
-                (STYRING, "input_boolean.emhass_opstart_klar", START, HELIOS, FRISK, "binary_sensor.emhass_styrekanal_ok", BRUGBAR,
+                (STYRING, "switch.emhass_opstart_klar", START, HELIOS, FRISK, "binary_sensor.emhass_styrekanal_ok", BRUGBAR,
                  "binary_sensor.emhass_reserveplan_aktiv", PLAN_B), enhed=None),
     Beskrivelse("emhass_ui_spaerre", "EMHASS mangler noget påkrævet", None, spaerre, (STYRING, OVERTAGET, "binary_sensor.wattlas_konfigureret"),
                 **_B, til_s=120, fra_s=60),

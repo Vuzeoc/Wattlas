@@ -28,7 +28,9 @@ DOMAIN = "wattlas"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _KERNE = f"{DOMAIN}_kerne"  # hass.data: resten af integrationen, når den er indlæst og sat op
 NS = f"{DOMAIN}_noedstop"   # hass.data: nødstoppet (kernen gemmer planen og melder hver regulering her)
-OVERTAGET = "input_boolean.emhass_har_overtaget"
+OVERTAGET = ("switch.emhass_har_overtaget", "input_boolean.emhass_har_overtaget")  # (integrationens – og den gamle hjælper, før genstarten efter en opdatering)
+KLAR = ("switch.emhass_opstart_klar", "input_boolean.emhass_opstart_klar")
+KOERSLER = f"{DOMAIN}_koersler"  # hass.data: kernens kørsler (kontrol.py) efter deres gamle scriptnavn
 VAGT_S = 180      # reguleringen har ikke gennemført en runde i 3 min (som YAML-vagten før)
 STRENG_S = 600    # de første 10 min skal programmernes tal være landet i inverteren; derefter tåles en utilgængelig enhed
 # selvforbrugets vent gennem mellemleddene (planen uden gemt plan): hovedkontakten fra, og intet program står på netladning
@@ -87,8 +89,29 @@ class Noedstop:
         self.runde_t, self.vagt_udloest = tid.monotonic(), False
 
     # --- nødstoppet ---
+    def _on(self, navne: tuple[str, ...]) -> bool:
+        """Et driftsflag (integrationens, gammelt): den gamle hjælper, mens den lever (de gamle pakker kører før genstarten – den nye kan stå
+        forældet), ellers integrationens."""
+        ny, gl = navne
+        s = self.hass.states.get(gl)
+        if s is not None and not s.attributes.get("restored") and s.state != "unavailable":
+            return s.state == "on"
+        return self.hass.states.is_state(ny, "on")
+
     def _overtaget(self) -> bool:
-        return bool(self.plan.get("overtaget")) or self.hass.states.is_state(OVERTAGET, "on")
+        return bool(self.plan.get("overtaget")) or self._on(OVERTAGET)
+
+    def _start_koerer(self) -> bool:
+        """Kernens start kører (kontrol.py – eller det gamle script.emhass_start før genstarten): reguleringen kommer bagefter."""
+        s = self.hass.states.get("script.emhass_start")
+        if s is not None and not s.attributes.get("restored") and s.state != "unavailable":
+            return s.state != "off"
+        return bool(getattr((self.hass.data.get(KOERSLER) or {}).get("script.emhass_start"), "koerer", True))
+
+    def _kan(self, kald: list) -> bool:
+        """Planens ubetingede kald findes (en plan gemt af en ældre version kan nævne et script, der ikke findes mere). Et kald med "hvis" må
+        mangle – det springes over, når resten ikke kører (fx selvforbruget for kanalerne med styring i Python: dem slipper "slip")."""
+        return all(len(r) > 1 or d == "wattlas_sonnen" or self.hass.services.has_service(d, t) for d, t, *r in kald)
 
     async def _afspil(self, *dele: str) -> None:
         for d in dele:
@@ -132,34 +155,37 @@ class Noedstop:
                 await self._afspil("slip")
                 return
             self.doed_t = self.doed_t or tid.monotonic()
-            if not self.plan.get("inverter"):  # ingen plan (resten fejlede allerede ved den første opstart efter opdateringen)
+            if not self.plan.get("inverter") or not self._kan(self.plan["inverter"]):  # ingen (brugbar) plan – fx resten fejlede allerede ved den første opstart efter opdateringen
                 if egen := await self._egen_plan():  # (Deye-familien: mellemleddene er integrationens – scriptet kan ikke skrive gennem dem)
                     self.plan = {**self.plan, **egen}
                 elif self.hass.services.has_service("script", "emhass_selvforbrug"):
                     self.plan = {**self.plan, "inverter": [["script", "emhass_selvforbrug", {}]], "tjek": TJEK_MELLEMLED, "tjek_mild": TJEK_MELLEMLED}
-                else:
+                elif not self.plan.get("slip"):  # (har den gemte plan kanalens egen tilbagelevering, afspilles den alligevel)
                     self._besked("Wattlas kunne ikke indlæses, mens den styrede, og ved ikke, hvordan inverteren gives tilbage. "
                                  "Sæt inverteren i selvforbrug i dens egen app, og se Indstillinger → System → Logfiler.")
                     return
             await self._afspil("forbrugere", "varmtvand", "inverter", "slip")  # (slip: kanalerne med styring i Python – direkte til inverteren)
             if self._tjek():  # først nu slipper kanalernes egne automationer (de læser "har overtaget")
-                if self.hass.states.get(OVERTAGET) is not None:
-                    await self.hass.services.async_call("input_boolean", "turn_off", {"entity_id": OVERTAGET}, blocking=True)
+                for e in OVERTAGET:  # (den gamle hjælper, mens de gamle pakker kører; integrationens er utilgængelig, når den er død)
+                    if (s := self.hass.states.get(e)) is not None and s.state == "on":
+                        try:
+                            await self.hass.services.async_call(e.split(".")[0], "turn_off", {"entity_id": e}, blocking=True)
+                        except Exception:  # noqa: BLE001
+                            _LOGGER.exception("Wattlas-nødstop: %s kunne ikke slås fra", e)
                 await self.gem({**self.plan, "overtaget": False})
                 self._besked("Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage, de "
                              "fleksible forbrugere er slukket, og varmtvandet er sat tilbage. Se Indstillinger → System → Logfiler, og genstart "
                              "Home Assistant, når fejlen er rettet.")
-        elif (self.hass.states.is_state(OVERTAGET, "on")  # (resten kører: dens egen hjælper gælder, ikke en ældre plan)
-              and not self.vagt_udloest and tid.monotonic() - self.runde_t > VAGT_S and self.hass.states.is_state("input_boolean.emhass_opstart_klar", "on")
-              and self.hass.states.get("script.emhass_start") is not None and self.hass.states.is_state("script.emhass_start", "off")
-              and not self._gammel_regulering()):
+        elif (self._on(OVERTAGET)  # (resten kører: dens egen hjælper gælder, ikke en ældre plan)
+              and not self.vagt_udloest and tid.monotonic() - self.runde_t > VAGT_S and self._on(KLAR)
+              and not self._start_koerer() and not self._gammel_regulering()):
             self.vagt_udloest = True
             await self._afspil("inverter")
             pn.async_create(self.hass, "Wattlas har ikke kunnet regulere batteriet i 3 minutter, så inverteren er sat i selvforbrug. Reguleringen "
                                        "tager over igen, når den virker. Er Wattlas lige opdateret, så genstart Home Assistant – ellers se "
                                        "Indstillinger → System → Logfiler.", "Wattlas regulerer ikke", "wattlas_reguleringsvagt")
-            if self.hass.services.has_service("script", "wattlas_besked"):  # og på telefonen (venter ikke: beskeden må ikke holde vagten)
-                self.hass.async_create_task(self.hass.services.async_call("script", "wattlas_besked", {
+            if self.hass.services.has_service(DOMAIN, "besked"):  # og på telefonen (venter ikke: beskeden må ikke holde vagten)
+                self.hass.async_create_task(self.hass.services.async_call(DOMAIN, "besked", {
                     "title": "Wattlas regulerer ikke", "message": "Inverteren er sat i selvforbrug, fordi reguleringen har stået stille i 3 minutter. "
                     "Se Overvågning i Wattlas Styring.", "data": {"tag": "wattlas_reguleringsvagt", "group": "emhass", "url": "/wattlas-styring#overvaagning"}},
                     blocking=False))

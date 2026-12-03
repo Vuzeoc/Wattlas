@@ -14,6 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from .hjaelpere import DRIFT_GAMMEL
+
 
 def tal(v: Any, std: float | None = None) -> float | None:
     """Som Jinjas `| float(std)`."""
@@ -49,6 +51,9 @@ def som_skabelon(s: str) -> Any:
     return s
 
 
+KOERSLER = "wattlas_koersler"  # hass.data: kernens kørsler (kontrol.py) efter deres gamle scriptnavn
+
+
 class Laeser:
     """Læser tilstande som skabelonerne: `states()` giver 'unknown' for en entitet, der ikke findes."""
 
@@ -59,8 +64,18 @@ class Laeser:
         self.start = False  # udløst af HA's start (skabelonens trigger.platform == "homeassistant")
 
     def st(self, e: str) -> str:
+        return s.state if (s := self._s(e)) is not None else "unknown"
+
+    def _s(self, e: str):
+        """Tilstanden – for et driftsflag den gamle hjælpers, mens de gamle pakker kører (indstilling.eid), og for kernens scripts (fase 8:
+        kontrol.py) Python-kørslens "on"/"off", når scriptet ikke findes som YAML mere."""
         s = self.hass.states.get(e)
-        return s.state if s is not None else "unknown"
+        if (g := DRIFT_GAMMEL.get(e)) is not None and (o := self.hass.states.get(g)) is not None and not o.attributes.get("restored"):
+            return o
+        if e.startswith("script.") and (s is None or s.attributes.get("restored")) and (j := (self.hass.data.get(KOERSLER) or {}).get(e)) is not None:
+            from homeassistant.core import State
+            return State(e, "on" if j.koerer else "off")
+        return s
 
     def nu(self):
         """Som skabelonernes `now()` (lokal tid)."""
@@ -68,7 +83,7 @@ class Laeser:
         return dt_util.now()
 
     def attr(self, e: str, navn: str) -> Any:
-        s = self.hass.states.get(e)
+        s = self._s(e)
         return s.attributes.get(navn) if s is not None else None
 
 

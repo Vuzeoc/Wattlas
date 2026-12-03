@@ -21,6 +21,10 @@ PK = yaml.load((REPO / 'tests/tvilling/energi_okonomi.yaml').read_text(encoding=
 AUT = next(a for a in PK['automation'] if a['id'] == 'solcelle_bogfoer_sparet')
 
 
+from custom_components.wattlas.hjaelpere import DRIFT_GAMMEL  # noqa: E402
+G_BOG, G_DATO = DRIFT_GAMMEL[OK.BOGFOERT], DRIFT_GAMMEL[OK.BOGFOERT_DATO]  # (fase 8: facit læser de gamle hjælpere – Python gennem aliaset)
+
+
 async def main():
     hass = await ny_hass()
     S = hass.states.async_set
@@ -59,8 +63,8 @@ async def main():
         regnskab = v({'yesterday': y}, {'yesterday': y, 'day': i_gaar}, {'yesterday': None}, {}, [], 'x', None)
         regnskab = {'yesterday': y} if god else regnskab
         S(OK.REGNSKAB, 'ok', {'regnskab': regnskab} if regnskab is not None else {})
-        S(OK.BOGFOERT, v('1234.5', '0', '-20.75', '99.995', 'unknown', 'unavailable'))
-        S(OK.BOGFOERT_DATO, v('2001-01-01', str(nu[0].date() - timedelta(days=2))) if god else v('2001-01-01', str(nu[0].date() - timedelta(days=2)), i_gaar, 'unknown', '2099-01-01'))
+        S(G_BOG, v('1234.5', '0', '-20.75', '99.995', 'unknown', 'unavailable'))
+        S(G_DATO, v('2001-01-01', str(nu[0].date() - timedelta(days=2))) if god else v('2001-01-01', str(nu[0].date() - timedelta(days=2)), i_gaar, 'unknown', '2099-01-01'))
         res = {}
         for vej in ('yaml', 'python'):
             kald.clear()
@@ -70,7 +74,7 @@ async def main():
                 await OK.bogfoer(hass)
             await hass.async_block_till_done()
             res[vej] = list(kald)
-        assert res['yaml'] == res['python'], (runde, res, regnskab, hass.states.get(OK.BOGFOERT).state, hass.states.get(OK.BOGFOERT_DATO).state)
+        assert res['yaml'] == res['python'], (runde, res, regnskab, hass.states.get(G_BOG).state, hass.states.get(G_DATO).state)
         n['bogført' if res['yaml'] else 'intet'] += 1
     dt_util.now = ur
     assert n['bogført'] > 300 and n['intet'] > 100, n

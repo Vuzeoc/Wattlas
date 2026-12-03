@@ -30,11 +30,7 @@ def variabel(navn):
 async def main():
     hass, _ = await ny_hass('')
     S = hass.states.async_set
-    pakker = {f: load_yaml(str(REPO / f'packages/wattlas/{f}')) for f in ('wattlas_ferie.yaml',)}  # (prisniveau, Problem og stormen er integrationens egne)
-    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
-    for dom in ('input_boolean', 'input_datetime'):
-        assert await async_setup_component(hass, dom, {dom: {k: v for p in pakker.values() for k, v in (p.get(dom) or {}).items()}}), dom
-    assert await async_setup_component(hass, 'template', {'template': [x for p in pakker.values() for x in p.get('template') or []]})
+    await indstillinger.opret(hass)  # Wattlas' indstillinger og driftsflag (fase 8: også "alle væk siden") er integrationens egne entiteter
     await hass.async_block_till_done()
 
     async def kald(dom, tj, **d):
@@ -125,7 +121,7 @@ async def main():
     S('sensor.emhass_husforbrug_historik', '54', {'data': json.dumps(hist)})
     # ingen hjemme i et døgn (kun når det er slået til): standby i hele planen, til nogen kommer hjem
     # (hjælperens standard er dagens midnat i UTC – mellem 00 og 01 dansk tid ville den være over et døgn gammel; automationen sætter 0, når nogen er hjemme)
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_alle_vaek_siden', timestamp=0)
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_alle_vaek_siden', datetime=dt_util.utc_from_timestamp(0))
     S('person.a', 'not_home', timestamp=time.time() - 25 * 3600); S('person.b', 'unknown')
     await hass.async_block_till_done()
     assert hus.async_render(v)['ferie'] == 0, 'slået fra'
@@ -137,10 +133,10 @@ async def main():
     S('person.b', 'not_home', timestamp=time.time() - 3600); await opdater()
     assert hus.async_render(v)['ferie'] == 0, 'den sidste gik for under et døgn siden'
     # en genstart af HA midt i fraværet nulstiller personernes last_changed – den gemte "alle væk siden" gælder stadig
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_alle_vaek_siden', timestamp=time.time() - 25 * 3600)
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_alle_vaek_siden', datetime=dt_util.utc_from_timestamp(time.time() - 25 * 3600))
     S('person.a', 'not_home'); S('person.b', 'not_home'); await opdater()
     assert hus.async_render(v)['ferie'] == n and hass.states.get('binary_sensor.wattlas_ferie').state == 'on', 'efter en genstart: stadig væk et døgn'
-    await kald('input_datetime', 'set_datetime', entity_id='input_datetime.wattlas_alle_vaek_siden', timestamp=0)
+    await kald('datetime', 'set_value', entity_id='datetime.wattlas_alle_vaek_siden', datetime=dt_util.utc_from_timestamp(0))
     await kald('switch', 'turn_off', entity_id='switch.wattlas_ingen_hjemme')
     print('Ferie og ingen hjemme i husprognosen: OK')
 

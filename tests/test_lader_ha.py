@@ -17,10 +17,7 @@ KONF = {'slags': 'entiteter', 'effekt': 'sensor.lader_w', 'status': 'sensor.lade
 async def main():
     hass, *_ = await ny_hass('')
     import custom_components.wattlas.lader as M
-    f = load_yaml(str(REPO / 'packages/wattlas/wattlas_lader.yaml'))
-    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
-    for dom in ('input_select', 'input_number', 'input_datetime', 'input_boolean', 'template'):
-        assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom
+    await indstillinger.opret(hass)  # Wattlas' indstillinger og driftsflag (fase 8: også "ladet" og "venter på plads") er integrationens egne entiteter
     await hass.async_block_till_done()
     S = hass.states.async_set
     ur = [1000.0]
@@ -264,10 +261,10 @@ async def main():
     print('Fejl i kald, skygge, spærre, manglende målinger, uden for målingen: OK')
 
     # energien tælles og nulstilles ved frakobling
-    await ny(); await saet('input_number', 'input_number.wattlas_lader_ladet', value=0); await til('lad_nu'); await trin(37)
-    ladet = float(hass.states.get('input_number.wattlas_lader_ladet').state)
+    await ny(); await saet('input_number', 'number.wattlas_lader_ladet', value=0); await til('lad_nu'); await trin(37)
+    ladet = float(hass.states.get('number.wattlas_lader_ladet').state)
     assert 1.0 < ladet < 1.2, ladet  # 11 kW i godt 6 min
-    assert (await trin(2, bil=False)).state == 'frakoblet' and float(hass.states.get('input_number.wattlas_lader_ladet').state) == 0
+    assert (await trin(2, bil=False)).state == 'frakoblet' and float(hass.states.get('number.wattlas_lader_ladet').state) == 0
     # bilen tager ikke imod (fuld): pause i stedet for at blive ved, men nyt forsøg senere
     await ny(); await til('lad_nu'); await trin(3)
     S('sensor.lader_w', 0, {'unit_of_measurement': 'W'})
@@ -277,7 +274,7 @@ async def main():
     assert st.state == 'bilen tager ikke imod', st
     fysik['a'] = fysik_a
     # klar kl.: kun planen eller nød
-    await ny(); await saet('input_number', 'input_number.wattlas_lader_ladet', value=0); await til('klar')
+    await ny(); await saet('input_number', 'number.wattlas_lader_ladet', value=0); await til('klar')
     S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=12)).strftime('%H:%M:%S'))
     assert (await trin(2)).state == 'venter' and not fysik['til']
     S('sensor.wattlas_lader_plan', 11000); await trin(2)
@@ -290,24 +287,24 @@ async def main():
     S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=1)).strftime('%H:%M:%S')); await trin(40)
     assert fysik['til'] and hass.states.get('sensor.wattlas_lader').attributes['noed'] is True, 'nødladning uden plan'
     # uden statusentitet: "ladet" nulstilles, når "klar kl." er passeret – ellers lader bilen kun én nat
-    await ny(status=None); await saet('input_number', 'input_number.wattlas_lader_ladet', value=19.5); await til('klar')
+    await ny(status=None); await saet('input_number', 'number.wattlas_lader_ladet', value=19.5); await til('klar')
     s = hass.data[M.NOEGLE]; await trin()
-    assert float(hass.states.get('input_number.wattlas_lader_ladet').state) == 19.5, 'ikke før fristen'
+    assert float(hass.states.get('number.wattlas_lader_ladet').state) == 19.5, 'ikke før fristen'
     s.frist = dt_util.now() - timedelta(minutes=1); await trin()
-    assert float(hass.states.get('input_number.wattlas_lader_ladet').state) == 0 and s.frist > dt_util.now(), 'ny periode'
+    assert float(hass.states.get('number.wattlas_lader_ladet').state) == 0 and s.frist > dt_util.now(), 'ny periode'
     # batteriet viger ikke for en bil, der ikke tager imod
     S('switch.wattlas_netladning', 'on')
     await ny(); await til('lad_nu'); await trin(3)
     S('sensor.lader_w', 0, {'unit_of_measurement': 'W'}); fysik_a, fysik['a'] = fysik['a'], 0
     st = await trin(21)
-    assert st.state == 'bilen tager ikke imod' and float(hass.states.get('input_number.wattlas_lader_reserve').state) == 0, (st, hass.states.get('input_number.wattlas_lader_reserve'))
+    assert st.state == 'bilen tager ikke imod' and float(hass.states.get('number.wattlas_lader_reserve').state) == 0, (st, hass.states.get('number.wattlas_lader_reserve'))
     fysik['a'] = fysik_a
     S('switch.wattlas_netladning', 'off')
     print('Energi, frakobling, fuld bil, klar kl.: OK')
 
     # bilen i HA: procent i stedet for kWh – men kun når den sidder i laderen
     S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=12)).strftime('%H:%M:%S')); S('sensor.wattlas_lader_plan', 11000)
-    await saet('input_number', 'number.wattlas_lader_maal', value=80); await saet('input_number', 'input_number.wattlas_lader_ladet', value=0)
+    await saet('input_number', 'number.wattlas_lader_maal', value=80); await saet('input_number', 'number.wattlas_lader_ladet', value=0)
     S('sensor.bil_soc', 50); S('sensor.bil_km', 210); S('binary_sensor.bil_stik', 'on')
     BIL = {'bil_soc': 'sensor.bil_soc', 'bil_kwh': 60.0, 'bil_stik': 'binary_sensor.bil_stik', 'bil_km': 'sensor.bil_km'}
     await ny(**BIL); await til('klar'); st = await trin(2)
@@ -328,11 +325,11 @@ async def main():
         assert st.attributes['bil_soc'] is None and st.attributes['bil_km'] is None and st.attributes['rest_kwh'] > 15, (e, st)
     S('binary_sensor.bil_stik', 'on'); S('sensor.bil_soc', 50); st = await trin(8, bil=False)
     assert st.attributes['bil_soc'] is None, 'kun fremme, når den er koblet på'
-    await ny(); await til('klar'); await saet('input_number', 'input_number.wattlas_lader_ladet', value=0)
+    await ny(); await til('klar'); await saet('input_number', 'number.wattlas_lader_ladet', value=0)
     assert (await trin(7)).attributes['bil_soc'] is None, 'ingen bil valgt'
     # "100 % til næste tur": målet er 100 %, og den slår fra af sig selv, når bilen kobles fra
     S('binary_sensor.bil_stik', 'on'); S('sensor.bil_soc', 50)
-    await ny(**BIL); await til('klar'); await saet('input_number', 'input_number.wattlas_lader_ladet', value=0)
+    await ny(**BIL); await til('klar'); await saet('input_number', 'number.wattlas_lader_ladet', value=0)
     await hass.services.async_call('switch', 'turn_on', {'entity_id': 'switch.wattlas_lader_tur'}, blocking=True)
     st = await trin(2)
     assert abs(st.attributes['rest_kwh'] - 50 / 100 * 60 / 0.9) < 0.2, ('til 100 %', st)
@@ -362,14 +359,14 @@ async def main():
     S('sensor.bil_soc', 70); st = await trin(40, sol=8000)  # efter et stop hviler laderen 5 min
     assert fysik['til'], ('70 % < "lad til" 80 %: solen lader, selv om "sol op til" står lavere', st)
     # planen lader husbatteriet med 3 kW af solen: det er ikke overskud (8000 − 1500 − 3000 W = 5 A < 6 A)
-    S('input_number.emhass_plan_batteri_w', -3000); st = await trin(12, sol=8000)
+    S('number.emhass_plan_batteri_w', -3000); st = await trin(12, sol=8000)
     assert fysik['til'], ('styringen er slået fra: en gammel planværdi tæller ikke', st)
-    for e in ('switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget', 'input_boolean.emhass_plan_gyldig'):
+    for e in ('switch.emhass_styring_aktiv', 'switch.emhass_har_overtaget', 'switch.emhass_plan_gyldig'):
         S(e, 'on')
     st = await trin(12, sol=8000)
     assert not fysik['til'], ('husbatteriet får sin sol først', st)
-    S('input_number.emhass_plan_batteri_w', 0)
-    for e in ('switch.emhass_styring_aktiv', 'input_boolean.emhass_har_overtaget', 'input_boolean.emhass_plan_gyldig'):
+    S('number.emhass_plan_batteri_w', 0)
+    for e in ('switch.emhass_styring_aktiv', 'switch.emhass_har_overtaget', 'switch.emhass_plan_gyldig'):
         S(e, 'off')
     # "Kun sol": som før – til bilen selv stopper, uanset "sol op til"
     S('sensor.bil_soc', 95); await til('sol'); st = await trin(40, sol=8000)
@@ -386,10 +383,10 @@ async def main():
     await saet('input_number', 'number.wattlas_lader_tilskud_w', value=3000); st = await trin(40, sol=3000)
     assert fysik['til'] and st.attributes['ordre_a'] == 6, ('sol + tilskud = 6 A', st)
     assert (st.attributes['min_a'], st.attributes['graense_a'], st.attributes['w_pr_a']) == (6, 32, 3 * 230), st  # kortets skøn regnes af dem
-    S('sensor.wattlas_lader_plan', 0); await saet('input_number', 'input_number.wattlas_lader_ladet', value=25)  # færdig: kun gratis sol
+    S('sensor.wattlas_lader_plan', 0); await saet('input_number', 'number.wattlas_lader_ladet', value=25)  # færdig: kun gratis sol
     await til('klar'); st = await trin(3, sol=3000)
     assert not fysik['til'], ('Klar til tid tager ikke tilskuddet', st)
-    await saet('input_number', 'number.wattlas_lader_tilskud_w', value=0); await saet('input_number', 'input_number.wattlas_lader_ladet', value=0)
+    await saet('input_number', 'number.wattlas_lader_tilskud_w', value=0); await saet('input_number', 'number.wattlas_lader_ladet', value=0)
     # en bil, der kun lader på én fase: 6 A er 1380 W, ikke 4140 W. Starten regner forsigtigt med tre faser ((4000 − 1500 + 2000) W / 690 = 6 A),
     # derefter med den ene, der måles: 4500 W / 230 V = 19 A → højeste strøm 16 A
     await ny(); fysik['f'] = 1; await til('sol'); await saet('input_number', 'number.wattlas_lader_tilskud_w', value=2000)
@@ -531,7 +528,7 @@ async def main():
         M.dt_util.now = ægte_nu
     # genstart, mens fristen passerede: "ladet" nulstilles alligevel
     S('sensor.wattlas_lader', 'venter', {'tid': (dt_util.now() - timedelta(days=2)).isoformat()})
-    await saet('input_number', 'input_number.wattlas_lader_ladet', value=19.5)
+    await saet('input_number', 'number.wattlas_lader_ladet', value=19.5)
     s = M.Styring(hass, types.SimpleNamespace(data={'lader': {**KONF, 'status': None}}))
     assert s._timer()[2] is True
     S('sensor.wattlas_lader', 'venter', {'tid': dt_util.now().isoformat()})

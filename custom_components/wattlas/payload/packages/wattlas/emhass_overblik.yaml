@@ -1,4 +1,0 @@
-input_text:
-  emhass_ui_seneste_besked:
-    name: EMHASS seneste besked
-    max: 255

@@ -29,6 +29,8 @@ class Tal(Indstilling, NumberEntity):
             v = None
         # som input_number: en gemt værdi uden for grænserne (eller ingen) giver mindsteværdien – eller indstillingens standard
         self._attr_native_value = v if v is not None and self._h.min <= v <= self._h.max else float(self._h.min if self._h.standard is None else self._h.standard)
+        if self._h.initial is not None:  # som input_number med `initial:` – altid denne værdi efter en genstart (fx "venter på plads" = 0)
+            self._attr_native_value = float(self._h.initial)
 
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = float(value)

@@ -65,8 +65,10 @@ async def main():
         assert abs(float(s.state) - 100 * float(fakt)) < 1e-6 and abs(s.attributes['raw_today'][0]['price'] - 100 * float(fakt)) < 1e-6 and s.attributes['raw_tomorrow'] == [], (attr, s)
     S('sensor.nordpool_kwh_dk1', '1', {'unit': 'kWh', 'additional_costs_current_hour': 0.85, 'raw_today': kvarter(0, lambda t, i: {'start': t, 'end': t, 'value': 1.0})})
     assert CF._kilder(hass, {'priser': 'sensor.nordpool_kwh_dk1', 'solprognose': 'sensor.helios'}).get('priser') == 'priser_tillaeg', 'tariffer lagt på i Nordpool'
-    y = load_yaml(str(REPO / 'packages/wattlas/emhass_husprognose.yaml'))
-    assert CF.SOLCAST in y['recorder']['exclude']['entities'], 'for stor til databasen'
+    from custom_components.wattlas import kilder as KI, sensor as SE  # (fase 8: før recorder: exclude i emhass_husprognose.yaml)
+    from homeassistant.const import MATCH_ALL
+    b = next(b for b in KI.SENSORER if f'sensor.{b.noegle}' == CF.SOLCAST)
+    assert b.klasse == 'uden_attributter' and MATCH_ALL in SE.BeregnetUdenAttributter._unrecorded_attributes, 'for stor til databasen'
     S('sensor.nordpool_kwh_dk1', '1', {'unit': 'kWh', 'currency': 'EUR', 'raw_today': kvarter(0, lambda t, i: {'start': t, 'end': t, 'value': 0.1})})
     assert CF._kilder(hass, {'priser': 'sensor.nordpool_kwh_dk1', 'solprognose': 'sensor.helios'}).get('priser') == 'priser_format', 'euro er ikke kroner'
     S('sensor.nordpool_kwh_dk1', '1', {'unit': 'GWh', 'raw_today': kvarter(0, lambda t, i: {'start': t, 'end': t, 'value': 1.0})})

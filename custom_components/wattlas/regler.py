@@ -13,7 +13,7 @@ REGLER, ARBEJDSDAG = "sensor.wattlas_regler", "binary_sensor.wattlas_arbejdsdag"
 TYPER = ("lad", "ingen_netladning", "gem", "brug", "solsalg_stop")
 FERIE_EID = "binary_sensor.wattlas_ferie"
 FRA, TIL, FERIE, INGEN, SIDEN = ("datetime.wattlas_ferie_fra", "datetime.wattlas_ferie_til", "switch.wattlas_ferie", "switch.wattlas_ingen_hjemme",
-                                 "input_datetime.wattlas_alle_vaek_siden")
+                                 "datetime.wattlas_alle_vaek_siden")
 
 
 def _regel(L: Laeser) -> tuple[str, int, str]:

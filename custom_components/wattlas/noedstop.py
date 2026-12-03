@@ -7,7 +7,7 @@ import math
 
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
-STYRING, KLAR, BRUGBAR = "switch.emhass_styring_aktiv", "input_boolean.emhass_opstart_klar", "binary_sensor.emhass_plan_brugbar"
+STYRING, KLAR, BRUGBAR = "switch.emhass_styring_aktiv", "switch.emhass_opstart_klar", "binary_sensor.emhass_plan_brugbar"
 FRISK, BESKED, NET = "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emhass_ui_beskeddata_ok", "binary_sensor.emhass_ui_netdata_ok"
 SOC, V, BATT, STATUS = "sensor.emhass_m_battery_soc", "sensor.emhass_m_battery_voltage", "sensor.emhass_m_battery_output_w_power", "sensor.emhass_m_inverter_status"
 KILDE, PLANVALG = "sensor.emhass_maalekilde", "sensor.emhass_planvalg"

@@ -21,7 +21,7 @@ from homeassistant.helpers import selector as sel
 from homeassistant.helpers.check_config import async_check_ha_config_file
 from homeassistant.loader import async_get_integration
 
-from . import installer, lader, lader_find, tariffer
+from . import indstilling, installer, lader, lader_find, tariffer
 from .hjaelpere import nyt
 from .const import DOMAIN, EMHASS_SLUG, GAMLE, GENSTART, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
 
@@ -636,14 +636,6 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
         if _database(hass) not in (None, "sqlite"):
             adv.append("⚠️ Home Assistant bruger ikke standarddatabasen (SQLite). Husprognosen og appens daghistorik henter data med "
                        "SQL, der kun virker med SQLite – de dele mangler. Resten af Wattlas virker.")
-        pkg = await hass.async_add_executor_job(installer.packages_mappe, hass.config.config_dir)
-        if not pkg:
-            tekst = await hass.async_add_executor_job((Path(hass.config.config_dir) / "configuration.yaml").read_text, "utf-8")
-            if installer.tilfoej_packages(tekst) is None:
-                blok.append("❌ **configuration.yaml** kan ikke rettes automatisk. Tilføj `packages: !include_dir_named packages` "
-                            "under `homeassistant:` med File editor, og tryk Tjek igen.")
-            else:
-                info.append("ℹ️ Wattlas tilføjer `packages` til configuration.yaml (der tages en kopi af filen først).")
         if user_input is not None and not blok and (not adv or user_input.get("forstaaet")):
             return await self.async_step_forbindelser()
         if blok or adv:
@@ -870,8 +862,8 @@ class WattlasOptionsFlow(OptionsFlow):
         if user_input is not None:
             if (gln := user_input["netselskab"]) == tariffer.MANUEL:
                 ir.async_delete_issue(self.hass, DOMAIN, "tarif_fejl")
-                if self.hass.states.get(tariffer.HENTET):  # så minder Wattlas om nettarifferne igen
-                    await self.hass.services.async_call("input_text", "set_value", {"entity_id": tariffer.HENTET, "value": ""}, blocking=True)
+                if self.hass.states.get(indstilling.eid(self.hass, tariffer.HENTET)):  # så minder Wattlas om nettarifferne igen
+                    await indstilling.saet(self.hass, tariffer.HENTET, "")
                 self.hass.config_entries.async_update_entry(self.config_entry, data={k: v for k, v in self.config_entry.data.items() if k != "netselskab"})
                 return self.async_create_entry(data={})
             try:

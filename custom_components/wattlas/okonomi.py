@@ -14,7 +14,7 @@ from .kilder import as_timestamp, rund
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
 
 REGNSKAB = "sensor.emhass_besparelse_regnskab"
-BOGFOERT, BOGFOERT_DATO = "input_number.solcelle_sparet_bogfoert", "input_datetime.solcelle_sparet_bogfoert_dato"
+BOGFOERT, BOGFOERT_DATO = "number.solcelle_sparet_bogfoert", "date.solcelle_sparet_bogfoert_dato"
 INVESTERING, START = "number.solcelle_investering", "date.solcelle_start_dato"
 
 
@@ -238,8 +238,9 @@ async def bogfoer(hass) -> None:
     if not (er_tal(L.st(BOGFOERT)) and _tal_ja(y.get("base")) and _tal_ja(y.get("actual"))):
         return
     ny = round(float(L.st(BOGFOERT)) + y["base"] - y["actual"] + tal(y.get("stock_end", 0), 0) - tal(y.get("stock_start", 0), 0), 2)
-    await hass.services.async_call("input_number", "set_value", {"entity_id": BOGFOERT, "value": ny}, blocking=True)
-    await hass.services.async_call("input_datetime", "set_datetime", {"entity_id": BOGFOERT_DATO, "date": d}, blocking=True)
+    from . import indstilling
+    await indstilling.saet(hass, BOGFOERT, ny)
+    await indstilling.saet(hass, BOGFOERT_DATO, d)
 
 
 def opret_bogfoering(hass):

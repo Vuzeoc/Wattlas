@@ -61,13 +61,7 @@ async def main():
     print('Ladere findes og rollerne gættes (V2C, go-e, Zaptec, Easee, OCPP): OK')
 
     # --- prøven: en lader, der adlyder – og fire, der ikke gør ---
-    f = load_yaml(str(REPO / 'packages/wattlas/wattlas_lader.yaml'))
-    g = load_yaml(str(REPO / 'packages/wattlas/wattlas_elbil.yaml')) if (REPO / 'packages/wattlas/wattlas_elbil.yaml').exists() else {}
-    await indstillinger.opret(hass)  # Wattlas' indstillinger er integrationens egne entiteter
-    for dom in ('input_select', 'input_number', 'input_datetime', 'template'):
-        assert await async_setup_component(hass, dom, {dom: f.get(dom) or {}}), dom
-    for dom in ('input_text', 'input_boolean'):
-        assert await async_setup_component(hass, dom, {dom: g.get(dom) or {}}), dom
+    await indstillinger.opret(hass)  # Wattlas' indstillinger og driftsflag (fase 8: også "ladet" og "venter på plads") er integrationens egne entiteter
     await hass.async_block_till_done()
     fys = {}
 
@@ -244,7 +238,7 @@ async def main():
         assert last() == {}, k
     S('sensor.wattlas_lader', 'venter', ev)
     assert last(net=3000) == {}, 'ingen plads under importloftet: bilen udelades'
-    S('switch.wattlas_forbruger1_aktiv', 'on'); S('number.wattlas_forbruger1_effekt', 2000); S('number.wattlas_forbruger1_timer', 2); S('input_number.wattlas_forbruger1_koert', 0)
+    S('switch.wattlas_forbruger1_aktiv', 'on'); S('number.wattlas_forbruger1_effekt', 2000); S('number.wattlas_forbruger1_timer', 2); S('number.wattlas_forbruger1_koert', 0)
     x = last()
     assert x['number_of_deferrable_loads'] == 2 and x['nominal_power_of_deferrable_loads'] == [2000, 8500] and [c['entity_id'] for c in x['custom_deferrable_forecast_id']] == ['sensor.p_deferrable0', 'sensor.wattlas_lader_plan']
     assert all(len(v) == 2 for v in x.values() if isinstance(v, list)), x

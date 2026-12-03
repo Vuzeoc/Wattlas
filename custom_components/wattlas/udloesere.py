@@ -13,9 +13,11 @@ from homeassistant.helpers.start import async_at_started
 _LOGGER = logging.getLogger(__name__)
 
 
-def efter_start(hass: HomeAssistant, gamle: Iterable[str], tilmeld: Callable[[], list[Callable[[], None]]]) -> Callable[[], None]:
+def efter_start(hass: HomeAssistant, gamle: Iterable[str], tilmeld: Callable[[], list[Callable[[], None]]],
+                styrer: Callable[[], bool] | None = None, genlyt: str | None = None) -> Callable[[], None]:
     """`tilmeld()` køres, når HA er startet, og giver sine afmeldinger tilbage. `gamle`: de automationer (id), det afløser – kører en af dem
-    stadig, prøves der igen, når automationerne genindlæses (eller ved næste start)."""
+    stadig, prøves der igen, når automationerne genindlæses (eller ved næste start). `styrer`: kan de gamle automationer overhovedet styre (fx kun,
+    mens de gamle scripts findes) – ellers tilmeldes der alligevel; `genlyt`: en hændelse mere, der tjekkes igen på."""
     gamle = tuple(gamle)
     afmeld: list[Callable[[], None]] = []
     tilmeldt, startet = [False], [False]
@@ -25,7 +27,7 @@ def efter_start(hass: HomeAssistant, gamle: Iterable[str], tilmeld: Callable[[],
         if tilmeldt[0] or not startet[0]:
             return
         reg = er.async_get(hass)
-        for aid in gamle:
+        for aid in (gamle if styrer is None or styrer() else ()):
             if ((eid := reg.async_get_entity_id("automation", "automation", aid)) and (s := hass.states.get(eid))
                     and not s.attributes.get("restored") and s.state != "unavailable"):
                 _LOGGER.info("Wattlas: automationen %s kører stadig (genstart mangler) – den styrer, til HA er genstartet", aid)
@@ -39,6 +41,8 @@ def efter_start(hass: HomeAssistant, gamle: Iterable[str], tilmeld: Callable[[],
     afmeld.append(async_at_started(hass, ved_start))
     if gamle:
         afmeld.append(hass.bus.async_listen("automation_reloaded", start))  # (før start: intet – startet er falsk)
+        if genlyt:
+            afmeld.append(hass.bus.async_listen(genlyt, start))
 
     @callback
     def stop() -> None:

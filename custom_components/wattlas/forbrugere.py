@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 
 from .kilder import rund
+from . import indstilling
 from .noedstop_plan import noedstop_aktiv
 from .strompris import Laeser, tal
 from .udloesere import efter_start
@@ -38,7 +39,7 @@ async def trin(hass: HomeAssistant, nr: int) -> None:
         return
     L = Laeser(hass)
     f = f"wattlas_forbruger{nr}"
-    res_e, koert_e = f"input_number.{f}_reserve", f"input_number.{f}_koert"
+    res_e, koert_e = f"number.{f}_reserve", f"number.{f}_koert"
     if not (L.st(f"switch.{f}_aktiv") == "on" or tal(L.st(res_e), 0) > 0):
         return
     ent = L.st(f"text.{f}_entitet")
@@ -58,7 +59,7 @@ async def trin(hass: HomeAssistant, nr: int) -> None:
     # en forbruger med højere prioritet venter på plads – eller dens plan er lige kommet, og den har ikke haft sit tik
     hoejere_venter = False
     for j in range(1, nr):
-        r, pl = hass.states.get(f"input_number.wattlas_forbruger{j}_reserve"), hass.states.get(_plan_eid(j))
+        r, pl = hass.states.get(indstilling.eid(hass, f"number.wattlas_forbruger{j}_reserve")), hass.states.get(_plan_eid(j))
         if r is not None and tal(r.state, 0) > 0 and _alder(L, r.entity_id) < 300:
             hoejere_venter = True
         if (L.st(f"switch.wattlas_forbruger{j}_aktiv") == "on" and L.st(L.st(f"text.wattlas_forbruger{j}_entitet")) == "off"
@@ -72,7 +73,7 @@ async def trin(hass: HomeAssistant, nr: int) -> None:
             lavere_koerer = True
     tilbage = tal(L.st(f"number.{f}_timer"), 0) - tal(L.st(koert_e), 0)
     plan = hass.states.get(_plan_eid(nr))
-    oensket = (aktiv and L.st("switch.emhass_styring_aktiv") == "on" and L.st("input_boolean.emhass_har_overtaget") == "on"
+    oensket = (aktiv and L.st("switch.emhass_styring_aktiv") == "on" and L.st("switch.emhass_har_overtaget") == "on"
                and L.st("binary_sensor.emhass_ui_planfejl") != "on" and plan is not None and _alder(L, plan.entity_id, "last_reported") < 720
                and tal(plan.state, 0) > 50 and tilbage > 0)
     P = tal(L.st(f"number.{f}_effekt"), 0)
@@ -102,10 +103,9 @@ async def trin(hass: HomeAssistant, nr: int) -> None:
     lader = max(0, -tal(L.st("sensor.emhass_m_battery_output_w_power"), 0) / 0.95 - overskud) if L.st("switch.wattlas_netladning") == "on" else 0
     reserve = rund(3 * p_fase, 0) if oensket and not koerer and hvilet and plads(lader) and not hoejere_venter else 0
     if tal(L.st(res_e), 0) != float(reserve):
-        await hass.services.async_call("input_number", "set_value", {"entity_id": res_e, "value": reserve}, blocking=True)
+        await indstilling.saet(hass, res_e, reserve)
     if aktiv and L.st(ent) == "on":
-        await hass.services.async_call("input_number", "set_value", {"entity_id": koert_e, "value": rund(min(24, tal(L.st(koert_e), 0) + 1 / 120), 4)},
-                                       blocking=True)
+        await indstilling.saet(hass, koert_e, rund(min(24, tal(L.st(koert_e), 0) + 1 / 120), 4))
 
 
 _SEKUNDER = {1: (0, 30), 2: (10, 40), 3: (20, 50)}  # forskudt som automationerne: højst én start pr. tik, så målingerne når at vise den forrige
@@ -166,7 +166,7 @@ async def nulstil(hass: HomeAssistant, nr: int, sidst: dict) -> bool:
     if not _ny_periode(faerdig, sidst[str(nr)]):
         return False
     nu = dt_util.now()
-    await hass.services.async_call("input_number", "set_value", {"entity_id": f"input_number.wattlas_forbruger{nr}_koert", "value": 0}, blocking=True)
+    await indstilling.saet(hass, f"number.wattlas_forbruger{nr}_koert", 0)
     sidst[str(nr)] = nu
     return True
 

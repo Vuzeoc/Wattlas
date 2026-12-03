@@ -41,7 +41,7 @@ async def koer(vej, gemt, seq):
     for dom, tj in (('input_datetime', 'set_datetime'), ('system_log', 'write')):
         hass.services.async_register(dom, tj, lambda call: None)
     hass.bus.async_listen(EVENT_CALL_SERVICE, spy)
-    hass.states.async_set('input_datetime.emhass_sidst_fuld', gemt)
+    hass.states.async_set('input_datetime.emhass_sidst_fuld', gemt)  # (facit læser den gamle hjælper; Python gennem aliaset)
     hass.states.async_set(E, 'off')
     if vej == 'yaml':
         assert await async_setup_component(hass, 'automation', {'automation': [AUT]})

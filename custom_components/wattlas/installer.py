@@ -1,6 +1,8 @@
-"""Filhåndtering for Wattlas: kopierer pakker, kort og dashboards ind i /config.
+"""Filhåndtering for Wattlas (omskrivningen fase 8: integrationen skriver intet i /config).
 
-Alt her er almindelig, blokerende Python og køres i HA's executor. Samme trin som install.sh.
+Installeren rydder kun op efter ældre versioner: deres pakker (packages/wattlas og packages/wattlas_kanal) og dashboards (/config/wattlas)
+flyttes til en backup-mappe – intet slettes – og packages-linjen i configuration.yaml fjernes, hvis Wattlas selv lagde den, og mappen nu er tom.
+Alt her er almindelig, blokerende Python og køres i HA's executor.
 """
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ KANALER = {"deye": ("deye_solarman", "min_inverter"), "sunmate": ("sunmate", "mi
 # "prefix|_2" betyder prefix + endelse efter navnet (EMMA's eksterne måler har samme navne som den indbyggede + "_2").
 EKSTRA = {"huawei": ("min_luna", "min_hmaaler"), "huawei_emma": ("min_luna", "min_hmaaler", "min_emma"), "deye_parallel": ("min_slave",)}
 EKSTRA_RE = re.compile(r"[a-z0-9_]+(\|_\d+)?")
-# Sonnen: batteriets adresse og token skrives ind i kanalfilerne (YAML) – kun sikre tegn
+# Sonnen: batteriets adresse og token (står kun i opsætningen) – kun sikre tegn
 SONNEN_HOST_RE = re.compile(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?")
 SONNEN_TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/=-]{8,200}")
 
@@ -54,37 +56,40 @@ def installeret_tekst(config_dir: str) -> str:
     return "".join(f.read_text(encoding="utf-8") for m in mapper for f in sorted(m.glob("*.yaml")))
 
 
+KENDTE = Path(__file__).with_name("kendte_navne.txt")
+
+
 def kendt_tekst(python: bool = False) -> str:
-    """Teksten i alle Wattlas' egne pakker og styrekanaler – alt, hvad Wattlas selv kan have oprettet. Med python=True også integrationens
-    Python-filer (diagnostikken: efterhånden som omskrivningen flytter YAML ind, står navnene kun i Python – fx tarifferne, som kun planens
-    bestilling læser). Vagten og oprydningen læser kun YAML (de genkender navne og id'er i YAML-form)."""
-    yaml_ = "".join(f.read_text(encoding="utf-8") for d in ("packages", "styrekanaler") for f in sorted((PAYLOAD / d).rglob("*.yaml")))
+    """Navnene fra Wattlas' egne pakker før omskrivningen (kendte_navne.txt, YAML-form: scripts, automations-id'er, unique_id'er) – det, en
+    ældre versions pakker kan have oprettet, og som stadig kører før genstarten. Med python=True også integrationens Python-filer
+    (diagnostikken: navnene står nu i Python). Vagten og oprydningen genkender navne og id'er i YAML-form."""
+    yaml_ = KENDTE.read_text(encoding="utf-8") if KENDTE.exists() else ""
     return yaml_ + ("".join(f.read_text(encoding="utf-8") for f in sorted(PAYLOAD.parent.glob("*.py"))) if python else "")
 
 
-def tilfoej_packages(tekst: str) -> str | None:
-    """Ny configuration.yaml med packages-linjen, eller None hvis filens form er usikker at rette i."""
-    tekst = tekst.removeprefix("\ufeff")  # en BOM foran "homeassistant:" ville give en blok mere nederst
-    nl ="\r\n" if "\r\n" in tekst else "\n"
+def fjern_packages(tekst: str, pkg_rel: str) -> str | None:
+    """configuration.yaml uden Wattlas' packages-linje (den, ældre versioner selv tilføjede: `packages: !include_dir_named packages` under
+    `homeassistant:`). Står blokken tom bagefter (Wattlas lavede den), fjernes den også. None: linjen findes ikke præcis sådan – rør intet."""
+    if pkg_rel != "packages":
+        return None
+    nl = "\r\n" if "\r\n" in tekst else "\n"
     linjer = tekst.split(nl)
     top = [i for i, l in enumerate(linjer) if re.match(r"homeassistant:", l)]
-    if not top:  # ingen homeassistant:-nøgle – tilføj en ny blok nederst
-        return tekst.rstrip(nl) + nl + nl + "homeassistant:" + nl + "  " + PACKAGES_LINJE + nl
-    if len(top) > 1 or linjer[top[0]].split("#")[0].strip() != "homeassistant:":
-        return None  # flere nøgler eller fx "homeassistant: !include ..." – lad brugeren gøre det
+    if len(top) != 1 or linjer[top[0]].split("#")[0].strip() != "homeassistant:":
+        return None
     i = top[0]
-    indryk = None
-    for l in linjer[i + 1:]:
-        if not l.strip() or l.lstrip().startswith("#"):
-            continue
-        m = re.match(r"([ \t]+)\S", l)
-        if not m:
-            break  # næste top-nøgle: blokkens slutning
-        indryk = indryk or m.group(1)
-        if m.group(1) == indryk and l.strip().startswith("packages:"):
-            return None  # packages i en anden form end !include_dir_named (også længere nede i blokken)
-    indryk = indryk or "  "
-    linjer.insert(i + 1, indryk + PACKAGES_LINJE)
+    slut = i + 1  # blokken: indrykkede linjer (tomme linjer og kommentarer imellem tæller med)
+    while slut < len(linjer) and (not linjer[slut].strip() or linjer[slut].lstrip().startswith("#") or re.match(r"[ \t]+\S", linjer[slut])):
+        slut += 1
+    boern = [k for k in range(i + 1, slut) if linjer[k].strip() and not linjer[k].lstrip().startswith("#")]
+    indryk = re.match(r"[ \t]*", linjer[boern[0]]).group(0) if boern else ""
+    egne = [k for k in boern if linjer[k] == indryk + PACKAGES_LINJE]  # (kun på blokkens eget niveau – ikke en dybere nøgle)
+    if len(egne) != 1:
+        return None
+    andre = [k for k in range(i + 1, slut) if k != egne[0] and linjer[k].strip() and not linjer[k].lstrip().startswith("#")]
+    del linjer[egne[0]]
+    if not andre:  # (Wattlas lavede blokken: "homeassistant:" + linjen – så går hele blokken)
+        del linjer[i]
     return nl.join(linjer)
 
 
@@ -126,8 +131,7 @@ def entiteter_i_kanal(kanal: str, prefix: str, ekstra: dict | None = None) -> li
         import kanal_sensorer
     # (… og kanalens styring i Python: kanalstyring.py – hver kanal har sin egen pladsholder, så filens navne for den pladsholder er kanalens)
     styring = Path(__file__).with_name("kanalstyring.py").read_text(encoding="utf-8") if mappe in _data_modul("hjaelpere").KANAL_HJAELPERE else ""
-    for tekst in [f.read_text(encoding="utf-8") for f in (PAYLOAD / "styrekanaler" / mappe).glob("*.yaml")] + [str(mellemled.skabeloner(mappe) or ""),
-                                                                                                          str(kanal_sensorer.navne(mappe)), styring]:
+    for tekst in [str(mellemled.skabeloner(mappe) or ""), str(kanal_sensorer.navne(mappe)), styring]:
         for plads in erstat:
             for m in re.finditer(rf"\b(sensor|binary_sensor|switch|number|select|button)\.{plads}_([a-z0-9_]+)", tekst):
                 if not m.group(2).endswith("_"):  # "program_' ~ p ~ '_power" er et navn, der bygges i skabelonen
@@ -165,65 +169,48 @@ def _flyt(src: Path, backup: Path, navn: str, flyttet: list) -> None:
 
 def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, version: str, ekstra: dict | None = None,
               sonnen: dict | None = None) -> dict:
-    """Kopierer alt på plads. Returnerer en kvittering, som rul_tilbage() kan bruge."""
+    """Tjekker opsætningen og rydder op efter en ældre version (omskrivningen fase 8: der lægges intet i /config). Returnerer en kvittering,
+    som rul_tilbage() kan bruge (samme form som før: "nye" er tom)."""
     ekstra = ekstra or {}
     if kanal == "sonnen" and not (SONNEN_HOST_RE.fullmatch((sonnen or {}).get("host") or "")
                                   and SONNEN_TOKEN_RE.fullmatch((sonnen or {}).get("token") or "")):
         raise InstallFejl("Sonnen-batteriets adresse eller token mangler – fjern Wattlas og sæt det op igen")
     if set(ekstra) != set(EKSTRA.get(kanal, ())) or not all(EKSTRA_RE.fullmatch(v or "") for v in ekstra.values()):
         raise InstallFejl("styrekanalens enheder (batteri og elmåler) mangler – fjern Wattlas og sæt det op igen")
+    mappe, _std = KANALER[kanal]
+    # inverter 2 AC-koblet: Deye-familiens solproduktion lægger den til (kanal_sensorer.py); de andre kanaler har ingen plads til den
+    if inv2 and inv2.get("ac") and inv2.get("effekt") and mappe not in _data_modul("kanal_sensorer").INV2:
+        raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
     cfg = Path(config_dir)
     conf = cfg / "configuration.yaml"
-    gammel_conf = conf.read_text(encoding="utf-8")
     pkg_rel = packages_mappe(config_dir)
-    ny_conf = None
-    if not pkg_rel:
-        ny_conf = tilfoej_packages(gammel_conf)
-        if ny_conf is None:
-            raise InstallFejl("configuration.yaml kunne ikke rettes automatisk")
-        pkg_rel = "packages"
     anden = anden_styring(config_dir, pkg_rel)
     if anden:
         raise InstallFejl(f"der findes allerede en styring i {anden}")
-
-    mappe, std = KANALER[kanal]
-    pkg = cfg / pkg_rel
     backup = _ny_backup(cfg)
     flyttet: list = []
-    nye = [pkg / "wattlas", pkg / "wattlas_kanal", cfg / "wattlas"]  # www/wattlas (kort fra før 0.9.0) flyttes først efter genstarten: ryd_www
-    # gammel_conf kun, når configuration.yaml rettes: ellers ville en tilbagerulning skrive en ældre udgave oven i brugerens egne ændringer
-    kvit = {"conf": str(conf), "gammel_conf": gammel_conf if ny_conf is not None else None, "nye": [str(p) for p in nye], "flyttet": flyttet, "backup": str(backup)}
+    kvit = {"conf": str(conf), "gammel_conf": None, "nye": [], "flyttet": flyttet, "backup": str(backup)}
     try:
-        for p, navn in zip(nye, ["packages_wattlas", "packages_wattlas_kanal", "wattlas"]):
-            _flyt(p, backup, navn, flyttet)
-        shutil.copytree(PAYLOAD / "packages" / "wattlas", pkg / "wattlas")
-        shutil.copytree(PAYLOAD / "styrekanaler" / mappe, pkg / "wattlas_kanal")
-
-        erstat = {std: prefix, **ekstra}
-        if any(plads != ny for plads, ny in erstat.items()):
-            for f in (pkg / "wattlas_kanal").glob("*.yaml"):
-                t = f.read_text(encoding="utf-8")
-                for plads, ny in erstat.items():
-                    t = _erstat(t, plads, ny)
-                f.write_text(t, encoding="utf-8")
-        if kanal == "sonnen":
-            for f in (pkg / "wattlas_kanal").glob("*.yaml"):
-                t = f.read_text(encoding="utf-8").replace("__SONNEN_HOST__", sonnen["host"]).replace("__SONNEN_TOKEN__", sonnen["token"])
-                f.write_text(t, encoding="utf-8")
-        # inverter 2 AC-koblet: Deye-familiens solproduktion lægger den til (kanal_sensorer.py, læst fra filen – også under en opdatering);
-        # de andre kanaler har ingen plads til den
-        if inv2 and inv2.get("ac") and inv2.get("effekt") and mappe not in _data_modul("kanal_sensorer").INV2:
-            raise InstallFejl("fandt ikke solproduktionen i styrekanalen")
-        # kortene leveres af integrationen selv (kerne._kort). En kopi fra en ældre version i www/wattlas flyttes efter genstarten (ryd_www)
-        if ny_conf is not None:
-            shutil.copy2(conf, cfg / f"configuration.yaml.wattlas_{time.strftime('%Y%m%d-%H%M%S')}")
-            conf.write_text(ny_conf, encoding="utf-8", newline="")
+        gamle = ([(cfg / pkg_rel / "wattlas", "packages_wattlas"), (cfg / pkg_rel / "wattlas_kanal", "packages_wattlas_kanal")] if pkg_rel else [])
+        for src, navn in gamle + [(cfg / "wattlas", "wattlas")]:  # (en ældre versions pakker og YAML-dashboards)
+            _flyt(src, backup, navn, flyttet)
+        # packages-linjen: kun Wattlas' egen (en kopi af configuration.yaml fra dengang, linjen blev tilføjet, findes) – og kun når mappen er tom
+        pkg = cfg / pkg_rel if pkg_rel else None
+        if pkg is not None and any(cfg.glob("configuration.yaml.wattlas_*")) and (not pkg.exists() or not any(pkg.iterdir())):
+            gammel_conf = conf.read_text(encoding="utf-8")
+            if (ny_conf := fjern_packages(gammel_conf, pkg_rel)) is not None:
+                kvit["gammel_conf"] = gammel_conf
+                shutil.copy2(conf, cfg / f"configuration.yaml.wattlas_{time.strftime('%Y%m%d-%H%M%S')}_foer_fjernelse")
+                conf.write_text(ny_conf, encoding="utf-8", newline="")
+                if pkg.exists():
+                    pkg.rmdir()
+                    kvit["tom_mappe"] = str(pkg)
     except Exception:
         rul_tilbage(kvit)
         raise
     # behold de 3 nyeste backups (inkl. den netop lavede); kun mapper med Wattlas' eget navnemønster røres
-    gamle = sorted(p for p in cfg.glob("wattlas_backup_*") if p.is_dir() and re.fullmatch(r"wattlas_backup_\d{8}-\d{6}(-\d+)?", p.name))
-    for p in gamle[:-3]:
+    gamle_b = sorted(p for p in cfg.glob("wattlas_backup_*") if p.is_dir() and re.fullmatch(r"wattlas_backup_\d{8}-\d{6}(-\d+)?", p.name))
+    for p in gamle_b[:-3]:
         shutil.rmtree(p, ignore_errors=True)
     return kvit
 
@@ -240,11 +227,12 @@ def opdater(config_dir: str, data: dict, version: str) -> dict:
     nyere versions installer fra disken uden at kende dens parametre. Skift ikke navn eller parametre på denne funktion.
     Den gamle version kalder også ny.rul_tilbage(kvit) og ny.skjul_token(kvit["backup"]) (0.4.2–): de navne og nøglen "backup" er
     lige så faste (tests/test_installer.py kalder dem præcis sådan).
-    Kaldt af en kørende version fra før 0.10.0 (den læser denne fil som "wattlas_installer_paa_disk") lægges intet på plads før genstarten:
-    genindlæser brugeren YAML'en i mellemtiden (fx ved at gemme en automation), ville den nye regulering kalde tjenester, den gamle kode
-    ikke har – og intet regulerede. Den gamle version lægger så filerne på plads efter genstarten (to genstarter denne ene gang)."""
-    if __name__ == "wattlas_installer_paa_disk" and _version(data.get("version")) < FOERSTE_MED_TJENESTER:
-        raise InstallFejl(f"Wattlas {version} lægges på plads efter genstarten: den kørende version kender ikke de nye tjenester")
+    Kaldt af en kørende ældre version (den læser denne fil som "wattlas_installer_paa_disk"), mens dens pakker ligger i /config, røres intet før
+    genstarten: den gamle kode styrer gennem pakkernes scripts og automationer, og genindlæser brugeren YAML'en i mellemtiden (fx ved at gemme
+    en automation), forsvandt de midt i styringen. Den nye version rydder op efter genstarten (to genstarter denne ene gang) – og dens egen
+    styring venter, så længe de gamle scripts og automationer kører (kontrol.py)."""
+    if __name__ == "wattlas_installer_paa_disk" and (_version(data.get("version")) < FOERSTE_MED_TJENESTER or installeret_tekst(config_dir)):
+        raise InstallFejl(f"Wattlas {version} rydder op efter genstarten: den kørende version styrer gennem sine pakker")
     return installer(config_dir, data["kanal"], data["prefix"], data.get("inverter2"), version, data.get("ekstra"), data.get("sonnen"))
 
 
@@ -255,6 +243,8 @@ def rul_tilbage(kvit: dict) -> None:
     for fra, til in reversed(kvit["flyttet"]):
         Path(til).parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(fra), str(til))
+    if kvit.get("tom_mappe"):
+        Path(kvit["tom_mappe"]).mkdir(parents=True, exist_ok=True)
     if kvit.get("gammel_conf") is not None:
         Path(kvit["conf"]).write_text(kvit["gammel_conf"], encoding="utf-8", newline="")
     b = Path(kvit["backup"])

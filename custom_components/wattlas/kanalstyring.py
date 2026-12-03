@@ -29,10 +29,11 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from . import mellemled
 from .const import DOMAIN
 from .hjaelpere import GAMMEL, KANAL_HJAELPERE
+from .indstilling import med_gamle
 from .strompris import Laeser, er_tal, tal
 
 _LOGGER = logging.getLogger(__name__)
-STYRING, OVERTAGET = "switch.emhass_styring_aktiv", "input_boolean.emhass_har_overtaget"
+STYRING, OVERTAGET = "switch.emhass_styring_aktiv", "switch.emhass_har_overtaget"
 MAKS_LADE_W = "number.wattlas_maks_ladeeffekt_w"
 SPAERRET = ("unknown", "unavailable")
 V = 50  # kanalens faste beregningsspænding for højvoltbatterier (A × 50 = W)
@@ -1037,7 +1038,7 @@ class _Led:
         @callback
         def skift(_e: Event) -> None:
             self.async_write_ha_state()
-        self.async_on_remove(async_track_state_change_event(self.hass, lyt, skift))
+        self.async_on_remove(async_track_state_change_event(self.hass, med_gamle(lyt), skift))
 
     def _prog(self) -> str | None:
         return self._uid.removeprefix("emhass_netladning_") if self._uid.startswith("emhass_netladning_") else None
@@ -1221,7 +1222,7 @@ def opret(hass: HomeAssistant) -> CALLBACK_TYPE:
         for navn, _f, udloesere, minutter, mode in k.automationer():
             u = hass.data.setdefault(KOERERE, {})[navn] = koerer(navn, mode)  # (også som en automations "Kør" – testene bruger den)
             u(start=True)  # (som automationens "homeassistant start")
-            afmeld += [async_track_state_change_event(hass, udloesere, u) if udloesere else (lambda: None),
+            afmeld += [async_track_state_change_event(hass, med_gamle(udloesere), u) if udloesere else (lambda: None),
                        async_track_time_change(hass, u, hour=0, minute=0, second=0) if minutter == 0 else
                        async_track_time_change(hass, u, minute=None if minutter == 1 else list(range(0, 60, minutter)), second=0)]
         if k.STROEMGRAENSER:

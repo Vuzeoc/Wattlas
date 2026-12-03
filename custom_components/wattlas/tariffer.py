@@ -18,13 +18,14 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from . import indstilling
 
 _LOGGER = logging.getLogger(__name__)
 URL = "https://api.energidataservice.dk/dataset/DatahubPricelist"
 ENERGINET = "5790000432752"
 FAELLES = ("40000", "41000", "EA-001")  # transmissionsnettarif, systemtarif, elafgift
 FELTER = ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift")
-HENTET = "input_text.wattlas_tarif_hentet"
+HENTET = "text.wattlas_tarif_hentet"
 SIDST = f"{DOMAIN}_tarif_sidst"  # hass.data: (selskab, dato) for den seneste vellykkede hentning
 TAAL = timedelta(days=3)  # så længe må listen være utilgængelig, før brugeren får en reparation
 MANUEL = "manuel"
@@ -138,8 +139,8 @@ async def anvend(hass: HomeAssistant, tal: dict[str, float]) -> dict[str, float]
     nye = {k: v for k, v in tal.items() if abs(gamle[k] - v) > 5e-7}
     for k, v in nye.items():
         await hass.services.async_call("number", "set_value", {"entity_id": f"number.wattlas_{k}", "value": v}, blocking=True)
-    if hass.states.get(HENTET):  # påmindelsen om nettariffer tier, når de hentes selv
-        await hass.services.async_call("input_text", "set_value", {"entity_id": HENTET, "value": dt_util.now().isoformat(timespec="seconds")}, blocking=True)
+    if hass.states.get(indstilling.eid(hass, HENTET)):  # påmindelsen om nettariffer tier, når de hentes selv
+        await indstilling.saet(hass, HENTET, dt_util.now().isoformat(timespec="seconds"))
     return gamle if nye else {}
 
 
@@ -160,7 +161,7 @@ async def opdater(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if uaktuel():
             return
         _LOGGER.info("Wattlas: nettarifferne blev ikke opdateret: %s", e)
-        sidst = dt_util.parse_datetime(h.state) if (h := hass.states.get(HENTET)) else None
+        sidst = dt_util.parse_datetime(h.state) if (h := hass.states.get(indstilling.eid(hass, HENTET))) else None
         if not e.svar or sidst is None or sidst.tzinfo is None or dt_util.now() - sidst > TAAL:
             ir.async_create_issue(hass, DOMAIN, "tarif_fejl", is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.WARNING,
                                   translation_key="tarif_fejl", translation_placeholders={"fejl": str(e)})
@@ -181,7 +182,7 @@ async def paamindelse(hass: HomeAssistant) -> None:
     de ikke er hentet automatisk inden for 3 døgn."""
     from .kilder import as_timestamp
     nu = dt_util.now()
-    s = hass.states.get(HENTET)
+    s = hass.states.get(indstilling.eid(hass, HENTET))
     if not (nu.day == 1 and nu.month in (1, 4, 10) and as_timestamp(s.state if s else "unknown", 0) < nu.timestamp() - 3 * 86400):
         return
     await hass.services.async_call(DOMAIN, "besked", {

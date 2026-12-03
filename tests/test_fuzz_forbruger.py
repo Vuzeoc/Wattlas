@@ -33,7 +33,7 @@ async def main():
     dt_util.now = lambda tz=None: nu
     t = nu.timestamp()
     kald = []
-    for d, s in (('homeassistant', 'turn_on'), ('homeassistant', 'turn_off'), ('input_number', 'set_value'), ('logbook', 'log')):
+    for d, s in (('homeassistant', 'turn_on'), ('homeassistant', 'turn_off'), ('number', 'set_value'), ('logbook', 'log')):  # (fase 8: reserven er integrationens number)
         hass.services.async_register(d, s, lambda c, d=d, s=s: kald.append((f'{d}.{s}', dict(c.data))))
     n = {'tændt': 0, 'slukket': 0, 'kørt': 0, 'reserve': 0}
     for runde in range(15000):
@@ -47,11 +47,11 @@ async def main():
         S('switch.wattlas_forbruger1_aktiv', g(('on',), 'off')); S('text.wattlas_forbruger1_entitet', 'switch.vp1')
         S('switch.vp1', 'on' if koerer else 'off', siden=v((30, 300, 700, 3000)))
         S('number.wattlas_forbruger1_effekt', P); S('number.wattlas_forbruger1_faser', faser)
-        S('number.wattlas_forbruger1_timer', v((4, 2))); S('input_number.wattlas_forbruger1_koert', v((0, 1.5, 4)))
-        S('input_number.wattlas_forbruger1_reserve', v((0, 0, 1500)), siden=60)
+        S('number.wattlas_forbruger1_timer', v((4, 2))); S('number.wattlas_forbruger1_koert', v((0, 1.5, 4)))
+        S('number.wattlas_forbruger1_reserve', v((0, 0, 1500)), siden=60)
         for j in (2, 3):
             S(f'switch.wattlas_forbruger{j}_aktiv', 'off'); S(f'text.wattlas_forbruger{j}_entitet', f'switch.vp{j}'); S(f'switch.vp{j}', 'off', siden=3000)
-        S('switch.emhass_styring_aktiv', g(('on',), 'off')); S('input_boolean.emhass_har_overtaget', g(('on',), 'off'))
+        S('switch.emhass_styring_aktiv', g(('on',), 'off')); S('switch.emhass_har_overtaget', g(('on',), 'off'))
         S('binary_sensor.emhass_ui_planfejl', g(('off',), 'on')); S('binary_sensor.emhass_ui_data_frisk', g(('on',), 'off', 'unavailable'))
         S('binary_sensor.emhass_ui_datafejl', g(('off',), 'on')); S('binary_sensor.wattlas_forbruger1_overbelaster', g(('off',), 'on'))
         S('binary_sensor.wattlas_forbruger1_over_regulering', g(('off',), 'on'), siden=v((60, 900)))
@@ -74,7 +74,7 @@ async def main():
         if taendt:  # 1 + 3
             p_fase = P / (3 if faser >= 3 else 1)
             assert not koerer and st('binary_sensor.emhass_ui_data_frisk') == 'on' and st('switch.wattlas_forbruger1_aktiv') == 'on', (runde, 'flag')
-            assert st('switch.emhass_styring_aktiv') == 'on' and st('input_boolean.emhass_har_overtaget') == 'on' and st('binary_sensor.emhass_ui_planfejl') != 'on', runde
+            assert st('switch.emhass_styring_aktiv') == 'on' and st('switch.emhass_har_overtaget') == 'on' and st('binary_sensor.emhass_ui_planfejl') != 'on', runde
             assert (_f(st(FB._plan_eid(1))) or 0) > 50 and t - hass.states.get(FB._plan_eid(1)).last_reported.timestamp() < 720, runde
             assert t - hass.states.get('switch.vp1').last_changed.timestamp() >= 600, (runde, 'hvile')
             assert _f(grid) is not None and _f(grid) + P <= imp, (runde, 'import', grid, P, imp)
@@ -87,7 +87,7 @@ async def main():
             assert slukket, (runde, 'skulle slukke')  # 2
         n['slukket'] += slukket
         for k, d in kald:  # 4
-            if k == 'input_number.set_value' and d.get('entity_id') == 'input_number.wattlas_forbruger1_reserve':
+            if k == 'number.set_value' and d.get('entity_id') in ('number.wattlas_forbruger1_reserve', ['number.wattlas_forbruger1_reserve']):
                 assert _f(d['value']) is not None and float(d['value']) >= 0, (runde, 'reserve', d)
                 n['reserve'] += 1
         n['kørt'] += 1

@@ -1,7 +1,7 @@
 """Wattlas' indstillinger som integrationens egne entiteter (omskrivningen, fase 1: før var de input_*-hjælpere i brugerens YAML).
 
 Kun data og navne – ingen Home Assistant-import, så byggeskriptet kan læse listen og tjekke den mod YAML'en, den erstatter.
-Wattlas' egne driftsflag (har overtaget, plan gyldig, kørte timer …) bliver i YAML, til den logik, der skriver dem, er flyttet.
+Fase 8: også Wattlas' egne driftsflag (har overtaget, plan gyldig, kørte timer …) – DRIFT nedenfor; ingen af dem står længere i YAML.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class Hjaelper:
     step: float = 1
     mode: str = "slider"  # number: slider/box (som input_number)
     enhed: str | None = None
-    initial: bool | None = None  # switch: altid denne værdi ved start (som `initial:` på input_boolean) – gemmes ikke
+    initial: bool | float | None = None  # switch/number: altid denne værdi ved start (som `initial:` på input_boolean/input_number) – gemmes ikke
     valg: tuple[str, ...] = ()   # select: valgmulighederne (den første er standard)
     ny: bool = False             # findes kun i integrationen (ingen gammel YAML-hjælper at flytte værdien fra)
     standard: float | None = None  # number: værdien, når intet er gemt (ellers mindsteværdien, som input_number)
@@ -154,7 +154,45 @@ STYRING: tuple[Hjaelper, ...] = (
     Hjaelper("date", "solcelle_start_dato", "Solceller · anlægget startede"),
 )
 
-HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE + GRAENSER + STYRING
+
+
+def _fb(n: int) -> tuple[Hjaelper, ...]:
+    t = "Wattlas · fleksibel forbruger" + ("" if n == 1 else f" {n}")
+    return (Hjaelper("number", f"wattlas_forbruger{n}_reserve", f"{t} venter på plads", None, 0, 100000, 1, "box", "W", initial=0.0),
+            Hjaelper("number", f"wattlas_forbruger{n}_koert", f"{t} kørt i perioden", "mdi:timer-check-outline", 0, 24, 0.01, "box", "h"))
+
+
+# Wattlas' driftsflag og egne tal (fase 8 – før input_* i pakkerne): sættes af integrationen selv, ikke af brugeren. Samme navne i integrationens
+# domæner; værdien flyttes én gang. "initial" som før: opstart klar, opstartsfejl og plan gyldig er altid "off" efter en genstart, "har overtaget"
+# huskes (oprydningen giver inverteren tilbage efter en genstart).
+DRIFT: tuple[Hjaelper, ...] = (
+    _s("emhass_opstart_klar", "EMHASS opstart klar", initial=False),
+    _s("emhass_opstartsfejl", "EMHASS opstartsfejl", initial=False),
+    _s("emhass_plan_gyldig", "EMHASS plan gyldig", initial=False),
+    _s("emhass_har_overtaget", "EMHASS har overtaget"),
+    Hjaelper("datetime", "emhass_plan_tid", "EMHASS seneste godkendte plan"),
+    Hjaelper("number", "emhass_plan_batteri_w", "EMHASS plan batterieffekt", None, -50000, 50000, 0.01, enhed="W"),
+    Hjaelper("number", "emhass_plan_soc", "EMHASS plan SOC", None, 0, 100, 0.01, enhed="%"),
+    Hjaelper("number", "emhass_plan_net_w", "EMHASS plan neteffekt", None, -50000, 50000, 0.01, enhed="W"),
+    Hjaelper("date", "emhass_sidst_fuld", "EMHASS batteri sidst fuldt i 1 time", "mdi:battery-check"),
+    _t("emhass_ui_seneste_besked", "EMHASS seneste besked"),
+    _n("solcelle_sparet_bogfoert", "Solceller · sparet i alt (bogført)", -1000000, 1000000, 0.01, "kr.", "mdi:piggy-bank"),
+    Hjaelper("date", "solcelle_sparet_bogfoert_dato", "Solceller · bogført til og med"),
+    Hjaelper("datetime", "wattlas_alle_vaek_siden", "Wattlas · alle væk siden"),
+    *_fb(1), *_fb(2), *_fb(3),
+    _n("wattlas_lader_ladet", "Wattlas · elbil-lader ladet", 0, 500, 0.01, "kWh", "mdi:counter"),
+    Hjaelper("number", "wattlas_lader_reserve", "Wattlas · elbil-lader venter på plads", None, 0, 100000, 1, "box", "W", initial=0.0),
+    Hjaelper("select", "wattlas_tilsidesaettelse", "Wattlas · tilsidesættelse", "mdi:hand-back-right", valg=("ingen", "lad", "ingen_netladning", "gem", "brug")),
+    _n("wattlas_tilsidesaet_soc", "Wattlas · lad til", 20, 100, 5, "%", "mdi:battery-arrow-up", "slider"),
+    _t("wattlas_hvadhvis_status", "Wattlas · hvad-hvis status", mx=60),
+    Hjaelper("datetime", "wattlas_tilsidesaet_til", "Wattlas · tilsidesættelse udløber"),
+    Hjaelper("datetime", "wattlas_solsalg_stop_til", "Wattlas · solsalg stoppet til"),
+    _t("wattlas_systemtest", "Wattlas · systemtest", "mdi:clipboard-check-outline"),
+    _t("wattlas_tarif_hentet", "Wattlas · nettariffer hentet", mx=40),
+)
+DRIFT_GAMMEL = {h.entity_id: h.gammel for h in DRIFT}  # (nyt → gammelt: Laeser.st læser det gamle, mens de gamle pakker kører – se indstilling.eid)
+
+HJAELPERE: tuple[Hjaelper, ...] = _forbruger(1) + _forbruger(2) + _forbruger(3) + ANDRE + GRAENSER + STYRING + DRIFT
 
 def _kanal(k: str, navn: str, kontakter: tuple, tal: tuple, andre: tuple = (), stroem_max: float = 1000, pnavn: str = "") -> tuple[Hjaelper, ...]:
     """En styrekanals hukommelse (fase 7: før input_*-hjælpere i kanalens YAML): netladning, de seks programmer og kanalens egne flag.

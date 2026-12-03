@@ -158,7 +158,7 @@ async def main():
     def styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
         for e, s in {'sensor.min_growatt_pv_power_total': pv, 'sensor.min_growatt_total_load_power': last, 'number.wattlas_growatt_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
                      'sensor.min_growatt_battery_soc': soc, 'switch.wattlas_growatt_netladning': netlad,
-                     'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
+                     'switch.emhass_styring_aktiv': styrer, 'switch.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
             sæt(f'number.wattlas_growatt_p{p}_soc', str(maal)); sæt(f'number.wattlas_growatt_p{p}_power', str(effekt))
@@ -255,16 +255,13 @@ async def main():
     print('EMHASS-prisprognose med time- og kvarterpriser: OK')
 
     # Beskeder: kun notify.… og script.… fra indstillingen udføres – alt andet i feltet ignoreres
-    ind = yaml.safe_load((REPO / 'packages/wattlas/wattlas_indstillinger.yaml').read_text(encoding='utf-8'))
-    hvis = next(s for s in ind['script']['wattlas_besked']['sequence'] if 'if' in s)['if']
+    from custom_components.wattlas import tjenester as TJ  # (fase 8: wattlas.besked – før script.wattlas_besked)
     for felt, ok in [('notify.mobile_app_min_telefon', True), ('script.mine_beskeder', True), ('light.turn_on', False),
                      ('notify.x y', False), ('', False), ('unknown', False)]:
-        sæt('text.wattlas_besked_handling', felt)
-        assert Template(hvis, hass).async_render() is ok, felt
+        assert bool(TJ._HANDLING_RE.match(felt)) is ok, felt
     print('Beskedmodtager fra indstillingen: OK')
 
     # Alarmen Høj netbelastning: over hovedsikringen, når den er sat – ellers fasegrænsen + 25 %
-    ov = yaml.safe_load((REPO / 'packages/wattlas/emhass_overblik.yaml').read_text(encoding='utf-8'))  # (nødstop-kæden er stadig YAML)
     sys.path.insert(0, str(REPO))  # alarmen er integrationens egen sensor (omskrivningen fase 3: beskeder.py)
     from custom_components.wattlas import beskeder as BS
     alarm = lambda: BS.netbelastning(BS.Laeser(hass))  # noqa: E731
@@ -368,7 +365,7 @@ async def main():
     def solax_styring(*, a=40, loft=10000, soc=50, maal=80, effekt=0, netlad='on', prog='on', styrer='on', pv=0, last=500):
         for e, s in {'sensor.min_solax_pv_power_total': pv, 'sensor.min_solax_house_load': last, 'number.wattlas_solax_netladestroem': a,
                      'number.wattlas_maks_ladeeffekt_w': loft, 'sensor.min_solax_battery_capacity': soc, 'switch.wattlas_solax_netladning': netlad,
-                     'switch.emhass_styring_aktiv': styrer, 'input_boolean.emhass_har_overtaget': styrer}.items():
+                     'switch.emhass_styring_aktiv': styrer, 'switch.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
             sæt(f'number.wattlas_solax_p{p}_soc', str(maal)); sæt(f'number.wattlas_solax_p{p}_power', str(effekt))
@@ -418,7 +415,7 @@ async def main():
         for e, s in {'number.wattlas_sofar_netladestroem': a, 'number.wattlas_maks_ladeeffekt_w': loft,
                      'number.wattlas_maks_afladeeffekt_w': aflad, 'sensor.min_sofar_battery_capacity_total': soc,
                      'switch.wattlas_sofar_netladning': netlad, 'switch.emhass_styring_aktiv': styrer,
-                     'input_boolean.emhass_har_overtaget': styrer}.items():
+                     'switch.emhass_har_overtaget': styrer}.items():
             sæt(e, str(s))
         for p in range(1, 7):
             sæt(f'number.wattlas_sofar_p{p}_soc', str(maal)); sæt(f'number.wattlas_sofar_p{p}_power', str(effekt))
@@ -560,10 +557,9 @@ async def main():
     print('Planens længde ved time- og kvarterpriser: OK')
 
     # startspærren: kræver opsætningen, men falder ikke, fordi vejr, udetemperatur eller Workday er utilgængelig et øjeblik
-    I = yaml.safe_load((REPO / 'packages/wattlas/wattlas_indstillinger.yaml').read_text(encoding='utf-8'))
-    K = next(s for b in I['template'] for s in b.get('binary_sensor', []) if s['unique_id'] == 'wattlas_konfigureret')
-    spaerre = lambda: (Template(K['state'], hass).async_render(), Template(K['attributes']['mangler'], hass).async_render())  # noqa: E731
-    for k in re.findall(r"'([a-z0-9_]+)'", re.search(r'set tal = \[(.*?)\]', K['state'], re.S).group(1)):
+    from custom_components.wattlas import kontrol as KO  # (fase 8: startspærren er integrationens – tvilling mod skabelonen i test_kontrol_py)
+    spaerre = lambda: (lambda r: (r[0], r[1]['mangler']))(KO.konfigureret(BS.Laeser(hass)))  # noqa: E731
+    for k in KO.SPAERRE_TAL:
         sæt(f'number.wattlas_{k}', '1')
     sæt('text.wattlas_vejr_entitet', 'weather.test'); sæt('binary_sensor.workday_sensor', 'on')
     assert spaerre() == (True, []), spaerre()
@@ -578,7 +574,7 @@ async def main():
     # beskeden om den: kun, når Wattlas styrer inverteren, og spærren er nede
     A = lambda: BS.spaerre(BS.Laeser(hass))  # noqa: E731 – integrationens egen sensor (beskeder.py)
     for styring, overtaget, konf, forventet in (('on', 'on', 'off', True), ('on', 'on', 'on', False), ('off', 'on', 'off', False), ('on', 'off', 'off', False), ('on', 'on', 'unknown', False)):
-        sæt('switch.emhass_styring_aktiv', styring); sæt('input_boolean.emhass_har_overtaget', overtaget)
+        sæt('switch.emhass_styring_aktiv', styring); sæt('switch.emhass_har_overtaget', overtaget)
         sæt('binary_sensor.wattlas_konfigureret', konf, {'mangler': ['noget']})
         assert A()[0] is forventet, (styring, overtaget, konf)
     assert 'noget' in A()[1]['forklaring']

@@ -1,7 +1,7 @@
 """Wattlas – batteri- og solcellestyring med EMHASS: resten af integrationen (kernen), indlæst af stubben i __init__.py.
 
-Integrationen installerer Wattlas' pakker, kort og dashboards og overfører indstillingerne fra opsætningen til
-Wattlas' hjælpere, når Home Assistant er genstartet. Selve styringen ligger i pakkerne (YAML), ikke her.
+Al styring er integrationens egen (omskrivningen fase 1–8: ingen YAML i /config). Kernen sætter entiteterne, styringen og sidepanelerne op,
+overfører indstillingerne fra opsætningen og rydder op efter ældre versioners pakker.
 """
 from __future__ import annotations
 
@@ -27,8 +27,9 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
-from . import kanal_sensorer, kanalstyring, mellemled, mellemled_entitet
+from . import kanal_sensorer, kanalstyring, kontrol, mellemled, mellemled_entitet
 from .hjaelpere import nyt
+from .strompris import Laeser
 from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
 from .config_flow import paa_disk as _paa_disk
 from .const import DOMAIN, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
@@ -178,11 +179,13 @@ FLYTTEDE_AUTOMATIONER = (*(f"wattlas_forbruger{n}_{h}" for n in (1, 2, 3) for h 
                          *drift.GAMLE,  # fase 6: driftens udløsere (drift.py)
                          "wattlas_noedstop_uden_integration", "wattlas_reguleringsvagt",  # fase 8: stubbens nødstop og reguleringsvagt (__init__.py)
                          varmtvand.GAMMEL,  # fase 8: varmt vand (varmtvand.py)
-                         *(a for g in kanalstyring.GAMLE.values() for a in g))  # fase 7: styrekanalernes automationer (kanalstyring.py)
+                         *(a for g in kanalstyring.GAMLE.values() for a in g),  # fase 7: styrekanalernes automationer (kanalstyring.py)
+                         *kontrol.GAMLE)  # fase 8: hovedafbryderen, oprydningen og skygge-skiftet (kontrol.py)
 # fase 8: YAML-nødstoppets spejl og reguleringens mærke (wattlas_noedstop.yaml) – nu stubbens plan og vagt
 FLYTTET_ANDET = (("sensor", "template", "wattlas_styrede_kontakter"), ("input_boolean", "input_boolean", "wattlas_reguleret"))
 FLYTTEDE_SCRIPTS = ("emhass_ui_send_besked", "emhass_ui_test_besked", "emhass_diagnose_log", "wattlas_hvadhvis", "wattlas_tilsidesaet",
-                    "wattlas_systemtest")  # fase 5½: nu Wattlas' tjenester (tjenester.py)
+                    "wattlas_systemtest",  # fase 5½: nu Wattlas' tjenester (tjenester.py)
+                    *kontrol.SCRIPTS, "wattlas_besked")  # fase 8: kernens scripts (kontrol.py) og beskeden (wattlas.besked)
 
 
 @callback
@@ -257,6 +260,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     tariffer.opret_paamindelse(hass)  # påmindelsen på tariffernes skiftedage (fase 5; før en automation)
     inddata.opret_sidst_fuld(hass)  # "batteriet sidst fuldt" til fuldladningen (fase 5; før en automation)
     diagnose.opret_log(hass)  # diagnose-loggen og batterigrænsernes log (fase 5; før automationer)
+    kontrol.opret(hass)  # kernens styring: hovedafbryder, start, genoptag, selvforbrug, oprydning, skygge-skift (fase 8; før scripts og automationer)
     drift.opret(hass)  # regulering hvert 30. s, genberegning, genoptagelse, solsalg, tilsidesættelsens udløb (fase 6; før automationer)
     noedstop_plan.opret(hass)  # nødstoppets plan hos stubben hvert minut (fase 8; før YAML-nødstoppet)
     kanalstyring.opret(hass)  # styrekanalerne uden tidsprogrammer i inverteren (fase 7; før kanalens automationer)
@@ -443,11 +447,11 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
         # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen
         await hass.services.async_call("switch", "turn_off", {"entity_id": STYRING}, blocking=True)
         for _ in range(VENT_S):
-            if not hass.states.is_state("input_boolean.emhass_har_overtaget", "on"):
+            if Laeser(hass).st("switch.emhass_har_overtaget") != "on":
                 break
             await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
-    selvforbrug = not hass.states.is_state("input_boolean.emhass_har_overtaget", "on")
+    selvforbrug = Laeser(hass).st("switch.emhass_har_overtaget") != "on"
     await _forbrugere_fra(hass)
     await _varmtvand_tilbage(hass)
     return selvforbrug
@@ -474,9 +478,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)
     for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", vagt.ISSUE):
         ir.async_delete_issue(hass, DOMAIN, i)
-    if backup:
-        _LOGGER.warning("Wattlas er fjernet. Filerne ligger i %s. Genstart Home Assistant.", backup)
-        ir.async_create_issue(hass, DOMAIN, "fjernet", is_fixable=True, is_persistent=False,  # ikke gemt: væk efter genstarten
-                              severity=ir.IssueSeverity.WARNING if selvforbrug else ir.IssueSeverity.ERROR,
-                              translation_key="fjernet" if selvforbrug else "fjernet_tjek",
-                              translation_placeholders={"backup": backup})
+    # (fase 8: der ligger normalt intet i /config – men Wattlas' baggrundsopgaver stopper først helt ved en genstart, så der bedes altid om den)
+    _LOGGER.warning("Wattlas er fjernet%s. Genstart Home Assistant.", f" – filer fra en ældre version ligger i {backup}" if backup else "")
+    ir.async_create_issue(hass, DOMAIN, "fjernet", is_fixable=True, is_persistent=False,  # ikke gemt: væk efter genstarten
+                          severity=ir.IssueSeverity.WARNING if selvforbrug else ir.IssueSeverity.ERROR,
+                          translation_key="fjernet" if selvforbrug else "fjernet_tjek",
+                          translation_placeholders={"backup": f"\n\nFiler fra en ældre version er flyttet til `{backup}`." if backup else ""})

@@ -101,7 +101,7 @@ def oejebliksbillede(hass: HomeAssistant) -> dict:
                          "sample_time": L.attr(_ESU, "tid")},
             "phases_w_div_v": faser, "alarms": {a: L.st(f"binary_sensor.emhass_ui_{a}") for a in _ALARMER},
             "active": L.st("switch.emhass_styring_aktiv"), "plan_fresh": L.st("binary_sensor.emhass_ui_plan_frisk"),
-            "plan_battery_w": L.st("input_number.emhass_plan_batteri_w"), "grid_charge": L.st("switch.wattlas_netladning"),
+            "plan_battery_w": L.st("number.emhass_plan_batteri_w"), "grid_charge": L.st("switch.wattlas_netladning"),
             "period_soc": L.st("sensor.emhass_ui_periode_soc"), "period_power": L.st("sensor.emhass_ui_periode_effekt")}
 
 

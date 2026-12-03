@@ -11,7 +11,7 @@ from homeassistant.util.yaml import load_yaml
 
 import indstillinger  # noqa: E402
 
-PK = pathlib.Path(__file__).parent.parent / 'packages/wattlas'
+PK = pathlib.Path(__file__).parent / 'tvilling/fase8'  # (fase 8: hjælperne fra før – Python læser og skriver dem gennem aliaset, som før genstarten efter en opdatering)
 VAND, PLAN, RES = 'input_boolean.vand', 'sensor.p_deferrable0', 'input_number.wattlas_forbruger1_reserve'
 AUTO = 'automation.wattlas_fleksibel_forbruger_folger_planen'
 
@@ -93,7 +93,7 @@ async def main():
     await tal('effekt', 3000)
     # 4) netladningen fylder fasen: pladsen holdes fri, og kernens ladebudget falder med præcis det
     await forfra(); hus((4000, 3000, 3000), batteri=-7600, lader=True)
-    V = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase5.yaml')), 'ladebudget_w')['ladebudget_w']  # (Python = den, test_reguler)
+    V = find(load_yaml(str(PK.parent / 'emhass_forbindelse_fase5.yaml')), 'ladebudget_w')['ladebudget_w']  # (Python = den, test_reguler)
     for e, v in (('number.wattlas_maks_ladestroem_a', 300), ('sensor.wattlas_maks_ladestroem', 300), ('sensor.emhass_m_battery_voltage', 52)):
         sæt(e, v)
     budget = lambda: Template(V, hass).async_render({'p_batt': -20000})  # noqa: E731
@@ -191,7 +191,7 @@ async def main():
     print('Fleksibel forbruger: plads, reserve, frisk plan, pause og overbelastning: OK')
 
     # 13) timerne klippes til det, der kan nås inden fristen (ellers kan EMHASS ikke løse opgaven, og batteriet får ingen plan)
-    fb = find(load_yaml(str(PK.parent.parent / 'tests/tvilling/emhass_forbindelse_fase3.yaml')), 'fb_ekstra')['fb_ekstra']  # (Python = den, test_bestilling)
+    fb = find(load_yaml(str(PK.parent / 'emhass_forbindelse_fase3.yaml')), 'fb_ekstra')['fb_ekstra']  # (Python = den, test_bestilling)
     from homeassistant.util import dt as dt_util
     from datetime import timedelta
     for minutter, timer, forventet in ((65, 5, 1.0), (600, 2, 2.0), (25, 3, .5)):
