@@ -49,6 +49,9 @@ async def main():
             assert (b.domaene, b.navn, b.ikon, b.enhed, b.device_class, b.state_class) == (
                 k, g['name'], g.get('icon'), g.get('unit_of_measurement'), g.get('device_class'), g.get('state_class')), (mappe, b.noegle)
             assert b.minut or 'now()' not in g['state'], (mappe, b.noegle, 'bruger now(): skal genberegnes hvert minut')
+        if mappe == 'sunmate':  # bevidst forskel (issue #5): forbindelsen følger målekildens hjerteslag, ikke statussens meldetid – prøves nedenfor
+            alle = {u: x for u, x in alle.items() if u != 'wattlas_forbindelse'}
+            mine = [b for b in mine if b.noegle != 'wattlas_forbindelse']
         KS._mappe = lambda h, m=mappe: m
         N = lambda e, erst=erst: [e := installer._erstat(e, p, ny) for p, ny in erst.items()][-1]  # noqa: E731
         KS._navngiver = lambda h, N=N: N
@@ -100,6 +103,18 @@ async def main():
         tjek = installer.entiteter_i_kanal(kanal, erst[std], {p: ny for p, ny in erst.items() if p != std})
         assert {N(e) for e in KS.navne(mappe)} <= set(tjek), (mappe, 'opsætningens tjek skal kende sensorernes kilder', {N(e) for e in KS.navne(mappe)} - set(tjek))
     dt_util.now = ur
+    # SunMate (issue #5): statussen er altid "Normal" og meldes aldrig igen (ESPHome melder kun ved ændring). Forbundet = statussen har en
+    # værdi, og målekildens SunMate-hjerteslag (nyeste melding af de hurtige målinger) er højst 5 min gammelt
+    f, kl = KS.SPEC['sunmate']['wattlas_forbindelse']
+    assert 'sensor.emhass_maalekilde' in kl and 'sensor.min_sunmate_inverter_status' in kl, kl
+    t0 = dt_util.now().timestamp()
+    hass.states.async_set('sensor.min_sunmate_inverter_status', 'Normal', {}, timestamp=t0 - 3600)
+    for hb, st, ventet in ((t0 - 10, 'Normal', True), (t0 - 299, 'Normal', True), (t0 - 400, 'Normal', False), (None, 'Normal', False),
+                           (t0 - 10, 'unavailable', False)):
+        hass.states.async_set('sensor.min_sunmate_inverter_status', st, {}, timestamp=t0 - 3600)
+        hass.states.async_set('sensor.emhass_maalekilde', 'SunMate', {} if hb is None else {'sunmate_heartbeat': hb})
+        assert f(Laeser(hass, None, None), lambda e: e)[0] is ventet, (hb, st, ventet)
+    print('SunMate: forbindelsen følger målekildens hjerteslag (issue #5): OK')
     # registreringen flyttes kun for den installerede kanals flyttede sensorer: for en anden kanal kører skabelonen stadig (og er måske
     # endnu ikke indlæst, når Wattlas starter) – fik Wattlas dens registrering, blev skabelonen til "_2"
     from homeassistant.helpers import entity_registry as er

@@ -947,6 +947,27 @@ async def main():
     for attr, fejl in (({}, False), ({'tariffs': None, 'use_cent': False, 'unit': 'kWh'}, False), ({'tariffs': {'tariffs': {'0': .1}}}, True), ({'use_cent': True}, True), ({'unit': 'MWh'}, True)):
         hass.states.async_set('sensor.energi_data_service', '1.5', {'raw_today': [], **attr})
         assert priser_fejl(hass) is fejl, attr
+    # ... og moms slået fra i Energi Data Service (issue #6: spotprisen ca. 20 % for lav) – ses kun i dens opsætning (vat); en egen faktor i
+    # Wattlas' pris (|1.25) tæller som rettet, og en anden sensor (fx Nordpool, uden opsætning fra Energi Data Service) røres ikke
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.helpers import entity_registry as er_
+    for vat, pris, fejl in ((True, 'sensor.eds_moms', False), (False, 'sensor.eds_moms', True), (False, 'sensor.eds_moms|1.25', False), (None, 'sensor.eds_moms', False)):
+        ce = ConfigEntry(domain='energidataservice', title='EDS', data={}, options={} if vat is None else {'vat': vat}, version=1, minor_version=1,
+                         source='user', unique_id=f'eds{vat}', discovery_keys={}, subentries_data=None)
+        hass.config_entries._entries[ce.entry_id] = ce
+        reg_ = er_.async_get(hass)
+        if reg_.async_get('sensor.eds_moms'):
+            reg_.async_remove('sensor.eds_moms')
+        hass.states.async_remove('sensor.eds_moms')  # (ellers får den nye registrering "_2")
+        assert reg_.async_get_or_create('sensor', 'energidataservice', f'eds{vat}', suggested_object_id='eds_moms', config_entry=ce).entity_id == 'sensor.eds_moms'
+        hass.states.async_set('sensor.eds_moms', '1.5', {'raw_today': []})
+        assert priser_fejl(hass, pris) is fejl, (vat, pris)
+    ce = ConfigEntry(domain='nordpool', title='NP', data={}, options={'vat': False}, version=1, minor_version=1, source='user', unique_id='np',
+                     discovery_keys={}, subentries_data=None)  # (Nordpools egen "uden moms" klares af opsætningens hak/faktor)
+    hass.config_entries._entries[ce.entry_id] = ce
+    assert er_.async_get(hass).async_get_or_create('sensor', 'nordpool', 'np', suggested_object_id='nordpool_x', config_entry=ce).entity_id == 'sensor.nordpool_x'
+    hass.states.async_set('sensor.nordpool_x', '1.5', {'raw_today': []})
+    assert priser_fejl(hass, 'sensor.nordpool_x') is False
     hass2, _ = await ny_hass('homeassistant:\n')
     hass2.states.async_set('sensor.energi_data_service', '1.5', {'raw_today': [], 'tariffs': {'tariffs': {'0': .1}}})
     hass2.states.async_set('sensor.deye_pv_power', '0')

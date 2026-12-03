@@ -175,7 +175,7 @@
       "prognose_format": "Sensoren har ikke en prognose (Helios: datetime og watts; Solcast: detailedForecast).",
       "priser_format": "Sensoren har ikke priser fra Energi Data Service eller Nordpool (raw_today).",
       "workday": "Vælg en Workday-sensor (binary_sensor fra integrationen Workday).",
-      "priser_tillaeg": "Nordpool lægger ekstra omkostninger på prisen. Fjern *additional costs* i Nordpools indstillinger – Wattlas lægger selv tarifferne på.",
+      "priser_tillaeg": "Prisen er ikke ren spotpris inkl. moms. Energi Data Service: slå *moms* til og *tariffer* fra. Nordpool: fjern *additional costs* i dens indstillinger. Wattlas lægger selv tarifferne på.",
       "prognose_kvarter": "Prognosen skal have en værdi pr. 15 minutter (se SOLPROGNOSE.md).",
       "over_nul": "Skal være større end 0.",
       "sikring_lav": "Hovedsikringen kan ikke være mindre end grænsen nedenfor.",
@@ -273,8 +273,8 @@
       }
     },
     "priser_dobbelt": {
-      "title": "Wattlas får ikke ren spotpris fra Energi Data Service",
-      "description": "Tariffer (eller visning i øre/MWh) er slået til i Energi Data Service. Wattlas lægger selv nettarif og elafgift på, så de tælles to gange, og salgsprisen bliver forkert. Slå dem fra i Energi Data Service, og genstart Home Assistant."
+      "title": "Wattlas får ikke ren spotpris inkl. moms fra Energi Data Service",
+      "description": "Tariffer (eller visning i øre/MWh) er slået til, eller moms er slået fra, i Energi Data Service. Wattlas skal have spotprisen inkl. moms og lægger selv nettarif og elafgift på – ellers tælles de to gange, eller prisen bliver ca. 20 % for lav, og salgsprisen og besparelserne bliver forkerte. Ret det i Energi Data Service (moms til, tariffer og øre fra, kWh), og genstart Home Assistant."
     },
     "anden_styring": {
       "title": "Andre automationer styrer også inverteren",
@@ -660,7 +660,7 @@
       "prognose_format": "Sensoren har ikke en prognose (Helios: datetime og watts; Solcast: detailedForecast).",
       "prognose_kvarter": "Prognosen skal have en værdi pr. 15 minutter (se SOLPROGNOSE.md).",
       "priser_format": "Sensoren har ikke priser fra Energi Data Service eller Nordpool (raw_today).",
-      "priser_tillaeg": "Nordpool lægger ekstra omkostninger på prisen. Fjern *additional costs* i Nordpools indstillinger – Wattlas lægger selv tarifferne på.",
+      "priser_tillaeg": "Prisen er ikke ren spotpris inkl. moms. Energi Data Service: slå *moms* til og *tariffer* fra. Nordpool: fjern *additional costs* i dens indstillinger. Wattlas lægger selv tarifferne på.",
       "over_nul": "Skal være større end 0.",
       "sikring_lav": "Hovedsikringen kan ikke være mindre end grænsen nedenfor.",
       "tarif": "Tallene kunne ikke hentes (grunden står ovenfor). Prøv igen om lidt, eller vælg at taste dem selv.",

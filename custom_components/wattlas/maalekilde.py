@@ -70,6 +70,10 @@ class ToKilder:
     status: str
     vaerdi: Callable[[Laeser, str, str, Callable[[str], str]], Any] = field(default=lambda L, k, si, N: L.st(si))
     ekstra_ok: Callable[[Laeser, Callable[[str], str]], bool] = field(default=lambda L, N: True)
+    # reservekilden melder kun ved ændring (ESPHome i SunMate Pulse, issue #5): en flad måling (CT ~0 W, stabil spænding) meldes aldrig igen.
+    # Så gælder kun hjerteslaget (den nyeste melding af de hurtige målinger ≤ 90 s): stopper enheden, står de alle stille; mister den
+    # forbindelsen, er de utilgængelige. En enkelt måling, der fryser, mens de andre melder, ses ikke – som SPF's "nyeste ændring"
+    puls: bool = False
 
 
 def _esphome(L: Laeser, k: str, si: str, N) -> Any:
@@ -100,7 +104,7 @@ KANALER = {
     "deye_esphome": ToKilder("ESPHome", "solarman", lambda k: "sensor.min_inverter_" + ESPHOME[k], "sensor.min_inverter_running_status", _esphome),
     "deye_parallel": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state", _parallel,
                               lambda L, N: _har(L, N("sensor.min_slave_device_state")) and er_tal(L.st(N("sensor.min_slave_battery_power")))),
-    "sunmate": ToKilder("SunMate", "sunmate", lambda k: "sensor.min_sunmate_" + k, "sensor.min_sunmate_inverter_status"),
+    "sunmate": ToKilder("SunMate", "sunmate", lambda k: "sensor.min_sunmate_" + k, "sensor.min_sunmate_inverter_status", puls=True),
 }
 
 
@@ -124,7 +128,7 @@ def to_kilder(L: Laeser, kanal: ToKilder):
                 dh = max(dh, dt)
             if er_tal(L.st(si)):
                 sh = max(sh, st)
-            s = s and 0 <= t - st <= 90
+            s = s and (kanal.puls or 0 <= t - st <= 90)
             d = d and 0 <= t - dt <= 90
     d = d and _har(L, DEYE + "run_state") and 0 <= t - dh <= 90
     s = s and _har(L, N(kanal.status)) and kanal.ekstra_ok(L, N) and 0 <= t - sh <= 90

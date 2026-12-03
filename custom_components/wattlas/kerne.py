@@ -320,7 +320,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         else:
             ir.async_create_issue(hass, DOMAIN, "noegle_mangler", is_fixable=False, is_persistent=False,
                                   severity=ir.IssueSeverity.ERROR, translation_key="noegle_mangler")
-        if priser_fejl(hass, pris_entitet(entry.data)):
+        if priser_fejl(hass, entry.data.get("pris") or pris_entitet(entry.data)):  # (med en egen faktor)
             ir.async_create_issue(hass, DOMAIN, "priser_dobbelt", is_fixable=False, is_persistent=False,
                                   severity=ir.IssueSeverity.WARNING, translation_key="priser_dobbelt")
         else:

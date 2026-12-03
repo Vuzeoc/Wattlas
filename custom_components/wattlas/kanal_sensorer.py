@@ -100,6 +100,16 @@ def _frisk(e: str):
     return beregn, (e,)
 
 
+def _hjerteslag(e: str, egenskab: str):
+    """Status-sensoren har en værdi, og målekildens hjerteslag (den nyeste melding af reservekildens hurtige målinger) er højst 5 min gammelt.
+    SunMate (ESPHome) melder kun ved ændring: en status, der altid er "Normal", meldes aldrig igen (issue #5) – målingerne gør."""
+    MK = "sensor.emhass_maalekilde"
+
+    def beregn(L, N):
+        return _har(L, N(e)) and L.nu().timestamp() - _tal(L.attr(MK, egenskab), 0) < 300, {}, True
+    return beregn, (e, MK)
+
+
 def _pv_ok(krav: tuple, valgfri: str | None = None):
     def beregn(L, N):
         ok = all(_er_tal(L, N(e)) for e in krav) and (
@@ -173,7 +183,7 @@ def _sunmate():
         "wattlas_i_dag_ladet": tal_("daily_battery_charge"),
         "wattlas_i_dag_afladet": tal_("daily_battery_discharge"),
         "wattlas_tidsprogram_aktiv": _kontakt(f"switch.{SM}_timeofuse", f"number.{SM}_inverter_control_mode"),
-        "wattlas_forbindelse": _frisk(sen("inverter_status")),
+        "wattlas_forbindelse": _hjerteslag(sen("inverter_status"), "sunmate_heartbeat"),
         "wattlas_pv_maaling_ok": _pv_ok((sen("pv_totalpower"),)),
     }
 

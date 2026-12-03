@@ -16,6 +16,13 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Wattlas' driftsflag er integrationens egne** (værdierne flyttes med): `input_boolean.emhass_har_overtaget`, `_opstart_klar`,
   `_opstartsfejl` og `_plan_gyldig` → `switch.…`; planens tal, de bogførte besparelser, forbrugernes og laderens kørte timer/reserve,
   tilsidesættelsen og solsalgsstoppet → `number.`/`select.`/`datetime.`/`date.`/`text.` med samme navn efter punktummet
+- **SunMate: rettet "inverteren er offline" og ingen plan** (issue #5): SunMate Pulse (ESPHome) melder kun en måling, når den ændrer sig, så
+  en flad måling (fx en strømtang på ~0 W) og statussen "Normal" blev aldrig meldt igen. Nu er SunMates målinger friske, når den nyeste af
+  dem er højst 90 s gammel, og inverteren er forbundet, når målingerne melder inden for 5 min. Står de alle stille, eller er én utilgængelig,
+  bruges SunMate ikke – som før
+- **Energi Data Service uden moms fanges** (issue #6): Wattlas skal have spotprisen inkl. moms. Er moms slået fra i Energi Data Service, bliver
+  prisen ca. 20 % for lav, så opsætningen stopper med en forklaring, og en kørende Wattlas giver en reparation. Har du selv lagt en faktor på
+  prisen (`sensor.energi_data_service|1.25`), er det i orden
 - **Nedgradering til en ældre version:** fjern Wattlas først (Indstillinger → Enheder og tjenester), og tilføj det igen efter
   nedgraderingen. Ellers kan den ældre versions startspærre få navnet `binary_sensor.wattlas_konfigureret_2`, og styringen starter ikke
 

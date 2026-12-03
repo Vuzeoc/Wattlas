@@ -29,4 +29,4 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     d = entry.data
     return {"wattlas": VERSION, "installeret": d.get("version"), "home_assistant": __version__, "database": _database(hass),
             "kanal": d.get("kanal"), "ekstra_inverter": bool(d.get("inverter2")), "tal": {k: v for k, v in (d.get("tal") or {}).items() if k not in tariffer.FELTER},
-            "emhass_sat": bool(d.get("emhass_adresse") and d.get("emhass_noegle")), "priser_fejl": priser_fejl(hass, pris_entitet(d)), "tariffer_hentes": bool(d.get("netselskab")), "tilstande": tilstande}
+            "emhass_sat": bool(d.get("emhass_adresse") and d.get("emhass_noegle")), "priser_fejl": priser_fejl(hass, d.get("pris") or pris_entitet(d)), "tariffer_hentes": bool(d.get("netselskab")), "tilstande": tilstande}

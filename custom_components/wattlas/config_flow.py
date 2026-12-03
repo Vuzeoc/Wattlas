@@ -68,10 +68,19 @@ def pris_entitet(d) -> str:
     return (d.get("pris") or "").split("|")[0] or "sensor.energi_data_service"
 
 
-def priser_fejl(hass, entity_id: str = "sensor.energi_data_service") -> bool:
-    """Energi Data Service giver noget andet end ren spotpris i kr./kWh: så ville Wattlas lægge tarifferne på to gange og regne forkert salgspris."""
+def priser_fejl(hass, pris: str = "sensor.energi_data_service") -> bool:
+    """Energi Data Service giver noget andet end ren spotpris inkl. moms i kr./kWh: så ville Wattlas lægge tarifferne på to gange og regne
+    forkert salgspris – eller (moms slået fra, issue #6) regne med en spotpris ca. 20 % for lav. Moms ses kun i dens opsætning (`vat`);
+    en egen faktor i Wattlas' pris (`sensor…|1.25`) tæller som rettet."""
+    entity_id, _, faktor = pris.partition("|")
     s = hass.states.get(entity_id)
-    return s is not None and bool(s.attributes.get("tariffs") or s.attributes.get("use_cent") or s.attributes.get("unit", "kWh") != "kWh")
+    if s is None:
+        return False
+    if s.attributes.get("tariffs") or s.attributes.get("use_cent") or s.attributes.get("unit", "kWh") != "kWh":
+        return True
+    reg = er.async_get(hass).async_get(entity_id)
+    eds = hass.config_entries.async_get_entry(reg.config_entry_id) if reg and reg.config_entry_id else None
+    return bool(eds and eds.domain == "energidataservice" and eds.options.get("vat") is False and faktor in ("", "1"))
 
 
 # kendte ladere: integrationens navn i Home Assistant → navn. Kun for at foreslå laderens effekt-sensor; alle andre vælges selv
