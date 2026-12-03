@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.entity import entity_sources
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.template import Template
@@ -179,12 +180,16 @@ def _fra_skabeloner(hass: HomeAssistant) -> None:
     for dom, noegle in flyttede:
         eid, gl_uid = next(((e, u) for d, p, u in gamle[(dom, noegle)] if (e := reg.async_get_entity_id(d, p, u))), (None, None))
         if eid and ((s := hass.states.get(eid)) is None or s.attributes.get("restored")):
+            if eid in entity_sources(hass):  # skabelonen (MQTT-sensoren …) er indlæst alligevel – røres ikke
+                continue
+            # (YAML-MQTT-sensorer hører til MQTT-opsætningen – fund 9: Wattlas' egne har ingen; uden None afviser HA flytningen)
+            fri = {"new_config_entry_id": None, "new_config_subentry_id": None, "new_device_id": None} if reg.async_get(eid).config_entry_id else {}
             try:  # samme registrering flyttes til Wattlas: den gemte tilstand (fx datafejl, tællerens sum) og brugerens navn/område følger med
                 if reg.async_get_entity_id(dom, DOMAIN, noegle) is None:
-                    reg.async_update_entity_platform(eid, DOMAIN, **({"new_unique_id": noegle} if gl_uid != noegle else {}))
+                    reg.async_update_entity_platform(eid, DOMAIN, **({"new_unique_id": noegle} if gl_uid != noegle else {}), **fri)
                     continue
-            except ValueError:  # skabelonen er indlæst alligevel – røres ikke
-                continue
+            except ValueError:  # kan den ikke flyttes, fjernes den – ellers får Wattlas' sensor aldrig navnet (fund 9)
+                _LOGGER.warning("Wattlas: %s kunne ikke flyttes og fjernes (historikken følger ikke med)", eid, exc_info=True)
             reg.async_remove(eid)
         # fik Wattlas' sensor et andet navn (fx "_2", fordi skabelonen stadig kørte), får den sit rigtige tilbage, når det er ledigt – kun et
         # "_<tal>"-navn: et navn, brugeren selv har givet den, røres ikke

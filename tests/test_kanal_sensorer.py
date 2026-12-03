@@ -169,6 +169,39 @@ async def main():
     e = reg.async_get(ig.entity_id)
     assert (e.platform, e.unique_id, e.id) == ('wattlas', 'wattlas_total_forbrug', ig.id), e
     assert {uid(x) for x in SEN._nye(hass)} >= set(KS.TAELLERE['sunmate']) and 'wattlas_total_forbrug' not in KS.SPEC['sunmate']
+    # fund 9: SPF's MQTT-sensorer fra 0.8.0's YAML hører til MQTT-opsætningen (config entry) – HA flytter dem kun med new_config_entry_id.
+    # De skal flyttes (samme registrering, uden MQTT's opsætning), og Wattlas' SpfMaaling skal få navnet – ellers styres SPF'en aldrig
+    from homeassistant import config_entries
+    from custom_components.wattlas import kanalstyring as KST
+    ce = config_entries.ConfigEntry(version=1, minor_version=1, domain='mqtt', title='MQTT', data={}, options={}, source='user', unique_id='m',
+                                    discovery_keys={}, subentries_data=None, disabled_by=config_entries.ConfigEntryDisabler.USER)  # (sættes ikke op)
+    await hass.config_entries.async_add(ce)
+    gl = reg.async_get_or_create('sensor', 'mqtt', 'min_spf_soc', suggested_object_id='min_spf_soc', config_entry=ce)
+    # (to mere: en, HA alligevel ikke vil flytte – fjernes, så Wattlas' sensor får navnet – og en indlæst MQTT-sensor – røres ikke)
+    afvist = reg.async_get_or_create('sensor', 'mqtt', 'min_spf_lader', suggested_object_id='min_spf_lader', config_entry=ce)
+    indl = reg.async_get_or_create('sensor', 'mqtt', 'min_spf_output', suggested_object_id='min_spf_output', config_entry=ce)
+    from homeassistant.helpers.entity import entity_sources
+    entity_sources(hass)[indl.entity_id] = {'domain': 'mqtt', 'custom_component': False, 'config_entry': ce.entry_id}
+    for x in (gl, afvist, indl):
+        hass.states.async_set(x.entity_id, 'unavailable', {'restored': True})
+    ur_flyt = reg.async_update_entity_platform
+
+    def flyt(eid, *a, **k):
+        if eid == afvist.entity_id:
+            raise ValueError('afvist')
+        return ur_flyt(eid, *a, **k)
+    reg.async_update_entity_platform = flyt
+    hass.data['wattlas_opsaetning'] = {'kanal': 'spf', 'prefix': 'min_spf'}
+    KS._mappe = lambda h: 'growatt_spf'
+    assert isinstance(KST.kanal(hass), KST.Spf)
+    _fra_skabeloner(hass)
+    e = reg.async_get('sensor.min_spf_soc')
+    assert (e.platform, e.id, e.config_entry_id) == ('wattlas', gl.id, None), ('SPF: flyttet fra MQTT-opsætningen', e)
+    assert reg.async_get(afvist.entity_id) is None, 'kan den ikke flyttes, fjernes den'
+    assert reg.async_get(indl.entity_id).platform == 'mqtt', 'indlæst: røres ikke'
+    nye = {x.entity_id for x in SEN._nye(hass)}
+    assert {'sensor.min_spf_soc', 'sensor.min_spf_lader'} <= nye and 'sensor.min_spf_output' not in nye, ('SPF: Wattlas’ målinger får navnet', nye)
+    print('SPF: de gamle MQTT-registreringer (med MQTT’s opsætning) flyttes til Wattlas (fund 9): OK')
     await hass.async_stop(force=True)
     print(f'Kanalernes egne sensorer i Python = skabelonerne ({len(PREFIX)} kanaler, {i_alt} sammenligninger, eget prefix): OK')
 

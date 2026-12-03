@@ -247,6 +247,13 @@ async def kanal(mappe, runder):
             faelles |= {KS.STYRING: 'on', 'input_boolean.emhass_har_overtaget': 'on'}
         nu = datetime(2026, 12, 2, rnd.randrange(24), rnd.choice((0, 10, 17, 30, 59)), tzinfo=dt_util.get_default_time_zone())
 
+        def spf_stop():
+            """(fund 6) Wattlas' netladning står (styret, sidst "lad"), og en af styringens målinger mangler."""
+            st = lambda n: tilst.get(f'sensor.min_spf_{n}')  # noqa: E731
+            mangler = (any(st(x) in (None, 'unknown', 'unavailable') for x in ('output', 'lader'))
+                       or int(KS.tal(st('netstroem'), -1)) < 0 or KS.tal(st('soc'), -1) < 0)
+            return yhuk[KS.Kanal.h(K, 'styret')] == 'on' and yhuk[KS.Kanal.h(K, 'tilstand_nu')] == 'lad' and mangler
+
         async def gendan():
             for e, v in tilst.items():
                 hass.states.async_remove(e)
@@ -283,8 +290,21 @@ async def kanal(mappe, runder):
                     except Exception:  # noqa: BLE001
                         pass
                 p = await koer(python)
+                if mappe == 'growatt_spf' and aid_ == 'wattlas_spf_styring' and spf_stop():
+                    # bevidst forskel (fund 6): kan styringen ikke køre (en måling mangler), stopper Python alligevel Wattlas' netladning – én
+                    # skrivning, og tilstanden er så "gem". YAML'en gjorde intet
+                    th, sk, ld = KS.Kanal.h(K, 'tilstand_nu'), KS.Kanal.h(K, 'skrivninger'), 'sensor.min_spf_lader'
+                    assert y[0] == [] and p[0] == [('mqtt', 'publish', 'solar_assistant/inverter_1/charger_source_priority/set', 'Solar only')], (runde, y[0], p[0])
+                    assert {**y[1], **({ld: 'Solar only'} if svarer[0] else {})} == p[1], (runde, y[1], p[1])
+                    assert {**y[2], th: 'gem', sk: str(float(y[2][sk]) + 1)} == p[3], (runde, y[2], p[3])
+                    n['spf_stop'] = n.get('spf_stop', 0) + 1
+                    if KS.tal(tilst.get('sensor.min_spf_soc'), -1) < 0:  # (SOC stadig ukendt) – næste kørsel sender intet: én skrivning
+                        kald.clear(); await python(); await hass.async_block_till_done()
+                        assert kald == [], (runde, 'SPF-stop: kun én skrivning', kald)
+                        n['spf_stop_igen'] = n.get('spf_stop_igen', 0) + 1
+                    continue
                 # hukommelsen: YAML'ens hjælpere (y[2]) skal ende som Python's (p[3])
-                assert (y[0], y[1], y[2]) == (p[0], p[1], p[3]), (mappe, runde, aid_, nu.hour, {'yaml': y[:3], 'python': (p[0], p[1], p[3])}, tilst, attr, yhuk, faelles)
+                assert (y[0], y[1], y[2]) == (p[0], p[1], p[3]),(mappe, runde, aid_, nu.hour, {'yaml': y[:3], 'python': (p[0], p[1], p[3])}, tilst, attr, yhuk, faelles)
                 n['kald'] += bool(p[0]); n['ens'] += 1
                 n[art(p[0])] += 1
             # mellemleddene: tilstand og tilgængelighed (fra den gendannede tilstand) og en tilfældig handling
@@ -355,7 +375,7 @@ async def kanal(mappe, runder):
     await hass.async_stop(force=True)
     # (Sonnens styring sender kun ved overtagelse og tilbagelevering; netladningen er mellemleddets – den tæller under "handling")
     sonnen = mappe == 'sonnen'
-    assert n['kald'] > runder / (8 if sonnen else 4) and n['handling'] > runder / 10 and (n['lad'] or sonnen) and n['gem'] and n['fri']         and (n['graense'] or graense is None) and n['slip'], n
+    assert n['kald'] > runder / (8 if sonnen else 4) and n['handling'] > runder / 10 and (n['lad'] or sonnen) and n['gem'] and n['fri']         and (n['graense'] or graense is None) and n['slip'] and (mappe != 'growatt_spf' or n.get('spf_stop_igen')), n
     print(f'{mappe}: styring, mellemled, strømgrænser og slip i Python = YAML ({runder} runder, {n}): OK')
 
 

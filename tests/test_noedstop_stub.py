@@ -41,12 +41,12 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
 
     async def falsk(call):
         e = call.data.get('entity_id', '')
-        kald.append((call.domain, call.service, e, call.data.get('value')))
+        kald.append((call.domain, call.service, e or call.data.get('topic', ''), call.data.get('value', call.data.get('payload'))))
         if e in fejler: raise HomeAssistantError('svarer ikke')
         if call.service == 'turn_off' and not haenger: hass.states.async_set(e, 'off')
         if call.service == 'set_value' and not (soc_vaek and e == 'number.inv_p1_soc'): hass.states.async_set(e, str(float(call.data['value'])))
         if call.service == 'select_option' and not haenger: hass.states.async_set(e, call.data['option'])
-    for d, t in (('switch', 'turn_off'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('input_boolean', 'turn_off'), ('select', 'select_option')):
+    for d, t in (('switch', 'turn_off'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('input_boolean', 'turn_off'), ('select', 'select_option'), ('mqtt', 'publish')):
         hass.services.async_register(d, t, falsk)
     if script:
         async def selvforbrug(call):
@@ -448,28 +448,70 @@ async def main():
     await hass.async_stop(force=True)
     print('Kanal med styring i Python (Growatt): planens slip giver inverteren tilbage – med og uden gemt plan: OK')
     # ... og Sonnen (ingen nedtælling): setpointene ryddes og din driftstilstand (10) kommer tilbage direkte gennem batteriets API (stubbens
-    # sonnen_kald) – uden gemt plan, fra den gemte hukommelse. Batteriet melder den nye tilstand; så er det givet tilbage.
-    http, ur_kald = [], S.sonnen_kald
+    # sonnen_kald) – uden gemt plan, fra den gemte hukommelse. Fund 3/5: statussensoren er Wattlas' egen og findes ikke, når resten er død –
+    # så sendes der i blinde (højst BLIND_N gange), og nødstoppet melder aldrig "givet tilbage", men beder dig kontrollere batteriet
+    http, ur_kald, svarer, fejl = [], S.sonnen_kald, [False], [0]
 
     async def sonnen_kald(h, metode, sti, data=None):
+        if fejl[0]:
+            fejl[0] -= 1
+            raise HomeAssistantError('Sonnen svarer ikke')
         http.append((metode, sti, data))
-        if data:
+        if data and svarer[0]:  # (batteriet melder den nye tilstand – kun hvis statussensoren findes)
             h.states.async_set('sensor.min_sonnen_status', '500', {'OperatingMode': int(data.split('=')[1])})
     S.sonnen_kald = sonnen_kald
+    SN = {'kanal': 'sonnen', 'prefix': 'min_sonnen'}
+    HUSK = (('switch.wattlas_sonnen_fjern_styret', 'on'), ('number.wattlas_sonnen_egen_driftstilstand', '10.0'))
+    RUNDE = [('POST', '/api/v2/setpoint/charge/0', None), ('POST', '/api/v2/setpoint/discharge/0', None), ('PUT', '/api/v2/configurations', 'EM_OperatingMode=10')]
     try:
-        hass, ns, kald = await opsaet(None, None, data={'kanal': 'sonnen', 'prefix': 'min_sonnen'},
-                                      husk=(('switch.wattlas_sonnen_fjern_styret', 'on'), ('number.wattlas_sonnen_egen_driftstilstand', '10.0')))
-        assert http == [], 'batteriet har endnu ikke meldt sig'
-        hass.states.async_set('sensor.min_sonnen_status', '500', {'OperatingMode': 1}); kald.clear()
+        for doed_sensor in ((), (('sensor.min_sonnen_status', 'unavailable'),)):  # (findes ikke / registrets "unavailable")
+            NU[0] = 1000.0
+            http.clear()
+            hass, ns, kald = await opsaet(None, None, data=SN, husk=HUSK, tilst=doed_sensor)
+            assert http == RUNDE, ('død kerne: slip sendes i blinde', doed_sensor, http)
+            for _ in range(5):
+                NU[0] += 300; await ns.minut()
+            assert http == RUNDE * S.BLIND_N, ('højst BLIND_N gange', len(http))
+            assert ('input_boolean', 'turn_off', OV, None) not in kald and ns.plan.get('overtaget') is not False, ('intet læst: ikke givet tilbage', kald)
+            assert (await ns.lager.async_load())['blind_n'] == S.BLIND_N, 'husket i planen (en genstart giver ikke flere)'
+            b = beskeder(hass)
+            assert any('Kontrollér batteriet/inverteren' in x for x in b) and not any('givet tilbage' in x for x in b), b
+            await hass.async_stop(force=True)
+        # batteriet svarer ikke (kaldet fejler): tæller ikke – der prøves igen hvert minut
+        http.clear(); fejl[0] = 9
+        hass, ns, kald = await opsaet(None, None, data=SN, husk=HUSK)
+        for _ in range(2):
+            await ns.minut()
+        assert fejl[0] == 0 and ns.plan.get('blind_n', 0) == 0 and http == [], (fejl, ns.plan.get('blind_n'))
         await ns.minut()
-        assert http == [('POST', '/api/v2/setpoint/charge/0', None), ('POST', '/api/v2/setpoint/discharge/0', None),
-                        ('PUT', '/api/v2/configurations', 'EM_OperatingMode=10')], http
-        assert ('input_boolean', 'turn_off', OV, None) in kald, kald
+        assert http == RUNDE and ns.plan['blind_n'] == 1, http
+        await hass.async_stop(force=True)
+        # kan statussensoren læses (fx fejlede kun opsætningen, ikke kernen), bekræfter batteriet: givet tilbage, derefter intet mere
+        http.clear(); svarer[0] = True
+        hass, ns, kald = await opsaet(None, None, data=SN, husk=HUSK)
+        assert http == RUNDE and ('input_boolean', 'turn_off', OV, None) in kald, (http, kald)
+        assert any('givet tilbage' in x for x in beskeder(hass)), beskeder(hass)
         http.clear(); await ns.minut()
         assert http == [], http
         await hass.async_stop(force=True)
+        # "har overtaget" allerede fra, men batteriet stadig Wattlas' (flaget til): "slip" afspilles hvert minut – i blinde også her højst BLIND_N gange
+        http.clear(); svarer[0] = False
+        hass = await ny_hass()
+        hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=SN)]
+        from homeassistant.core import State
+        from homeassistant.helpers import restore_state
+        from homeassistant.util import dt as dt_util
+        for e, v in HUSK:
+            restore_state.async_get(hass).last_states_by_entity_id[e] = restore_state.StoredState(State(e, v), None, dt_util.utcnow())
+        plan_sn = NP.lav(hass, 'sonnen', None)
+        await hass.async_stop(force=True)
+        hass, ns, kald = await opsaet(plan_sn | {'overtaget': False}, None, data=SN, husk=HUSK, overtaget='off')
+        for _ in range(4):
+            await ns.minut()
+        assert http == RUNDE * S.BLIND_N, ('uden overtaget: højst BLIND_N gange', len(http))
+        await hass.async_stop(force=True)
         # Wattlas havde ikke overtaget batteriet (flaget fra): din egen driftstilstand røres ikke
-        hass, ns, kald = await opsaet(None, None, data={'kanal': 'sonnen', 'prefix': 'min_sonnen'}, tilst=(('sensor.min_sonnen_status', '500'),),
+        hass, ns, kald = await opsaet(None, None, data=SN, tilst=(('sensor.min_sonnen_status', '500'),),
                                       husk=(('switch.wattlas_sonnen_fjern_styret', 'off'), ('number.wattlas_sonnen_egen_driftstilstand', '10.0')))
         hass.states.async_set('sensor.min_sonnen_status', '500', {'OperatingMode': 6}); http.clear()
         await ns.minut()
@@ -477,6 +519,34 @@ async def main():
         await hass.async_stop(force=True)
     finally:
         S.sonnen_kald = ur_kald
+    # ... og SPF (ingen nedtælling): dine egne tre værdier sendes direkte med mqtt.publish – målingerne er Wattlas' egne (SpfMaaling) og findes
+    # ikke, når resten er død: i blinde, højst BLIND_N gange, med og uden gemt plan; ingen "givet tilbage"
+    SP = {'kanal': 'spf', 'prefix': 'min_spf'}
+    SPH = (('switch.wattlas_spf_styret', 'on'), ('text.wattlas_spf_egen_lader', 'Solar first'), ('text.wattlas_spf_egen_output', 'Solar/Battery/Utility'),
+           ('number.wattlas_spf_egen_stroem', '30.0'))
+    SPR = [('mqtt', 'publish', f'solar_assistant/inverter_1/{e}/set', v) for e, v in
+           (('charger_source_priority', 'Solar first'), ('output_source_priority', 'Solar/Battery/Utility'), ('max_grid_charge_current', '30'))]
+    hass = await ny_hass()
+    hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=SP)]
+    from homeassistant.core import State
+    from homeassistant.helpers import restore_state
+    from homeassistant.util import dt as dt_util
+    rs = restore_state.async_get(hass)
+    for e, v in SPH:
+        rs.last_states_by_entity_id[e] = restore_state.StoredState(State(e, v), None, dt_util.utcnow())
+    plan_spf = NP.lav(hass, 'growatt_spf', None)  # (planen, som den levende kode gemmer den)
+    assert plan_spf['slip'] and plan_spf['blind'], plan_spf
+    await hass.async_stop(force=True)
+    for plan, hvad in ((plan_spf | {'overtaget': True}, 'gemt plan'), (None, 'uden plan')):
+        hass, ns, kald = await opsaet(plan, None, data=SP, husk=SPH)
+        assert kald == SPR, (hvad, 'død kerne: dine egne værdier i blinde', kald)
+        for _ in range(4):
+            NU[0] += 300; await ns.minut()
+        assert kald == SPR * S.BLIND_N, (hvad, 'højst BLIND_N gange', len(kald))
+        b = beskeder(hass)
+        assert any('Kontrollér batteriet/inverteren' in x for x in b) and not any('givet tilbage' in x for x in b), (hvad, b)
+        await hass.async_stop(force=True)
+    print('SPF: den døde stub giver dine egne værdier tilbage i blinde (højst 3 gange) og beder dig kontrollere inverteren: OK')
     print('Sonnen: den døde stub giver batteriet tilbage gennem dets API: OK')
     # 13) en genindlæsning, der lykkes efter en fejl, nulstiller nødstoppet
     hass, ns, kald = await opsaet(PLAN, Kerne('entry'))

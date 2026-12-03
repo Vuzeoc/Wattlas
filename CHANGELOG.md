@@ -34,6 +34,13 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Mellem de to genstarter efter en opdatering fra en version med pakker:** de gamle pakker flyttes først, når Home Assistant lukker ned.
   Gemmer du et script eller en automation (eller genindlæser YAML) imens, styrer de gamle pakker videre – før kunne de forsvinde, så intet
   styrede eller vogtede inverteren til genstarten. Hovedafbryderen, skygge, grænserne og fjernelse af Wattlas virker nu også i vinduet
+- **Sonnen og Growatt SPF gives tilbage, når Wattlas ikke kan indlæses:** nødstoppet sendte intet, fordi det kun kunne læse batteriet
+  gennem Wattlas' egne sensorer – og meldte alligevel "givet tilbage" efter 10 minutter. Nu sendes din egen driftstilstand (Sonnen) eller
+  dine egne tre indstillinger (SPF) direkte, højst 3 gange (hver ordre slider på inverteren), og beskeden beder dig kontrollere batteriet/inverteren
+- **Growatt SPF: en netladning stoppes også, når SOC eller en anden måling ikke kan læses** – før blev laderen stående på
+  "Solar and utility simultaneously", til batteriet var fuldt. Nu sendes "Solar only" (én skrivning)
+- **Growatt SPF ved opdatering fra 0.8.0:** de gamle MQTT-sensorer kunne ikke flyttes til Wattlas, så målingerne manglede, og SPF'en blev
+  hverken styret eller givet tilbage. Nu flyttes de (historikken følger med)
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

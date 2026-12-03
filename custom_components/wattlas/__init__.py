@@ -33,6 +33,7 @@ KLAR = ("switch.emhass_opstart_klar", "input_boolean.emhass_opstart_klar")
 KOERSLER = f"{DOMAIN}_koersler"  # hass.data: kernens kørsler (kontrol.py) efter deres gamle scriptnavn
 VAGT_S = 180      # reguleringen har ikke gennemført en runde i 3 min (som YAML-vagten før)
 STRENG_S = 600    # de første 10 min skal programmernes tal være landet i inverteren; derefter tåles en utilgængelig enhed
+BLIND_N = 3       # så mange gange sendes kanalens "slip" i blinde (inverteren kan ikke læses): hver ordre slider på dens hukommelse
 OPSAETNING = f"{DOMAIN}_opsaetning"  # hass.data: kopi af opsætningens data – HA sletter opsætningen, FØR async_remove_entry kaldes
 # selvforbrugets vent gennem mellemleddene (planen uden gemt plan): hovedkontakten fra, og intet program står på netladning
 TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
@@ -76,8 +77,8 @@ def _r(hass: HomeAssistant, x, tolk: bool = True):
 
 
 class Noedstop:
-    """Planen (noedstop_plan.lav): {"overtaget", "inverter": [kald], "forbrugere": [kald], "varmtvand": [kald], "slip": [kald], "tjek", "tjek_mild"};
-    et kald er [domæne, tjeneste, data(, hvis)]."""
+    """Planen (noedstop_plan.lav): {"overtaget", "inverter": [kald], "forbrugere": [kald], "varmtvand": [kald], "slip": [kald], "tjek", "tjek_mild",
+    "blind"}; et kald er [domæne, tjeneste, data(, hvis)]. "blind": skabelon, sand når "slip" sendes uden at kunne læse inverteren (fund 3/5)."""
 
     def __init__(self, hass: HomeAssistant, lager: Store, plan: dict) -> None:
         self.hass, self.lager, self.plan = hass, lager, plan
@@ -86,6 +87,7 @@ class Noedstop:
         self.runde_t = tid.monotonic()
         self.vagt_udloest = False    # én gang pr. stop
         self._koerer = False         # (en afspilning, der venter på en inverter, der ikke svarer, må ikke få en ny oven i)
+        self._kontroller_vist = False  # (beskeden om at kontrollere inverteren: én gang pr. opstart)
 
     # --- kaldes af den levende kode ---
     async def gem(self, plan: dict) -> None:
@@ -120,7 +122,9 @@ class Noedstop:
         mangle – det springes over, når resten ikke kører (fx selvforbruget for kanalerne med styring i Python: dem slipper "slip")."""
         return all(len(r) > 1 or d == "wattlas_sonnen" or self.hass.services.has_service(d, t) for d, t, *r in kald)
 
-    async def _afspil(self, *dele: str) -> None:
+    async def _afspil(self, *dele: str) -> bool:
+        """Sand, når intet kald fejlede."""
+        ok = True
         for d in dele:
             for domaene, tjeneste, data, *hvis in self.plan.get(d) or []:
                 try:
@@ -131,7 +135,33 @@ class Noedstop:
                         continue
                     await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=False), blocking=True)
                 except Exception:  # noqa: BLE001 (et fejlende kald må ikke stoppe resten af tilbageleveringen)
+                    ok = False
                     _LOGGER.exception("Wattlas-nødstop: %s.%s fejlede", domaene, tjeneste)
+        return ok
+
+    async def _slip(self) -> None:
+        """Kanalens egen tilbagelevering ("slip"). Kan inverteren ikke læses (planens "blind" – fx Sonnens og SPF's målinger er Wattlas' egne og
+        findes ikke, når resten er død), sendes den i blinde: højst BLIND_N gange (kun gennemførte tæller, husket i planen, til resten kører
+        igen). Det kan ikke bekræftes – så beder beskeden dig kontrollere inverteren (aldrig "givet tilbage")."""
+        if not self.plan.get("slip"):
+            return
+        try:
+            blind = bool(_r(self.hass, self.plan.get("blind") or "{{ false }}"))
+        except Exception:  # noqa: BLE001 (kan det ikke regnes, er det blindt)
+            blind = True
+        if not blind:
+            await self._afspil("slip")
+            return
+        n = self.plan.get("blind_n", 0)
+        if n < BLIND_N and await self._afspil("slip"):
+            n += 1
+            await self.gem({**self.plan, "blind_n": n})
+        if n >= BLIND_N and not self._kontroller_vist:
+            self._kontroller_vist = True
+            self._besked("Wattlas' integration kunne ikke indlæses, mens den styrede. Ordren om at give batteriet/inverteren tilbage er sendt, "
+                         "men Wattlas kan ikke læse batteriet/inverteren og ved ikke, om den er udført. Kontrollér batteriet/inverteren i dens "
+                         "egen app (selvforbrug, ingen ladning fra nettet). Se Indstillinger → System → Logfiler, og genstart Home Assistant, "
+                         "når fejlen er rettet.")
 
     def _tjek(self) -> bool:
         mild = self.doed_t is not None and tid.monotonic() - self.doed_t > STRENG_S
@@ -159,7 +189,7 @@ class Noedstop:
         if self.doed:
             if not self._overtaget():  # (planens husket "overtaget": hjælperen kan være væk, når resten ikke kører)
                 # men kanalens egen tilbagelevering kan mangle (fx slået fra lige før, eller netladning uden overtagelse): "slip" er vogtet
-                await self._afspil("slip")
+                await self._slip()
                 return
             self.doed_t = self.doed_t or tid.monotonic()
             if not self.plan.get("inverter") or not self._kan(self.plan["inverter"]):  # ingen (brugbar) plan – fx resten fejlede allerede ved den første opstart efter opdateringen
@@ -171,7 +201,8 @@ class Noedstop:
                     self._besked("Wattlas kunne ikke indlæses, mens den styrede, og ved ikke, hvordan inverteren gives tilbage. "
                                  "Sæt inverteren i selvforbrug i dens egen app, og se Indstillinger → System → Logfiler.")
                     return
-            await self._afspil("forbrugere", "varmtvand", "inverter", "slip")  # (slip: kanalerne med styring i Python – direkte til inverteren)
+            await self._afspil("forbrugere", "varmtvand", "inverter")
+            await self._slip()  # (kanalerne med styring i Python – direkte til inverteren)
             if self._tjek():  # først nu slipper kanalernes egne automationer (de læser "har overtaget")
                 for e in OVERTAGET:  # (den gamle hjælper, mens de gamle pakker kører; integrationens er utilgængelig, når den er død)
                     if (s := self.hass.states.get(e)) is not None and s.state == "on":

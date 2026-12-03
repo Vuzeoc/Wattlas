@@ -201,6 +201,11 @@ class Kanal:
         """Nødstoppet: (kald, tjek, mildt tjek) – slipper Wattlas' egen fjernstyring og giver et stoppet solsalg tilbage."""
         raise NotImplementedError
 
+    def blind(self) -> str:
+        """Nødstoppet: skabelon, der er sand, når "slip" sendes uden at kunne læse inverteren (stubben sender så højst et par gange og beder dig
+        kontrollere den). "" = slip læser altid inverterens egne entiteter."""
+        return ""
+
 
 class _Eksport(Kanal):
     """Fælles for kanalerne, hvor solsalget er inverterens eksportgrænse (0 = intet salg; din egen huskes og sættes tilbage)."""
@@ -746,7 +751,7 @@ class Spf(Kanal):
         return _har(self.L, self.N(self.LADER))
 
     async def stop_nu(self) -> None:
-        """(styringen stopper laderen med det samme – ikke også her: hver skrivning slider på inverteren)"""
+        """(styringen stopper laderen med det samme – også når målingerne mangler – ikke også her: hver skrivning slider på inverteren)"""
 
     def tilg_solsalg(self) -> bool:
         return True
@@ -819,6 +824,13 @@ class Spf(Kanal):
         # Solar Assistants indstillinger skal kunne læses (dine egne huskes, før Wattlas ændrer dem)
         if not (_har(self.L, self.N(self.OUTPUT)) and _har(self.L, self.N(self.LADER)) and nu_stroem >= 0 and soc >= 0
                 and (styrer or self.til("styret"))):
+            # men et stop må ikke afhænge af målingerne (fund 6 – SPF har ingen nedtælling): står Wattlas' netladning, slås laderen fra.
+            # Én skrivning: tilstanden er så "gem" (samme output; strømmen røres ikke) – fejler den, prøves der igen næste gang
+            if self.til("styret") and sidst == "lad":
+                await asyncio.sleep(self.PAUSE)
+                await self.tjeneste("mqtt", "publish", {"topic": "solar_assistant/inverter_1/charger_source_priority/set", "payload": "Solar only"})
+                await self.saet_tal("skrivninger", tal(self.st(self.h("skrivninger")), 0) + 1)
+                await self.kald("text", "set_value", self.h("tilstand_nu"), {"value": "gem"}, inverter=False)
             return
         await asyncio.sleep(self.PAUSE)  # flere udløsere lige efter hinanden samles til én ordre (en ny afbryder denne)
         if styrer and not self.til("styret"):
@@ -867,10 +879,14 @@ class Spf(Kanal):
             if v in ("", "unknown", "unavailable"):
                 continue
             ens = (f"(states('{sensor}') | float(-1) | int) == {int(v)}" if emne == "max_grid_charge_current" else f"states('{sensor}') == {v!r}")
-            kald.append(["mqtt", "publish", {"topic": f"solar_assistant/inverter_1/{emne}/set", "payload": v}, f"{{{{ has_value('{sensor}') and not ({ens}) }}}}"])
+            # (målingerne er Wattlas' egne: findes de ikke – resten er død – sendes der i blinde; fund 3/5)
+            kald.append(["mqtt", "publish", {"topic": f"solar_assistant/inverter_1/{emne}/set", "payload": v}, f"{{{{ not has_value('{sensor}') or not ({ens}) }}}}"])
             tjek.append(ens)
-            mild.append(f"(not has_value('{sensor}') or {ens})")
-        return kald, "{{ " + " and ".join(tjek or ["true"]) + " }}", "{{ " + " and ".join(mild or ["true"]) + " }}"
+        tjek_ = "{{ " + " and ".join(tjek or ["true"]) + " }}"
+        return kald, tjek_, tjek_  # (også mildt: intet læst er ikke givet tilbage)
+
+    def blind(self) -> str:
+        return "{{ not (" + " and ".join(f"has_value('{self.N(e)}')" for e in (self.LADER, self.OUTPUT, self.STROEM)) + ") }}"
 
 
 class Sonnen(Kanal):
@@ -990,12 +1006,16 @@ class Sonnen(Kanal):
         except (OverflowError, ValueError):
             husket = 0
         tilbage = husket if husket in (2, 6, 10) else 2
-        s, mode = self.STATUS, f"(state_attr('{self.STATUS}', 'OperatingMode') | int(-1))"
-        return ([["wattlas_sonnen", "POST", {"sti": "/api/v2/setpoint/charge/0"}, f"{{{{ {mode} == 1 }}}}"],
-                 ["wattlas_sonnen", "POST", {"sti": "/api/v2/setpoint/discharge/0"}, f"{{{{ {mode} == 1 }}}}"],
-                 ["wattlas_sonnen", "PUT", {"sti": "/api/v2/configurations", "data": f"EM_OperatingMode={tilbage}"},
-                  f"{{{{ {mode} >= 0 and {mode} != {tilbage} }}}}"]],
-                f"{{{{ {mode} == {tilbage} }}}}", f"{{{{ not has_value('{s}') or {mode} == {tilbage} }}}}")
+        # (statussen er Wattlas' egen: findes den ikke – resten er død – er tilstanden −1, og der sendes i blinde; fund 3/5)
+        mode = f"(state_attr('{self.STATUS}', 'OperatingMode') | int(-1))"
+        tjek = f"{{{{ {mode} == {tilbage} }}}}"
+        return ([["wattlas_sonnen", "POST", {"sti": "/api/v2/setpoint/charge/0"}, f"{{{{ {mode} in [1, -1] }}}}"],
+                 ["wattlas_sonnen", "POST", {"sti": "/api/v2/setpoint/discharge/0"}, f"{{{{ {mode} in [1, -1] }}}}"],
+                 ["wattlas_sonnen", "PUT", {"sti": "/api/v2/configurations", "data": f"EM_OperatingMode={tilbage}"}, f"{{{{ {mode} != {tilbage} }}}}"]],
+                tjek, tjek)  # (også mildt: intet læst er ikke givet tilbage)
+
+    def blind(self) -> str:
+        return f"{{{{ (state_attr('{self.STATUS}', 'OperatingMode') | int(-1)) < 0 }}}}"
 
 
 KANALER: dict[str, type[Kanal]] = {k.MAPPE: k for k in (Growatt, SolaX, Sofar, Solis, Huawei, HuaweiEmma, Spf, Sonnen)}

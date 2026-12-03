@@ -128,6 +128,7 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     maks = m.attributes.get("max") if m is not None and m.state not in SPAERRET else None
     behov = {*NETLADNING, *(f"wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power"))}
     slip: list = []
+    blind = ""
     if kanal in DEYE and proxier and behov <= set(proxier):
         inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks)
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
@@ -139,8 +140,9 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
             ks = ks(hass)
             inv[0].append(f"{{{{ has_value('{kanalstyring.KANAL_HJAELPERE[kanal][0].entity_id}') }}}}")  # (findes kun, mens integrationen lever)
             slip, tjek, mild = ks.slip()
+            blind = ks.blind()
     return {"overtaget": L.st(OVERTAGET) == "on", "kanal": kanal, "aflad_w": aflad_w, "inverter": inv, "forbrugere": forbrugere(hass),
-            "varmtvand": varmtvand(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild}
+            "varmtvand": varmtvand(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild, "blind": blind}
 
 
 def egen_plan(hass: HomeAssistant, data: dict) -> dict | None:
@@ -152,7 +154,7 @@ def egen_plan(hass: HomeAssistant, data: dict) -> dict | None:
     if not proxier and kanal not in KANAL_HJAELPERE:
         return None
     plan = lav(hass, kanal, proxier)
-    return {k: plan[k] for k in ("inverter", "slip", "tjek", "tjek_mild")}
+    return {k: plan[k] for k in ("inverter", "slip", "tjek", "tjek_mild", "blind")}
 
 
 async def gem(hass: HomeAssistant, _nu=None) -> None:

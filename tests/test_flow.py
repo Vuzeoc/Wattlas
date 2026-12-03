@@ -553,8 +553,11 @@ async def main():
     reg.async_get_or_create('sensor', 'template', 'wattlas_i_dag_ladet', suggested_object_id='wattlas_i_dag_ladet')  # står i filerne
     reg.async_get_or_create('sensor', 'template', 'helt_anden', suggested_object_id='helt_anden')  # ikke Wattlas'
     reg.async_get_or_create('sensor', 'template', 'emhass_min_egen', suggested_object_id='emhass_min_egen')  # brugerens egen EMHASS-sensor
+    mq = config_entries.ConfigEntry(version=1, minor_version=1, domain='mqtt', title='MQTT', data={}, options={}, source='user', unique_id='m',
+                                    discovery_keys={}, subentries_data=None, disabled_by=config_entries.ConfigEntryDisabler.USER)
+    await hass.config_entries.async_add(mq)  # (YAML-MQTT-sensorer hører til MQTT-opsætningen – fund 9; flytningen prøves i test_kanal_sensorer)
     for uid in ('min_spf_soc', 'min_spf_egen'):  # SPF-kanalens mqtt-sensorer, og brugerens egen med samme forstavelse
-        reg.async_get_or_create('sensor', 'mqtt', uid, suggested_object_id=uid)
+        reg.async_get_or_create('sensor', 'mqtt', uid, suggested_object_id=uid, config_entry=mq)
     for e in ('sensor.wattlas_total_koebt', 'automation.wattlas_skygge_skift', 'sensor.wattlas_i_dag_ladet', 'sensor.helt_anden',
               'sensor.emhass_min_egen', 'sensor.min_spf_soc', 'sensor.min_spf_egen'):
         hass.states.async_set(e, 'unavailable', {'restored': True})  # sådan står efterladte registreringer efter en genstart
