@@ -30,7 +30,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Nedgradering til en ældre version:** fjern Wattlas først (Indstillinger → Enheder og tjenester), og tilføj det igen efter
   nedgraderingen. Ellers kan den ældre versions startspærre få navnet `binary_sensor.wattlas_konfigureret_2`, og styringen starter ikke.
   Hentes en ældre version alligevel, lægger Wattlas ikke dens filer på plads, slår styringen fra og sætter inverteren til selvforbrug
-  (en reparation siger, hvad du skal gøre) – før kunne inverteren blive stående i Wattlas' sidste program uden styring
+  (en reparation beder dig tjekke inverteren og siger, hvad du skal gøre) – før kunne inverteren blive stående i Wattlas' sidste program uden styring
 - **Mellem de to genstarter efter en opdatering fra en version med pakker:** de gamle pakker flyttes først, når Home Assistant lukker ned.
   Gemmer du et script eller en automation (eller genindlæser YAML) imens, styrer de gamle pakker videre – før kunne de forsvinde, så intet
   styrede eller vogtede inverteren til genstarten. Hovedafbryderen, skygge, grænserne og fjernelse af Wattlas virker nu også i vinduet

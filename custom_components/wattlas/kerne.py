@@ -140,6 +140,7 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
     if hass.is_stopping:  # (genstartet før tjekket nåede det: kernens kørsler starter ikke under nedlukningen – nødstoppets plan kalder inverteren direkte)
         if (ns := hass.data.get(noedstop_plan.NS)) is not None and ns._overtaget():
             await ns._afspil("forbrugere", "varmtvand", "inverter", "slip")
+        await indstilling.saet(hass, STYRING, False)  # (hentes denne version igen, styrer den ikke videre af sig selv)
         return
     await _giv_tilbage(hass)
 

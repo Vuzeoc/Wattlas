@@ -147,10 +147,16 @@ async def panel_og_genindlaes():
         assert hass.services.has_service('script', 'emhass_reguler') and st(hass, GL['styring']) == 'on', (dom, 'de gamle pakker er væk')
         assert automationer(hass) == foer and 'automation.emhass_hovedafbryder' in foer, (dom, foer ^ automationer(hass))
     # nogen regulerer stadig: den gamle periodiske regulering kører sit script
+    foer = hass.states.get('script.emhass_reguler').attributes.get('last_triggered')
     await hass.services.async_call('automation', 'trigger', {'entity_id': 'automation.emhass_reguler_periodisk', 'skip_condition': True}, blocking=True)
-    assert await vent(hass, lambda: hass.states.get('script.emhass_reguler').attributes.get('last_triggered') is not None), 'reguleringen kørte ikke'
+    assert await vent(hass, lambda: hass.states.get('script.emhass_reguler').attributes.get('last_triggered') not in (None, foer)), 'reguleringen kørte ikke'
     print('vinduet: script/automation/input_boolean.reload – de gamle pakker regulerer stadig: OK')
-    # panelet/egne automationer: den nye hovedafbryder slås fra → den gamle giver inverteren tilbage
+    # panelet/egne automationer: grænser, tekster og valg går videre til de gamle hjælpere (fx en sænket fasegrænse)
+    for dom, tj, e, v, gl in (('number', 'set_value', 'number.wattlas_fase_graense_a', 13, '13.0'), ('text', 'set_value', 'text.wattlas_besked_handling', 'notify.x', 'notify.x'),
+                              ('select', 'select_option', 'select.wattlas_lader_tilstand', 'stop', 'stop')):
+        await hass.services.async_call(dom, tj, {'entity_id': e, 'value' if dom != 'select' else 'option': v}, blocking=True)
+        assert st(hass, 'input_' + e) == gl and st(hass, e) == gl, (e, st(hass, 'input_' + e), st(hass, e))
+    # … og den nye hovedafbryder slås fra → den gamle giver inverteren tilbage
     await netlad(hass)
     await hass.services.async_call('switch', 'turn_off', {'entity_id': STYRING}, blocking=True)
     assert st(hass, GL['styring']) == 'off' and st(hass, STYRING) == 'off', 'den nye hovedafbryder går videre til den gamle'
@@ -166,9 +172,12 @@ async def panel_og_genindlaes():
     await hass.async_stop()
     assert not (cfg / 'packages').exists() and list(cfg.glob('wattlas_backup_*/packages_wattlas/emhass_forbindelse.yaml')), 'flyttet ved nedlukningen'
     assert 'packages' not in (cfg / 'configuration.yaml').read_text(encoding='utf-8'), 'Wattlas\' egen packages-linje fjernes'
-    assert entry.data['version'] == K.VERSION, entry.data['version']
+    import json
+    gemt = json.loads((cfg / '.storage/core.config_entries').read_text(encoding='utf-8'))['data']['entries']
+    d = next(e['data'] for e in gemt if e['domain'] == 'wattlas')
+    assert d['version'] == K.VERSION, ('versionen gemt på disken', d['version'])
     print('nedlukning: pakkerne flyttet, versionen gemt: OK')
-    return cfg, dict(entry.data)
+    return cfg, d
 
 
 async def anden_opstart(cfg, d):
@@ -215,8 +224,9 @@ async def nedgrader(hass, cfg, entry, stopper=False):
     assert entry.data['version'] == K.VERSION, entry.data['version']
     assert not netlader(hass), ('inverteren givet tilbage', st(hass, f'switch.{P}_battery_grid_charging'))
     assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering') is not None
+    assert st(hass, STYRING) == 'off', 'styringen slået fra (hentes denne version igen, styrer den ikke af sig selv)'
     if not stopper:
-        assert st(hass, STYRING) == 'off' and st(hass, OVERTAGET) == 'off', (st(hass, STYRING), st(hass, OVERTAGET))
+        assert st(hass, OVERTAGET) == 'off', st(hass, OVERTAGET)
     print(f'nedgradering{" lige før genstarten" if stopper else ""}: ingen pakker, inverteren givet tilbage, reparation: OK')
 
 
