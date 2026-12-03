@@ -72,6 +72,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Huawei: Charge from grid slås kun fra, når Wattlas selv har tændt den** – i skygge, med styringen fra eller ved nødstoppet røres din
   egen natladning ikke
 - **Huawei: stoppes netladningen, mens en ladeordre er på vej, sendes ordren ikke – eller den stoppes straks bagefter**
+- **App'en, Live:** strømmen til og fra elnettet vises højst som det målte, og elnet og hus vises i kr/t (med kr/kWh under)
+- **App'en, Solprognose:** dagens prognose er hele dagens solprognose – før var den produceret + resten af dagen og stod altid på 100 % om aftenen
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på
