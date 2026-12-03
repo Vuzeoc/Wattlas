@@ -114,6 +114,11 @@ async def main():
         fys['anden'] = 0 if fys['startet'] and not fys['til'] else 4140
         await ægte_sov(_s)
     assert (await proev(ude=True, startet=False, anden=4140))['inde'] is False, 'kun faldet ved stop: ikke bevist'
+
+    async def sov(_s):  # kendt grænse: en last, der tænder og slukker præcis med laderen, ligner laderen – driften trækker så beviset tilbage
+        fys['anden'] = 4140 if fys['til'] else 0
+        await ægte_sov(_s)
+    assert (await proev(ude=True))['inde'] is True, 'en last, der følger laderen på begge kanter, kan ikke skilles fra den'
     sov = ægte_sov
     # 6: kun en lader, der stoppes med en kontakt eller knap, får strømmen tilbage efter prøven – OCPP og Easee bliver på 0 A
     assert not F.kun_strom({'slags': 'entiteter', 'til_fra': 'switch.x', 'strom': 'number.x'}) and F.kun_strom({'slags': 'entiteter', 'strom': 'number.x'})

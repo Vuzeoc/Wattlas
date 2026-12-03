@@ -260,6 +260,9 @@ async def main():
     n = sum(k[1] == 'turn_on' for k in kald)
     st = await trin(30, maal=False)
     assert sum(k[1] == 'turn_on' for k in kald) == n and st.state == 'uden for målingen', ('ingen ny start i pausen', st)
+    # … og prøvens bevis gælder ikke længere: efter pausen startes der ikke igen før en ny prøve (Fable-review 3/12 fund 1)
+    st = await trin(160, maal=False)
+    assert not fysik['til'] and st.state == 'ikke prøvet' and problem('lader_ikke_proevet') and KONF['inde'] is True, ('beviset trukket tilbage', st)
     print('Fejl i kald, skygge, spærre, manglende målinger, uden for målingen: OK')
 
     # energien tælles og nulstilles ved frakobling

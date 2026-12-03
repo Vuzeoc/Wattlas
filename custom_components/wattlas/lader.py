@@ -324,11 +324,12 @@ class Styring:
         egen_v = self._v("sensor.wattlas_elbil_effekt")  # None: målingen mangler (så tælles "uden for målingen" ikke)
         # laderens egen strøm ligger kun i husets måling, når prøven har vist det (husets forbrug fulgte laderen) – ellers 0 (og ingen start)
         egen = max(0.0, egen_v or 0.0) if self.d.get("inde") else 0.0
+        if effekt is not None:
+            egen = min(egen, effekt)  # en hængende værdi (fx OCPP efter ladningen) må ikke give plads
         egen_l = effekt or 0.0  # det, laderen selv måler (til elmåleren ved hovedsikringen, der ser den, uanset hvor CT'en sidder)
         if self.sendt is not None:  # højst det, Wattlas har bedt om: en gammel måling fra før en sænkning ville ellers give plads, der ikke findes
             egen_l = min(egen_l, self.sendt * antal * MAAL_V)
-        egen = min(egen, egen_l)  # en hængende værdi (fx OCPP efter ladningen) må ikke give plads
-        rum, over, volt = self._plads(egen, antal, egen_l)
+        rum, over, volt = self._plads(min(egen, egen_l), antal, egen_l)
         timer, klar, ny_periode = self._timer()
         ladet = await self._tael(nu, effekt, tilsluttet, ny_periode)
         graense = int(self.d.get("maks_a") or 32)
@@ -373,15 +374,13 @@ class Styring:
         if ordre is None:
             self.udenfor = self.tom = self.pause = None
             return ordre, grund
-        if ordre and not self.d.get("inde"):  # placeringen er ikke bevist: uden laderens egen strøm i pladsen ville den starte og stoppe i ring
-            self._problem("lader_ikke_proevet")
-            self.husk.sat = 0  # (ingen hvile: grunden skal blive stående, til prøven er kørt)
-            return 0, "ikke prøvet"
         if effekt is not None and effekt > 1000 and egen is not None and egen <= 0:
             self.udenfor = nu if self.udenfor is None else self.udenfor
             if nu - self.udenfor >= UDENFOR_S:  # faserne passes ikke: strømmen ses ikke i husets måling
                 self._problem("lader_udenfor")
                 self._nulstil(nu)
+                # prøvens bevis holder ikke (fx en anden last fulgte laderen under prøven): uden ny prøve lades der ikke (kopi – opsætningen røres ikke)
+                self.d = {**self.d, "inde": False}
                 self.pause, self.pause_grund = nu, "uden for målingen"  # prøv først igen om en halv time
                 return 0, "uden for målingen"
         else:  # (reparationen bliver stående: et højt husforbrug alene beviser ikke, at laderen er tilbage i målingen)
@@ -404,6 +403,10 @@ class Styring:
                 return 0, self.pause_grund
             if nu - self.pause >= PROEV_IGEN_S:
                 self.pause = None
+        if ordre and not self.d.get("inde"):  # placeringen er ikke bevist: uden laderens egen strøm i pladsen ville den starte og stoppe i ring
+            self._problem("lader_ikke_proevet")
+            self.husk.sat = 0  # (ingen hvile: grunden skal blive stående, til prøven er kørt)
+            return 0, "ikke prøvet"
         return ordre, grund
 
     def _nulstil(self, nu: float) -> None:
