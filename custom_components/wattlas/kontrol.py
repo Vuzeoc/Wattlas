@@ -153,6 +153,12 @@ def _netladning_fra(hass: HomeAssistant) -> bool:
     return _L(hass).st(NETLADNING) == "off" and all(_L(hass).st(p) == "off" for p in PROGRAMMER)
 
 
+def _givet_tilbage(hass: HomeAssistant) -> bool:
+    """Inverteren er bevisligt givet tilbage ("har overtaget" må slukkes): netladningen er fra, og selvforbruget er færdigt – ikke sprunget
+    over, fordi et andet stadig skriver programmerne (single), eller fordi HA lukker ned (fund 21)."""
+    return _netladning_fra(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping
+
+
 async def vent(hass: HomeAssistant, entiteter, ok: Callable[[], bool], sek: float) -> bool:
     """wait_template: sand med det samme, hvis betingelsen gælder, ellers ved den første ændring af en af entiteterne, der opfylder den –
     falsk, når tiden er gået (wait.completed)."""
@@ -303,7 +309,7 @@ async def genoptag(hass: HomeAssistant) -> None:
     await _coe(kald(hass, "emhass_netopladning_fra"))
     if _on(hass, SKYGGE) and _on(hass, OVERTAGET):
         await _coe(kald(hass, "emhass_selvforbrug"))
-        if not _netladning_fra(hass):
+        if not _givet_tilbage(hass):
             return  # (Skygge – inverteren er ikke givet tilbage endnu; Wattlas skriver ikke videre – prøves igen.)
         await indstilling.saet(hass, OVERTAGET, False)
     faerdig = await vent(hass, [FRISK, KONFIG, NETLADNING, "binary_sensor.wattlas_tidsprogram_aktiv", *PROGRAMMER,
@@ -433,7 +439,7 @@ async def hovedafbryder(hass: HomeAssistant, til: bool) -> None:
     await indstilling.saet(hass, GYLDIG, False)
     if _on(hass, OVERTAGET):
         await kald(hass, "emhass_selvforbrug")
-        if _netladning_fra(hass):  # (først når inverteren bevisligt er givet tilbage)
+        if _givet_tilbage(hass):
             await indstilling.saet(hass, OVERTAGET, False)
 
 
@@ -443,7 +449,7 @@ async def oprydning(hass: HomeAssistant) -> None:
     if _on(hass, STYRING) or not _on(hass, OVERTAGET):
         return
     await kald(hass, "emhass_selvforbrug")
-    if _netladning_fra(hass):
+    if _givet_tilbage(hass) and not _on(hass, STYRING):  # (slået til undervejs: flaget tilhører nu starten)
         await indstilling.saet(hass, OVERTAGET, False)
 
 

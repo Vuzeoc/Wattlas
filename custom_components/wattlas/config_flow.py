@@ -68,15 +68,22 @@ def pris_entitet(d) -> str:
     return (d.get("pris") or "").split("|")[0] or "sensor.energi_data_service"
 
 
+def pris_kilde(hass, d) -> str:
+    """Den pris, Wattlas bruger nu (med faktor): indstillingen – Konfigurer og panelet retter den – ellers opsætningens (første start, før
+    indstillingen er sat). Fund 28: opstartens tjek og diagnostikken så før kun opsætningens."""
+    s = hass.states.get(nyt("input_text.wattlas_pris_entitet"))
+    return s.state if s is not None and s.state not in ("", "unknown", "unavailable") else d.get("pris") or pris_entitet(d)
+
+
 def priser_fejl(hass, pris: str = "sensor.energi_data_service") -> bool:
     """Energi Data Service giver noget andet end ren spotpris inkl. moms i kr./kWh: så ville Wattlas lægge tarifferne på to gange og regne
     forkert salgspris – eller (moms slået fra, issue #6) regne med en spotpris ca. 20 % for lav. Moms ses kun i dens opsætning (`vat`);
-    en egen faktor i Wattlas' pris (`sensor…|1.25`) tæller som rettet."""
+    en egen faktor i Wattlas' pris (`sensor…|1.25`, Nordpool i MWh/Wh: `|0.001`) tæller som rettet – for moms, enhed og øre, ikke for tarifferne."""
     entity_id, _, faktor = pris.partition("|")
     s = hass.states.get(entity_id)
     if s is None:
         return False
-    if s.attributes.get("tariffs") or s.attributes.get("use_cent") or s.attributes.get("unit", "kWh") != "kWh":
+    if s.attributes.get("tariffs") or (faktor in ("", "1") and (s.attributes.get("use_cent") or s.attributes.get("unit", "kWh") != "kWh")):
         return True
     reg = er.async_get(hass).async_get(entity_id)
     eds = hass.config_entries.async_get_entry(reg.config_entry_id) if reg and reg.config_entry_id else None
@@ -814,7 +821,8 @@ class WattlasOptionsFlow(OptionsFlow):
                     await self.hass.services.async_call((e := nyt(f"input_text.wattlas_{h}")).split(".")[0], "set_value",
                                                         {"entity_id": e, "value": user_input.get(k) or ""}, blocking=True)
                 ny = {k: user_input[k] for k in GAMLE if user_input.get(k)}  # tom = behold den nuværende nøgle
-                self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, **ny})
+                kilder = {k: user_input.get(k) or "" for k in TEKST}  # også i opsætningen (fund 28: tjek, diagnostik og overførsel læser dem)
+                self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, **kilder, **ny})
                 if self.config_entry.data.get("emhass_noegle"):
                     ir.async_delete_issue(self.hass, DOMAIN, "noegle_mangler")
                 for k, v in ny.items():  # pakker fra før 0.4.2 kører endnu (genstart mangler) og læser værdierne her

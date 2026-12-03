@@ -50,6 +50,13 @@ async def ny(scenarie, rnd):
             return {'status': 200, 'content': 'ok'}
         return {'status': scenarie['svar'](d), 'content': 'svar ' * 400}
     hass.services.async_register('wattlas', 'emhass', emhass, supports_response=SupportsResponse.OPTIONAL)
+    if scenarie.get('let'):  # Wattlas' lette hjerne i stedet (den rigtige optimering og udgivelse)
+        from custom_components.wattlas import emhass as E
+
+        async def let(call):
+            log.append((call.data['handling'], json.dumps(json.loads(json.dumps(call.data['data'], sort_keys=True)), sort_keys=True)))
+            return await E._let(hass, call.data['handling'], call.data['data'])
+        hass.services.async_register('wattlas', 'emhass', let, supports_response=SupportsResponse.OPTIONAL)
 
     async def vejr(call):
         return {call.data['entity_id'][0] if isinstance(call.data['entity_id'], list) else call.data['entity_id']:
@@ -147,6 +154,17 @@ async def main():
         assert gl == py, (navn, {k: (gl[k], py[k]) for k in gl if gl[k] != py[k]})
         print(f'  {navn}: {len(gl["kald"])} EMHASS-kald, fejl={bool(gl["fejl"])}, beskeder={sorted(gl["beskeder"])}: ens')
     print(f'Forløbet i Python = script.emhass_test_helios ({len(SCENARIER)} scenarier, hvert kald byte for byte): OK')
+    # fund 26: batteriet under 5 % (planens gulv). Planen bestilles fra gulvet (soc_init = 5 %): den kan kun holde eller lade, og Wattlas'
+    # egen kontrol (SOC ≥ 5 i hver række) godkender den – før blev ingen plan godkendt, og Wattlas ladede ikke selv batteriet op igen
+    for navn, sc in (('falsk EMHASS (uløselig, når start < minimum)', {'soc': 3, 'svar': lambda d: 400 if d['soc_init'] < d['battery_minimum_state_of_charge'] else 200}),
+                     ('den lette hjerne', {'soc': 3, 'let': True, 'svar': lambda d: 200}),
+                     ('den lette hjerne, 0 %', {'soc': 0, 'let': True, 'svar': lambda d: 200})):
+        f = await koer(sc, True, 7)
+        bestilt = json.loads(next(d for h, d in f['kald'] if h == 'naive-mpc-optim'))
+        assert not f['fejl'] and f['tal']['input_boolean.emhass_plan_gyldig'] == 'on', (navn, f['fejl'], f['tal'], f['beskeder'])
+        assert bestilt['soc_init'] == bestilt['battery_minimum_state_of_charge'] == 0.05, (navn, bestilt['soc_init'], bestilt['battery_minimum_state_of_charge'])
+        assert json.loads(f['hændelser'][0]['input'])['soc_init'] == sc['soc'] / 100, 'planloggen viser den målte SOC'
+        print(f'  SOC {sc["soc"]} % – {navn}: planen godkendes: OK')
 
 
 asyncio.run(main())

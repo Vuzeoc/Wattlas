@@ -51,9 +51,12 @@ async def genberegn(hass: HomeAssistant) -> None:
 
 
 async def genoptag(hass: HomeAssistant) -> None:
-    """emhass_automatisk_genoptagelse (hvert minut og ved start): genoptag, mens styringen er slået til, og opstarten ikke er klar."""
+    """emhass_automatisk_genoptagelse (hvert minut og ved start): genoptag, mens styringen er slået til, og opstarten ikke er klar. Bevidst
+    forskel (fund 22/36): også når opstarten er klar, men Wattlas hverken har overtaget eller er i skygge – fx efter nødstoppet og en vellykket
+    "Genindlæs", eller "har overtaget" slukket udefra. Ellers styrede intet (reguleringen kræver det ene af de to) – uden besked."""
     L = Laeser(hass)
-    if L.st("switch.emhass_styring_aktiv") == "on" and L.st("switch.emhass_opstart_klar") == "off" and L.st("script.emhass_genoptag") == "off":
+    if L.st("switch.emhass_styring_aktiv") == "on" and L.st("script.emhass_genoptag") == "off" and (
+            L.st("switch.emhass_opstart_klar") == "off" or (L.st("switch.emhass_har_overtaget") == "off" and L.st("switch.wattlas_skygge") == "off")):
         await kontrol.kald(hass, "emhass_genoptag")
 
 

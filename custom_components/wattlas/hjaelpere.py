@@ -54,8 +54,8 @@ def _s(noegle, navn, ikon=None, initial=None):
     return Hjaelper("switch", noegle, navn, ikon, initial=initial)
 
 
-def _n(noegle, navn, mn, mx, step, enhed=None, ikon=None, mode="box"):
-    return Hjaelper("number", noegle, navn, ikon, mn, mx, step, mode, enhed)
+def _n(noegle, navn, mn, mx, step, enhed=None, ikon=None, mode="box", standard=None):
+    return Hjaelper("number", noegle, navn, ikon, mn, mx, step, mode, enhed, standard=standard)
 
 
 def _t(noegle, navn, ikon=None, mx=255):
@@ -132,8 +132,9 @@ GRAENSER: tuple[Hjaelper, ...] = (
     _n("wattlas_maks_eksport_w", "Wattlas · plan-grænse eksport til nettet", 0, 100000, 100, "W"),
     _n("wattlas_maks_soc", "Wattlas · højeste batteriniveau i planen (0 = 100 %)", 0, 100, 5, "%", "mdi:battery-high", "slider"),
     _n("wattlas_max_net_kw", "Wattlas · maks. køb fra elnettet", 0, 50, 0.5, "kW", "mdi:transmission-tower-import", "slider"),
-    _n("wattlas_reserve", "Wattlas · reserve (laveste batteriniveau)", 5, 80, 5, "%", "mdi:battery-lock", "slider"),
-    _n("wattlas_slut_soc", "Wattlas · batteriniveau ved planens slutning", 5, 100, 5, "%", "mdi:battery-clock", "slider"),
+    # ny installation: 15 % som i 0.8.0 og vejledningen (mindsteværdien 5 er et valg efter databladet) – gemte tal røres ikke (fund 23/24/27)
+    _n("wattlas_reserve", "Wattlas · reserve (laveste batteriniveau)", 5, 80, 5, "%", "mdi:battery-lock", "slider", standard=15),
+    _n("wattlas_slut_soc", "Wattlas · batteriniveau ved planens slutning", 5, 100, 5, "%", "mdi:battery-clock", "slider", standard=15),
     _n("wattlas_slid", "Wattlas · batterislid pr. afladet kWh", 0, 1, 0.01, "kr.", "mdi:battery-sync", "slider"),
     _n("wattlas_solcelle_slid", "Wattlas · solcellernes slid pr. kWh", 0, 5, 0.01, "kr./kWh"),
     _n("wattlas_nettarif_lav", "Wattlas · nettarif lav (kl. 0–6)", 0, 10, 1e-06, *_KR),
@@ -176,7 +177,7 @@ DRIFT: tuple[Hjaelper, ...] = (
     Hjaelper("number", "emhass_plan_net_w", "EMHASS plan neteffekt", None, -50000, 50000, 0.01, enhed="W"),
     Hjaelper("date", "emhass_sidst_fuld", "EMHASS batteri sidst fuldt i 1 time", "mdi:battery-check"),
     _t("emhass_ui_seneste_besked", "EMHASS seneste besked"),
-    _n("solcelle_sparet_bogfoert", "Solceller · sparet i alt (bogført)", -1000000, 1000000, 0.01, "kr.", "mdi:piggy-bank"),
+    _n("solcelle_sparet_bogfoert", "Solceller · sparet i alt (bogført)", -1000000, 1000000, 0.01, "kr.", "mdi:piggy-bank", standard=0),  # (ikke −1.000.000 kr. – fund 25)
     Hjaelper("date", "solcelle_sparet_bogfoert_dato", "Solceller · bogført til og med"),
     Hjaelper("datetime", "wattlas_alle_vaek_siden", "Wattlas · alle væk siden"),
     *_fb(1), *_fb(2), *_fb(3),

@@ -61,6 +61,8 @@ async def opsaet(py):
                 S(e, 'on' if call.service == 'turn_on' else 'off')
 
     async def number(call):
+        if (port := ctx.get('port')) is not None:  # (en træg inverter: skrivningen venter, til testen åbner – fund 21)
+            await port.wait()
         e = call.data['entity_id']; e = e[0] if isinstance(e, list) else e
         log.append(('number', e, float(call.data['value'])))
         if setfor(e) and (s := hass.states.get(e)) is not None:
@@ -312,8 +314,74 @@ async def vindue():
     print('vinduet efter en opdatering (gamle scripts og hjælpere, mens de lever; scriptene genindlæst; nedlukning): OK')
 
 
+async def tilbage():
+    """Fund 21: "har overtaget" slukkes kun, når inverteren bevisligt er givet tilbage – netladningen fra OG selvforbruget færdigt. Et
+    selvforbrug, der springes over, fordi et andet stadig skriver programmerne (single), eller fordi HA lukker ned, tæller ikke. Oprydningen
+    slukker heller ikke flaget, hvis styringen er slået til, mens dens eget selvforbrug kørte."""
+    from homeassistant import core
+    hass = await opsaet(True)
+    ctx, S, OV = hass.data['_ctx'], hass.states.async_set, flag(True, 'emhass_har_overtaget')
+    ov = lambda: hass.states.get(OV).state  # noqa: E731
+
+    async def fra(styring='off', skygge='off'):  # netladningen er fra, programmerne skal skrives om (100 → reserven 15)
+        t = {'binary_sensor.wattlas_konfigureret': 'on', 'switch.emhass_styring_aktiv': styring, 'switch.wattlas_skygge': skygge,
+             'switch.wattlas_solsalg': 'on', 'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.emhass_styrekanal_ok': 'on',
+             'binary_sensor.emhass_plan_brugbar': 'on', 'binary_sensor.wattlas_storm': 'off', 'binary_sensor.wattlas_tidsprogram_aktiv': 'on',
+             'sensor.emhass_planvalg': 'EMHASS', 'number.wattlas_reserve': '15', 'sensor.emhass_ui_afladegraense_w': '0',
+             'sensor.emhass_ui_plan_afladegraense_w': '0', **{e: 'off' for e in INV}, **{e: '100' for e in PROG}}
+        await saet(hass, True, t, {n: 'off' for n in FLAG} | {'emhass_har_overtaget': 'on'}, True)
+        ctx['port'] = asyncio.Event()
+
+    async def traeg(aw):  # (kørslen er nået til første programtal og venter på inverteren)
+        t = hass.async_create_task(aw)
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+        assert K.koerer(hass, 'emhass_selvforbrug') and not t.done()
+        return t
+
+    async def aabn(t):
+        ctx['port'].set()
+        await t
+        await hass.async_block_till_done()
+        ctx['port'] = None
+
+    # 1) oprydningen ved minutskiftet, mens hovedafbryderens selvforbrug skriver: springes over – flaget bliver stående
+    await fra()
+    sf = await traeg(K.kald(hass, 'emhass_selvforbrug'))
+    await K.oprydning(hass)
+    assert ov() == 'on', 'oprydningen slukkede "har overtaget", mens selvforbruget stadig skrev'
+    # 2) hovedafbryderen "fra", mens et selvforbrug skriver: dens eget springes over – flaget bliver stående
+    await K.hovedafbryder(hass, False)
+    assert ov() == 'on', 'hovedafbryderen slukkede "har overtaget", mens selvforbruget stadig skrev'
+    await aabn(sf)  # (hovedafbryderen stoppede den igangværende skrivning, som før – oprydningen skriver den igen)
+    assert ov() == 'on', ov()
+    await K.oprydning(hass)  # … næste minut: selvforbruget skriver alt, og først nu slukkes flaget
+    assert ov() == 'off' and all(hass.states.get(f'number.wattlas_program_{i}_soc').state == '15.0' for i in range(1, 7)), ov()
+    # 3) styringen slås til, mens oprydningens eget selvforbrug skriver: flaget tilhører nu starten – oprydningen slukker det ikke
+    await fra()
+    op = await traeg(K.oprydning(hass))
+    S('switch.emhass_styring_aktiv', 'unavailable'); S('switch.emhass_styring_aktiv', 'on')  # (via unavailable: hovedafbryderen udløses ikke)
+    await aabn(op)
+    assert ov() == 'on', 'oprydningen slukkede "har overtaget" oven i en styring, der er slået til igen'
+    # 4) genoptag i skygge (skiftet til skygge), mens et andet selvforbrug skriver: inverteren er ikke givet tilbage endnu – flaget bliver
+    await fra(styring='on', skygge='on')
+    sf = await traeg(K.kald(hass, 'emhass_selvforbrug'))
+    await K.genoptag(hass)
+    assert ov() == 'on', 'genoptag (skygge) slukkede "har overtaget", mens selvforbruget stadig skrev'
+    await aabn(sf)
+    # 5) under nedlukningen startes intet selvforbrug: intet er bevisligt givet tilbage (oprydningen klarer det efter genstarten)
+    await fra()
+    hass.set_state(core.CoreState.stopping)
+    await K.hovedafbryder(hass, False)
+    hass.set_state(core.CoreState.running)
+    assert ov() == 'on' and hass.states.get('number.wattlas_program_1_soc').state == '100', 'under nedlukningen blev flaget slukket uden selvforbrug'
+    await hass.async_stop(force=True)
+    print('"har overtaget" slukkes kun, når selvforbruget er færdigt (oprydning, hovedafbryder, skygge, nedlukning, styring slået til): OK')
+
+
 async def main(runder):
     print('driftsflag som YAML:', drift_som_yaml())
+    await tilbage()
     await vindue()
     await spaerre(1500)
     A, B = await opsaet(False), await opsaet(True)

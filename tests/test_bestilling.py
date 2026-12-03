@@ -163,6 +163,9 @@ async def basis_storm():
         assert BE.maks_soc(L) == v['maks_soc'], (BE.maks_soc(L), v['maks_soc'])
         gl = {k: (T.Template(x, hass).async_render(v) if isinstance(x, str) else x) for k, x in var['beregning_basis'].items()}
         py = BE.basis(L, prog, soc, v['maks_soc'], cl, dl)
+        if soc < 5:  # bevidst forskel (fund 26): under gulvet bestilles planen fra gulvet (5 %), så den kan godkendes – 0.9.0 sendte den målte SOC
+            assert py['soc_init'] == py['battery_minimum_state_of_charge'] == 0.05 and gl['soc_init'] == soc / 100, (py['soc_init'], gl['soc_init'])
+            gl['soc_init'] = py['soc_init']
         assert py == gl and all(type(py[k]) is type(gl[k]) for k in gl if not isinstance(gl[k], list)), {k: (py[k], gl[k], type(py[k]), type(gl[k])) for k in gl if py[k] != gl[k] or (type(py[k]) is not type(gl[k]) and not isinstance(gl[k], list))}  # (int og float sendes forskelligt til EMHASS)
         v['beregning_basis'] = gl
         se = T.Template(var['storm_ekstra'], hass).async_render(v)

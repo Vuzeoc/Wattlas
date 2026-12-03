@@ -176,10 +176,12 @@ def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: flo
     """EMHASS' faste felter (horisont, prognoser, batteri, net, slid) – EMHASS' egne standarder (90 %, 9 kW, ingen curtailment) sendes
     altid eksplicit. Som variablen `beregning_basis`."""
     bund = max(5, min(_n(L, "reserve", 15), soc))
+    # under gulvet (SOC < 5 %): planen bestilles fra gulvet – den kan så kun holde eller lade, og hver række består kontrollen (SOC ≥ 5). Før
+    # kunne ingen plan godkendes, og Wattlas ladede ikke selv batteriet op igen (fund 26). Reguleringen skriver aldrig under 5 % (_kap).
     return {"prediction_horizon": heltal(prognose_["intervaller"], 0), "optimization_time_step": 30, "method_ts_round": "first",
             "weather_forecast_method": "list", "load_forecast_method": "naive", "load_cost_forecast_method": "list",
             "production_price_forecast_method": "list", "pv_power_forecast": prognose_["pv"], "load_cost_forecast": prognose_["koeb"],
-            "prod_price_forecast": prognose_["salg"], "soc_init": soc / 100, "battery_minimum_state_of_charge": bund / 100,
+            "prod_price_forecast": prognose_["salg"], "soc_init": max(soc, bund) / 100, "battery_minimum_state_of_charge": bund / 100,
             "battery_maximum_state_of_charge": max(maks, soc) / 100, "maximum_power_to_grid": int(_n(L, "maks_eksport_w", 0)),
             "compute_curtailment": max(prognose_["pv"]) > _n(L, "maks_eksport_w", 0),
             "soc_final": max(min(_n(L, "slut_soc", 30), maks), bund) / 100, "battery_nominal_energy_capacity": int(_n(L, "batteri_kwh", 0) * 1000),

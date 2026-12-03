@@ -190,8 +190,7 @@ async def deye(forsinkelse=0.0, loft=240):
         print('Deye, skrivningen varer længere end loftet: "tjek inverteren": OK')
         await hass.async_stop(force=True)
         return
-    if forsinkelse:  # (spærren oppe som i drift: skrivningen er vogtet af spærren ELLER "har overtaget" – fund 21 er en anden portion)
-        hass.states.async_set('binary_sensor.wattlas_konfigureret', 'on')
+    if forsinkelse:  # (spærren nede: skrivningen er kun vogtet af "har overtaget" – fund 21: oprydningen må ikke slukke det midt i selvforbruget)
         hass.async_create_task(oprydning())
     await fjern(hass, entry)
     assert st(hass, f'switch.{p}_battery_grid_charging') == 'off', 'netladningen skal være slået fra på inverteren'

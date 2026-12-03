@@ -55,7 +55,7 @@ async def betingelser():
     v = lambda *x: rnd.choice(x)  # noqa: E731
     ur, nu = dt_util.now, [datetime(2030, 3, 4, 10, 0, tzinfo=dt_util.get_default_time_zone())]
     dt_util.now = lambda tz=None: nu[0]
-    n = {k: 0 for k in AUT} | {'skygge': 0, 'intet': 0, 'helios fejlede': 0}
+    n = {k: 0 for k in AUT} | {'skygge': 0, 'intet': 0, 'helios fejlede': 0, 'stille død tilstand genoptaget': 0}
     for runde in range(2500):
         nu[0] += timedelta(seconds=rnd.randint(1, 4000))
         S = hass.states.async_set
@@ -91,6 +91,14 @@ async def betingelser():
                 pass
             await hass.async_block_till_done()
             res[vej] = list(kald)
+        s_ = lambda e: getattr(hass.states.get(e), 'state', None)  # noqa: E731
+        if (navn == 'emhass_automatisk_genoptagelse' and s_('switch.emhass_styring_aktiv') == 'on' and s_('script.emhass_genoptag') == 'off'
+                and s_('input_boolean.emhass_opstart_klar') != 'off' and s_('input_boolean.emhass_har_overtaget') == 'off' and s_('switch.wattlas_skygge') == 'off'):
+            # bevidst forskel (fund 22/36): styring til + opstart klar + "har overtaget" fra uden skygge (fx efter nødstop + vellykket Genindlæs,
+            # eller flaget slukket udefra) styrede aldrig igen – nu genoptages der (gennem genoptag: netladning fra, data, start)
+            assert res['yaml'] == [] and res['python'] == [('script', 'emhass_genoptag', '[]')], (runde, res)
+            n['stille død tilstand genoptaget'] += 1
+            continue
         assert res['yaml'] == res['python'], (runde, navn, res)
         k = res['yaml']
         n[navn] += bool(k); n['intet'] += not k; n['skygge'] += any(x[0] == 'skygge' for x in k)

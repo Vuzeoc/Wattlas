@@ -32,7 +32,7 @@ from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling
 from . import kanal_sensorer, kanalstyring, kontrol, mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .strompris import Laeser
-from .config_flow import VERSION, laeg_paa_plads, pris_entitet, priser_fejl
+from .config_flow import VERSION, laeg_paa_plads, pris_kilde, priser_fejl
 from .config_flow import paa_disk as _paa_disk
 from .const import DOMAIN, FLYT_VED_STOP, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
 
@@ -347,7 +347,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         else:
             ir.async_create_issue(hass, DOMAIN, "noegle_mangler", is_fixable=False, is_persistent=False,
                                   severity=ir.IssueSeverity.ERROR, translation_key="noegle_mangler")
-        if priser_fejl(hass, entry.data.get("pris") or pris_entitet(entry.data)):  # (med en egen faktor)
+        if priser_fejl(hass, pris_kilde(hass, entry.data)):  # (den pris, Wattlas bruger – med en egen faktor)
             ir.async_create_issue(hass, DOMAIN, "priser_dobbelt", is_fixable=False, is_persistent=False,
                                   severity=ir.IssueSeverity.WARNING, translation_key="priser_dobbelt")
         else:

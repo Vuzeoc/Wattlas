@@ -53,6 +53,17 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   og gav den aldrig tilbage. Nu skriver skygge intet til laderen
 - **Deaktiveres Wattlas, gives elbil-laderen tilbage** (som ved fjernelse): har Wattlas stoppet den, sættes din egen strøm tilbage – før
   stod den på 0 A, til Wattlas blev aktiveret igen
+- **"Har overtaget" slukkes først, når selvforbruget er færdigt:** kom oprydningen (hvert minut) eller hovedafbryderen, mens et andet
+  selvforbrug stadig skrev programmerne, blev flaget slukket alligevel – ved fjernelse eller skygge-skift kunne resten af tilbageleveringen
+  så falde væk. Under nedlukningen slukkes det heller ikke (der sendes intet); oprydningen giver tilbage efter genstarten
+- **Wattlas står ikke længere stille med styringen slået til:** efter et nødstop og en vellykket *Genindlæs* (eller hvis "har overtaget"
+  blev slukket udefra) styrede Wattlas ikke igen før en genstart – uden besked. Nu genoptages styringen af sig selv inden for et minut
+- **Ny installation: reserve og slut-SOC starter på 15 %** (som i 0.8.0 og vejledningen – ikke 5 %), og "sparet i alt" på 0 kr. (ikke
+  −1.000.000 kr.). Har du allerede valgt tallene (også 5 %), beholdes de
+- **Batteriet under 5 %:** ingen plan kunne godkendes, så Wattlas ladede ikke selv batteriet op igen (kun solen). Nu regnes planen fra 5 %
+  (den kan kun holde eller lade batteriet), og Wattlas styrer videre
+- **Pris-tjekket ved opstart ser på den pris, Wattlas bruger:** har du skiftet prissensor i *Konfigurer*, tjekkes den nye (før den fra
+  opsætningen), og Nordpool i MWh eller Wh giver ikke længere en falsk reparation om Energi Data Service
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

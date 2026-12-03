@@ -745,11 +745,14 @@ async def main():
     assert hass.config_entries.async_entries('wattlas')[0].data['tal']['fase_graense_a'] == 18
     # forbindelser: en tom nøgle beholder den nuværende (ingen skrivning til nøgle-hjælperen)
     kald.clear()
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'solprognose': 'sensor.gammel', 'pris': 'sensor.gammel_pris'})
     r = await om.async_init(entry.entry_id)
     r = await om.async_configure(r['flow_id'], {'next_step_id': 'forbindelser'})
     r = await om.async_configure(r['flow_id'], {'emhass_adresse': 'http://emhass:5001', 'solprognose': 'sensor.helios_power_now', 'vejr': 'weather.test'})
     assert r['type'] == 'create_entry', r
     data = lambda: hass.config_entries.async_entries('wattlas')[0].data  # noqa: E731
+    # fund 28: kilderne gemmes også i opsætningen (opstartens pris-tjek, diagnostikken og overførslen efter en ny opsætning læser dem)
+    assert data()['solprognose'] == 'sensor.helios_power_now' and data()['vejr'] == 'weather.test' and data()['pris'] != 'sensor.gammel_pris', data()
     assert data()['emhass_noegle'] == 'hemmelig123' and data()['emhass_adresse'] == 'http://emhass:5001'
     assert not [k for k in kald if 'wattlas_emhass_' in k[2]], kald
     # ny nøgle: gemmes i opsætningen – og kun i den gamle hjælper, hvis pakker fra før 0.4.2 stadig kører
@@ -984,6 +987,20 @@ async def main():
     assert er_.async_get(hass).async_get_or_create('sensor', 'nordpool', 'np', suggested_object_id='nordpool_x', config_entry=ce).entity_id == 'sensor.nordpool_x'
     hass.states.async_set('sensor.nordpool_x', '1.5', {'raw_today': []})
     assert priser_fejl(hass, 'sensor.nordpool_x') is False
+    # fund 28: Nordpool i MWh/Wh med opsætningens faktor (|0.001) er rigtig – kun tarifferne kan en faktor ikke rette
+    hass.states.async_set('sensor.nordpool_mwh', '1500', {'raw_today': [], 'unit': 'MWh'})
+    assert priser_fejl(hass, 'sensor.nordpool_mwh|0.001') is False and priser_fejl(hass, 'sensor.nordpool_mwh') is True
+    hass.states.async_set('sensor.eds_t', '1.5', {'raw_today': [], 'tariffs': {'tariffs': {'0': .1}}})
+    assert priser_fejl(hass, 'sensor.eds_t|1.25') is True
+    # ... og tjekket ved opstart og i diagnostikken ser på den pris, Wattlas bruger (indstillingen, fx skiftet i Konfigurer), ikke opsætningens
+    entry = hass.config_entries.async_entries('wattlas')[0]
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'pris': 'sensor.nordpool_mwh|0.001'})
+    await genindlaes(hass, genstart=True)  # (første fulde start efter opsætningen: overførslen er sket – derefter vinder indstillingen)
+    for brugt, fejl in (('sensor.eds_t', True), ('sensor.nordpool_mwh|0.001', False), ('sensor.eds_t|1.25', True), ('sensor.eds_moms', False)):
+        await hass.services.async_call('text', 'set_value', {'entity_id': 'text.wattlas_pris_entitet', 'value': brugt}, blocking=True)
+        entry = await genindlaes(hass, genstart=True)
+        assert (issue(hass, 'priser_dobbelt') is not None) is fejl, brugt
+        assert (await diagnostics.async_get_config_entry_diagnostics(hass, entry))['priser_fejl'] is fejl, brugt
     hass2, _ = await ny_hass('homeassistant:\n')
     hass2.states.async_set('sensor.energi_data_service', '1.5', {'raw_today': [], 'tariffs': {'tariffs': {'0': .1}}})
     hass2.states.async_set('sensor.deye_pv_power', '0')

@@ -64,6 +64,8 @@ async def main():
     fra = hass.states.get('datetime.wattlas_ferie_fra')
     assert dt_util.parse_datetime(fra.state) == dt_util.start_of_local_day() and fra.attributes['timestamp'] == dt_util.start_of_local_day().timestamp(), fra
     assert st(hass, 'date.solcelle_start_dato') == dt_util.now().date().isoformat(), 'som input_datetime: i dag, når intet er gemt'
+    # fund 23–25/27: reserve og slut-SOC starter på 15 % som i 0.8.0 (ikke mindsteværdien 5), og den bogførte besparelse på 0 kr. (ikke −1.000.000)
+    assert (st(hass, 'number.wattlas_reserve'), st(hass, 'number.wattlas_slut_soc'), st(hass, 'number.solcelle_sparet_bogfoert')) == ('15.0', '15.0', '0.0'),         (st(hass, 'number.wattlas_reserve'), st(hass, 'number.wattlas_slut_soc'), st(hass, 'number.solcelle_sparet_bogfoert'))
     print('Ny installation (som input_*): OK')
 
     # 2) opdatering fra 0.9.x med én genstart: de gamle hjælpere findes ikke mere, men deres værdier er gemt fra sidste kørsel
@@ -75,7 +77,9 @@ async def main():
                                ('text.wattlas_forbruger3_navn', 'unknown'), ('input_text.wattlas_forbruger3_navn', 'Pool'),  # egen "unknown" tæller ikke
                                ('input_select.wattlas_lader_tilstand', 'klar'), ('input_boolean.emhass_ui_push', 'off'),   # initial vinder over den gemte
                                ('input_boolean.emhass_fuld_opladning', 'on'), ('input_datetime.wattlas_lader_klar', '07:30:00'),
-                               ('input_datetime.wattlas_ferie_fra', '2030-12-20 08:00:00'), ('input_datetime.solcelle_start_dato', '2025-07-09')],
+                               ('input_datetime.wattlas_ferie_fra', '2030-12-20 08:00:00'), ('input_datetime.solcelle_start_dato', '2025-07-09'),
+                               ('input_number.wattlas_reserve', '5'), ('input_number.wattlas_slut_soc', '20'),          # 0.9.0: reserven kunne sættes ned til 5
+                               ('input_number.solcelle_sparet_bogfoert', '-250.5')],
                          levende=[('input_number.wattlas_forbruger3_effekt', 'unavailable', {'restored': True})])  # død registrering: den gemte værdi gælder
     assert st(hass, 'number.wattlas_forbruger3_effekt') == '1500.0' and st(hass, 'text.wattlas_forbruger3_navn') == 'Pool'
     assert (st(hass, 'select.wattlas_lader_tilstand'), st(hass, 'switch.emhass_ui_push'), st(hass, 'switch.emhass_fuld_opladning'),
@@ -84,6 +88,7 @@ async def main():
     ventet = dt_util.parse_datetime('2030-12-20 08:00:00').replace(tzinfo=dt_util.get_default_time_zone())
     assert dt_util.parse_datetime(fra.state) == ventet and fra.attributes['timestamp'] == ventet.timestamp(), fra
     assert st(hass, 'date.solcelle_start_dato') == '2025-07-09'
+    assert (st(hass, 'number.wattlas_reserve'), st(hass, 'number.wattlas_slut_soc'), st(hass, 'number.solcelle_sparet_bogfoert')) == ('5.0', '20.0', '-250.5'),         'en opdatering beholder de gemte tal (standarden gælder kun en ny installation)'
     assert (st(hass, 'number.wattlas_forbruger1_effekt'), st(hass, 'switch.wattlas_forbruger1_aktiv'), st(hass, 'text.wattlas_forbruger1_entitet'),
             st(hass, 'time.wattlas_forbruger1_faerdig')) == ('2500.0', 'on', 'switch.vand', '06:30:00')
     assert (st(hass, 'number.wattlas_forbruger1_timer'), st(hass, 'text.wattlas_forbruger1_navn'), st(hass, 'number.wattlas_forbruger2_effekt')) == ('0.0', 'unknown', '0.0')
@@ -107,6 +112,11 @@ async def main():
                                ('switch.wattlas_forbruger1_aktiv', 'off'), ('input_boolean.wattlas_forbruger1_aktiv', 'on')])
     assert st(hass, 'number.wattlas_forbruger1_effekt') == '3000.0' and st(hass, 'switch.wattlas_forbruger1_aktiv') == 'off'
     await hass.async_stop(force=True)
+    # … også fra 0.10.0 (egne gemte tal): reserve 5, slut-SOC 15 og en bogført besparelse på 0 eller under 0 bliver stående
+    for b in ('0', '-1000000', '1234.56'):
+        hass = await ny_hass(gemt=[('number.wattlas_reserve', '5'), ('number.wattlas_slut_soc', '15'), ('number.solcelle_sparet_bogfoert', b)])
+        assert (st(hass, 'number.wattlas_reserve'), st(hass, 'number.wattlas_slut_soc'), st(hass, 'number.solcelle_sparet_bogfoert')) == ('5.0', '15.0', str(float(b))), b
+        await hass.async_stop(force=True)
     # … men tilbage til 0.9.x og op igen: den gamle hjælper er rettet senere end Wattlas' egen – den nyeste vinder
     hass = await ny_hass(gemt=[('number.wattlas_forbruger1_effekt', '3000', 3600), ('input_number.wattlas_forbruger1_effekt', '2500', 60)])
     assert st(hass, 'number.wattlas_forbruger1_effekt') == '2500.0', 'den nyeste værdi vinder'
