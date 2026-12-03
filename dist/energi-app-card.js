@@ -328,6 +328,12 @@ class EnergiAppCard extends HTMLElement {
     }
 
     // ---------- komponenter ----------
+    // hele dagens prognose fra kurven; produceret + rest ender altid på 100 % og bruges kun uden kurve
+    dagPrognose(pvD) {
+      const d = ymd(new Date()), fc = this.a(this.prog('power_now'), 'forecast') || [];
+      const kwh = fc.filter(r => ymd(new Date(r.datetime)) === d).reduce((a, r) => a + (r.watts || 0) / 4000, 0);
+      return kwh || pvD + (this.n(this.prog('energy_today_remaining')) || 0);
+    }
     kpi(t, v, icon, color, {sub = '', bar = null, tab = null, info = null} = {}) {
       const act = tab ? `data-a="tab" data-v="${tab}"` : info ? `data-a="info" data-v="${info}"` : '';
       return `<div class="kpi ${act ? 'click' : ''}" ${act}><div class="kt"><div><div class="kv">${v}</div><div class="kl">${t}</div></div>
@@ -347,7 +353,7 @@ class EnergiAppCard extends HTMLElement {
       const grid = this.n('sensor.emhass_m_grid_out_total_power') || 0, bat = this.n('sensor.emhass_m_battery_output_w_power') || 0;
       const soc = this.n('sensor.emhass_m_battery_soc') || 0;
       const pvD = (this.n('sensor.wattlas_i_dag_produktion') || 0);
-      const progn = pvD + (this.n(this.prog('energy_today_remaining')) || 0);
+      const progn = this.dagPrognose(pvD);
       const ind = this.n('sensor.wattlas_i_dag_koebt') || 0, ud = this.n('sensor.wattlas_i_dag_solgt') || 0;
       const lastD = this.n('sensor.wattlas_i_dag_forbrug') || 0;
       const ch = this.n('sensor.wattlas_i_dag_ladet') || 0, dis = this.n('sensor.wattlas_i_dag_afladet') || 0;
@@ -1012,7 +1018,7 @@ class EnergiAppCard extends HTMLElement {
       const nu = new Date(), idag = ymd(nu);
       const perDag = {}; fc.forEach(r => { const d = new Date(r.datetime), k = ymd(d); perDag[k] = (perDag[k] || 0) + (r.watts || 0) / 4000; });
       const pvD = (this.n('sensor.wattlas_i_dag_produktion') || 0);
-      const progn = pvD + (this.n(this.prog('energy_today_remaining')) || 0);
+      const progn = this.dagPrognose(pvD);
       const imorgen = perDag[ymd(addD(nu, 1))] ?? this.n(this.prog('energy_day_2')); // energy_day_1 er i dag
       const uge = Object.entries(perDag).filter(([d]) => d > idag).reduce((a, [, v]) => a + v, 0) + progn;
       let h = `<div class="grid kpis4">${this.kpi('Dagens prognose', nf(progn, 1) + ' kWh', 'mdi:weather-partly-cloudy', C.sol, {bar: pvD / (progn || 1), sub: `${nf(100 * pvD / (progn || 1))} % nået`})}
