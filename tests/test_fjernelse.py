@@ -157,7 +157,7 @@ def st(hass, e):
     return hass.states.get(e).state
 
 
-async def deye(forsinkelse=0.0):
+async def deye(forsinkelse=0.0, loft=240):
     """Deye (mellemled) netlader med Wattlas' programmer, og Wattlas fjernes: netladningen fra, programmerne på reserven – på inverteren."""
     INV.svarer, INV.forsinkelse = True, 0.0
     hass = await ny_hass()
@@ -170,11 +170,29 @@ async def deye(forsinkelse=0.0):
                           *(FTal(f'number.{p}_program_{i}_power', 5000, 12000) for i in range(1, 7))])
     entry = await opsaet(hass, 'deye', f'sensor.{p}_pv_power')
     K, KO = sys.modules['custom_components.wattlas.kerne'], sys.modules['custom_components.wattlas.kontrol']
-    K.VENT_S, KO.VENT_S = 2, 2  # (skaleret: 60 s og 15 s pr. tal)
+    K.VENT_S, KO.VENT_S, K.LOFT_S = 2, 2, loft  # (skaleret: 60 s og 15 s pr. tal)
     assert st(hass, 'switch.wattlas_netladning') == 'on' and st(hass, 'switch.emhass_netladning_p3') == 'on', 'mellemleddet viser inverteren'
     reserve = int(float(st(hass, 'number.wattlas_reserve')))
     await overtag(hass)
     INV.forsinkelse = forsinkelse
+
+    async def oprydning():  # (minutskiftet midt i skrivningen: oprydningen ser netladningen fra og slukker "har overtaget" – fund 42 må ikke afhænge af det)
+        while not (st(hass, f'switch.{p}_battery_grid_charging') == 'off' and all(st(hass, f'select.{p}_program_{i}_charging') == 'Disabled' for i in range(1, 7))):
+            await asyncio.sleep(0.05)
+        await KO.oprydning(hass)
+    if loft < 240:  # loftet: et selvforbrug, der skriver længere end LOFT_S, giver "tjek inverteren" (uden minutskiftets oprydning)
+        async def intet(_h):
+            return None
+        ur, KO.oprydning = KO.oprydning, intet
+        await fjern(hass, entry)
+        KO.oprydning = ur
+        assert issue(hass) == 'fjernet_tjek', issue(hass)
+        print('Deye, skrivningen varer længere end loftet: "tjek inverteren": OK')
+        await hass.async_stop(force=True)
+        return
+    if forsinkelse:  # (spærren oppe som i drift: skrivningen er vogtet af spærren ELLER "har overtaget" – fund 21 er en anden portion)
+        hass.states.async_set('binary_sensor.wattlas_konfigureret', 'on')
+        hass.async_create_task(oprydning())
     await fjern(hass, entry)
     assert st(hass, f'switch.{p}_battery_grid_charging') == 'off', 'netladningen skal være slået fra på inverteren'
     assert all(st(hass, f'select.{p}_program_{i}_charging') == 'Disabled' for i in range(1, 7)), 'ingen programmer må lade fra nettet'
@@ -185,7 +203,7 @@ async def deye(forsinkelse=0.0):
     await hass.async_stop(force=True)
 
 
-async def growatt(svarer=True):
+async def growatt(svarer=True, slip=None):
     """Growatt (styring i Python): Wattlas holder VPP-fjernstyringen og har stoppet salget – fjernelsen giver begge tilbage på inverteren."""
     INV.svarer, INV.forsinkelse = True, 0.0
     hass = await ny_hass()
@@ -208,6 +226,17 @@ async def growatt(svarer=True):
     k = KS.kanal(hass)
     assert not K._tilbage(hass, k, '{{ true }}'), 'et af kanalens flag står (fx Huaweis salgsloft, der ikke kan læses tilbage): ikke givet tilbage'
     INV.svarer = svarer
+    if slip:  # kanalens tilbagelevering kan ikke regnes (slip rejser) eller tjekket kan ikke regnes: fjernelsen gennemføres, med "tjek inverteren"
+        ur = KS.Growatt.slip
+        KS.Growatt.slip = (lambda self: 1 / 0) if slip == 'rejser' else (lambda self: ([], '{{ 1 / 0 }}', '{{ 1 / 0 }}'))
+        try:
+            await fjern(hass, entry)
+        finally:
+            KS.Growatt.slip = ur
+        assert issue(hass) == 'fjernet_tjek', (slip, issue(hass))
+        print(f'Growatt, {slip}: fjernelsen gennemføres med "tjek inverteren": OK')
+        await hass.async_stop(force=True)
+        return
     await fjern(hass, entry)
     if svarer:
         assert st(hass, f'select.{p}_vpp_remote_control') == 'Disabled', 'Wattlas\' fjernstyring skal være slået fra på inverteren'
@@ -222,7 +251,9 @@ async def growatt(svarer=True):
 
 async def main(valg):
     for navn, k in (('deye', deye()), ('deye_traeg', deye(forsinkelse=0.3)),  # fund 42: 12 tal × 0,3 s > ventetiden (2 s)
-                    ('growatt', growatt()), ('growatt_uden_svar', growatt(svarer=False))):
+                    ('deye_loft', deye(forsinkelse=1.0, loft=3)),
+                    ('growatt', growatt()), ('growatt_uden_svar', growatt(svarer=False)),
+                    ('growatt_slip_rejser', growatt(slip='rejser')), ('growatt_tjek_fejler', growatt(slip='tjek'))):
         if not valg or navn in valg:
             await k
         else:

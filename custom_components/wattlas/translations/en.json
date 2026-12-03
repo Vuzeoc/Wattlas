@@ -264,7 +264,7 @@
         "step": {
           "confirm": {
             "title": "Genstart Home Assistant",
-            "description": "**Inverteren svarede ikke**, da Wattlas ville sætte den til selvforbrug. Den står derfor i det sidste program, Wattlas gav den. Sæt selv tidsprogrammerne i inverterens app.\n\nWattlas stopper helt, når Home Assistant genstarter.{backup}"
+            "description": "**Inverteren bekræftede ikke**, at den er givet tilbage, da Wattlas ville sætte den til selvforbrug. Den kan stå med det sidste, Wattlas gav den (tidsprogrammer, fjernstyring, eksportgrænse eller driftstilstand). Tjek og ret den selv i inverterens app.\n\nWattlas stopper helt, når Home Assistant genstarter.{backup}"
           }
         },
         "abort": {

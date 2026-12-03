@@ -465,10 +465,11 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
     def overtaget() -> bool:
         return Laeser(hass).st("switch.emhass_har_overtaget") == "on"
     if hass.states.is_state(STYRING, "on"):
-        # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen – mindst VENT_S, og
-        # længere (højst LOFT_S), mens selvforbruget stadig skriver: ellers fjernes entiteterne midt i det
+        # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen – højst VENT_S, og
+        # altid (højst LOFT_S), mens selvforbruget stadig skriver: ellers fjernes entiteterne midt i det (oprydningen kan slukke "har
+        # overtaget", før skrivningen er færdig)
         await hass.services.async_call("switch", "turn_off", {"entity_id": STYRING}, blocking=True)
-        while overtaget() and (tid.monotonic() - t0 < VENT_S or selvforbrug_.koerer) and tid.monotonic() - t0 < LOFT_S:
+        while (selvforbrug_.koerer or (overtaget() and tid.monotonic() - t0 < VENT_S)) and tid.monotonic() - t0 < LOFT_S:
             await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
     selvforbrug = not overtaget()
