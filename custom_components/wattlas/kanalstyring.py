@@ -231,7 +231,14 @@ class _Eksport(Kanal):
         elif not self.til("salg_stoppet"):  # (eksportgrænsen gemmes i inverterens hukommelse – skrives kun, når den skifter)
             await self.saet_tal("egen_eksportgraense", tal(self.i(self.EKSPORT), 0))
             await self.saet("salg_stoppet", True)  # (før grænsen: dør integrationen imellem, giver nødstoppet din grænse tilbage)
-            await self._eksport(0)
+            try:
+                await self._eksport(0)
+            except Exception:
+                # (fejlede skrivningen, viser kontakten salg igen, så kernen prøver igen. Står grænsen allerede på 0 (fx kun knappen fejlede),
+                # står flaget: ellers huskedes 0 som din grænse ved næste forsøg – tilbageleveringen sætter din tilbage)
+                if tal(self.i(self.EKSPORT), 0) != 0:
+                    await self.saet("salg_stoppet", False)
+                raise
 
     def _slip_salg(self) -> tuple[list, str, str]:
         if self.husket("salg_stoppet") != "on":
@@ -610,8 +617,18 @@ class Huawei(Kanal):
         return _har(self.L, self.N(self.NET))
 
     async def stop_nu(self) -> None:
-        await self.tjeneste("huawei_solar", "stop_forcible_charge", {"device_id": self.enhed(self.SOC)}, fortsaet=True)
-        await self.saet("tvangsladning", False)  # (stoppet her – så sender styringen ikke en stop-kommando mere)
+        try:
+            await self._stop(self.enhed(self.SOC), self.st(self.h("tvangsladning")) != "off")
+        except HomeAssistantError:  # (ladningen er stoppet; fejlede Charge from grid, står flaget, og styringens næste kørsel slår den fra)
+            _LOGGER.warning("Wattlas huawei: Charge from grid kunne ikke slås fra – prøves igen", exc_info=True)
+
+    async def _stop(self, batteri: str | None, kontakt: bool) -> None:
+        """Den tvungne ladning stoppes, og Charge from grid slås fra, når Wattlas selv har tændt den (kontakt: "tvangsladning" stod til – den
+        tændes kun under det flag). Flaget til sidst: stoppet her, så sender styringen ikke en stop-kommando mere; fejler kontakten, står det."""
+        await self.tjeneste("huawei_solar", "stop_forcible_charge", {"device_id": batteri}, fortsaet=True)
+        if kontakt and self.i(self.NET) == "on":
+            await self.kald("switch", "turn_off", self.NET)
+        await self.saet("tvangsladning", False)
 
     def tilg_solsalg(self) -> bool:
         return _har(self.L, self.N(self.SALG_TILG))
@@ -625,7 +642,12 @@ class Huawei(Kanal):
                 w = 0
         if not til:
             await self.saet("salg_stoppet", True)  # (før loftet: dør integrationen imellem, giver nødstoppet salget tilbage)
-        await self.tjeneste("huawei_solar", "set_maximum_feed_grid_power", {"device_id": self.enhed(self.SALG_ENHED), "power": w})
+        try:
+            await self.tjeneste("huawei_solar", "set_maximum_feed_grid_power", {"device_id": self.enhed(self.SALG_ENHED), "power": w})
+        except Exception:
+            if not til:  # (fejlede loftet, viser kontakten salg igen, så kernen prøver igen)
+                await self.saet("salg_stoppet", False)
+            raise
         if til:
             await self.saet("salg_stoppet", False)
 
@@ -635,8 +657,8 @@ class Huawei(Kanal):
     def maks_netladestroem(self) -> float:
         return _floor(tal(self.L.attr(self.N(self.LADE), "max"), 0) / V)
 
-    async def netladning(self, start: bool = False) -> None:
-        """Lader fra nettet i 10 min ad gangen, mens kernen beder om det, og kun op til det aktive programs SOC (mode queued, hvert 5. min)."""
+    def _lad(self) -> tuple[bool, int]:
+        """(lad, watt): kernen beder om netladning i det aktive program, og batteriet er under programmets SOC."""
         p, maal, _effekt, prog = self.program()
         soc = tal(self.i(self.SOC), 101)
         try:
@@ -644,21 +666,32 @@ class Huawei(Kanal):
         except (OverflowError, ValueError):
             watt = 0
         # (bevidst forskel fra YAML: ikke mens stubbens nødstop har overtaget)
-        lad = self.st(STYRING) == "on" and not _noedstop(self.hass) and self.til("netladning") and prog and watt >= 100 and soc < maal
+        return self.st(STYRING) == "on" and not _noedstop(self.hass) and self.til("netladning") and prog and watt >= 100 and soc < maal, watt
+
+    async def netladning(self, start: bool = False) -> None:
+        """Lader fra nettet i 10 min ad gangen, mens kernen beder om det, og kun op til det aktive programs SOC (mode queued, hvert 5. min)."""
+        lad, watt = self._lad()
         batteri = self.enhed(self.SOC)
         if not (_har(self.L, self.N(self.NET)) and batteri not in (None, "None", "")):
             return
         if lad:
+            # (før kontakten og ordren: dør integrationen imellem, stopper nødstoppet ladningen og slår kontakten fra)
+            await self.saet("tvangsladning", True)
             if self.i(self.NET) != "on":
                 await self.kald("switch", "turn_on", self.NET)
-            await self.saet("tvangsladning", True)  # (før ordren: dør integrationen imellem, stopper nødstoppet ladningen)
+            # gentjek efter hver ventetid (fund 20): kernen kan have stoppet netladningen imens (stop_nu venter ikke på køen) – så stoppes der
+            # efter den sidste ordre, også hvis stop_nu allerede har slukket flaget
+            if not self._lad()[0]:
+                await self._stop(batteri, True)
+                return
             await self.tjeneste("huawei_solar", "forcible_charge", {"device_id": batteri, "duration": 10, "power": watt})
+            if not self._lad()[0]:
+                await self._stop(batteri, True)
             return
-        if self.st(self.h("tvangsladning")) != "off":  # kun hvis Wattlas selv har startet en ladning – hver kommando er flere skrivninger
-            await self.tjeneste("huawei_solar", "stop_forcible_charge", {"device_id": batteri}, fortsaet=True)
-            await self.saet("tvangsladning", False)
-        if self.i(self.NET) == "on":
-            await self.kald("switch", "turn_off", self.NET)
+        # kun hvis Wattlas selv har startet en ladning – hver kommando er flere skrivninger. Charge from grid røres ellers ikke (bevidst forskel
+        # fra YAML, fund 19: i skygge, med styringen fra og uden Wattlas' ladning er den din)
+        if self.st(self.h("tvangsladning")) != "off":
+            await self._stop(batteri, True)
 
     def _aflad(self) -> tuple[float, float, float, int]:
         """(soc, loft, nu, ønsket afladeeffekt): 0 W ved/under programmets SOC (gem batteriet), ellers programmets effekt, højst loftet."""
@@ -693,22 +726,22 @@ class Huawei(Kanal):
             await self.kald("switch", "turn_on", "switch.wattlas_solsalg", fortsaet=True, inverter=False)
 
     def slip(self) -> tuple[list, str, str]:
-        """Netladningen stoppes (kun mens "lad fra nettet" står til – ellers en stop-kommando hvert minut), din egen afladeeffekt og dit salg
-        tilbage. Den tvungne ladning stopper også selv inden for 10 min."""
+        """Wattlas' netladning stoppes (kun mens "lad fra nettet" står til – ellers en stop-kommando hvert minut), din egen afladeeffekt og dit
+        salg tilbage. Den tvungne ladning stopper også selv inden for 10 min. Charge from grid kun, når Wattlas har tændt den (fund 19)."""
         kald, tjek, mild = [], ["true"], ["true"]
         n = self.N(self.NET)
         if self.husket("tvangsladning") != "off":
             kald.append(["huawei_solar", "stop_forcible_charge", {"device_id": self.enhed(self.SOC)}, f"{{{{ is_state('{n}', 'on') }}}}"])
-        kald.append(["switch", "turn_off", {"entity_id": n}, f"{{{{ is_state('{n}', 'on') }}}}"])
-        tjek.append(f"not is_state('{n}', 'on')")
+            kald.append(["switch", "turn_off", {"entity_id": n}, f"{{{{ is_state('{n}', 'on') }}}}"])
+            tjek.append(f"not is_state('{n}', 'on')")
         if self.husket("afladegraense_sat") == "on":
             a = self.N(self.AFLADE)
             v = min(tal(self.husket("egen_afladeeffekt"), 0), tal(self.L.attr(a, "max"), 0) or tal(self.husket("egen_afladeeffekt"), 0))
             kald.append(["number", "set_value", {"entity_id": a, "value": v}, f"{{{{ is_number(states('{a}')) and states('{a}') | float(-1) != {v} }}}}"])
             tjek.append(f"states('{a}') | float(-1) == {v}")
             mild.append(f"(not is_number(states('{a}')) or states('{a}') | float(-1) == {v})")
-        # (salgsloftet kan ikke læses tilbage: sendes med, så længe resten ikke er tilbage – og kun, når den tilladte eksport kendes;
-        # uden integrationen findes indstillingen ikke, og 0 W ville stoppe salget i stedet for at give det tilbage)
+        # (salgsloftet kan ikke læses tilbage, så det har intet "hvis": stubben sender det én gang, til det er gået igennem (fund 16/17) – og
+        # kun, når den tilladte eksport kendes; uden integrationen findes indstillingen ikke, og 0 W ville stoppe salget i stedet for at give det tilbage)
         if self.husket("salg_stoppet") == "on" and er_tal(m := self.husket_tal("number.wattlas_maks_eksport_w")):
             kald.append(["huawei_solar", "set_maximum_feed_grid_power", {"device_id": self.enhed(self.SALG_ENHED), "power": int(float(m))}])
         return kald, "{{ " + " and ".join(tjek) + " }}", "{{ " + " and ".join(mild) + " }}"

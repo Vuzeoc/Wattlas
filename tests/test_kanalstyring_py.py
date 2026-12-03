@@ -366,7 +366,7 @@ async def kanal(mappe, runder):
             if svarer[0] and all(v not in (None, 'unknown', 'unavailable', 'x') for e, v in tilst.items() if e.split('.')[0] in ('select', 'number')) and all(v not in (None, 'unavailable') for e, v in tilst.items() if e.startswith('button.')) and all(v not in (None, 'unknown', 'unavailable', 'x') for e, v in tilst.items() if e.endswith(('_output', '_lader', '_netstroem')))                     and not (mappe == 'solis' and '2030-01-01T00:00:00+00:00' in tilst.values())                     and not (mappe == 'sonnen' and (tilst.get('sensor.min_sonnen_status') == 'unavailable'
                                                     or not isinstance(attr.get('sensor.min_sonnen_status', {}).get('OperatingMode'), int))):
                 # stubben afspiller hvert minut, til tjekket holder: en ny afspilning må intet sende (Sofar: ville forny Passive-timeouten)
-                # (Huaweis salgsloft kan ikke læses tilbage: sendes igen, så længe resten ikke er givet tilbage – her er det)
+                # (Huaweis salgsloft kan ikke læses tilbage, så det har intet "hvis": stubben sender det kun, til det er gået igennem – test_noedstop_stub 18)
                 assert [x for x in await afspil() if x[1] != 'set_maximum_feed_grid_power'] == [], (mappe, runde, 'slip igen', slip, foerste, kald, tilst, yhuk)
                 if getattr(K, 'TILSTAND', None):  # (Sofar: inverterens egen timeout går tilbage til den tidligere tilstand)
                     S(K.TILSTAND, 'Self Use')

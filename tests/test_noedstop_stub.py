@@ -32,7 +32,7 @@ class Kerne:
         return True
 
 
-async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtaget='on', script=False, data=None, tilst=(), husk=()):
+async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtaget='on', script=False, data=None, tilst=(), husk=(), imens=None):
     hass = await ny_hass()
     if data is not None:  # (opsætningens data: kanal og prefix)
         import types
@@ -42,11 +42,13 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
     async def falsk(call):
         e = call.data.get('entity_id', '')
         kald.append((call.domain, call.service, e or call.data.get('topic', ''), call.data.get('value', call.data.get('payload'))))
+        if e in (imens or {}): hass.states.async_set(*imens[e])  # (noget andet sker, mens kaldet står på)
         if e in fejler: raise HomeAssistantError('svarer ikke')
         if call.service == 'turn_off' and not haenger: hass.states.async_set(e, 'off')
         if call.service == 'set_value' and not (soc_vaek and e == 'number.inv_p1_soc'): hass.states.async_set(e, str(float(call.data['value'])))
         if call.service == 'select_option' and not haenger: hass.states.async_set(e, call.data['option'])
-    for d, t in (('switch', 'turn_off'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('input_boolean', 'turn_off'), ('select', 'select_option'), ('mqtt', 'publish')):
+    for d, t in (('switch', 'turn_off'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('input_boolean', 'turn_off'), ('select', 'select_option'), ('mqtt', 'publish'),
+                 ('huawei_solar', 'set_maximum_feed_grid_power'), ('huawei_solar', 'stop_forcible_charge')):
         hass.services.async_register(d, t, falsk)
     if script:
         async def selvforbrug(call):
@@ -103,7 +105,7 @@ async def main():
     hass, ns, kald = await opsaet(PLAN, None, haenger=True)
     assert ns.plan['overtaget'] is True and ('input_boolean', 'turn_off', OV, None) not in kald
     n = len(kald); await ns.minut()
-    assert len(kald) > n and ns.plan['overtaget'] is True
+    assert ('switch', 'turn_off', 'switch.inv_netladning', None) in kald[n:] and ns.plan['overtaget'] is True, kald[n:]
     await hass.async_stop(force=True)
     # 3) programmets tal er ikke landet (Solarman halvt klar ved opstart: enheden utilgængelig): det strenge tjek holder ikke de første
     #    10 min – der prøves igen; derefter tåles en utilgængelig enhed (mildt tjek), så der ikke prøves for evigt
@@ -563,6 +565,80 @@ async def main():
         await hass.async_stop(force=True)
     print('SPF: den døde stub giver dine egne værdier tilbage i blinde (højst 3 gange) og beder dig kontrollere inverteren: OK')
     print('Sonnen: den døde stub giver batteriet tilbage gennem dets API: OK')
+    # 17) fund 15: en forbruger, der ikke svarer, da inverteren gives tilbage (stikket er endnu utilgængeligt efter genstarten), slukkes, så
+    #     snart den svarer – og beskeden siger først "slukket", når det er sket. Derefter røres den ikke mere (tænder du den selv: din)
+    hass, ns, kald = await opsaet(PLAN, None, tilst=(('switch.forbruger', 'unavailable'),))
+    assert ns.plan['overtaget'] is False and ns.plan['venter'] == ['switch.forbruger'], ns.plan
+    assert ('homeassistant', 'turn_off', 'switch.forbruger', None) not in kald and not any('er slukket' in b for b in beskeder(hass)), beskeder(hass)
+    assert any('svarer ikke endnu' in b and 'switch.forbruger' in b for b in beskeder(hass)), beskeder(hass)
+    kald.clear(); await ns.minut()
+    assert kald == [], ('svarer stadig ikke: intet', kald)
+    hass.states.async_set('switch.forbruger', 'on'); await ns.minut()
+    assert kald == [('homeassistant', 'turn_off', 'switch.forbruger', None)], ('svarer nu: slukkes (kun den)', kald)
+    assert ns.plan['venter'] == [] and (await ns.lager.async_load())['venter'] == [] and any('er slukket' in b for b in beskeder(hass)), beskeder(hass)
+    hass.states.async_set('switch.forbruger', 'on'); kald.clear(); await ns.minut()
+    assert kald == [], ('har svaret én gang: røres ikke mere', kald)
+    await hass.async_stop(force=True)
+    # ... også et stik, der kommer op, mens inverteren skrives (det blev sprunget over i samme minut)
+    hass, ns, kald = await opsaet(PLAN, None, tilst=(('switch.forbruger', 'unavailable'),), imens={'switch.inv_netladning': ('switch.forbruger', 'on')})
+    assert ns.plan['overtaget'] is False and ns.plan['venter'] == ['switch.forbruger'], ns.plan
+    kald.clear(); await ns.minut()
+    assert kald == [('homeassistant', 'turn_off', 'switch.forbruger', None)], kald
+    await hass.async_stop(force=True)
+    # ... også når stubben opgiver (blindt, SPF): en forbruger, der ikke svarede i de blinde forsøg, slukkes, når den svarer
+    hass, ns, kald = await opsaet(plan_spf | {'overtaget': True, 'forbrugere': PLAN['forbrugere']}, None, data=SP, husk=SPH,
+                                  tilst=(('switch.forbruger', 'unavailable'),))
+    for _ in range(3):
+        await ns.minut()
+    assert ns._opgivet and ns.plan['venter'] == ['switch.forbruger'] and ('homeassistant', 'turn_off', 'switch.forbruger', None) not in kald, (ns.plan, kald)
+    hass.states.async_set('switch.forbruger', 'on'); kald.clear(); await ns.minut()
+    assert ('homeassistant', 'turn_off', 'switch.forbruger', None) in kald and ns.plan['venter'] == [], ('opgivet: slukkes, når den svarer', kald)
+    hass.states.async_set('switch.forbruger', 'on'); kald.clear(); await ns.minut()
+    assert kald == [], kald
+    assert not any('givet tilbage' in b for b in beskeder(hass)), ('opgivet: aldrig "givet tilbage"', beskeder(hass))
+    await hass.async_stop(force=True)
+    print('Fund 15: forbrugere/varmtvand, der ikke svarer ved tilbageleveringen, slukkes/sættes tilbage, når de svarer: OK')
+    # 18) fund 16/17/19: Huawei. Salgsloftet kan ikke læses tilbage (intet "hvis"): stubben sender det, til det er gået igennem én gang – ikke
+    #     hvert minut uden ende, heller ikke efter en genstart (mærket huskes i planen); et fejlet kald prøves igen. Charge from grid, som Wattlas
+    #     ikke har tændt (fx i skygge – din egen natladning), røres ikke
+    HW = {'kanal': 'huawei'}
+    NET, LOFT = 'switch.min_luna_charge_from_grid', ('huawei_solar', 'set_maximum_feed_grid_power', '', None)
+    hass = await ny_hass()
+    hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=HW)]
+    for e_, v in (('switch.wattlas_huawei_salg_stoppet', 'on'), ('switch.wattlas_huawei_tvangsladning', 'off'), ('switch.wattlas_huawei_afladegraense_sat', 'off'),
+                  ('number.wattlas_maks_eksport_w', '5000'), ('switch.wattlas_huawei_netladning', 'off'), (NET, 'on')):
+        hass.states.async_set(e_, v)
+    plan_hw = NP.lav(hass, 'huawei', None)
+    assert [k[:2] for k in plan_hw['slip']] == [['huawei_solar', 'set_maximum_feed_grid_power']], ('dit Charge from grid: ikke i slip', plan_hw['slip'])
+    hass.states.async_set('switch.wattlas_huawei_tvangsladning', 'on')
+    plan_hw_lad = NP.lav(hass, 'huawei', None)
+    assert ['switch', 'turn_off', {'entity_id': NET}, f"{{{{ is_state('{NET}', 'on') }}}}"] in plan_hw_lad['slip'] and NET in plan_hw_lad['tjek'], plan_hw_lad
+    await hass.async_stop(force=True)
+    for ov in ('on', 'off'):  # (med og uden overtaget)
+        hass, ns, kald = await opsaet(plan_hw | {'overtaget': ov == 'on'}, None, data=HW, overtaget=ov, tilst=((NET, 'on'),))
+        assert kald.count(LOFT) == 1, (ov, kald)
+        assert ov == 'off' or ('input_boolean', 'turn_off', OV, None) in kald, ('dit Charge from grid står "on": givet tilbage alligevel', kald)
+        for _ in range(3):
+            await ns.minut()
+        assert kald.count(LOFT) == 1 and not any(k[2] == NET for k in kald), ('én gang; dit Charge from grid røres ikke', ov, kald)
+        gemt = await ns.lager.async_load()
+        await hass.async_stop(force=True)
+        hass, ns, kald = await opsaet(gemt, None, data=HW, overtaget=ov, tilst=((NET, 'on'),))
+        await ns.minut()
+        assert LOFT not in kald, ('mærket huskes: en genstart sender det ikke igen', ov, kald)
+        await hass.async_stop(force=True)
+    fejler = ['']  # (Huawei Solar svarer ikke: kaldet fejler)
+    hass, ns, kald = await opsaet(plan_hw | {'overtaget': False}, None, data=HW, overtaget='off', fejler=fejler)
+    await ns.minut()
+    assert kald.count(LOFT) == 2 and not ns.plan.get('sendt'), ('fejlet: prøves igen', kald)
+    fejler.clear(); await ns.minut(); await ns.minut()
+    assert kald.count(LOFT) == 3 and ns.plan['sendt'], ('gået igennem: ikke mere', kald)
+    await hass.async_stop(force=True)
+    # ... Wattlas' egen ladning (flaget til): Charge from grid slås fra – kun den, der står "on"
+    hass, ns, kald = await opsaet(plan_hw_lad | {'overtaget': True}, None, data=HW, tilst=((NET, 'on'),))
+    assert ('switch', 'turn_off', NET, None) in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
+    await hass.async_stop(force=True)
+    print('Fund 16/17/19: Huaweis salgsloft sendes én gang (også efter genstart, fejl prøves igen), dit Charge from grid røres ikke: OK')
     # 13) en genindlæsning, der lykkes efter en fejl, nulstiller nødstoppet
     hass, ns, kald = await opsaet(PLAN, Kerne('entry'))
     assert ns.doed

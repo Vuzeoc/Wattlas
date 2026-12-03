@@ -120,7 +120,8 @@ Krav:
 
 Sådan styres anlægget:
 - **Netladning:** `huawei_solar.forcible_charge` i 10 minutter ad gangen, fornyet hvert 5. minut, med *Charge from grid*
-  slået til imens. Går Home Assistant ned, stopper ladningen af sig selv inden for 10 minutter.
+  slået til imens. Går Home Assistant ned, stopper ladningen af sig selv inden for 10 minutter. Bagefter slår Wattlas
+  *Charge from grid* fra igen – kun efter sin egen ladning (i skygge eller med styringen fra røres din egen ikke).
 - **Tidsprogrammer** findes ikke hos Huawei. Kanalen husker kernens seks programmer selv og bruger det aktive programs
   værdier: SOC er bundgrænse og mål for netladning, effekten er batteriets højeste afladeeffekt
   (`number.…_maximum_discharging_power`, 0 W = gem batteriet). Huaweis egen *End-of-discharge SOC* kan kun være 0–20 %,

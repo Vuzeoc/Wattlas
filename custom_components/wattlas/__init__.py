@@ -9,6 +9,7 @@ Kun stabile Home Assistant-API'er her – og intet fra resten af integrationen. 
 from __future__ import annotations
 
 import importlib
+import json
 import logging
 import time as tid  # ikke "time": platformen time.py overskriver det navn i pakken
 from datetime import timedelta
@@ -38,6 +39,8 @@ OPSAETNING = f"{DOMAIN}_opsaetning"  # hass.data: kopi af opsætningens data –
 # selvforbrugets vent gennem mellemleddene (planen uden gemt plan): hovedkontakten fra, og intet program står på netladning
 TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
                   + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
+GIVET = ("Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage, de fleksible forbrugere er "
+         "slukket, og varmtvandet er sat tilbage. Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet.")
 
 
 def opsaetning(hass: HomeAssistant) -> dict | None:
@@ -122,11 +125,16 @@ class Noedstop:
         mangle – det springes over, når resten ikke kører (fx selvforbruget for kanalerne med styring i Python: dem slipper "slip")."""
         return all(len(r) > 1 or d == "wattlas_sonnen" or self.hass.services.has_service(d, t) for d, t, *r in kald)
 
-    async def _afspil(self, *dele: str) -> bool:
-        """Sand, når intet kald fejlede."""
-        ok = True
+    async def _afspil(self, *dele: str, kun: set[str] | None = None) -> bool:
+        """Sand, når intet kald fejlede. kun: kun kaldene til disse entiteter. Et "slip"-kald uden "hvis" (kan ikke læses tilbage – Huaweis
+        salgsloft) sendes, til det er gået igennem én gang: ellers hvert minut uden ende (fund 16/17). Mærket huskes i planen, til resten kører
+        igen og gemmer en ny."""
+        ok, sendt = True, list(self.plan.get("sendt") or [])
         for d in dele:
             for domaene, tjeneste, data, *hvis in self.plan.get(d) or []:
+                maerke = json.dumps([domaene, tjeneste, data], sort_keys=True) if d == "slip" and not hvis else None
+                if maerke in sendt or (kun is not None and data.get("entity_id") not in kun):
+                    continue
                 try:
                     if hvis and not _r(self.hass, hvis[0]):
                         continue
@@ -134,10 +142,33 @@ class Noedstop:
                         await sonnen_kald(self.hass, tjeneste, data["sti"], data.get("data"))
                         continue
                     await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=False), blocking=True)
+                    if maerke:
+                        sendt.append(maerke)
                 except Exception:  # noqa: BLE001 (et fejlende kald må ikke stoppe resten af tilbageleveringen)
                     ok = False
                     _LOGGER.exception("Wattlas-nødstop: %s.%s fejlede", domaene, tjeneste)
+        if len(sendt) != len(self.plan.get("sendt") or []):
+            await self.gem({**self.plan, "sendt": sendt})
         return ok
+
+    def _mangler(self) -> list[str]:
+        """Forbrugere og varmtvand, der ikke svarer (utilgængelige: deres kald er sprunget over)."""
+        return sorted({e for d in ("forbrugere", "varmtvand") for k in self.plan.get(d) or [] if isinstance(e := k[2].get("entity_id"), str)
+                       and ((s := self.hass.states.get(e)) is None or s.state in ("unavailable", "unknown"))})
+
+    async def _venter(self) -> None:
+        """Forbrugere og varmtvand, der ikke svarede, da inverteren blev givet tilbage (eller opgivet), afspilles – kun de og vogtet af deres
+        "hvis" – til de har svaret én gang (fund 15: et stik, der først svarer efter opstarten, blev ellers stående tændt uden styring)."""
+        if not (v := self.plan.get("venter")):
+            return
+        klar = [e for e in v if e not in self._mangler()]
+        if not klar:
+            return
+        await self._afspil("forbrugere", "varmtvand", kun=set(klar))
+        rest = [e for e in v if e not in klar]
+        await self.gem({**self.plan, "venter": rest})
+        if not rest and self.plan.get("overtaget") is False:  # (nu er det sandt)
+            self._besked(GIVET)
 
     async def _slip(self) -> bool:
         """Kanalens egen tilbagelevering ("slip"). Kan inverteren ikke læses (planens "blind" – fx Sonnens og SPF's målinger er Wattlas' egne og
@@ -194,10 +225,12 @@ class Noedstop:
             if not self._overtaget():  # (planens husket "overtaget": hjælperen kan være væk, når resten ikke kører)
                 # men kanalens egen tilbagelevering kan mangle (fx slået fra lige før, eller netladning uden overtagelse): "slip" er vogtet
                 await self._slip()
+                await self._venter()
                 return
             self.doed_t = self.doed_t or tid.monotonic()
             if self._opgivet:  # (blindt sendt og beskeden vist: forbrugere og varmtvand må ikke slukkes/sættes tilbage hvert minut for evigt)
                 await self._slip()  # (et fejlet kald prøves stadig, til loftet)
+                await self._venter()  # (kun dem, der endnu ikke har svaret)
                 return
             if not self.plan.get("inverter") or not self._kan(self.plan["inverter"]):  # ingen (brugbar) plan – fx resten fejlede allerede ved den første opstart efter opdateringen
                 if egen := await self._egen_plan():  # (Deye-familien: mellemleddene er integrationens – scriptet kan ikke skrive gennem dem)
@@ -208,8 +241,10 @@ class Noedstop:
                     self._besked("Wattlas kunne ikke indlæses, mens den styrede, og ved ikke, hvordan inverteren gives tilbage. "
                                  "Sæt inverteren i selvforbrug i dens egen app, og se Indstillinger → System → Logfiler.")
                     return
+            mangler = self._mangler()  # (før kaldene: et stik, der kommer op imens, blev sprunget over og skal med i "venter")
             await self._afspil("forbrugere", "varmtvand", "inverter")
-            await self._slip()  # (kanalerne med styring i Python – direkte til inverteren; blindt kan tjekket ikke holde)
+            if await self._slip():  # (kanalerne med styring i Python – direkte til inverteren; blindt kan tjekket ikke holde)
+                await self.gem({**self.plan, "venter": mangler})  # (opgivet: de, der ikke har svaret, afspilles videre, til de svarer)
             if self._tjek():  # først nu slipper kanalernes egne automationer (de læser "har overtaget")
                 for e in OVERTAGET:  # (den gamle hjælper, mens de gamle pakker kører; integrationens er utilgængelig, når den er død)
                     if (s := self.hass.states.get(e)) is not None and s.state == "on":
@@ -217,10 +252,12 @@ class Noedstop:
                             await self.hass.services.async_call(e.split(".")[0], "turn_off", {"entity_id": e}, blocking=True)
                         except Exception:  # noqa: BLE001
                             _LOGGER.exception("Wattlas-nødstop: %s kunne ikke slås fra", e)
-                await self.gem({**self.plan, "overtaget": False})
-                self._besked("Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage, de "
-                             "fleksible forbrugere er slukket, og varmtvandet er sat tilbage. Se Indstillinger → System → Logfiler, og genstart "
-                             "Home Assistant, når fejlen er rettet.")
+                venter = mangler  # (svarer en forbruger/varmtvandet ikke endnu, afspilles den, til den svarer – og først da står det i beskeden)
+                await self.gem({**self.plan, "overtaget": False, "venter": venter})
+                self._besked(GIVET if not venter else
+                             "Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage. Disse "
+                             f"fleksible forbrugere/varmtvandet svarer ikke endnu og slukkes/sættes tilbage, så snart de svarer: {', '.join(venter)}. "
+                             "Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet.")
         elif (self._on(OVERTAGET)  # (resten kører: dens egen hjælper gælder, ikke en ældre plan)
               and not self.vagt_udloest and tid.monotonic() - self.runde_t > VAGT_S and self._on(KLAR)
               and not self._start_koerer() and not self._gammel_regulering()):

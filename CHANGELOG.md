@@ -64,6 +64,14 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   (den kan kun holde eller lade batteriet), og Wattlas styrer videre
 - **Pris-tjekket ved opstart ser på den pris, Wattlas bruger:** har du skiftet prissensor i *Konfigurer*, tjekkes den nye (før den fra
   opsætningen), og Nordpool i MWh eller Wh giver ikke længere en falsk reparation om Energi Data Service
+- **Nødstoppet: en fleksibel forbruger eller varmtvandet, der ikke svarer lige efter genstarten, slukkes/sættes tilbage, så snart den svarer**
+  (før blev et stik, der først kom op efter inverteren, stående tændt uden styring). Beskeden siger først "slukket", når det er sket
+- **Huawei: salgsloftet sendes én gang ved nødstoppet**, ikke hvert minut, så længe Wattlas ikke kan indlæses – og et loft, du selv har sat
+  i mellemtiden, overskrives ikke
+- **Solsalg: fejler skrivningen (fx inverteren optaget), prøver Wattlas igen** – før blev salget stående til negativ pris resten af perioden
+- **Huawei: Charge from grid slås kun fra, når Wattlas selv har tændt den** – i skygge, med styringen fra eller ved nødstoppet røres din
+  egen natladning ikke
+- **Huawei: stoppes netladningen, mens en ladeordre er på vej, sendes ordren ikke – eller den stoppes straks bagefter**
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på
