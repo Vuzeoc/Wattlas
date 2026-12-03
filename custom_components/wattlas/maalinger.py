@@ -14,9 +14,9 @@ KILDER = {"deye_solarman": ("Deye", "Solarman"), "deye_parallel": ("Deye", "Sola
 
 def _mappe(hass) -> str | None:
     """Den installerede kanals mappe (opsætningens "kanal") – uden opsætning ingen målekilde."""
-    from . import installer
-    e = hass.config_entries.async_entries("wattlas")
-    return installer.KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
+    from . import installer, opsaetning
+    d = opsaetning(hass)
+    return installer.KANALER.get(d.get("kanal"), (None,))[0] if d else None
 
 
 MAAL = (("load_w_totalpower", "W", "power"), ("grid_out_total_power", "W", "power"), ("battery_output_w_power", "W", "power"),

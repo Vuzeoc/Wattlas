@@ -33,9 +33,17 @@ KLAR = ("switch.emhass_opstart_klar", "input_boolean.emhass_opstart_klar")
 KOERSLER = f"{DOMAIN}_koersler"  # hass.data: kernens kørsler (kontrol.py) efter deres gamle scriptnavn
 VAGT_S = 180      # reguleringen har ikke gennemført en runde i 3 min (som YAML-vagten før)
 STRENG_S = 600    # de første 10 min skal programmernes tal være landet i inverteren; derefter tåles en utilgængelig enhed
+OPSAETNING = f"{DOMAIN}_opsaetning"  # hass.data: kopi af opsætningens data – HA sletter opsætningen, FØR async_remove_entry kaldes
 # selvforbrugets vent gennem mellemleddene (planen uden gemt plan): hovedkontakten fra, og intet program står på netladning
 TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
                   + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
+
+
+def opsaetning(hass: HomeAssistant) -> dict | None:
+    """Opsætningens data (alle opslag i kanal, mellemled, målekilde, Sonnen og nødstoppets plan). Under en fjernelse har HA allerede slettet
+    opsætningen – så kopien, til indstilling.fjern rydder den: inverteren skal gives tilbage gennem kanalen."""
+    e = hass.config_entries.async_entries(DOMAIN)
+    return dict(e[0].data) if e else hass.data.get(OPSAETNING)
 
 
 async def sonnen_kald(hass: HomeAssistant, metode: str, sti: str, data: str | None = None) -> None:
@@ -44,8 +52,7 @@ async def sonnen_kald(hass: HomeAssistant, metode: str, sti: str, data: str | No
     import aiohttp
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers.aiohttp_client import async_get_clientsession
-    e = hass.config_entries.async_entries(DOMAIN)
-    s = (e[0].data.get("sonnen") or {}) if e else {}
+    s = (opsaetning(hass) or {}).get("sonnen") or {}
     if not (s.get("host") and s.get("token")):
         raise HomeAssistantError("Sonnen: adresse og token mangler i opsætningen")
     hoved = {"Auth-Token": s["token"], **({"Content-Type": "application/x-www-form-urlencoded"} if data is not None else {})}
@@ -195,8 +202,7 @@ class Noedstop:
         (noedstop_plan.egen_plan). Kan modulerne ikke indlæses (de fejler måske sammen med resten), None – så selvforbrugs-scriptet som før."""
         try:
             np_ = await self.hass.async_add_import_executor_job(importlib.import_module, ".noedstop_plan", __package__)
-            e = self.hass.config_entries.async_entries(DOMAIN)
-            return np_.egen_plan(self.hass, dict(e[0].data) if e else {})
+            return np_.egen_plan(self.hass, opsaetning(self.hass) or {})
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Wattlas-nødstop: planen kunne ikke regnes uden resten af integrationen")
             return None
@@ -261,6 +267,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    hass.data[OPSAETNING] = dict(entry.data)  # (kernen rydder den efter tilbageleveringen; er den død, prøver nødstoppet videre med den)
     if (kerne := hass.data.get(_KERNE)) is not None:
         await kerne.async_remove_entry(hass, entry)
     elif (ns := hass.data.get(NS)) is not None:  # resten kører ikke: giv alt tilbage med planen, før Wattlas forsvinder

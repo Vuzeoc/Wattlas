@@ -32,10 +32,10 @@ def _har(L: Laeser, e: str) -> bool:
 
 def erstatninger(hass) -> dict:
     """Installerens navne-erstatninger for den installerede kanal (pladsholder → brugerens prefix, i samme rækkefølge som i filerne)."""
-    from . import installer
-    e = hass.config_entries.async_entries("wattlas")
-    std = installer.KANALER.get(e[0].data.get("kanal"), (None, None))[1] if e else None
-    return {std: e[0].data.get("prefix") or std, **(e[0].data.get("ekstra") or {})} if std else {}
+    from . import installer, opsaetning
+    d = opsaetning(hass)
+    std = installer.KANALER.get(d.get("kanal"), (None, None))[1] if d else None
+    return {std: d.get("prefix") or std, **(d.get("ekstra") or {})} if std else {}
 
 
 def navn(erst: dict, e: str) -> str:

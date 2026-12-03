@@ -141,7 +141,8 @@ Skriv din telefon i *Send også beskeder til* (Wattlas Styring → Overvågning)
 ## Afinstallation
 
 **Med integrationen:** Indstillinger → Enheder og tjenester → Wattlas → ⋮ → Slet, og tryk *Genstart* under Reparationer.
-Wattlas slår selv styringen fra først.
+Wattlas slår selv styringen fra først og venter (op til 4 minutter), til inverteren viser, at den er givet tilbage – ellers beder
+reparationen dig tjekke inverteren.
 
 **Manuelt:** slå styringen fra og vent 1 minut (selvforbrug sættes). Slet derefter `/config/custom_components/wattlas`, og
 genstart.

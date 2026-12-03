@@ -163,10 +163,11 @@ async def gem(hass: HomeAssistant, _nu=None) -> None:
     # forsvinder de (fx varmtvandets hukommelse → intet at sætte tilbage) – så står den sidste hele plan
     if ns is None or getattr(ns, "doed", False) or hass.state is not CoreState.running:
         return
-    e = hass.config_entries.async_entries("wattlas")
-    kanal = installer.KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
+    from . import opsaetning
+    d = opsaetning(hass)  # (også under en fjernelse: kanalens plan, ikke en uden kanal)
+    kanal = installer.KANALER.get(d.get("kanal"), (None,))[0] if d else None
     try:
-        proxier = mellemled.for_opsaetning(dict(e[0].data)) if e and kanal in DEYE else None  # (samme navne som kanalens mellemled)
+        proxier = mellemled.for_opsaetning(d) if d and kanal in DEYE else None  # (samme navne som kanalens mellemled)
         plan = lav(hass, kanal, proxier, (ns.plan or {}).get("aflad_w") or 0)
     except Exception:  # noqa: BLE001 (den gemte plan står; næste minut prøves igen)
         _LOGGER.exception("Wattlas: nødstoppets plan kunne ikke udregnes")

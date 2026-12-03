@@ -1,0 +1,232 @@
+# Fjernelse (og dermed kanalskift: fjern + tilføj) giver inverteren bevisligt tilbage – med en RIGTIG hass.config_entries.async_remove og
+# falske inverter-entiteter (rigtige switch/select/number-entiteter, ingen falske tjenester). HA 2026.11 sletter opsætningen, FØR
+# async_remove_entry kaldes (Fable-review 3/12 fund 2, 4 og 42): mellemleddene og kanalens styring skal alligevel nå inverteren, "har overtaget"
+# og beskeden skal være sande, og en langsom inverter skal have skrevet færdig, før entiteterne fjernes. Kør: python tests/test_fjernelse.py
+import asyncio, pathlib, shutil, sys, tempfile, types
+if sys.platform == 'win32':  # Home Assistant importerer to moduler, der kun findes på Linux
+    for m in ('fcntl', 'resource'):
+        mod = types.ModuleType(m); mod.__getattr__ = lambda n: (lambda *a, **k: (0, 0)); sys.modules[m] = mod
+import logging
+from datetime import datetime, timedelta
+from homeassistant import bootstrap, config_entries, core, loader
+from homeassistant.components.number import NumberEntity
+from homeassistant.components.select import SelectEntity
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.entity_platform import EntityPlatform
+from homeassistant.setup import async_setup_component
+
+REPO = pathlib.Path(__file__).parent.parent
+STYRING, OVERTAGET = 'switch.emhass_styring_aktiv', 'switch.emhass_har_overtaget'
+TAL = {'batteri': {'batteri_kwh': 20, 'maks_ladeeffekt_w': 10000, 'maks_afladeeffekt_w': 10000, 'maks_ladestroem_a': 200,
+                   'maks_afladestroem_a': 200, 'maks_netladestroem_a': 100, 'maks_netladeeffekt_w': 6000},
+       'elnet': {'fase_graense_a': 16, 'import_graense_w': 11000, 'maks_netimport_w': 9000, 'maks_eksport_w': 6000},
+       'netselskab': {'netselskab': 'manuel'},
+       'priser': {'nettarif_lav': 0.1, 'nettarif_hoej': 0.3, 'nettarif_spids': 0.9, 'elafgift': 0.8}}
+
+
+class Inverter:
+    """Den falske inverter: svarer (eller ej), og viser en ny værdi først efter `forsinkelse` sekunder (en træg Solarman-logger)."""
+    svarer, forsinkelse = True, 0.0
+
+    async def skriv(self, ent, v):
+        if not self.svarer:
+            return  # (tager imod, men gør intet)
+        if self.forsinkelse:
+            await asyncio.sleep(self.forsinkelse)
+        ent.v = v
+        ent.async_write_ha_state()
+
+
+INV = Inverter()
+
+
+class FKontakt(SwitchEntity):
+    def __init__(self, eid, v):
+        self.entity_id, self.v, self._attr_unique_id, self._attr_should_poll = eid, v, eid, False
+
+    @property
+    def is_on(self):
+        return self.v
+
+    async def async_turn_on(self, **_k):
+        await INV.skriv(self, True)
+
+    async def async_turn_off(self, **_k):
+        await INV.skriv(self, False)
+
+
+class FValg(SelectEntity):
+    def __init__(self, eid, v, valg):
+        self.entity_id, self.v, self._attr_options, self._attr_unique_id, self._attr_should_poll = eid, v, valg, eid, False
+
+    @property
+    def current_option(self):
+        return self.v
+
+    async def async_select_option(self, option):
+        await INV.skriv(self, option)
+
+
+class FTal(NumberEntity):
+    def __init__(self, eid, v, maks=100):
+        self.entity_id, self.v, self._attr_native_max_value, self._attr_unique_id, self._attr_should_poll = eid, v, maks, eid, False
+        self._attr_native_min_value, self._attr_native_step = 0, 1
+
+    @property
+    def native_value(self):
+        return self.v
+
+    async def async_set_native_value(self, value):
+        await INV.skriv(self, value)
+
+
+async def ny_hass():
+    cfg = pathlib.Path(tempfile.mkdtemp())
+    (cfg / 'configuration.yaml').write_text('homeassistant:\n', encoding='utf-8')
+    shutil.copytree(REPO / 'custom_components', cfg / 'custom_components')
+    hass = core.HomeAssistant(str(cfg))
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    loader.async_setup(hass)
+    assert await bootstrap.async_load_base_functionality(hass)
+    hass.config.language = 'da'
+    hass.config.skip_pip = True
+    hass.config.components.add('repairs')
+    hass.set_state(core.CoreState.running)
+    t0 = datetime.now().astimezone().replace(minute=0, second=0, microsecond=0)
+    hass.states.async_set('sensor.energi_data_service', '1.5', {'raw_today': []})
+    hass.states.async_set('binary_sensor.workday_sensor', 'on')
+    hass.states.async_set('sensor.helios_power_now', '0', {'forecast': [{'datetime': (t0 + timedelta(minutes=15 * i)).isoformat(), 'watts': 0} for i in range(96)]})
+    hass.states.async_set('weather.test', 'sunny', {'temperature': 5})
+    for d in ('switch', 'select', 'number'):
+        assert await async_setup_component(hass, d, {})
+    return hass
+
+
+async def inverter(hass, ents):
+    """Rigtige entiteter i HA's switch/select/number (deres tjenester er HA's egne)."""
+    for d in ('switch', 'select', 'number'):
+        plat = EntityPlatform(hass=hass, logger=logging.getLogger('falsk'), domain=d, platform_name='falsk', platform=None,
+                              scan_interval=timedelta(seconds=30), entity_namespace=None)
+        await plat.async_add_entities([e for e in ents if e.entity_id.startswith(d + '.')])
+    await hass.async_block_till_done()
+
+
+async def opsaet(hass, kanal, inverter_e):
+    fm = hass.config_entries.flow
+    r = await fm.async_init('wattlas', context={'source': 'user'})
+    r = await fm.async_configure(r['flow_id'], {'kanal': kanal})
+    r = await fm.async_configure(r['flow_id'], {'inverter': inverter_e, 'inverter2': False})
+    assert r['step_id'] == 'tjek', r
+    r = await fm.async_configure(r['flow_id'], {'forstaaet': True})
+    r = await fm.async_configure(r['flow_id'], {'emhass_adresse': 'http://emhass:5000', 'emhass_noegle': 'hemmelig123',
+                                               'solprognose': 'sensor.helios_power_now', 'vejr': 'weather.test'})
+    for t in ('batteri', 'elnet', 'netselskab', 'priser'):
+        r = await fm.async_configure(r['flow_id'], {k: v for k, v in TAL[t].items() if not (kanal == 'growatt' and t == 'batteri' and k.endswith('_a'))})
+    assert r['type'] == 'create_entry', r
+    await hass.async_block_till_done()
+    return hass.config_entries.async_entries('wattlas')[0]
+
+
+async def til(hass, e, on=True):
+    await hass.services.async_call('switch', 'turn_on' if on else 'turn_off', {'entity_id': e}, blocking=True)
+    await hass.async_block_till_done()
+
+
+async def overtag(hass):
+    """Styringen til (genoptagelsen gør intet: Wattlas har ikke overtaget endnu, og spærren er nede), så "har overtaget" til."""
+    assert hass.states.get('binary_sensor.wattlas_konfigureret').state != 'on'
+    await til(hass, STYRING)
+    await til(hass, OVERTAGET)
+    assert hass.states.is_state(STYRING, 'on') and hass.states.is_state(OVERTAGET, 'on')
+
+
+def issue(hass):
+    i = ir.async_get(hass).async_get_issue('wattlas', 'fjernet')
+    return i and i.translation_key
+
+
+async def fjern(hass, entry):
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not hass.config_entries.async_entries('wattlas')
+    assert 'wattlas_opsaetning' not in hass.data, 'kopien af opsætningen ryddes med fjernelsen (ellers styrer kanalen videre)'
+
+
+def st(hass, e):
+    return hass.states.get(e).state
+
+
+async def deye(forsinkelse=0.0):
+    """Deye (mellemled) netlader med Wattlas' programmer, og Wattlas fjernes: netladningen fra, programmerne på reserven – på inverteren."""
+    INV.svarer, INV.forsinkelse = True, 0.0
+    hass = await ny_hass()
+    p = 'mit_anlaeg'
+    hass.states.async_set(f'sensor.{p}_pv_power', '0')
+    await inverter(hass, [FKontakt(f'switch.{p}_battery_grid_charging', True), FKontakt(f'switch.{p}_export_surplus', True),
+                          FTal(f'number.{p}_battery_grid_charging_current', 60),
+                          *(FValg(f'select.{p}_program_{i}_charging', 'Grid', ['Disabled', 'Grid', 'Gen', 'Both']) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_soc', 90) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_power', 5000, 12000) for i in range(1, 7))])
+    entry = await opsaet(hass, 'deye', f'sensor.{p}_pv_power')
+    K, KO = sys.modules['custom_components.wattlas.kerne'], sys.modules['custom_components.wattlas.kontrol']
+    K.VENT_S, KO.VENT_S = 2, 2  # (skaleret: 60 s og 15 s pr. tal)
+    assert st(hass, 'switch.wattlas_netladning') == 'on' and st(hass, 'switch.emhass_netladning_p3') == 'on', 'mellemleddet viser inverteren'
+    reserve = int(float(st(hass, 'number.wattlas_reserve')))
+    await overtag(hass)
+    INV.forsinkelse = forsinkelse
+    await fjern(hass, entry)
+    assert st(hass, f'switch.{p}_battery_grid_charging') == 'off', 'netladningen skal være slået fra på inverteren'
+    assert all(st(hass, f'select.{p}_program_{i}_charging') == 'Disabled' for i in range(1, 7)), 'ingen programmer må lade fra nettet'
+    socs = [st(hass, f'number.{p}_program_{i}_soc') for i in range(1, 7)]
+    assert socs == [str(float(max(5, reserve)))] * 6, ('alle programmer på reserven – også med en træg inverter', socs)
+    assert issue(hass) == 'fjernet', issue(hass)
+    print(f'Deye{" (træg inverter)" if forsinkelse else ""}: givet tilbage på inverteren, beskeden "fjernet": OK')
+    await hass.async_stop(force=True)
+
+
+async def growatt(svarer=True):
+    """Growatt (styring i Python): Wattlas holder VPP-fjernstyringen og har stoppet salget – fjernelsen giver begge tilbage på inverteren."""
+    INV.svarer, INV.forsinkelse = True, 0.0
+    hass = await ny_hass()
+    p = 'mod_10k'
+    hass.states.async_set(f'sensor.{p}_battery_soc', '50')
+    await inverter(hass, [FValg(f'select.{p}_vpp_remote_control', 'Disabled', ['Disabled', 'Enabled']), FTal(f'number.{p}_vpp_power', 0),
+                          FTal(f'number.{p}_grid_export_limit', 80), FValg(f'select.{p}_limit_grid_export', 'Enabled', ['Disabled', 'Enabled']),
+                          FTal(f'number.{p}_vpp_ac_charge_max_power_2', 0, 30), FValg(f'select.{p}_vpp_allow_ac_charging', 'Disabled', ['Disabled', 'Enabled']),
+                          FTal(f'number.{p}_vpp_time', 0)])
+    entry = await opsaet(hass, 'growatt', f'sensor.{p}_battery_soc')
+    K, KO = sys.modules['custom_components.wattlas.kerne'], sys.modules['custom_components.wattlas.kontrol']
+    KS = sys.modules['custom_components.wattlas.kanalstyring']
+    K.VENT_S, KO.VENT_S, K.LOFT_S = 2, 2, 6
+    assert 'wattlas_growatt_styring' in hass.data.get(KS.KOERERE, {}), 'Growatts styring er tilmeldt (ellers tester dette fund 35)'
+    await overtag(hass)  # → styringen holder batteriet (VPP 0 %)
+    await til(hass, 'switch.wattlas_solsalg', False)  # Wattlas stopper solsalget (eksportgrænse 0, din egen huskes)
+    await asyncio.sleep(0.2); await hass.async_block_till_done()
+    assert st(hass, f'select.{p}_vpp_remote_control') == 'Enabled' and st(hass, f'number.{p}_grid_export_limit') == '0.0', \
+        (st(hass, f'select.{p}_vpp_remote_control'), st(hass, f'number.{p}_grid_export_limit'))
+    k = KS.kanal(hass)
+    assert not K._tilbage(hass, k, '{{ true }}'), 'et af kanalens flag står (fx Huaweis salgsloft, der ikke kan læses tilbage): ikke givet tilbage'
+    INV.svarer = svarer
+    await fjern(hass, entry)
+    if svarer:
+        assert st(hass, f'select.{p}_vpp_remote_control') == 'Disabled', 'Wattlas\' fjernstyring skal være slået fra på inverteren'
+        assert st(hass, f'number.{p}_grid_export_limit') == '80.0', 'din egen eksportgrænse skal tilbage'
+        assert issue(hass) == 'fjernet', issue(hass)
+        print('Growatt: VPP slået fra og eksportgrænsen tilbage på inverteren, beskeden "fjernet": OK')
+    else:
+        assert issue(hass) == 'fjernet_tjek', ('inverteren tog ikke imod: brugeren skal tjekke den', issue(hass))
+        print('Growatt uden svar: "tjek inverteren": OK')
+    await hass.async_stop(force=True)
+
+
+async def main(valg):
+    for navn, k in (('deye', deye()), ('deye_traeg', deye(forsinkelse=0.3)),  # fund 42: 12 tal × 0,3 s > ventetiden (2 s)
+                    ('growatt', growatt()), ('growatt_uden_svar', growatt(svarer=False))):
+        if not valg or navn in valg:
+            await k
+        else:
+            k.close()
+
+
+asyncio.run(main(sys.argv[1:]))  # (et eller flere navne: kun dem)

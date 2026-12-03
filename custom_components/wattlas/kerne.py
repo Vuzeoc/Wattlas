@@ -24,6 +24,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.template import Template
 from homeassistant.helpers.typing import ConfigType
 
 from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
@@ -39,6 +40,7 @@ STYRING = "switch.emhass_styring_aktiv"
 FULD = "switch.emhass_fuld_opladning"
 VARMTVAND = "switch.wattlas_varmtvand"
 VENT_S = 60  # så længe ventes der ved fjernelse på, at inverteren er sat til selvforbrug
+LOFT_S = 240  # … men længere, så længe selvforbruget stadig skriver (træg inverter) eller kanalens egen tilbagelevering ikke er bekræftet
 # platforme, Wattlas' YAML-pakker opretter entiteter med (deres registreringer bliver liggende, når filerne skifter)
 HER = Path(__file__).parent
 FORSOEGT = f"{DOMAIN}_forsoegt"  # hass.data: den version på disken, der er forsøgt lagt på plads før genstarten
@@ -440,18 +442,40 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str, f_e: str) -> 
             "message": f"Wattlas havde startet en boost på `{ent}` og kunne ikke stoppe den ({e}). Sæt den selv tilbage til {foer}."}, blocking=True)
 
 
+def _tilbage(hass: HomeAssistant, k: kanalstyring.Kanal, tjek: str) -> bool:
+    """Kanalen med styring i Python har givet tilbage: ingen af dens flag står, og inverteren viser det (nødstoppets tjek)."""
+    try:
+        return not any(k.til(f) for f in k.FLAG) and bool(Template(tjek, hass).async_render())
+    except Exception:  # noqa: BLE001 (kan tjekket ikke regnes, er inverteren ikke bevisligt givet tilbage)
+        return False
+
+
 async def _giv_tilbage(hass: HomeAssistant) -> bool:
-    """Styringen fra og vent på, at inverteren er givet tilbage (højst VENT_S), forbrugerne slukket og varmtvandet tilbage. Sand, når
-    inverteren bevisligt er givet tilbage ("har overtaget" slukket)."""
+    """Styringen fra og vent på, at inverteren er givet tilbage, forbrugerne slukket og varmtvandet tilbage. Sand, når inverteren bevisligt er
+    givet tilbage: "har overtaget" slukket – og for kanalerne med styring i Python også deres egne flag og inverterens tilstand."""
+    k = kanalstyring.kanal(hass)
+    try:
+        tjek = k.slip()[1] if k else None  # (før styringen slås fra: flagene siger, hvad der skal gives tilbage)
+    except Exception:  # noqa: BLE001 (fjernelsen skal gennemføres – uden tjek er inverteren ikke bevisligt givet tilbage)
+        _LOGGER.exception("Wattlas: kanalens tilbagelevering kunne ikke regnes")
+        tjek = "{{ false }}"
+    t0 = tid.monotonic()
+    selvforbrug_ = kontrol.koersel(hass, "emhass_selvforbrug")
+
+    def overtaget() -> bool:
+        return Laeser(hass).st("switch.emhass_har_overtaget") == "on"
     if hass.states.is_state(STYRING, "on"):
-        # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen
+        # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen – mindst VENT_S, og
+        # længere (højst LOFT_S), mens selvforbruget stadig skriver: ellers fjernes entiteterne midt i det
         await hass.services.async_call("switch", "turn_off", {"entity_id": STYRING}, blocking=True)
-        for _ in range(VENT_S):
-            if Laeser(hass).st("switch.emhass_har_overtaget") != "on":
-                break
+        while overtaget() and (tid.monotonic() - t0 < VENT_S or selvforbrug_.koerer) and tid.monotonic() - t0 < LOFT_S:
             await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
-    selvforbrug = Laeser(hass).st("switch.emhass_har_overtaget") != "on"
+    selvforbrug = not overtaget()
+    if selvforbrug and k is not None:  # "har overtaget" er her kun hukommelsen: vent på kanalens egen tilbagelevering (fx SPF: flere ordrer)
+        while not _tilbage(hass, k, tjek) and tid.monotonic() - t0 < LOFT_S:
+            await asyncio.sleep(1)
+        selvforbrug = _tilbage(hass, k, tjek)
     await _forbrugere_fra(hass)
     await _varmtvand_tilbage(hass)
     return selvforbrug

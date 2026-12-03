@@ -25,8 +25,9 @@ SPAERRET = ("unknown", "unavailable")
 
 def kanal_data(hass: HomeAssistant) -> dict | None:
     """Opsætningens data, hvis kanalens mellemled er integrationens (ellers None: de står i kanalens YAML)."""
-    e = hass.config_entries.async_entries(DOMAIN)
-    return dict(e[0].data) if e and mellemled.for_opsaetning(dict(e[0].data)) is not None else None
+    from . import opsaetning
+    d = opsaetning(hass)
+    return d if d and mellemled.for_opsaetning(d) is not None else None
 
 
 def _f(x: Any, std: float) -> float:

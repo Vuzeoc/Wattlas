@@ -121,6 +121,6 @@ async def hent(hass: HomeAssistant, sti: str) -> Any:
 
 
 def _forbindelse(hass: HomeAssistant) -> dict | None:
-    e = hass.config_entries.async_entries("wattlas")
-    s = (e[0].data.get("sonnen") or {}) if e else {}
+    from . import opsaetning
+    s = (opsaetning(hass) or {}).get("sonnen") or {}
     return s if s.get("host") and s.get("token") else None

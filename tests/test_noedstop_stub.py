@@ -138,6 +138,14 @@ async def main():
     assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('number', 'set_value', 'number.inv_program_1_soc', 15) in kald, kald
     assert ('script', 'emhass_selvforbrug', '', None) not in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
     await hass.async_stop(force=True)
+    # … også ved en fjernelse med død kerne: HA har slettet opsætningen, før async_remove_entry kaldes – planen regnes ud fra den kopi,
+    #    async_remove_entry får med (Fable-review 3/12 fund 2/4)
+    import types
+    hass, ns, kald = await opsaet(None, None)
+    assert kald == [] and not hass.config_entries.async_entries('wattlas')
+    await S.async_remove_entry(hass, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
+    assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
+    await hass.async_stop(force=True)
     # … fase 8: en plan gemt af en ældre version kan nævne selvforbrugs-scriptet, som ikke findes mere – den regnes så forfra (Deye: direkte)
     gl_plan = {**PLAN, 'inverter': [['script', 'emhass_selvforbrug', {}]], 'tjek': '{{ false }}', 'tjek_mild': '{{ false }}'}
     hass, ns, kald = await opsaet(gl_plan, None, data={'kanal': 'deye', 'prefix': 'inv'})
@@ -270,6 +278,11 @@ async def main():
     hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'min_x'})]
     gemte.clear(); hass.states.async_set('number.wattlas_varmtvand_brugerens', '49.0'); await hass.async_block_till_done()
     assert any(k[2].get('entity_id') == 'select.min_x_program_1_charging' for k in gemte[-1]['inverter']), gemte[-1]['inverter']
+    # … under en fjernelse (opsætningen er slettet): kopien – ikke en plan uden kanal
+    hass.config_entries.async_entries = lambda d=None: []
+    hass.data[S.OPSAETNING] = {'kanal': 'deye', 'prefix': 'min_y'}
+    gemte.clear(); hass.states.async_set('number.wattlas_varmtvand_brugerens', '50.0'); await hass.async_block_till_done()
+    assert any(k[2].get('entity_id') == 'select.min_y_program_1_charging' for k in gemte[-1]['inverter']), gemte[-1]['inverter']
     await hass.async_stop(force=True)
     # 10) en halvt opsat kerne skriver ikke imod nødstoppet: reguleringen og forbrugerne holder sig væk, når det er aktivt
     from custom_components.wattlas import drift, forbrugere

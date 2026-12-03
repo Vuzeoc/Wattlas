@@ -50,8 +50,8 @@ def _rund0(v) -> int:
 
 def _inv2(hass) -> str | None:
     """Opsætningens inverter 2, når den er AC-koblet (dens effekt lægges til solproduktionen – før skrev installeren den i kanalens YAML)."""
-    e = hass.config_entries.async_entries("wattlas")
-    i = (e[0].data.get("inverter2") or {}) if e else {}
+    from . import opsaetning
+    i = (opsaetning(hass) or {}).get("inverter2") or {}
     return i.get("effekt") if i.get("ac") and i.get("effekt") else None
 
 

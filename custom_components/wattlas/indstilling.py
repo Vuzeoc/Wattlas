@@ -49,9 +49,10 @@ def _gammel(hass: HomeAssistant, h: Hjaelper) -> State | None:
 
 def kanal_mappe(hass: HomeAssistant) -> str | None:
     """Den installerede styrekanals mappe (opsætningens kanal)."""
+    from . import opsaetning
     from .installer import KANALER
-    e = hass.config_entries.async_entries(DOMAIN)
-    return KANALER.get(e[0].data.get("kanal"), (None,))[0] if e else None
+    d = opsaetning(hass)
+    return KANALER.get(d.get("kanal"), (None,))[0] if d else None
 
 
 def gammel_kanal(hass: HomeAssistant) -> bool:
@@ -151,6 +152,8 @@ def fjern(hass: HomeAssistant) -> None:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
     hass.data[FJERNET] = True
+    from . import OPSAETNING
+    hass.data.pop(OPSAETNING, None)  # (kopien fra fjernelsen: uden den styrer kanalen ikke videre)
 
 
 def ryd_gamle(hass: HomeAssistant) -> list[str]:

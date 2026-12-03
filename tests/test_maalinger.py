@@ -29,7 +29,7 @@ def skabeloner(kanal):
 
 async def main():
     # den installerede kanal læses fra opsætningen (installerens navne → kanalens mappe); uden opsætning ingen målekilde
-    falsk = lambda *data: type('H', (), {'config_entries': type('C', (), {'async_entries': lambda self, d: [type('E', (), {'data': x})() for x in data]})()})()  # noqa: E731
+    falsk = lambda *data: type('H', (), {'data': {}, 'config_entries': type('C', (), {'async_entries': lambda self, d: [type('E', (), {'data': x})() for x in data]})()})()  # noqa: E731
     assert (MA._mappe(falsk({'kanal': 'spf'})), MA._mappe(falsk({'kanal': 'deye'})), MA._mappe(falsk()), MA._mappe(falsk({'kanal': 'x'}))) == (
         'growatt_spf', 'deye_solarman', None, None)
     from custom_components.wattlas import installer

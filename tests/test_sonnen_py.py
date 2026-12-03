@@ -141,6 +141,15 @@ async def kommandoer():
     await STUB.sonnen_kald(hass, 'PUT', '/api/v2/configurations', 'EM_OperatingMode=2')
     await STUB.sonnen_kald(hass, 'POST', '/api/v2/setpoint/charge/2080')
     assert modtaget == [('PUT', '/api/v2/configurations', 'hemmelig-x', 'EM_OperatingMode=2'), ('POST', '/api/v2/setpoint/charge/2080', 'hemmelig-x', '')], modtaget
+    # fjernelse: HA har slettet opsætningen, før async_remove_entry kører – adresse og token fra kopien (Fable-review 3/12 fund 2/4)
+    gl, d = hass.config_entries.async_entries, hass.config_entries.async_entries()[0].data
+    hass.config_entries.async_entries = lambda d=None: []
+    hass.data[STUB.OPSAETNING] = d
+    assert SN._forbindelse(hass) == d['sonnen'], 'Sonnens læsning (status, driftstilstand) under fjernelsen'
+    await STUB.sonnen_kald(hass, 'POST', '/api/v2/setpoint/charge/0')
+    assert modtaget[-1][:2] == ('POST', '/api/v2/setpoint/charge/0'), modtaget
+    del hass.data[STUB.OPSAETNING]
+    hass.config_entries.async_entries = gl
     status[0] = 500
     try:
         await STUB.sonnen_kald(hass, 'POST', '/api/v2/setpoint/charge/0'); raise SystemExit('500 skal rejses')

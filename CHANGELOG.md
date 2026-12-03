@@ -23,6 +23,10 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Energi Data Service uden moms fanges** (issue #6): Wattlas skal have spotprisen inkl. moms. Er moms slået fra i Energi Data Service, bliver
   prisen ca. 20 % for lav, så opsætningen stopper med en forklaring, og en kørende Wattlas giver en reparation. Har du selv lagt en faktor på
   prisen (`sensor.energi_data_service|1.25`), er det i orden
+- **Fjernelse og skift af inverter giver inverteren tilbage igen:** Home Assistant sletter opsætningen, før Wattlas får besked om fjernelsen,
+  så Wattlas kunne ikke længere nå inverteren – en netladning kunne fortsætte, og beskeden kunne sige "sat til selvforbrug" uden at være det.
+  Nu gives inverteren tilbage for alle kanaler, Wattlas venter (op til 4 min), til den viser det – også en træg inverter og kanalernes egen
+  fjernstyring (fx Growatts VPP og din eksportgrænse) – og beskeden beder dig tjekke inverteren, hvis det ikke lykkedes
 - **Nedgradering til en ældre version:** fjern Wattlas først (Indstillinger → Enheder og tjenester), og tilføj det igen efter
   nedgraderingen. Ellers kan den ældre versions startspærre få navnet `binary_sensor.wattlas_konfigureret_2`, og styringen starter ikke
 

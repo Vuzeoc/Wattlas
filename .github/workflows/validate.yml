@@ -39,6 +39,7 @@ jobs:
       - run: pip install homeassistant${{ github.event_name != 'schedule' && '==2026.11.3' || '' }}
       - run: python tests/test_installer.py
       - run: python tests/test_flow.py
+      - run: python tests/test_fjernelse.py
       - run: python tests/test_sikkerhed.py
       - run: python tests/test_skygge.py
       - run: python tests/test_kanalstyring.py
