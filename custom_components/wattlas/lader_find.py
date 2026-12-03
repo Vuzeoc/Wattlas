@@ -122,10 +122,18 @@ def bil_fra(hass: HomeAssistant, soc: str) -> dict:
 # --- prøven ---
 PROEV_A, PROEV_OP_A = 6, 8
 VENT_S, STOP_S = 110, 110  # nogle ladere måler kun en gang i minuttet
+HUS_S = 90  # så længe ventes der på, at husets forbrug følger laderen (inverterens måling kan være langsommere end laderens)
+HUS = "sensor.emhass_m_load_w_totalpower"
+
+
+def _foelger(hoej, lav, w) -> bool:
+    """Husets forbrug er steget (faldet) med laderens effekt, ± det halve. Forbruget, ikke nettet: dækker husbatteriet bilen, står nettet stille."""
+    return None not in (hoej, lav, w) and abs(hoej - lav - w) <= w / 2
 
 
 async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
-    """Starter på 6 A, prøver 8 A og stopper igen. Svarene er det, laderen måler – ikke det, den siger. Stopper altid til sidst."""
+    """Starter på 6 A, prøver 8 A og stopper igen. Svarene er det, laderen måler – ikke det, den siger. Stopper altid til sidst.
+    inde: husets forbrug fulgte laderen op ved start og ned ved stop – laderen sidder bag Wattlas' måler, og dens strøm må regnes med i pladsen."""
     s = Styring(hass, type("E", (), {"data": {"lader": d}})())
     antal = 3 if int(d.get("faser") or 3) == 3 else 1
     volt = 230
@@ -153,7 +161,8 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
         return False
     faser = {antal, 1}  # en enfaset bil på en trefaset lader trækker det hele på én fase (som antal_e i driften)
     passer = lambda w, lo, hi: any(lo <= w / (k * volt) <= hi for k in faser)  # noqa: E731
-    r = {"start": False, "strom": False, "stop": False}
+    r = {"start": False, "strom": False, "stop": False, "inde": False}
+    hus0, hus1, w1 = s._v(HUS), None, None
     try:
         await s.lader.lad(PROEV_A, True)
         r["start"] = await vent(lambda w: passer(w, 2, 1e9) and w > 2 * volt, VENT_S)
@@ -164,6 +173,8 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
             if await vent(lambda w: passer(w, 4, PROEV_A + 1.5), VENT_S):
                 await s.lader.lad(PROEV_OP_A, False)
                 r["strom"] = await vent(lambda w: passer(w, PROEV_OP_A - 1.5, PROEV_OP_A + 1.5), VENT_S)
+        if r["start"] and await vent(lambda w: _foelger(s._v(HUS), hus0, w), HUS_S):
+            hus1, w1 = s._v(HUS), s._effekt()
     except Exception as e:  # noqa: BLE001 – enhver fejl fra laderens integration er et svar, ikke et nedbrud (stoppet nedenfor skal altid nås)
         r["fejl"] = f"{type(e).__name__}: {str(e)[:120]}"
     finally:
@@ -182,5 +193,7 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
                     except Exception:  # noqa: BLE001
                         pass
                 break
+    # … og faldt igen ved stop: to kanter, så en anden last, der tændte samtidig, ikke ligner laderen
+    r["inde"] = r["stop"] and hus1 is not None and await vent(lambda _w: _foelger(hus1, s._v(HUS), w1), HUS_S)
     return r
 

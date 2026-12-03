@@ -292,6 +292,10 @@
       "title": "Elbil-laderen ses ikke i husets måling",
       "description": "Laderen trækker strøm, men husets måler viser det ikke. Så kan Wattlas ikke passe på faserne, og ladningen er stoppet."
     },
+    "lader_ikke_proevet": {
+      "title": "Elbil-laderen skal prøves igen",
+      "description": "Wattlas lader ikke bilen, før prøven har vist, at laderen sidder bag den måler, Wattlas bruger (husets forbrug skal følge laderen). Ellers kan Wattlas ikke passe på faserne. Kør prøven under Konfigurer → *Elbil-lader* med bilen sat i."
+    },
     "lader_svarer_ikke": {
       "title": "Elbil-laderen tager ikke imod",
       "description": "Home Assistant kan ikke styre laderen lige nu. Tjek laderens integration. Wattlas prøver igen."
@@ -624,7 +628,7 @@
       },
       "lader_proev": {
         "title": "Prøv laderen",
-        "description": "Wattlas starter laderen på 6 A, sætter den op til 8 A og stopper igen. Det tager 2–4 minutter, og Wattlas ser på, hvad laderen **måler**.\n\n1. Sæt stikket i bilen.\n2. Bilen må ikke lade i forvejen, og dens batteri må ikke være fuldt.\n3. Bliv i nærheden: virker stop ikke, så tag stikket ud.\n\nUden prøven kan Wattlas ikke vide, om laderen adlyder.",
+        "description": "Wattlas starter laderen på 6 A, sætter den op til 8 A og stopper igen. Det tager 2–5 minutter, og Wattlas ser på, hvad laderen **måler** – og at husets forbrug følger laderen (den skal sidde bag Wattlas' måler).\n\n1. Sæt stikket i bilen.\n2. Bilen må ikke lade i forvejen, og dens batteri må ikke være fuldt.\n3. Bliv i nærheden: virker stop ikke, så tag stikket ud.\n\nUden prøven kan Wattlas ikke vide, om laderen adlyder, så **uden prøve lader Wattlas ikke bilen**.",
         "data": {
           "proev": "Prøv nu (anbefales)"
         }
@@ -679,7 +683,7 @@
       "maaler_enhed": "Vælg en sensor, der måler strøm (A) eller effekt (W eller kW)."
     },
     "progress": {
-      "lader_proev": "Prøver laderen: start, strøm og stop. Det tager 2–4 minutter …"
+      "lader_proev": "Prøver laderen: start, strøm og stop. Det tager 2–5 minutter …"
     },
     "abort": {
       "install_fejl": "Installationen blev ikke gennemført: {fejl}",

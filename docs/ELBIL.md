@@ -8,7 +8,8 @@ integrationernes kode, ikke prøvet på hver lader.
 1. **Sæt laderen op i Home Assistant** (Indstillinger → Enheder og tjenester), så du kan se dens effekt.
 2. **Wattlas → Konfigurer → *Elbil-lader: lad Wattlas styre den*.** Vælg din lader på listen. Wattlas finder selv resten.
 3. **Skriv antal faser og højeste strøm.** Er du i tvivl: lidt under laderens egen sikring (16 A-gruppe → 15 A).
-4. **Prøv laderen.** Sæt stikket i bilen, og lad Wattlas starte, justere og stoppe. Det tager 2–4 minutter. Bliv i nærheden: virker stop ikke,
+4. **Prøv laderen.** Sæt stikket i bilen, og lad Wattlas starte, justere og stoppe. Det tager 2–5 minutter. Prøven ser også, at husets forbrug
+   stiger og falder med laderen – det viser, at laderen sidder bag Wattlas' måler. **Uden en gennemført prøve lader Wattlas ikke bilen.** Bliv i nærheden: virker stop ikke,
    så tag stikket ud.
 5. Åbn appen: der er kommet en fane, **Elbil**. Den vises kun, når en lader er valgt.
 
@@ -47,7 +48,9 @@ fra nettet, viger det for bilen.
 | starte og stoppe | alle tilstande, men ikke skrue ned: der skal være plads til laderens fulde strøm |
 | starte, stoppe og få en strøm i ampere | det hele |
 
-- **Laderen skal sidde bag den måler, Wattlas bruger.** Ellers kan Wattlas ikke passe på faserne, og ladningen stoppes.
+- **Laderen skal sidde bag den måler, Wattlas bruger.** Ellers kan Wattlas ikke passe på faserne, og ladningen stoppes. Prøven viser det; uden
+  prøve lader Wattlas ikke. Har du en elmåler til faseværnet (Konfigurer → *Elnet og sikringer*), passer laderen også på den – den kan kun give mindre plads.
+- Du skal bruge en kontakt, begge knapper (start og stop) eller et strøm-tal, der kan sættes til 0 A: en lader, Wattlas ikke kan stoppe, startes aldrig.
 - Wattlas' målinger skal være friske. Mangler de i to minutter, stoppes ladningen.
 - **Kun én må styre.** Slå laderens tidsplan, smart-opladning og solstyring fra, også i bilen.
 - Sky-ladere (fx Easee, Zaptec, Wallbox) hæves højst hvert kvarter og sænkes med det samme, men skyen kan være langsom eller nede.
@@ -71,7 +74,8 @@ fra nettet, viger det for bilen.
 - Over hovedsikringen sænkes strømmen straks til laveste trin, og efter et minut stoppes der. Uden hovedsikring i opsætningen bruges fasegrænsen.
 - **Genstarter eller går Home Assistant ned, kører laderen videre på den sidste strøm**, til Wattlas er tilbage (ved en genstart typisk 1–2 minutter). Wattlas prøver at
   stoppe den, når Home Assistant lukker, men med OCPP når det ikke frem. Sæt derfor altid laderens egen maksstrøm til det, gruppen tåler.
-- I skygge vises kun, hvad Wattlas ville gøre.
+- I skygge vises kun, hvad Wattlas ville gøre – laderen får intet, heller ikke når Home Assistant lukker.
+- Deaktiveres eller fjernes Wattlas, mens Wattlas styrer laderen, stoppes den, og din egen strøm sættes tilbage.
 - Wattlas erstatter ikke sikringer, HPFI eller laderens egne værn. Spørg din elinstallatør, hvis du er i tvivl.
 
 ## Virker det ikke?
@@ -79,6 +83,7 @@ fra nettet, viger det for bilen.
 |---|---|
 | *For lidt plads på faserne* ved prøven | vent, til der bruges mindre strøm, eller stop batteriladningen imens |
 | *Elbil-laderen stopper ikke* | stop den i laderens app, eller tag stikket ud. Kør prøven igen |
-| *Elbil-laderen ses ikke i husets måling* | laderen sidder på en anden måler end den, Wattlas bruger |
+| *Elbil-laderen ses ikke i husets måling* | laderen sidder på en anden måler end den, Wattlas bruger. Ved prøven: tændte eller slukkede noget andet samtidig, så prøv igen |
+| *Elbil-laderen skal prøves igen* | kør prøven under Konfigurer → *Elbil-lader* med bilen sat i |
 | *Elbil-laderen tager ikke imod* | tjek laderens integration. Wattlas prøver igen |
 | *Bilen tager ikke imod* | bilen er fuld eller venter på sin egen tidsplan. Wattlas prøver igen efter en halv time |

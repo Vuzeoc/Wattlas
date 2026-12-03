@@ -1023,16 +1023,19 @@ class WattlasOptionsFlow(OptionsFlow):
             tekst = LADER_FEJL.get(r["fejl"], f"Laderen tog ikke imod: {r['fejl']}")
             kan = False
         else:
-            kan = r["start"] and r["stop"]
+            kan = r["start"] and r["stop"] and r.get("inde")  # inde: husets forbrug fulgte laderen op og ned (den sidder bag Wattlas' måler)
             ja = lambda x: "✓ virker" if x else "✗ virker ikke"  # noqa: E731
             styrer_strom = lader_find.kan(self.hass, self._lader)[1]
             tekst = f"Start: {ja(r['start'])} · Strøm: {ja(r['strom']) if styrer_strom else 'kan laderen ikke'} · Stop: {ja(r['stop'])}"
+            if r["start"] and r["stop"] and not r.get("inde"):
+                tekst += ("\n\nLaderen ses ikke i husets måling: husets forbrug fulgte ikke laderen op og ned. Laderen skal sidde bag den måler, "
+                          "Wattlas bruger – ellers kan Wattlas ikke passe på faserne. Tændte eller slukkede noget andet samtidig, så prøv igen.")
         if kan and user_input is None:
             return self.async_show_form(step_id="lader_resultat", data_schema=vol.Schema({}), description_placeholders={"svar": tekst, "raad": "Tryk *Send* for at gemme."})
         if kan:
-            d = {**self._lader, "proevet": True}
+            d = {**self._lader, "proevet": True, "inde": True}  # (kun prøven beviser placeringen – uden prøve lader Wattlas ikke)
             if lader_find.kan(self.hass, d)[1] and not r["strom"]:  # strømmen kunne ikke bekræftes: kun tænd/sluk
-                if d["slags"] != "entiteter" or not (d.get("til_fra") or d.get("start")):
+                if d["slags"] != "entiteter" or not (d.get("til_fra") or d.get("start") and d.get("stop")):  # uden tallet skal den kunne stoppes
                     return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst})
                 nu = getattr(self.hass.states.get(d.pop("strom", None) or ""), "state", None)
                 try:

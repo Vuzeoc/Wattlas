@@ -71,6 +71,8 @@ async def main():
         for i in (1, 2, 3):
             S(f'sensor.emhass_m_external_ct_w_l{i}', fys['hus'] + w / 3); S(f'sensor.emhass_m_grid_current_v_l{i}', 230)
         S('sensor.emhass_m_grid_out_total_power', 3 * fys['hus'] + w)
+        # husets forbrug: med laderen, når den sidder bag målingen (ude: før CT'en). Et husbatteri, der dækker bilen, ændrer ikke forbruget
+        S('sensor.emhass_m_load_w_totalpower', 3 * fys['hus'] + fys.get('anden', 0) + (0 if fys.get('ude') else w))
 
     async def tj(call):
         if call.domain == 'number':
@@ -92,18 +94,33 @@ async def main():
         await asyncio.sleep(0)
 
     async def proev(**k):
-        fys.update({'a': 16, 'til': False, 'lyd_a': True, 'lyd_start': True, 'lyd_stop': True, 'hus': 300, 'f1': False, **k}); S('number.v2c_intensity', 16, A)
+        fys.update({'a': 16, 'til': False, 'lyd_a': True, 'lyd_start': True, 'lyd_stop': True, 'hus': 300, 'f1': False, 'ude': False, 'anden': 0, **k}); S('number.v2c_intensity', 16, A)
         S('binary_sensor.v2c_connected', 'on', {'device_class': 'plug'}); verden()
         return await F.proev(hass, {**d[v2c], 'faser': 3}, sov)
-    assert await proev() == {'start': True, 'strom': True, 'stop': True} and not fys['til'], fys
+    assert await proev() == {'start': True, 'strom': True, 'stop': True, 'inde': True} and not fys['til'], fys
     assert fys['a'] == 16, ('prøven giver brugerens strøm tilbage', fys)
-    assert await proev(f1=True) == {'start': True, 'strom': True, 'stop': True}, 'enfaset bil på trefaset lader: målingen passer på én fase'
+    assert await proev(f1=True) == {'start': True, 'strom': True, 'stop': True, 'inde': True}, 'enfaset bil på trefaset lader: målingen passer på én fase'
+    # Fable-review 3/12 fund 1: laderen før CT'en – husets forbrug følger den ikke, så dens strøm må aldrig regnes med i pladsen
+    assert await proev(ude=True) == {'start': True, 'strom': True, 'stop': True, 'inde': False} and not fys['til'], 'uden for målingen'
+    ægte_sov = sov
+
+    async def sov(_s):  # en anden last (fx varmepumpen) tænder samtidig med laderen og bliver ved: forbruget falder ikke ved stop
+        fys['anden'] = 4140 if fys['til'] else fys['anden']
+        await ægte_sov(_s)
+    assert (await proev(ude=True))['inde'] is False, 'kun stigningen ved start: ikke bevist'
+
+    async def sov(_s):  # … og omvendt: en anden last kører før prøven og slukker, når laderen stopper – kun faldet passer
+        fys['startet'] = fys.get('startet') or fys['til']
+        fys['anden'] = 0 if fys['startet'] and not fys['til'] else 4140
+        await ægte_sov(_s)
+    assert (await proev(ude=True, startet=False, anden=4140))['inde'] is False, 'kun faldet ved stop: ikke bevist'
+    sov = ægte_sov
     # 6: kun en lader, der stoppes med en kontakt eller knap, får strømmen tilbage efter prøven – OCPP og Easee bliver på 0 A
     assert not F.kun_strom({'slags': 'entiteter', 'til_fra': 'switch.x', 'strom': 'number.x'}) and F.kun_strom({'slags': 'entiteter', 'strom': 'number.x'})
     assert F.kun_strom({'slags': 'ocpp', 'til_fra': 'switch.charge_control'}) and F.kun_strom({'slags': 'easee'})
-    assert await proev(lyd_a=False) == {'start': True, 'strom': False, 'stop': True} and not fys['til']
+    assert await proev(lyd_a=False) == {'start': True, 'strom': False, 'stop': True, 'inde': True} and not fys['til']
     assert (await proev(lyd_stop=False))['stop'] is False
-    assert await proev(lyd_start=False) == {'start': False, 'strom': False, 'stop': False}
+    assert await proev(lyd_start=False) == {'start': False, 'strom': False, 'stop': False, 'inde': False}
     assert await proev(hus=3400) == {'fejl': 'plads'} and (await proev(hus=2500))['stop'] and await proev(til=True) == {'fejl': 'lader_allerede'}
     S('binary_sensor.emhass_ui_data_frisk', 'off')
     assert await proev() == {'fejl': 'maalinger'}
@@ -150,8 +167,9 @@ async def main():
     await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False})
     assert 'bil_soc' not in o._lader, 'ryddet igen'
     ægte = F.proev
-    for svar, gemt in (({'start': True, 'strom': True, 'stop': True}, True), ({'start': True, 'strom': False, 'stop': True}, 'kun til/fra'), ({'start': True, 'strom': True, 'stop': False}, False),
-                       ({'fejl': 'plads'}, False)):
+    for svar, gemt in (({'start': True, 'strom': True, 'stop': True, 'inde': True}, True), ({'start': True, 'strom': False, 'stop': True, 'inde': True}, 'kun til/fra'),
+                       ({'start': True, 'strom': True, 'stop': False, 'inde': True}, False), ({'fejl': 'plads'}, False),
+                       ({'start': True, 'strom': True, 'stop': True, 'inde': False}, False)):  # fund 1: ses ikke i husets måling
         async def falsk(*_):
             await asyncio.sleep(.03)
             return svar
@@ -169,11 +187,20 @@ async def main():
         assert r['type'] == ('create_entry' if gemt else 'abort'), (svar, r)
         k = entry.data.get('lader')
         # kun tænd/sluk: pladsen kræves til det, laderens eget tal står på (16 A), ikke kun til brugerens Højeste strøm (15 A)
-        assert (k is None) if not gemt else (k['proevet'] and k['maks_a'] == (16 if gemt == 'kun til/fra' else 15) and (k.get('strom') is None) == (gemt == 'kun til/fra')), (svar, k)
+        assert (k is None) if not gemt else (k['proevet'] and k['inde'] is True and k['maks_a'] == (16 if gemt == 'kun til/fra' else 15) and (k.get('strom') is None) == (gemt == 'kun til/fra')), (svar, k)
+        if svar.get('inde') is False:
+            assert 'ses ikke i husets måling' in r['description_placeholders']['svar'], r
         assert (M.NOEGLE in hass.data) == bool(gemt)
+    # fund 12: kun en start-knap + et strøm-tal, der kan sættes til 0 – strømmen bekræftes ikke: uden tallet kan laderen ikke stoppes, så den gemmes ikke
+    hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != 'lader'})
+    S('button.kun_start', 'unknown')
+    o = flow(); o._lader = {'slags': 'entiteter', 'effekt': 'sensor.v2c_charge_power', 'start': 'button.kun_start', 'strom': 'number.kun0', 'faser': 3, 'maks_a': 16}
+    o._svar = {'start': True, 'strom': False, 'stop': True, 'inde': True}
+    r = await o.async_step_lader_resultat({})
+    assert r['type'] == 'abort' and 'lader' not in entry.data, ('kun start-knap uden tal: afvist', r, entry.data.get('lader'))
     F.proev = ægte
     o = flow(); await o.async_step_lader({'lader': v2c}); await o.async_step_lader_ok({'faser': '1', 'maks_a': 10, 'ret': False}); r = await o.async_step_lader_proev({'proev': False})
-    assert r['type'] == 'create_entry' and entry.data['lader']['proevet'] is False and entry.data['lader']['faser'] == 1
+    assert r['type'] == 'create_entry' and entry.data['lader']['proevet'] is False and entry.data['lader']['faser'] == 1 and 'inde' not in entry.data['lader']
     assert hass.states.get('number.wattlas_lader_maks_a').state == '10.0' and hass.states.get('text.wattlas_elbil_entitet').state == 'sensor.v2c_charge_power'
     assert hass.states.get('select.wattlas_lader_tilstand').state == 'fra', 'styres ikke, før brugeren vælger det'
     # ikke på listen: selv vælge, og fejlene

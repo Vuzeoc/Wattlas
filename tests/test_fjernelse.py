@@ -249,11 +249,47 @@ async def growatt(svarer=True, slip=None):
     await hass.async_stop(force=True)
 
 
+async def lader_deaktiveret(skygge=False):
+    """Fable-review 3/12 fund 14 (og 13) med en RIGTIG deaktivering: Wattlas har stoppet laderen med 0 A (strøm-tallet er et rigtigt number, min 0)
+    – deaktiveres Wattlas, kommer der ingen næste styring, så brugerens egne 13 A skal tilbage. I skygge har Wattlas intet sendt: intet skrives."""
+    INV.svarer, INV.forsinkelse = True, 0.0
+    hass = await ny_hass()
+    p = 'mit_anlaeg'
+    hass.states.async_set(f'sensor.{p}_pv_power', '0')
+    hass.states.async_set('sensor.lader_w', '0', {'unit_of_measurement': 'W'})
+    await inverter(hass, [FKontakt(f'switch.{p}_battery_grid_charging', False), FKontakt(f'switch.{p}_export_surplus', True),
+                          FTal(f'number.{p}_battery_grid_charging_current', 60),
+                          *(FValg(f'select.{p}_program_{i}_charging', 'Disabled', ['Disabled', 'Grid', 'Gen', 'Both']) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_soc', 90) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_power', 5000, 12000) for i in range(1, 7)), FTal('number.lader_a', 13, 32)])
+    entry = await opsaet(hass, 'deye', f'sensor.{p}_pv_power')
+    K, KO, L = (sys.modules[f'custom_components.wattlas.{m}'] for m in ('kerne', 'kontrol', 'lader'))
+    K.VENT_S, KO.VENT_S, K.LOFT_S = 2, 2, 6
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'lader': {'slags': 'entiteter', 'effekt': 'sensor.lader_w', 'strom': 'number.lader_a',
+                                                                                 'faser': 3, 'maks_a': 16, 'proevet': True, 'inde': True}})
+    await L.aktiver(hass, entry)
+    s = hass.data[L.NOEGLE]
+    s.af[0](); s.af = s.af[1:]  # (styringens trin står stille: testen sætter selv det, et trin efterlader)
+    if skygge:
+        s.husk.sat, s.skygge = 16, True  # skygge + "lad nu": ordren vises kun, sendt er None
+    else:
+        await s.lader.lad(16, False); s.sendt = 16  # Wattlas har styret laderen (brugerens 13 A huskes) …
+        await s.lader.stop(); s.sendt = 0  # … og stoppet den: tallet står på 0 A
+        assert st(hass, 'number.lader_a') == '0.0'
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, config_entries.ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert float(st(hass, 'number.lader_a')) == 13, ('deaktiveret: laderen har brugerens egen strøm' + (' (skygge: intet skrevet)' if skygge else ''), st(hass, 'number.lader_a'))
+    assert L.NOEGLE not in hass.data and L.EGEN not in hass.data
+    print(f'Lader{" i skygge" if skygge else ""}, Wattlas deaktiveret: {"intet skrevet" if skygge else "brugerens strøm tilbage"}: OK')
+    await hass.async_stop(force=True)
+
+
 async def main(valg):
     for navn, k in (('deye', deye()), ('deye_traeg', deye(forsinkelse=0.3)),  # fund 42: 12 tal × 0,3 s > ventetiden (2 s)
                     ('deye_loft', deye(forsinkelse=1.0, loft=3)),
                     ('growatt', growatt()), ('growatt_uden_svar', growatt(svarer=False)),
-                    ('growatt_slip_rejser', growatt(slip='rejser')), ('growatt_tjek_fejler', growatt(slip='tjek'))):
+                    ('growatt_slip_rejser', growatt(slip='rejser')), ('growatt_tjek_fejler', growatt(slip='tjek')),
+                    ('lader_deaktiveret', lader_deaktiveret()), ('lader_skygge_deaktiveret', lader_deaktiveret(skygge=True))):
         if not valg or navn in valg:
             await k
         else:

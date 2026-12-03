@@ -41,6 +41,18 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   "Solar and utility simultaneously", til batteriet var fuldt. Nu sendes "Solar only" (én skrivning)
 - **Growatt SPF ved opdatering fra 0.8.0:** de gamle MQTT-sensorer kunne ikke flyttes til Wattlas, så målingerne manglede, og SPF'en blev
   hverken styret eller givet tilbage. Nu flyttes de (historikken følger med)
+- **Elbil-laderen: prøven viser, at laderen sidder bag Wattlas' måler** (husets forbrug skal stige og falde med laderen). Før blev det kun
+  gættet ud fra husets forbrug, så en lader uden for målingen kunne få laderens egen strøm lagt oven i pladsen på faserne – og
+  hovedsikringen kunne bære hus + bil. **Har du en lader fra en tidligere version, lader Wattlas ikke bilen, før du har kørt prøven igen**
+  (Konfigurer → *Elbil-lader*; en reparation siger det). Stop og *Slip laderen* virker som før. Har du en elmåler til faseværnet, bruger
+  laderen den også: den kan kun give mindre plads
+- **Elbil-laderen gemmes ikke med kun en start-knap:** kunne strømmen ikke bekræftes, blev strøm-tallet fjernet, og så kunne Wattlas ikke
+  stoppe laderen igen (stop blev et tomt kald, der talte som udført). Nu kræves en kontakt eller både start- og stop-knap, og en lader,
+  Wattlas ikke kan stoppe, startes aldrig
+- **Elbil-laderen i skygge:** når Home Assistant lukkede, eller Wattlas blev genindlæst, sendte Wattlas stop til en lader, den ikke styrede,
+  og gav den aldrig tilbage. Nu skriver skygge intet til laderen
+- **Deaktiveres Wattlas, gives elbil-laderen tilbage** (som ved fjernelse): har Wattlas stoppet den, sættes din egen strøm tilbage – før
+  stod den på 0 A, til Wattlas blev aktiveret igen
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

@@ -529,14 +529,15 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    if getattr(entry, "disabled_by", None) is not None:  # deaktiveret: Wattlas sættes ikke op igen (heller ikke stubbens nødstop efter en genstart) – giv tilbage nu
+    deaktiveret = getattr(entry, "disabled_by", None) is not None
+    if deaktiveret:  # deaktiveret: Wattlas sættes ikke op igen (heller ikke stubbens nødstop efter en genstart) – giv tilbage nu
         await _giv_tilbage(hass)
     if url := hass.data.pop(KORT_URL, None):
         remove_extra_js_url(hass, url)
     if "frontend" in hass.config.components:
         for sti in PANELER:
             frontend.async_remove_panel(hass, sti, warn_if_unknown=False)
-    await lader.afslut(hass)
+    await lader.afslut(hass, fjern=deaktiveret)  # deaktiveret: også laderen tilbage (som ved fjernelse) – ingen næste styring overtager den
     hass.services.async_remove(DOMAIN, "emhass")
     return True  # (indstillinger og sensorer følger ikke opsætningen – se indstilling.py)
 

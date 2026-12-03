@@ -11,7 +11,8 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 import indstillinger  # noqa: E402
 
-KONF = {'slags': 'entiteter', 'effekt': 'sensor.lader_w', 'status': 'sensor.lader_status', 'strom': 'number.lader_a', 'til_fra': 'switch.lader', 'faser': 3}
+KONF = {'slags': 'entiteter', 'effekt': 'sensor.lader_w', 'status': 'sensor.lader_status', 'strom': 'number.lader_a', 'til_fra': 'switch.lader', 'faser': 3,
+        'inde': True}  # inde: prøven har vist, at laderen sidder bag husets måling
 
 
 async def main():
@@ -70,6 +71,7 @@ async def main():
         S('sensor.wattlas_elbil_effekt', 'unavailable' if fysik.get('udfald') else fysik.get('haeng') or m)
         for i in (1, 2, 3):
             S(f'sensor.emhass_m_external_ct_w_l{i}', m / 3 + fysik['hus'])
+            S(f'sensor.maaler_l{i}', w / 3 + fysik['hus'], {'unit_of_measurement': 'W'})  # elmåleren ved hovedsikringen ser altid laderen
             S(f'sensor.emhass_m_grid_current_v_l{i}', 230)
         S('sensor.emhass_m_grid_out_total_power', m + 3 * fysik['hus'])
         S('sensor.emhass_m_load_w_totalpower', m + 1500)  # husets forbrug med bilen, som husets måling viser det
@@ -575,6 +577,68 @@ async def main():
     fysik['adlyd'] = True
     await ny()
     print('Audit: udfald, hængende effekt, ukendte fejl, utilgængelig kontakt og luk: OK')
+
+    # ---- Fable-review 3/12 ----
+    # 1) laderen sidder uden for husets måling, men huset bruger over halvdelen af dens effekt: elbil-effekten (inddata) siger "inde" (haeng = laderens
+    #    fulde effekt). Uden bevist placering startes intet – før blev laderens strøm lagt oven i pladsen, og hovedsikringen bar hus + bil
+    await ny(inde=None); fysik['maal'] = False; await til('lad_nu')
+    st = await trin(3, haeng=11040)
+    assert not fysik['til'] and st.state == 'ikke prøvet' and problem('lader_ikke_proevet'), ('ikke bevist: ingen start', st, kald)
+    assert st.attributes['plads_a'] < 21, ('ikke bevist: laderens strøm lægges ikke til pladsen (23 − 2,2 A)', st.attributes['plads_a'])
+    S('switch.wattlas_netladning', 'on')
+    await trin(1, til=True, haeng=11040); st = await trin(3, haeng=11040)
+    assert not fysik['til'], ('ikke bevist: en ladning, der allerede kører, stoppes', st)
+    assert float(hass.states.get('number.wattlas_lader_reserve').state) == 0, 'batteriet viger ikke for en bil, der ikke lades'
+    S('switch.wattlas_netladning', 'off')
+    await ny(inde=None); fysik['maal'] = False; fysik['til'] = True; await til('lad_nu')  # lader allerede (startet et andet sted), Wattlas har intet sendt
+    st = await trin(1, haeng=11040)
+    assert st.attributes['plads_a'] < 21 and not fysik['til'], ('ikke bevist: laderens egen strøm giver ingen plads', st.attributes['plads_a'])
+    # … bevist placering, men laderen er flyttet uden for CT'en: elmåleren ved hovedsikringen ser hus + bil og holder fasen under grænsen
+    for i in (1, 2, 3):
+        await hass.services.async_call('text', 'set_value', {'entity_id': f'text.wattlas_elmaaler_l{i}', 'value': f'sensor.maaler_l{i}'}, blocking=True)
+    await ny(); fysik['maal'] = False; await til('lad_nu'); await trin(3, haeng=11040)
+    assert fysik['til'] and fysik['a'] == 16
+    await trin(2, haeng=11040, hus=1840)  # 8 A hus + 16 A bil = 24 A > 23 A (under hovedsikringen): elmåleren siger 23 − 24 + 16 = 15 A
+    assert fysik['til'] and fysik['hus'] / 230 + fysik['a'] <= 23 + 0.1, ('elmåleren: fasen under grænsen', fysik['a'])
+    # … og over hovedsikringen (25 A) set af elmåleren alene: straks laveste strøm
+    await ny(); fysik['maal'] = False; await til('lad_nu'); await trin(3, haeng=11040)
+    await trin(1, haeng=11040, hus=2400)  # CT: 10,4 A (ingen fare set); elmåleren: 10,4 + 16 = 26,4 A > 25 A
+    assert fysik['a'] == 6 or not fysik['til'], ('elmåleren over hovedsikringen', fysik)
+    for i in (1, 2, 3):
+        await hass.services.async_call('text', 'set_value', {'entity_id': f'text.wattlas_elmaaler_l{i}', 'value': ''}, blocking=True)
+    fysik.update(haeng=0, maal=True)
+    await ny()
+    # 12) en lader med kun en start-knap kan ikke stoppes: stop er en fejl (ikke et tomt kald, der tæller som udført), og den startes aldrig
+    kun_start = M.Entiteter(hass, {'slags': 'entiteter', 'start': 'button.start'})
+    for kald_ in (kun_start.stop(), kun_start.lad(16, True)):
+        try:
+            await kald_; raise AssertionError('kun start-knap: skal fejle')
+        except HomeAssistantError:
+            pass
+    assert not fysik['til']
+    # 13) skygge: luk() sender intet til en lader, Wattlas ikke styrer (ordren er kun vist)
+    await ny(); S('switch.wattlas_skygge', 'on'); await til('lad_nu'); await trin(3, til=True)
+    s = hass.data[M.NOEGLE]; assert s.husk.sat == 16 and s.sendt is None and kald == []
+    await s.luk(object())
+    assert kald == [] and fysik['til'], ('skygge: luk() rører ikke laderen', kald)
+    await M.afslut(hass)
+    assert kald == [] and M.EGEN not in hass.data
+    S('switch.wattlas_skygge', 'off'); fysik['til'] = False
+    # 14) deaktiveret: stoppet, og brugerens egen strøm tilbage (der kommer ingen næste styring) – også en lader, en styring efterlod
+    await ny(til_fra=None); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2); await til('stop'); await trin(2)
+    assert fysik['a'] == 0
+    await M.afslut(hass, fjern=True)
+    assert fysik['a'] == 13 and M.EGEN not in hass.data, ('deaktiveret: brugerens strøm tilbage', fysik)
+    await ny(til_fra=None); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2); await til('stop'); await trin(2)
+    await M.afslut(hass)  # (en genindlæsning efterlod den på 0 A, og så blev Wattlas deaktiveret)
+    assert fysik['a'] == 0 and M.EGEN in hass.data
+    await M.afslut(hass, fjern=True)
+    assert fysik['a'] == 13 and M.EGEN not in hass.data, ('deaktiveret efter genindlæsning', fysik)
+    await ny(); await til('fra'); await trin(3, til=True); await M.afslut(hass, fjern=True)
+    assert kald == [] and fysik['til'], ('"fra": intet sendt ved deaktivering', kald)
+    fysik['til'] = False
+    await ny()
+    print('Fable-review 3/12 (placering ikke bevist, elmåler, kun start-knap, skygge ved luk, deaktivering): OK')
     await hass.async_stop(force=True)
 
 
