@@ -51,6 +51,14 @@ def spaerre(L: Laeser) -> Resultat:
         _forklaring(f"Startspærren er faldet, så batteriet er sat i selvforbrug. Wattlas genoptager selv. Mangler: {mangler}".strip()), True  # (HA trimmer)
 
 
+def ikke_givet_tilbage(L: Laeser) -> Resultat:
+    """Styringen er slået fra, men inverteren er ikke givet tilbage ("har overtaget" står: den svarede ikke). Alle andre problem-sensorer kræver
+    styringen "til" og går fra her – uden denne vidste brugeren intet (audit 3/12 A5). Ny i 1.0.0, ingen YAML-tvilling."""
+    return (L.st(STYRING) == "off" and L.st(OVERTAGET) == "on"), _forklaring(
+        "Inverteren er ikke givet tilbage endnu – den kan stå i Wattlas' sidste program (fx netladning). Styringen er slået fra, men inverteren "
+        "tog ikke imod ordren om selvforbrug. Wattlas prøver igen hvert minut. Tjek forbindelsen til inverteren."), True
+
+
 def netbelastning(L: Laeser) -> Resultat:
     b, pv, load = tal(L.st(BATT), 0), tal(L.st("sensor.emhass_solproduktion_samlet"), 0), tal(L.st("sensor.emhass_m_load_w_totalpower"), 0)
     fase = max(tal(L.st(f"sensor.emhass_ui_fase_{i}"), 0) for i in (1, 2, 3))
@@ -147,6 +155,8 @@ SENSORER = (
                 (STYRING, "switch.emhass_opstart_klar", START, HELIOS, FRISK, "binary_sensor.emhass_styrekanal_ok", BRUGBAR,
                  "binary_sensor.emhass_reserveplan_aktiv", PLAN_B), enhed=None),
     Beskrivelse("emhass_ui_spaerre", "EMHASS mangler noget påkrævet", None, spaerre, (STYRING, OVERTAGET, "binary_sensor.wattlas_konfigureret"),
+                **_B, til_s=120, fra_s=60),
+    Beskrivelse("emhass_ui_ikke_givet_tilbage", "Wattlas inverteren er ikke givet tilbage", None, ikke_givet_tilbage, (STYRING, OVERTAGET),
                 **_B, til_s=120, fra_s=60),
     Beskrivelse("emhass_ui_netbelastning", "EMHASS høj netbelastning", None, netbelastning,
                 (BATT, "sensor.emhass_solproduktion_samlet", "sensor.emhass_m_load_w_totalpower", STYRING, "switch.wattlas_netladning",

@@ -72,6 +72,18 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Huawei: Charge from grid slås kun fra, når Wattlas selv har tændt den** – i skygge, med styringen fra eller ved nødstoppet røres din
   egen natladning ikke
 - **Huawei: stoppes netladningen, mens en ladeordre er på vej, sendes ordren ikke – eller den stoppes straks bagefter**
+- **Fjernes Wattlas lige efter, at du har slået styringen fra, venter fjernelsen nu også på, at inverteren er sat til selvforbrug** – før
+  kunne programmerne blive stående med netladning
+- **Sofar: fjernelse giver ikke længere en falsk "tjek inverteren" efter 4 minutters venten** – Sofars egen timeout går tilbage, når Wattlas har sendt "fri"
+- **Ny advarsel: "inverteren er ikke givet tilbage"**, når styringen er slået fra, men inverteren ikke tog imod (fx offline) – og ingen
+  "Normal igen" for de andre advarsler imens
+- **Deaktiveres Wattlas, mens inverteren ikke svarer, beder en reparation dig tjekke den**, og en deaktiveret Wattlas kan ikke slås til på
+  hovedafbryderen (fra virker stadig) – aktivér Wattlas igen først
+- **Nedgradering til en ældre version giver også elbil-laderen tilbage** (din egen strøm), som ved deaktivering
+- **Deye, SunMate og Sonnen: "netladning til" skrives kun, når inverteren ikke allerede står der** – før hvert 30. sekund (hundredvis af
+  unødige skrivninger pr. nat)
+- **Nødstoppet (Deye-familien og SunMate) giver også solsalget tilbage**, hvis Wattlas havde stoppet det ved negativ pris
+- **Nødstoppet (Growatt SPF) holder 5 sekunders pause mellem de tre ordrer**, så Solar Assistant ikke taber net-ladestrømmen
 - **App'en, Live:** strømmen til og fra elnettet vises højst som det målte, og elnet og hus vises i kr/t (med kr/kWh under)
 - **App'en, Solprognose:** dagens prognose er hele dagens solprognose – før var den produceret + resten af dagen og stod altid på 100 % om aftenen
 - **App'en med Solcast:** "resten af dagen" og "i morgen" regnes af prognosens kurve – før blev effekten i watt vist som kWh

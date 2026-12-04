@@ -12,6 +12,12 @@ from custom_components.wattlas import noedstop_plan as NP  # noqa: E402
 NU = [1000.0]
 S.tid.monotonic = lambda: NU[0]  # (stubbens eget ur: testen flytter tiden)
 OV = 'input_boolean.emhass_har_overtaget'
+KALD = [[]]  # (den aktuelle opsætnings kaldliste – stubbens pause skrives ind i den)
+
+
+async def _pause(s):  # (stubbens asyncio.sleep: testens ur står stille, så pausen optages i stedet – audit 3/12 A2)
+    KALD[0].append(('pause', s, '', None))
+S.asyncio = __import__('types').SimpleNamespace(sleep=_pause)
 PLAN = {'overtaget': True,
         'forbrugere': [['homeassistant', 'turn_off', {'entity_id': 'switch.forbruger'}, "{{ is_state('switch.forbruger', 'on') }}"]],
         'varmtvand': [['number', 'set_value', {'entity_id': 'number.vvb', 'value': "{{ states('input_number.vvb_bruger') | float }}"},
@@ -37,7 +43,7 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
     if data is not None:  # (opsætningens data: kanal og prefix)
         import types
         hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=data)]
-    kald = []
+    kald = KALD[0] = []
 
     async def falsk(call):
         e = call.data.get('entity_id', '')
@@ -375,11 +381,37 @@ async def main():
     assert p['inverter'] == [['wattlas', 'selvforbrug', {'reserve_gemt': 40.0, 'aflad_gemt': 6000}]] and p['aflad_w'] == 6000, p['inverter']
     assert p['tjek'] == NP.TJEK_MELLEMLED == S.TJEK_MELLEMLED and p['slip'] == []
     hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4200')
-    assert NP.lav(hass, 'deye_solarman', None, forrige_aflad=6000)['aflad_w'] == 4200
+    assert NP.lav(hass, 'deye_solarman', None, forrige_aflad=6000)['aflad_w'] == 4000  # (rundet som kaldene: aflad() – audit 3/12 A7)
+    # audit 3/12 A7: afladegrænsen følger batterispændingen – en lille ændring giver samme plan (ingen skrivning til disken hvert minut)
+    hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4210'); a = NP.lav(hass, 'deye_solarman', None)
+    hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4290'); b = NP.lav(hass, 'deye_solarman', None)
+    assert a == b and a['aflad_w'] == 4000 and a['inverter'][0][2]['aflad_gemt'] == 4000, (a, b)
+    hass.states.async_set('sensor.emhass_ui_afladegraense_w', '4510')
+    assert NP.lav(hass, 'deye_solarman', None)['aflad_w'] == 4500, 'en ændring, kaldene bruger, giver stadig en ny plan'
+    # audit 3/12 A6: "har overtaget" skifter → planen gemmes straks (ikke først om et minut) – også under det gamle navn før genstarten
+    ns_ = hass.data[NP.NS] = S.Noedstop(hass, S.Store(hass, 1, S.NS), {})
+    hass.states.async_set('switch.emhass_har_overtaget', 'off')
+    NP.opret(hass); await hass.async_block_till_done()
+    assert ns_.plan.get('overtaget') is False, ns_.plan
+    hass.states.async_set('switch.emhass_har_overtaget', 'on'); await hass.async_block_till_done()
+    assert ns_.plan['overtaget'] is True, ('gemt ved skiftet', ns_.plan)
+    hass.states.async_set(OV, 'off'); await hass.async_block_till_done()  # (den gamle hjælper lever: de gamle pakker kører før genstarten)
+    assert ns_.plan['overtaget'] is False, ('også den gamle hjælper', ns_.plan)
+    hass.states.async_remove(OV); del hass.data[NP.NS]
     # SunMates mellemled er integrationens (fase 7): er den død, når selvforbrugs-scriptet ikke inverteren – planen skal have de direkte kald
     from custom_components.wattlas import mellemled as ML
     p = NP.lav(hass, 'sunmate', ML.for_opsaetning({'kanal': 'sunmate', 'prefix': 'sm1'}))
     assert p['inverter'] and all(k[0] in ('switch', 'number') and str(k[2]['entity_id']).startswith(('switch.sm1_', 'number.sm1_')) for k in p['inverter']), p['inverter']
+    # audit 3/12 A3: solsalget gives tilbage (tilgængeligt og slukket) – som selvforbruget kun, når styringen ikke er "til" (reguleringsvagten)
+    from homeassistant.helpers.template import Template
+    sol = next(k for k in p['inverter'] if k[1] == 'turn_on')
+    assert sol[2]['entity_id'] == 'switch.sm1_solar_sell', sol
+    for sty, ventet in (('unavailable', True), ('off', True), ('on', False)):
+        hass.states.async_set('switch.emhass_styring_aktiv', sty); hass.states.async_set('switch.sm1_solar_sell', 'off')
+        assert Template(sol[3], hass).async_render() is ventet, (sty, sol)
+    hass.states.async_set('switch.sm1_solar_sell', 'on')
+    assert Template(sol[3], hass).async_render() is False, 'står allerede til'
+    hass.states.async_remove('switch.emhass_styring_aktiv')
     await hass.async_stop(force=True)
     # 12) ingen plan, men et program står stadig på netladning: ikke "givet tilbage" (selvforbruget stopper ved sin vent)
     hass, ns, kald = await opsaet(None, None, script=True)
@@ -414,6 +446,21 @@ async def main():
         kald.clear(); await ns.minut()
         assert kald == [], ('givet tilbage: intet mere', hvad, kald)
         await hass.async_stop(force=True)
+    # ... Sofar (audit 3/12 A1): stubbens tjek forbliver strengt – Passive Mode = ikke givet tilbage (kun fjernelsen nøjes med flagene, Sofars
+    # timeout går selv tilbage); også med de frie tal sendt
+    from homeassistant.helpers.template import Template
+    SF = {'kanal': 'sofar', 'prefix': 'min_sofar'}
+    hass = await ny_hass()
+    hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data=SF)]
+    for e_, v in (('switch.wattlas_sofar_fjern_styret', 'on'), ('switch.wattlas_sofar_salg_stoppet', 'off'), ('select.min_sofar_energy_storage_mode', 'Passive Mode'),
+                  ('number.min_sofar_passive_minimum_battery_power', '-20000.0'), ('number.min_sofar_passive_maximum_battery_power', '20000.0'),
+                  ('number.min_sofar_passive_desired_grid_power', '0.0')):
+        hass.states.async_set(e_, v)
+    ps = NP.lav(hass, 'sofar', None)
+    assert ps['slip'] and Template(ps['tjek'], hass).async_render() is False and Template(ps['tjek_mild'], hass).async_render() is False, ps
+    hass.states.async_set('select.min_sofar_energy_storage_mode', 'Self Use')
+    assert Template(ps['tjek'], hass).async_render() is True, 'timeouten er gået: givet tilbage'
+    await hass.async_stop(force=True)
     # ... og "har overtaget" allerede slukket (fx slået fra lige før, eller netladning med kun hovedafbryderen): "slip" afspilles alligevel –
     # det er vogtet af sine "hvis" – men selvforbruget, forbrugerne og varmtvandet røres ikke
     sl = {**p, 'overtaget': False}
@@ -554,6 +601,9 @@ async def main():
         hass, ns, kald = await opsaet(plan, None, data=SP, husk=SPH)
         mq = lambda: [k for k in kald if k[0] == 'mqtt']  # noqa: E731
         assert mq() == SPR, (hvad, 'død kerne: dine egne værdier i blinde', kald)
+        # audit 3/12 A2: Solar Assistant skriver én ad gangen – SEND_PAUSE_S mellem ordrerne (som kanalen), ingen efter den sidste
+        P = ('pause', S.SEND_PAUSE_S, '', None)
+        assert S.SEND_PAUSE_S == 5 and [k for k in kald if k[0] in ('mqtt', 'pause')] == [SPR[0], P, SPR[1], P, SPR[2]], (hvad, kald)
         for _ in range(4):
             NU[0] += 700; await ns.minut()  # (efter 10 min, før loftet: det milde tjek kvitterer heller ikke)
         assert mq() == SPR * S.BLIND_N, (hvad, 'højst BLIND_N gange', len(kald))

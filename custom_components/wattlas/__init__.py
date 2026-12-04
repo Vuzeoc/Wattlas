@@ -8,6 +8,7 @@ Kun stabile Home Assistant-API'er her – og intet fra resten af integrationen. 
 """
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 import logging
@@ -34,6 +35,7 @@ KLAR = ("switch.emhass_opstart_klar", "input_boolean.emhass_opstart_klar")
 KOERSLER = f"{DOMAIN}_koersler"  # hass.data: kernens kørsler (kontrol.py) efter deres gamle scriptnavn
 VAGT_S = 180      # reguleringen har ikke gennemført en runde i 3 min (som YAML-vagten før)
 STRENG_S = 600    # de første 10 min skal programmernes tal være landet i inverteren; derefter tåles en utilgængelig enhed
+SEND_PAUSE_S = 5  # mellem to MQTT-ordrer (SPF via Solar Assistant: én ad gangen – som kanalens SEND_PAUSE; audit 3/12 A2)
 BLIND_N = 3       # så mange gange sendes kanalens "slip" i blinde (inverteren kan ikke læses): hver ordre slider på dens hukommelse
 OPSAETNING = f"{DOMAIN}_opsaetning"  # hass.data: kopi af opsætningens data – HA sletter opsætningen, FØR async_remove_entry kaldes
 # selvforbrugets vent gennem mellemleddene (planen uden gemt plan): hovedkontakten fra, og intet program står på netladning
@@ -129,7 +131,7 @@ class Noedstop:
         """Sand, når intet kald fejlede. kun: kun kaldene til disse entiteter. Et "slip"-kald uden "hvis" (kan ikke læses tilbage – Huaweis
         salgsloft) sendes, til det er gået igennem én gang: ellers hvert minut uden ende (fund 16/17). Mærket huskes i planen, til resten kører
         igen og gemmer en ny."""
-        ok, sendt = True, list(self.plan.get("sendt") or [])
+        ok, sendt, mqtt = True, list(self.plan.get("sendt") or []), False
         for d in dele:
             for domaene, tjeneste, data, *hvis in self.plan.get(d) or []:
                 maerke = json.dumps([domaene, tjeneste, data], sort_keys=True) if d == "slip" and not hvis else None
@@ -141,7 +143,10 @@ class Noedstop:
                     if domaene == "wattlas_sonnen":  # (batteriets API direkte – ingen tjeneste: tjeneste = metode, data = {sti, data})
                         await sonnen_kald(self.hass, tjeneste, data["sti"], data.get("data"))
                         continue
+                    if domaene == "mqtt" and mqtt:  # (for tæt på hinanden kan en ordre gå tabt – den sidste er net-ladestrømmen)
+                        await asyncio.sleep(SEND_PAUSE_S)
                     await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=False), blocking=True)
+                    mqtt = mqtt or domaene == "mqtt"
                     if maerke:
                         sendt.append(maerke)
                 except Exception:  # noqa: BLE001 (et fejlende kald må ikke stoppe resten af tilbageleveringen)
@@ -342,6 +347,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    from homeassistant.helpers import issue_registry as ir
+    ir.async_delete_issue(hass, DOMAIN, "deaktiveret_tjek")  # (gemt ved deaktiveringen – også når kun stubben kører efter en genstart; audit B4)
     hass.data[OPSAETNING] = dict(entry.data)  # (kernen rydder den efter tilbageleveringen; er den død, prøver nødstoppet videre med den)
     if (kerne := hass.data.get(_KERNE)) is not None:
         await kerne.async_remove_entry(hass, entry)

@@ -37,7 +37,8 @@ async def main():
         tekst = tekst.replace(h.gammel, h.entity_id)
     alle = {s['unique_id']: (k, s) for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor')
             for s in (b.get(k) or [])}
-    ALLE = tuple(b for b in BS.SENSORER + NS.SENSORER if not b.husk)  # (energien uden SOC-ændring er en trigger-skabelon: energi() nedenfor)
+    NYE = ('emhass_ui_ikke_givet_tilbage',)  # ny i 1.0.0 (audit 3/12 A5) – ingen skabelon i 0.9.0: nye() nedenfor
+    ALLE = tuple(b for b in BS.SENSORER + NS.SENSORER if not b.husk and b.noegle not in NYE)  # (energien uden SOC-ændring er en trigger-skabelon: energi() nedenfor)
     for b in ALLE:
         k, g = alle[b.noegle]
         sek = lambda d: (d or {}).get('seconds', 0) + 60 * (d or {}).get('minutes', 0)  # noqa: E731
@@ -290,5 +291,22 @@ async def energi():
     await hass.async_stop(force=True)
 
 
+async def nye():
+    """Audit 3/12 A5: styringen slået fra, men inverteren ikke givet tilbage ("har overtaget" står) – en problem-sensor efter 2 min. Alle
+    andre kræver styringen "til" og går fra her."""
+    hass = await ny_hass()
+    b = next(x for x in BS.SENSORER if x.noegle == 'emhass_ui_ikke_givet_tilbage')
+    assert (b.domaene, b.device_class, b.til_s, set(b.kilder)) == ('binary_sensor', 'problem', 120, {BS.STYRING, BS.OVERTAGET}), b
+    for sty in ('on', 'off', 'unavailable', None):
+        for ov in ('on', 'off', 'unavailable', None):
+            for e, v in ((BS.STYRING, sty), (BS.OVERTAGET, ov)):
+                hass.states.async_remove(e) if v is None else hass.states.async_set(e, v)
+            v, attr, ok = b.beregn(BS.Laeser(hass))
+            assert ok and v == (sty == 'off' and ov == 'on') and 'prøver igen hvert minut' in attr['forklaring'], (sty, ov, v)
+    await hass.async_stop(force=True)
+    print('Ny problem-sensor: styringen fra, men inverteren ikke givet tilbage: OK')
+
+
 asyncio.run(main())
 asyncio.run(energi())
+asyncio.run(nye())

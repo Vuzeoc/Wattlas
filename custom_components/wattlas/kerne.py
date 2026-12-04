@@ -142,8 +142,10 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
         if (ns := hass.data.get(noedstop_plan.NS)) is not None and ns._overtaget():
             await ns._afspil("forbrugere", "varmtvand", "inverter", "slip")
         await indstilling.saet(hass, STYRING, False)  # (hentes denne version igen, styrer den ikke videre af sig selv)
+        # shortcut: laderen gives ikke tilbage her – dens egen luk() ved nedlukningen er allerede kørt (lader.py, audit B10 – kun mens HA kører)
         return
     await _giv_tilbage(hass)
+    await lader.afslut(hass, fjern=True)  # også laderen: den ældre version starter i "fra" og giver aldrig brugerens strøm tilbage (audit B10)
 
 
 def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -295,6 +297,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     indstilling.genopret(hass)
+    hass.data.pop(kontrol.DEAKTIVERET, None)  # (aktiveret igen: styringen må slås til, og "tjek inverteren" efter deaktiveringen gælder ikke mere)
+    ir.async_delete_issue(hass, DOMAIN, "deaktiveret_tjek")
     mellemled_entitet.ny_opsaetning(hass)  # (Konfigurer/genindlæs: mellemleddene lytter på opsætningens navne)
     entry.async_on_unload(entry.add_update_listener(mellemled_entitet.opdateret))
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
@@ -488,9 +492,10 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str, f_e: str) -> 
 
 
 def _tilbage(hass: HomeAssistant, k: kanalstyring.Kanal, tjek: str) -> bool:
-    """Kanalen med styring i Python har givet tilbage: ingen af dens flag står, og inverteren viser det (nødstoppets tjek)."""
+    """Kanalen med styring i Python har givet tilbage: ingen af dens flag står, og inverteren viser det (nødstoppets tjek). Går inverteren selv
+    tilbage efter sin nedtælling (SELV_TILBAGE, Sofar), er de slukkede flag beviset: ordren er afleveret (audit 3/12 A1)."""
     try:
-        return not any(k.til(f) for f in k.FLAG) and bool(Template(tjek, hass).async_render())
+        return not any(k.til(f) for f in k.FLAG) and (k.SELV_TILBAGE or bool(Template(tjek, hass).async_render()))
     except Exception:  # noqa: BLE001 (kan tjekket ikke regnes, er inverteren ikke bevisligt givet tilbage)
         return False
 
@@ -510,13 +515,13 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
         return Laeser(hass).st("switch.emhass_har_overtaget") == "on"
     # (indstilling.eid/saet: i vinduet før anden genstart efter en opdatering er det den gamle hjælper, de gamle pakker styrer efter – fund 7/10)
     if hass.states.is_state(indstilling.eid(hass, STYRING), "on"):
-        # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen – højst VENT_S, og
-        # altid (højst LOFT_S), mens selvforbruget stadig skriver: ellers fjernes entiteterne midt i det (oprydningen kan slukke "har
-        # overtaget", før skrivningen er færdig)
         await indstilling.saet(hass, STYRING, False)
-        # (kontrol.koerer: Python-kørslen – eller det gamle YAML-script, mens det findes)
-        while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S)) and tid.monotonic() - t0 < LOFT_S:
-            await asyncio.sleep(1)
+    # hovedafbryderen sætter inverteren til selvforbrug; vent på den, så en genstart ikke afbryder skrivningen – højst VENT_S, og altid (højst
+    # LOFT_S), mens selvforbruget stadig skriver: ellers fjernes entiteterne midt i det (oprydningen kan slukke "har overtaget", før skrivningen
+    # er færdig). Også når brugeren selv slog styringen fra lige før ("sluk, og slet så" – audit 3/12 B1); intet overtaget = ingen ventetid
+    # (kontrol.koerer: Python-kørslen – eller det gamle YAML-script, mens det findes)
+    while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S)) and tid.monotonic() - t0 < LOFT_S:
+        await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
     selvforbrug = not overtaget()
     if selvforbrug and k is not None:  # "har overtaget" er her kun hukommelsen: vent på kanalens egen tilbagelevering (fx SPF: flere ordrer)
@@ -531,7 +536,10 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     deaktiveret = getattr(entry, "disabled_by", None) is not None
     if deaktiveret:  # deaktiveret: Wattlas sættes ikke op igen (heller ikke stubbens nødstop efter en genstart) – giv tilbage nu
-        await _giv_tilbage(hass)
+        hass.data[kontrol.DEAKTIVERET] = True  # (styringen kan ikke slås til igen, før Wattlas er aktiveret – "fra" virker stadig; audit B5)
+        if not await _giv_tilbage(hass):  # gemt: efter en genstart indlæses Wattlas ikke, og inverteren kan stå i det sidste program (audit B4)
+            ir.async_create_issue(hass, DOMAIN, "deaktiveret_tjek", is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.ERROR,
+                                  translation_key="deaktiveret_tjek")
     if url := hass.data.pop(KORT_URL, None):
         remove_extra_js_url(hass, url)
     if "frontend" in hass.config.components:

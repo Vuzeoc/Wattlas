@@ -17,7 +17,8 @@ from .udloesere import efter_start
 
 PROBLEMER = tuple(f"binary_sensor.emhass_ui_{n}" for n in ("planfejl", "spaerre", "datafejl", "netbelastning", "temperatur", "inverterfejl",
                                                            "lav_soc", "indstillingsfejl", "lader_ikke", "styrekanalfejl",
-                                                           "fase_advarsel", "elmaaler_fejl"))  # (faseværnet: kun med elmåler)
+                                                           "fase_advarsel", "elmaaler_fejl", "ikke_givet_tilbage"))  # (faseværnet: kun med elmåler)
+TILBAGE = "binary_sensor.emhass_ui_ikke_givet_tilbage"
 SOC = "binary_sensor.emhass_ui_soc_afvigelse"
 
 
@@ -28,7 +29,10 @@ def _j(x) -> str:
 async def problem(hass: HomeAssistant, eid: str, problem_: bool) -> None:
     """Automationen emhass_ui_problem_beskeder for én udløsning (problem eller "normal igen")."""
     L = Laeser(hass)
-    if not problem_ and L.st("switch.emhass_ui_recovery") != "on":
+    # (ikke "Normal igen", mens inverteren ikke er givet tilbage: advarslen gik kun fra, fordi styringen blev slået fra – A5. Også før TILBAGE
+    #  selv er slået til: de andre går fra efter 60 s, den til efter 120 s)
+    ikke_tilbage = eid != TILBAGE and (L.st(TILBAGE) == "on" or (L.st("switch.emhass_styring_aktiv") == "off" and L.st("switch.emhass_har_overtaget") == "on"))
+    if not problem_ and (L.st("switch.emhass_ui_recovery") != "on" or ikke_tilbage):
         return
     navn = _j(L.attr(eid, "friendly_name"))
     tekst = (_j(L.attr(eid, "forklaring")) if problem_ else "Denne advarsel er ikke længere aktiv. Øvrige advarsler kan stadig være aktive.") + (

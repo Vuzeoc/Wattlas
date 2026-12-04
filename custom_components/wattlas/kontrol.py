@@ -37,6 +37,7 @@ FRISK, KANAL, BRUGBAR = "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emh
 GAMLE = ("emhass_hovedafbryder", "emhass_oprydning_efter_genstart", "wattlas_skygge_skift")  # de afløste automationer
 SCRIPTS = ("emhass_skriv_tal", "emhass_netopladning_fra", "emhass_selvforbrug", "emhass_start", "emhass_genoptag", "emhass_reguler",
            "emhass_test_helios")  # de afløste scripts (samme navne i hass.data[KOERSLER] og for Laeser: "script.<navn>" = kørslens on/off)
+DEAKTIVERET = "wattlas_deaktiveret"  # hass.data: opsætningen er deaktiveret – styringen må ikke slås til (kun fra), til den er aktiveret (kerne.py)
 HAENDELSE = "wattlas_koersel"  # en kørsel er startet eller slut (sensorer, der læste scriptets tilstand, regnes igen)
 VENT_S, START_VENT_S, SKYGGE_VENT_S = 15, 180, 120
 OPSTARTSFEJL = ("EMHASS afventer automatisk genoptagelse", "Friske målinger, inverterkontakt eller en ny godkendt plan mangler. Netopladning er "
@@ -486,6 +487,12 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
         gl, ny = ev.data.get("old_state"), ev.data.get("new_state")
         if gl is None or ny is None or {gl.state, ny.state} != {"on", "off"} or fjernet():
             return  # (kun fra off til on og fra on til off – ikke fra unavailable)
+        if ny.state == "on" and hass.data.get(DEAKTIVERET):
+            # deaktiveret: ingen overtagelse (planen fornyes ikke, og efter en genstart er der intet nødstop) – kontakten sættes tilbage på "fra",
+            # ellers stoppede oprydningen, og kanalernes styring tog inverteren igen. "Fra" og oprydningen virker (audit B5)
+            _LOGGER.warning("Wattlas er deaktiveret: styringen overtager ikke inverteren. Aktivér Wattlas igen under Enheder og tjenester")
+            hass.async_create_task(_job(indstilling.saet(hass, STYRING, False), "hovedafbryderen"), "wattlas_deaktiveret")
+            return
         afbrudte = list(hoved)
         for t in afbrudte:  # mode: restart – den nye venter, til de afbrudte er stoppet (deres kørsler med)
             t.cancel()

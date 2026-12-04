@@ -392,8 +392,46 @@ async def tilbage():
     print('"har overtaget" slukkes kun, når selvforbruget er færdigt (oprydning, hovedafbryder, skygge, nedlukning, styring slået til): OK')
 
 
+async def deaktiveret():
+    """Audit 3/12 B5: er Wattlas deaktiveret, starter hovedafbryderens "til" intet (ingen overtagelse uden nødstop efter næste genstart) –
+    "fra" og oprydningens genforsøg hvert minut virker stadig. Aktiveret igen: "til" virker."""
+    hass = await ny_hass()
+    tider, hoved, ryd = [], [], []
+    ur = K.async_track_time_change, K.hovedafbryder, K.oprydning
+
+    async def h(_h, til):
+        hoved.append(til)
+
+    async def o(_h):
+        ryd.append(1)
+    async def sw(call):
+        hass.states.async_set(call.data['entity_id'][0], 'on' if call.service == 'turn_on' else 'off')
+    for tj in ('turn_on', 'turn_off'):
+        hass.services.async_register('switch', tj, sw)
+    K.async_track_time_change = lambda h_, f, **k: (tider.append(f), lambda: None)[1]
+    K.hovedafbryder, K.oprydning = h, o
+    try:
+        hass.states.async_set(K.STYRING, 'off')
+        K.opret(hass); await hass.async_block_till_done()
+        assert len(tider) == 1 and ryd == [1], (tider, ryd)  # (oprydningen ved start)
+        hass.data[K.DEAKTIVERET] = True
+        hass.states.async_set(K.STYRING, 'on'); await hass.async_block_till_done()
+        # "til" sættes tilbage på "fra" (ellers stoppede oprydningen, og kanalernes styring tog inverteren) – og det "fra" virker
+        assert hass.states.get(K.STYRING).state == 'off' and hoved == [False], ('deaktiveret: kun "fra"', hass.states.get(K.STYRING), hoved)
+        tider[0](); await hass.async_block_till_done()
+        assert ryd == [1, 1], ('deaktiveret: oprydningen hvert minut virker', ryd)
+        del hass.data[K.DEAKTIVERET]
+        hass.states.async_set(K.STYRING, 'on'); await hass.async_block_till_done()
+        assert hoved == [False, True], ('aktiveret: "til" virker igen', hoved)
+    finally:
+        K.async_track_time_change, K.hovedafbryder, K.oprydning = ur
+    await hass.async_stop(force=True)
+    print('Deaktiveret: styringen slås ikke til, "fra" og oprydningen virker: OK')
+
+
 async def main(runder):
     print('driftsflag som YAML:', drift_som_yaml())
+    await deaktiveret()
     await tilbage()
     await vindue()
     await spaerre(1500)

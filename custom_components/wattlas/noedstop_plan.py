@@ -75,6 +75,10 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
         kald += _kald(hass, proxier[f"wattlas_program_{i}_soc"]["set_value"], soc)
         if w > 0:  # 0 W må aldrig skrives (Deye lukker så for solen ved fuldt batteri)
             kald += _kald(hass, proxier[f"wattlas_program_{i}_power"]["set_value"], w)
+    # solsalget tilbage, som selvforbruget gør, når styringen ikke er "til" (Wattlas slår det fra ved negativ pris; ellers stod det slukket – audit 3/12 A3)
+    sol = proxier["wattlas_solsalg"]
+    kald += _kald(hass, sol["turn_on"], hvis=f"{{{{ ({_indre(sol['availability'])}) and not ({_indre(sol['state'])}) "
+                                            "and not is_state('switch.emhass_styring_aktiv', 'on') }}")
     hoved = proxier["wattlas_netladning"]
     led = [f"({_indre(hoved['availability'])}) and not ({_indre(hoved['state'])})"]
     led += [f"(not ({_indre(proxier[u]['availability'])}) or not ({_indre(proxier[u]['state'])}))" for u in NETLADNING[1:]]
@@ -122,7 +126,8 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     """forrige_aflad: den sidste afladegrænse over 0 (fra den gemte plan) – står sensorerne på 0 lige efter start, skrives den i stedet for 0 W."""
     L = Laeser(hass)
     reserve = tal(L.st("number.wattlas_reserve"), 15) if er_tal(L.st("number.wattlas_reserve")) else None
-    aflad_w = tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) or tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0) or forrige_aflad
+    # (rundet som i kaldene: grænsen følger batterispændingen, og planen gemmes ved hver ændring – ellers en skrivning til disken næsten hvert minut; A7)
+    aflad_w = aflad(tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) or tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0) or forrige_aflad)
     storm = L.st("binary_sensor.wattlas_storm") == "on" and L.st("switch.emhass_styring_aktiv") == "on"
     m = hass.states.get("number.wattlas_program_1_power")
     maks = m.attributes.get("max") if m is not None and m.state not in SPAERRET else None
@@ -187,5 +192,6 @@ def opret(hass: HomeAssistant) -> None:
     async_track_time_interval(hass, g, timedelta(minutes=1))
     async_at_started(hass, g)
     # varmtvandets værdier står i planen: straks, når det hæves/en boost startes (ikke først om et minut)
-    async_track_state_change_event(hass, [VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
+    # … og "har overtaget": stubben går efter planens, når resten er død – ellers op til et minut gammel efter en overtagelse (audit 3/12 A6)
+    async_track_state_change_event(hass, [*indstilling.med_gamle([OVERTAGET]), VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
                                           "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost"], g)

@@ -61,7 +61,7 @@ async def kanal(mappe, runder):
         hass.services.async_register(dm, tj, tjeneste)
     rnd = random.Random(17)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
-    n = {'ens': 0, 'utilgængelig': 0, 'handling': 0}
+    n = {'ens': 0, 'utilgængelig': 0, 'handling': 0, 'allerede til': 0}
 
     def se(u, suf):
         s = hass.states.get(f'{dom(u)}.{u}{suf}')
@@ -105,10 +105,16 @@ async def kanal(mappe, runder):
                 r = type(e).__name__
             await hass.async_block_till_done()
             res[suf] = (r, list(kald), {e: hass.states.get(e).state if hass.states.get(e) else None for e in maal})
-        assert res['_y'] == res[''], (mappe, runde, u, tj, extra, res, tilst)
+        # bevidst forskel (audit 3/12 A4): "til" skrives kun, når inverterens egen entitet ikke allerede står der (reguleringen tænder hvert 30. s);
+        # skabelonen skrev hver gang. Tilstanden bagefter er den samme – "fra" og tal er uændrede
+        y = res['_y']
+        if tj == 'turn_on' and y[1] and all((tilst.get(k[2]) or ('',))[0] == k[3].get('option', 'on') for k in y[1]):
+            y = (y[0], [], y[2])
+            n['allerede til'] += 1
+        assert y == res[''], (mappe, runde, u, tj, extra, res, tilst)
         n['handling'] += bool(res[''][1]); n['ens'] += 1
     await hass.async_stop(force=True)
-    assert n['handling'] > runder / 4 and n['utilgængelig'] > 0, n
+    assert n['handling'] > runder / 4 and n['utilgængelig'] > 0 and n['allerede til'] > 3, n
     print(f'{mappe}: mellemleddene i Python = skabelonerne ({runder} runder, {n}): OK')
 
 

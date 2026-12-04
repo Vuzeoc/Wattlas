@@ -109,6 +109,33 @@ async def opstart():
     print('Driftsbeskederne: ingen besked fra opstarten, og ingen dobbelt med den gamle automation: OK')
 
 
+async def ikke_givet_tilbage():
+    """Audit 3/12 A5: styringen slået fra, mens inverteren ikke svarer – advarslen om, at den ikke er givet tilbage, kommer, og de andre
+    advarslers "Normal igen" (de går kun fra, fordi styringen er slået fra) sendes ikke, mens den er aktiv."""
+    assert SB.TILBAGE in SB.PROBLEMER
+    hass = await ny_hass()
+    kald = []
+    hass.services.async_register('script', 'emhass_ui_send_besked', lambda call: kald.append(call.data['titel']))
+    for dom, tj in (('persistent_notification', 'create'), ('persistent_notification', 'dismiss')):
+        hass.services.async_register(dom, tj, lambda call: None)
+    S = hass.states.async_set
+    S('switch.emhass_ui_recovery', 'on'); S('binary_sensor.emhass_ui_datafejl', 'off', {'friendly_name': 'Datafejl'})
+    S(SB.TILBAGE, 'off', {'friendly_name': 'Ikke givet tilbage', 'forklaring': 'x'})
+    S('switch.emhass_styring_aktiv', 'on'); S('switch.emhass_har_overtaget', 'on')
+    SB.opret(hass); await hass.async_block_till_done()
+    # styringen slås fra, inverteren svarer ikke ("har overtaget" står): datafejl går fra efter 60 s – før advarslen selv (120 s)
+    for e, v in (('binary_sensor.emhass_ui_datafejl', 'on'), ('switch.emhass_styring_aktiv', 'off'), ('binary_sensor.emhass_ui_datafejl', 'off'),
+                 (SB.TILBAGE, 'on'), ('binary_sensor.emhass_ui_datafejl', 'on'), ('binary_sensor.emhass_ui_datafejl', 'off')):
+        S(e, v, hass.states.get(e).attributes); await hass.async_block_till_done()
+    assert kald == ['Kontrollér: Datafejl', 'Kontrollér: Ikke givet tilbage', 'Kontrollér: Datafejl'], ('ingen "Normal igen", mens inverteren ikke er givet tilbage', kald)
+    S('switch.emhass_har_overtaget', 'off'); S(SB.TILBAGE, 'off', hass.states.get(SB.TILBAGE).attributes); await hass.async_block_till_done()
+    S('binary_sensor.emhass_ui_datafejl', 'on', {'friendly_name': 'Datafejl'}); await hass.async_block_till_done()
+    S('binary_sensor.emhass_ui_datafejl', 'off', {'friendly_name': 'Datafejl'}); await hass.async_block_till_done()
+    assert kald[3:] == ['Normal igen: Ikke givet tilbage', 'Kontrollér: Datafejl', 'Normal igen: Datafejl'], kald
+    await hass.async_stop(force=True)
+    print('Inverteren ikke givet tilbage: advarsel, og ingen "Normal igen" for de andre imens: OK')
+
+
 async def main():
     n = {'emhass_ui_send_besked': 0, 'create': 0, 'dismiss': 0, 'normal': 0}
     for seed in range(150):
@@ -122,4 +149,5 @@ async def main():
 
 
 asyncio.run(opstart())
+asyncio.run(ikke_givet_tilbage())
 asyncio.run(main())

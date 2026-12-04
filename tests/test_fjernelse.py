@@ -9,6 +9,7 @@ if sys.platform == 'win32':  # Home Assistant importerer to moduler, der kun fin
 import logging
 from datetime import datetime, timedelta
 from homeassistant import bootstrap, config_entries, core, loader
+from homeassistant.components.button import ButtonEntity
 from homeassistant.components.number import NumberEntity
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.switch import SwitchEntity
@@ -69,9 +70,9 @@ class FValg(SelectEntity):
 
 
 class FTal(NumberEntity):
-    def __init__(self, eid, v, maks=100):
+    def __init__(self, eid, v, maks=100, mindst=0):
         self.entity_id, self.v, self._attr_native_max_value, self._attr_unique_id, self._attr_should_poll = eid, v, maks, eid, False
-        self._attr_native_min_value, self._attr_native_step = 0, 1
+        self._attr_native_min_value, self._attr_native_step = mindst, 1
 
     @property
     def native_value(self):
@@ -79,6 +80,14 @@ class FTal(NumberEntity):
 
     async def async_set_native_value(self, value):
         await INV.skriv(self, value)
+
+
+class FKnap(ButtonEntity):
+    def __init__(self, eid):
+        self.entity_id, self._attr_unique_id, self._attr_should_poll = eid, eid, False
+
+    async def async_press(self):
+        pass  # (HA sætter selv knappens tilstand til tidspunktet for trykket)
 
 
 async def ny_hass():
@@ -98,14 +107,14 @@ async def ny_hass():
     hass.states.async_set('binary_sensor.workday_sensor', 'on')
     hass.states.async_set('sensor.helios_power_now', '0', {'forecast': [{'datetime': (t0 + timedelta(minutes=15 * i)).isoformat(), 'watts': 0} for i in range(96)]})
     hass.states.async_set('weather.test', 'sunny', {'temperature': 5})
-    for d in ('switch', 'select', 'number'):
+    for d in ('switch', 'select', 'number', 'button'):
         assert await async_setup_component(hass, d, {})
     return hass
 
 
 async def inverter(hass, ents):
     """Rigtige entiteter i HA's switch/select/number (deres tjenester er HA's egne)."""
-    for d in ('switch', 'select', 'number'):
+    for d in ('switch', 'select', 'number', 'button'):
         plat = EntityPlatform(hass=hass, logger=logging.getLogger('falsk'), domain=d, platform_name='falsk', platform=None,
                               scan_interval=timedelta(seconds=30), entity_namespace=None)
         await plat.async_add_entities([e for e in ents if e.entity_id.startswith(d + '.')])
@@ -122,7 +131,7 @@ async def opsaet(hass, kanal, inverter_e):
     r = await fm.async_configure(r['flow_id'], {'emhass_adresse': 'http://emhass:5000', 'emhass_noegle': 'hemmelig123',
                                                'solprognose': 'sensor.helios_power_now', 'vejr': 'weather.test'})
     for t in ('batteri', 'elnet', 'netselskab', 'priser'):
-        r = await fm.async_configure(r['flow_id'], {k: v for k, v in TAL[t].items() if not (kanal == 'growatt' and t == 'batteri' and k.endswith('_a'))})
+        r = await fm.async_configure(r['flow_id'], {k: v for k, v in TAL[t].items() if not (kanal in ('growatt', 'sofar') and t == 'batteri' and k.endswith('_a'))})
     assert r['type'] == 'create_entry', r
     await hass.async_block_till_done()
     return hass.config_entries.async_entries('wattlas')[0]
@@ -202,6 +211,167 @@ async def deye(forsinkelse=0.0, loft=240):
     await hass.async_stop(force=True)
 
 
+async def sluk_foerst(loft=240, overtaget=True):
+    """Audit 3/12 B1: brugeren slår styringen fra og fjerner Wattlas straks efter ("sluk, og slet så"). Fjernelsen skal også da vente på
+    selvforbruget (træg inverter) – højst loftet – og uden overtagelse returnere straks."""
+    INV.svarer, INV.forsinkelse = True, 0.0
+    hass = await ny_hass()
+    p = 'mit_anlaeg'
+    hass.states.async_set(f'sensor.{p}_pv_power', '0')
+    await inverter(hass, [FKontakt(f'switch.{p}_battery_grid_charging', True), FKontakt(f'switch.{p}_export_surplus', True),
+                          FTal(f'number.{p}_battery_grid_charging_current', 60),
+                          *(FValg(f'select.{p}_program_{i}_charging', 'Grid', ['Disabled', 'Grid', 'Gen', 'Both']) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_soc', 90) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_power', 5000, 12000) for i in range(1, 7))])
+    entry = await opsaet(hass, 'deye', f'sensor.{p}_pv_power')
+    K, KO = sys.modules['custom_components.wattlas.kerne'], sys.modules['custom_components.wattlas.kontrol']
+    K.VENT_S, KO.VENT_S, K.LOFT_S = 2, 2, loft
+    reserve = int(float(st(hass, 'number.wattlas_reserve')))
+    if overtaget:
+        await overtag(hass)
+    else:
+        await til(hass, STYRING)
+    INV.forsinkelse = 0.3 if loft == 240 else 1.0  # (12 tal × 0,3 s > ventetiden; med loftet: længere end loftet)
+    async def intet(_h):
+        return None
+    ur, KO.oprydning = KO.oprydning, intet  # (intet minutskifte: oprydningen må ikke gøre arbejdet for fjernelsen)
+    await hass.services.async_call('switch', 'turn_off', {'entity_id': STYRING}, blocking=False)  # (venter ikke på selvforbruget)
+    await asyncio.sleep(0)
+    t0 = asyncio.get_running_loop().time()
+    try:
+        await fjern(hass, entry)
+    finally:
+        KO.oprydning = ur
+    varede = asyncio.get_running_loop().time() - t0
+    if not overtaget:  # intet overtaget: intet at vente på
+        assert varede < 1.5 and issue(hass) == 'fjernet', (varede, issue(hass))
+        print('Slået fra og fjernet straks, intet overtaget: ingen ventetid: OK')
+    elif loft < 240:
+        assert issue(hass) == 'fjernet_tjek' and varede < loft + 4, ('loftet gælder stadig (uden: ca. 20 s skrivning)', varede, issue(hass))
+        print('Slået fra og fjernet straks, skrivningen varer længere end loftet: "tjek inverteren" efter loftet: OK')
+    else:
+        assert st(hass, f'switch.{p}_battery_grid_charging') == 'off', 'netladningen skal være slået fra på inverteren'
+        assert all(st(hass, f'select.{p}_program_{i}_charging') == 'Disabled' for i in range(1, 7)), 'ingen programmer må lade fra nettet'
+        socs = [st(hass, f'number.{p}_program_{i}_soc') for i in range(1, 7)]
+        assert socs == [str(float(max(5, reserve)))] * 6, ('alle programmer på reserven', socs)
+        assert issue(hass) == 'fjernet', issue(hass)
+        print('Slået fra og fjernet straks (træg inverter): fjernelsen venter på selvforbruget, givet tilbage: OK')
+    await hass.async_stop(force=True)
+
+
+async def sofar():
+    """Audit 3/12 A1: Sofar (styring i Python, Passive Mode). Wattlas skifter aldrig selv tilstanden tilbage – inverterens egen timeout gør
+    det inden for 10 min. Fjernelsen nøjes med kanalens flag (de frie tal er sendt, eksportgrænsen tilbage): ingen ventetid til loftet og
+    ingen falsk "tjek inverteren"."""
+    INV.svarer, INV.forsinkelse = True, 0.0
+    hass = await ny_hass()
+    p = 'hyd'
+    hass.states.async_set(f'sensor.{p}_battery_capacity_total', '50')
+    await inverter(hass, [FValg(f'select.{p}_energy_storage_mode', 'Self Use', ['Self Use', 'Passive Mode']),
+                          FTal(f'number.{p}_passive_maximum_battery_power', 0, 20000, -20000), FTal(f'number.{p}_passive_minimum_battery_power', 0, 20000, -20000),
+                          FTal(f'number.{p}_passive_desired_grid_power', 0, 20000, -20000),
+                          FKnap(f'button.{p}_passive_update_battery_charge_discharge'), FKnap(f'button.{p}_passive_update_timeout'),
+                          FValg(f'select.{p}_passive_timeout', 'Disabled', ['Disabled', '10 Minutes']),
+                          FValg(f'select.{p}_passive_timeout_action', 'Force Standby', ['Force Standby', 'Return to Previous Mode']),
+                          FTal(f'number.{p}_feedin_maximum_power', 7000, 20000), FValg(f'select.{p}_feedin_limitation_mode', 'Enabled', ['Disabled', 'Enabled']),
+                          FKnap(f'button.{p}_feedin_update')])
+    entry = await opsaet(hass, 'sofar', f'sensor.{p}_battery_capacity_total')
+    K, KO = sys.modules['custom_components.wattlas.kerne'], sys.modules['custom_components.wattlas.kontrol']
+    KS = sys.modules['custom_components.wattlas.kanalstyring']
+    K.VENT_S, KO.VENT_S, K.LOFT_S = 2, 2, 6
+    assert 'wattlas_sofar_styring' in hass.data.get(KS.KOERERE, {}), 'Sofars styring er tilmeldt'
+    for e in ('number.wattlas_maks_ladeeffekt_w', 'number.wattlas_maks_afladeeffekt_w'):  # (opsætningens tal overføres først efter genstarten)
+        await hass.services.async_call('number', 'set_value', {'entity_id': e, 'value': 10000}, blocking=True)
+    await overtag(hass)  # → Passive Mode med timeout
+    await til(hass, 'switch.wattlas_solsalg', False)  # Wattlas stopper solsalget (eksportgrænse 0, din egen huskes)
+    await asyncio.sleep(0.2); await hass.async_block_till_done()
+    assert st(hass, f'select.{p}_energy_storage_mode') == 'Passive Mode' and st(hass, f'number.{p}_feedin_maximum_power') == '0.0', \
+        (st(hass, f'select.{p}_energy_storage_mode'), st(hass, f'number.{p}_feedin_maximum_power'))
+    assert st(hass, 'switch.wattlas_sofar_fjern_styret') == 'on' and st(hass, 'switch.wattlas_sofar_salg_stoppet') == 'on'
+    t0 = asyncio.get_running_loop().time()
+    await fjern(hass, entry)
+    varede = asyncio.get_running_loop().time() - t0
+    assert float(st(hass, f'number.{p}_passive_minimum_battery_power')) == -10000, 'de frie tal ("fri": din egen drift) er sendt'
+    assert st(hass, f'number.{p}_feedin_maximum_power') == '7000.0', 'din egen eksportgrænse skal tilbage'
+    assert st(hass, f'select.{p}_energy_storage_mode') == 'Passive Mode', '(inverterens egen timeout går tilbage – Wattlas skifter ikke)'
+    assert issue(hass) == 'fjernet' and varede < 5, ('ingen falsk "tjek inverteren", og ingen ventetid til loftet', issue(hass), varede)
+    print(f'Sofar: frie tal og eksportgrænsen tilbage, timeouten klarer tilstanden – beskeden "fjernet" efter {varede:.1f} s: OK')
+    await hass.async_stop(force=True)
+
+
+async def deaktiveret(svarer=False, fjern_bagefter=False):
+    """Audit 3/12 B4/B5: deaktiveres Wattlas, mens inverteren ikke svarer, kommer en gemt reparation ("tjek inverteren"), som forsvinder ved
+    aktiveringen. Deaktiveret kan styringen ikke slås til (hverken hovedafbryderen eller genoptagelsen) – "fra" virker stadig."""
+    INV.svarer, INV.forsinkelse = True, 0.0
+    hass = await ny_hass()
+    p = 'mit_anlaeg'
+    hass.states.async_set(f'sensor.{p}_pv_power', '0')
+    await inverter(hass, [FKontakt(f'switch.{p}_battery_grid_charging', True), FKontakt(f'switch.{p}_export_surplus', True),
+                          FTal(f'number.{p}_battery_grid_charging_current', 60),
+                          *(FValg(f'select.{p}_program_{i}_charging', 'Grid', ['Disabled', 'Grid', 'Gen', 'Both']) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_soc', 90) for i in range(1, 7)),
+                          *(FTal(f'number.{p}_program_{i}_power', 5000, 12000) for i in range(1, 7))])
+    entry = await opsaet(hass, 'deye', f'sensor.{p}_pv_power')
+    K, KO, DR = (sys.modules[f'custom_components.wattlas.{m}'] for m in ('kerne', 'kontrol', 'drift'))
+    K.VENT_S, KO.VENT_S, K.LOFT_S = 2, 2, 6
+    await overtag(hass)
+    INV.svarer = svarer
+    tjek = lambda: ir.async_get(hass).async_get_issue('wattlas', 'deaktiveret_tjek')  # noqa: E731
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, config_entries.ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert st(hass, STYRING) == 'off'
+    if svarer:
+        assert tjek() is None, 'givet tilbage: ingen reparation'
+        print('Deaktiveret, inverteren svarer: ingen "tjek inverteren": OK')
+        await hass.async_stop(force=True)
+        return
+    assert tjek() is not None and tjek().is_persistent and st(hass, OVERTAGET) == 'on', ('gemt "tjek inverteren"', tjek())
+    # deaktiveret: styringen kan ikke slås til – hverken af hovedafbryderen eller genoptagelsen (minuttet); "fra" virker
+    hoved, kaldt = [], []
+    ur_h, ur_k = KO.hovedafbryder, KO.kald
+
+    async def h(_h, til_):
+        hoved.append(til_)
+
+    async def k(_h, navn, **_d):
+        kaldt.append(navn)
+    KO.hovedafbryder, KO.kald = h, k
+    try:
+        await til(hass, STYRING)
+        await hass.async_block_till_done()
+        assert st(hass, STYRING) == 'off' and hoved == [False], ('deaktiveret: "til" sættes tilbage på "fra" – og "fra" virker', st(hass, STYRING), hoved)
+        # genoptagelsen hvert minut: også mens kontakten står "til", og opstarten ikke er klar (ellers genoptog den) – kontakten læses som "til"
+        ur_l = DR.Laeser
+        DR.Laeser = type('L', (ur_l,), {'st': lambda self, e: {STYRING: 'on', 'switch.emhass_opstart_klar': 'off'}.get(e) or ur_l.st(self, e)})
+        try:
+            await DR.genoptag(hass)
+        finally:
+            DR.Laeser = ur_l
+        await hass.async_block_till_done()
+        assert kaldt == [], ('deaktiveret: ingen genoptagelse', kaldt)
+    finally:
+        KO.hovedafbryder, KO.kald = ur_h, ur_k
+    if fjern_bagefter:  # fjernes Wattlas, mens den er deaktiveret: den gemte reparation fjernes også
+        await fjern(hass, entry)
+        assert tjek() is None, 'fjernet: "tjek inverteren" efter deaktiveringen er væk'
+        print('Deaktiveret uden svar og så fjernet: den gemte reparation er væk: OK')
+        await hass.async_stop(force=True)
+        return
+    INV.svarer = True
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, None)
+    await hass.async_block_till_done()
+    assert tjek() is None, 'aktiveret igen: reparationen er væk'
+    hoved.clear()
+    KO.hovedafbryder = h
+    try:
+        await til(hass, STYRING)
+        assert hoved == [True], ('aktiveret: styringen kan slås til igen', hoved)
+    finally:
+        KO.hovedafbryder = ur_h
+    print('Deaktiveret uden svar: gemt "tjek inverteren" (væk ved aktivering), styringen kan ikke slås til, "fra" virker: OK')
+    await hass.async_stop(force=True)
+
+
 async def growatt(svarer=True, slip=None):
     """Growatt (styring i Python): Wattlas holder VPP-fjernstyringen og har stoppet salget – fjernelsen giver begge tilbage på inverteren."""
     INV.svarer, INV.forsinkelse = True, 0.0
@@ -248,7 +418,7 @@ async def growatt(svarer=True, slip=None):
     await hass.async_stop(force=True)
 
 
-async def lader_deaktiveret(skygge=False):
+async def lader_deaktiveret(skygge=False, nedgradering=False):
     """Fable-review 3/12 fund 14 (og 13) med en RIGTIG deaktivering: Wattlas har stoppet laderen med 0 A (strøm-tallet er et rigtigt number, min 0)
     – deaktiveres Wattlas, kommer der ingen næste styring, så brugerens egne 13 A skal tilbage. I skygge har Wattlas intet sendt: intet skrives."""
     INV.svarer, INV.forsinkelse = True, 0.0
@@ -275,11 +445,14 @@ async def lader_deaktiveret(skygge=False):
         await s.lader.lad(16, False); s.sendt = 16  # Wattlas har styret laderen (brugerens 13 A huskes) …
         await s.lader.stop(); s.sendt = 0  # … og stoppet den: tallet står på 0 A
         assert st(hass, 'number.lader_a') == '0.0'
-    await hass.config_entries.async_set_disabled_by(entry.entry_id, config_entries.ConfigEntryDisabler.USER)
+    if nedgradering:  # audit 3/12 B10: der hentes en ældre version – den starter i "fra" og giver aldrig brugerens strøm tilbage
+        await K._nedgradering(hass, '0.0.1')
+    else:
+        await hass.config_entries.async_set_disabled_by(entry.entry_id, config_entries.ConfigEntryDisabler.USER)
     await hass.async_block_till_done()
     assert float(st(hass, 'number.lader_a')) == 13, ('deaktiveret: laderen har brugerens egen strøm' + (' (skygge: intet skrevet)' if skygge else ''), st(hass, 'number.lader_a'))
     assert L.NOEGLE not in hass.data and L.EGEN not in hass.data
-    print(f'Lader{" i skygge" if skygge else ""}, Wattlas deaktiveret: {"intet skrevet" if skygge else "brugerens strøm tilbage"}: OK')
+    print(f'Lader{" i skygge" if skygge else ""}, Wattlas {"nedgraderet" if nedgradering else "deaktiveret"}: {"intet skrevet" if skygge else "brugerens strøm tilbage"}: OK')
     await hass.async_stop(force=True)
 
 
@@ -288,7 +461,11 @@ async def main(valg):
                     ('deye_loft', deye(forsinkelse=1.0, loft=3)),
                     ('growatt', growatt()), ('growatt_uden_svar', growatt(svarer=False)),
                     ('growatt_slip_rejser', growatt(slip='rejser')), ('growatt_tjek_fejler', growatt(slip='tjek')),
-                    ('lader_deaktiveret', lader_deaktiveret()), ('lader_skygge_deaktiveret', lader_deaktiveret(skygge=True))):
+                    ('lader_deaktiveret', lader_deaktiveret()), ('lader_skygge_deaktiveret', lader_deaktiveret(skygge=True)),
+                    ('lader_nedgradering', lader_deaktiveret(nedgradering=True)),
+                    ('sluk_foerst', sluk_foerst()), ('sluk_foerst_loft', sluk_foerst(loft=3)), ('sluk_foerst_intet', sluk_foerst(overtaget=False)),
+                    ('sofar', sofar()), ('deaktiveret', deaktiveret()), ('deaktiveret_svarer', deaktiveret(svarer=True)),
+                    ('deaktiveret_fjernet', deaktiveret(fjern_bagefter=True))):
         if not valg or navn in valg:
             await k
         else:

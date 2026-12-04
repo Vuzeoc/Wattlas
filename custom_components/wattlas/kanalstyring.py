@@ -61,6 +61,7 @@ class Kanal:
     PLADSER: tuple[str, ...] = ()  # (flere enheder: alle pladsholdere – ellers kun PLADS)
     STROEMGRAENSER = True  # Wattlas' strømgrænser (A) følger effekten (W ÷ 50) – kanalen regner med 50 V
     FLAG = ()      # hukommelsens flag, nødstoppets plan afhænger af (planen gemmes, når de skifter)
+    SELV_TILBAGE = False  # inverteren går selv tilbage efter sin nedtælling: ved fjernelse er slukkede flag nok (kerne._tilbage)
     UDLOESERE = ()  # ud over netladning, netladestrøm, styring, overtaget og programmerne (pladsholder-navne)
     SKRIVER = ()   # inverterens entiteter, kanalen skriver til (pladsholder-navne – vagten mod anden styring)
     KILDER = ()    # inverterens entiteter, mellemleddenes tilgængelighed læser (pladsholder-navne)
@@ -421,6 +422,9 @@ class Sofar(_Eksport):
     """Sofar HYD via solax_modbus: Passive Mode med 10 minutters timeout ("Return to Previous Mode"); tre tal sendes med en knap hvert minut."""
     MAPPE, K, PLADS = "sofar", "sofar", "min_sofar"
     FLAG = ("fjern_styret", "salg_stoppet")
+    # (fjernelsen venter ikke på, at Passive Mode er forladt: Wattlas skifter aldrig selv tilbage, Sofars timeout gør det inden for 10 min –
+    #  længere end loftet. Flagene slukkes først, når "fri" er sendt og eksportgrænsen skrevet. Stubbens tjek i slip() forbliver strengt)
+    SELV_TILBAGE = True
     TILSTAND = "select.min_sofar_energy_storage_mode"
     MAKS, MINDST, NET = "number.min_sofar_passive_maximum_battery_power", "number.min_sofar_passive_minimum_battery_power", "number.min_sofar_passive_desired_grid_power"
     SEND, TIMEOUT_KNAP = "button.min_sofar_passive_update_battery_charge_discharge", "button.min_sofar_passive_update_timeout"
@@ -968,7 +972,8 @@ class Sonnen(Kanal):
 
     async def saet_netladning(self, til: bool) -> None:
         if til:
-            await self.mode(1)
+            if self.driftstilstand() != 1:  # (kun ved ændring – batteriets egen driftstilstand: genstartet det, sendes den igen; audit A4)
+                await self.mode(1)
             await self.lad(self._watt(tal(self.st(self.h("netladestroem")), 0)))
             return
         await self.lad(0)

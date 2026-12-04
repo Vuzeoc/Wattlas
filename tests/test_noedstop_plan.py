@@ -52,6 +52,8 @@ async def kanal(navn, runder):
                      | {e for c in proxier.values() for e in __import__('re').findall(r"'((?:select|switch|number)\.min_[a-z0-9_]+)'", str(c.get('availability')))})
     rnd = random.Random(7)
     hoved = proxier['wattlas_netladning']['turn_off'][0]['target']['entity_id']
+    sol = proxier['wattlas_solsalg']['turn_on'][0]['target']['entity_id']
+    sol_navne = __import__('re').findall(r"'((?:switch)\.min_[a-z0-9_]+)'", proxier['wattlas_solsalg']['availability'])
     n = {'ens': 0, 'givet tilbage': 0, 'reserve ukendt': 0, 'ingen effekt': 0, 'netladning var til': 0}
     for runde in range(runder):
         start = {}
@@ -111,6 +113,12 @@ async def kanal(navn, runder):
                 mild_tal = all((s := hass.states.get(k[2]['entity_id'])) is None or s.state == 'unavailable' or float(s.state) == float(k[2]['value'])
                                for k in pk if k[1] == 'set_value')
         yaml_tilst, plan_tilst = res['yaml'][0], res['plan'][0]
+        # bevidst forskel (audit 3/12 A3): planen giver solsalget tilbage (tilgængeligt og slukket). Selvforbruget gør det kun, når styringen er
+        # "off" – er integrationen død, er den "unavailable", så YAML'en lod et solsalg, Wattlas havde stoppet ved negativ pris, stå slukket
+        sol_klar = all(start[x][0] != 'unavailable' for x in sol_navne) and start[sol][0] == 'off' and sol not in fast
+        assert yaml_tilst[sol] == start[sol][0] and plan_tilst[sol] == ('on' if sol_klar else start[sol][0]), (navn, runde, sol, start[sol], plan_tilst[sol])
+        n['solsalg tilbage'] = n.get('solsalg tilbage', 0) + sol_klar
+        yaml_tilst, plan_tilst = ({e: v for e, v in d.items() if e != sol} for d in (yaml_tilst, plan_tilst))
         tal_vaek = [e for e in enheder if e.startswith('number.') and start[e][0] == 'unavailable']
         # tjekket = selvforbrugets vent: hovedkontakten fra, og intet program står på netladning (også når inverteren siger OK uden at udføre)
         assert tjek == (hass.states.get('switch.wattlas_netladning').state == 'off' and all(hass.states.get(f'switch.emhass_netladning_p{i}').state != 'on' for i in range(1, 7))

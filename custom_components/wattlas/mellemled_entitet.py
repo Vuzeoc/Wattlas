@@ -113,7 +113,12 @@ class MellemKontakt(_Mellemled, SwitchEntity):
         return st in ("Grid", "Both") if s["art"] == "valg" else st == "on"
 
     async def _saet(self, til: bool) -> None:
-        if (self._spec() or {}).get("art") == "valg":  # Deyes valgmenu pr. program: til = Grid, fra = Disabled
+        s = self._spec() or {}
+        # "til" kun ved ændring: står inverterens EGEN entitet allerede der, skrives intet (reguleringen tænder hvert 30. s – audit 3/12 A4).
+        # Inverterens tilstand, ikke en husket: genstarter den på "fra", sendes ordren igen. "Fra" sendes altid
+        if til and (st := self.hass.states.get(s.get("e") or "")) is not None and st.state == ("Grid" if s.get("art") == "valg" else "on"):
+            return
+        if s.get("art") == "valg":  # Deyes valgmenu pr. program: til = Grid, fra = Disabled
             await self._kald("select", "select_option", {"option": "Grid" if til else "Disabled"})
         else:
             await self._kald("switch", "turn_on" if til else "turn_off", {})
