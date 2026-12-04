@@ -42,6 +42,44 @@ def sparet_i_alt(L: Laeser) -> Resultat:
     return round(t, 2), {}, True
 
 
+DAGSPLAN = "sensor.wattlas_dagsplan"
+SPAREMAAL = "sensor.wattlas_sparemaal_i_dag"
+
+
+def plan_maal(rows) -> float | None:
+    """Dagens forventede besparelse ud fra planen (rækker [ts, sol W, forbrug W, net W, købspris, salgspris]) – samme regel som "sparet":
+    hvad forbruget havde kostet uden anlæg minus nettets pris (køb til købspris, salg til salgspris). Batteriets lager ved døgnets start og
+    slut tælles ikke med (regnskabet gør). None, hvis planen ikke dækker døgnet (mindst 22 timer – 23/25-timersdøgn) eller målet er under 1 kr."""
+    try:
+        r = [[float(x) for x in row[:6]] for row in rows]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if len(r) < 2:
+        return None
+    s = timer = 0.0
+    for i, (ts, _pv, last, net, koeb, salg) in enumerate(r):
+        h = ((r[i + 1][0] if i + 1 < len(r) else ts + ts - r[i - 1][0]) - ts) / 3600  # (trinnet fra tidsstemplerne: kvarter eller halvtime)
+        if not 0 < h <= 1:
+            return None
+        timer += h
+        s += (last * koeb - net * (koeb if net >= 0 else salg)) * h / 1000
+    return round(s, 2) if timer >= 22 and s >= 1 else None
+
+
+def sparemaal_i_dag(L: Laeser) -> Resultat:
+    """Planen for i dag: `plan`, når dagsplanen gælder i dag, ellers `forrige` (efter skiftet kl. 23:50 – dagsloggen læser kl. 23:59:30)."""
+    dag = L.nu().date().isoformat()
+    rows = L.attr(DAGSPLAN, "plan") if L.st(DAGSPLAN) == dag else L.attr(DAGSPLAN, "forrige") if L.attr(DAGSPLAN, "forrige_dag") == dag else None
+    v = plan_maal(rows) if rows else None
+    return v, {}, v is not None
+
+
+def solgt_i_dag_kr(L: Laeser) -> Resultat:
+    g = L.attr(REGNSKAB, "regnskab")
+    ok = isinstance(g, dict) and g.get("day") == str(L.nu().date()) and isinstance(g.get("current"), dict)
+    return (round(tal(g["current"].get("export_income", 0), 0), 2) if ok else None), {}, ok
+
+
 def _dage(L: Laeser) -> int:
     return max(1, (L.nu().date() - datetime.strptime(L.st(START), "%Y-%m-%d").date()).days)
 
@@ -91,7 +129,7 @@ def egetforbrug_i_alt(L: Laeser) -> Resultat:
 _MAAL = ("sensor.emhass_m_load_w_totalpower", "sensor.emhass_m_grid_out_total_power", "sensor.emhass_solproduktion_samlet",
          "sensor.emhass_m_battery_output_w_power", "sensor.emhass_m_battery_soc")
 _NUL = {"import_cost": 0.0, "import_coverage": 0.0, "base": 0.0, "actual": 0.0, "solar": 0.0, "coverage": 0.0, "arb": 0.0, "arb_buy": 0.0, "arb_avoid": 0.0,
-        "kwh": 0.0}
+        "kwh": 0.0, "export_income": 0.0}
 _TARIF = {k: f"number.wattlas_{k}" for k in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr", "batteri_kwh")}
 
 
@@ -143,7 +181,7 @@ def regnskab(L: Laeser) -> Resultat:
             prev = ({"date": d, "import_cost": cur.get("import_cost", 0), "import_coverage": cur.get("import_coverage", 0), "base": cur["base"],
                      "actual": cur["actual"], "solar": cur["solar"], "coverage": cur["coverage"], "day_seconds": midnight - start, "arb": cur["arb"],
                      "arb_buy": cur["arb_buy"], "arb_avoid": cur["arb_avoid"], "kwh": cur["kwh"], "stock_start": cur.get("stock_start", 0.0),
-                     "stock_end": cost} if d == yesterday else {})
+                     "stock_end": cost, "export_income": cur.get("export_income", 0.0)} if d == yesterday else {})
             cur, d, start = dict(_NUL, stock_start=cost), day, midnight
         if valid and del_["seconds"] > 0:
             h = del_["seconds"] / 3600
@@ -170,7 +208,8 @@ def regnskab(L: Laeser) -> Resultat:
             cur = {"import_cost": cur.get("import_cost", 0) + max(0, pg) * h / 1000 * cb, "import_coverage": cur.get("import_coverage", 0) + del_["seconds"],
                    "base": cur["base"] + base, "actual": cur["actual"] + actual, "solar": cur["solar"] + solar, "coverage": cur["coverage"] + del_["seconds"],
                    "arb": cur["arb"] + undgaaet - betalt, "arb_buy": cur["arb_buy"] + betalt, "arb_avoid": cur["arb_avoid"] + undgaaet, "kwh": cur["kwh"] + kwh,
-                   "stock_start": cur.get("stock_start", 0.0)}
+                   "stock_start": cur.get("stock_start", 0.0),
+                   "export_income": cur.get("export_income", 0.0) + max(0, -pg) * h / 1000 * cs}  # (solgt i kr.; ny i 1.1.0 – .get: gemt 1.0.0-regnskab)
     return nu.isoformat(), {"regnskab": {"schema_version": 2, "reserve_soc": gulv, "day": day, "day_start": start, "t": t, "valid": ok,
                                          "sample": {"l": l, "g": g, "pv": pv, "b": b, "buy": buy, "sell": sell}, "current": cur, "yesterday": prev,
                                          "grid_kwh": q, "grid_cost": cost, "other_kwh": other}}, True
@@ -188,6 +227,10 @@ def dagslog(L: Laeser) -> Resultat:
     sparet = c["base"] - c["actual"] + tal(g.get("grid_cost", 0), 0) - tal(c.get("stock_start", 0), 0) if ok else 0
     e = {"d": dag, "sparet": rund(sparet, 2) if ok else 0, "koeb": rund(tal(c.get("import_cost", 0), 0), 2) if ok else 0,
          **{k: rund(tal(L.st(eid), 0), 1) for k, eid in _I_DAG.items()}}
+    if ok:
+        e["salg"] = rund(tal(c.get("export_income", 0), 0), 2)  # (kr. solgt – fra 1.1.0)
+    if er_tal(L.st(SPAREMAAL)):
+        e["maal"] = rund(float(L.st(SPAREMAAL)), 2)  # (dagens planmål gemmes, så ugen og tabellen viser det bagefter)
     dage = [x for x in (gl.get("dage") or []) if not (isinstance(x, Mapping) and x.get("d") == dag)] + [e]
     r = gl.get("rekorder") or {}
     for k, v in (("produktion", tal(L.st(_I_DAG["pv"]), 0)), ("solgt", tal(L.st(_I_DAG["ud"]), 0)), ("koebt", tal(L.st(_I_DAG["ind"]), 0)),
@@ -206,6 +249,8 @@ SENSORER = (
     Beskrivelse("solcelle_sparet_i_dag", "Solceller sparet i dag", "mdi:piggy-bank-outline", sparet_i_dag, (REGNSKAB,), **_KR, minut=True),
     Beskrivelse("solcelle_sparet_i_alt", "Solceller sparet i alt", "mdi:piggy-bank", sparet_i_alt, (REGNSKAB, BOGFOERT, BOGFOERT_DATO),
                 **_KR, state_class="total", minut=True),
+    Beskrivelse("wattlas_sparemaal_i_dag", "Wattlas sparemål i dag", "mdi:target", sparemaal_i_dag, (DAGSPLAN,), **_KR, minut=True),
+    Beskrivelse("wattlas_i_dag_solgt_kr", "Wattlas solgt i dag kr.", "mdi:cash-plus", solgt_i_dag_kr, (REGNSKAB,), **_KR, minut=True),
     Beskrivelse("solcelle_tilbagebetaling", "Solceller tilbagebetaling", "mdi:calendar-check", tilbagebetaling,
                 ("sensor.solcelle_sparet_i_alt", INVESTERING, START, "sensor.energi_dagslog"), enhed=None, device_class="date", minut=True),
     Beskrivelse("selvforsyning_i_dag", "Selvforsyning i dag", "mdi:home-lightning-bolt", selvforsyning_i_dag,

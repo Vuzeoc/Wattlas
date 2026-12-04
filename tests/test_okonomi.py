@@ -30,7 +30,8 @@ async def main():
     for h in HJAELPERE:  # den gamle skabelon med de nye navne (omskrivningen fase 1) – ellers uændret
         tekst = tekst.replace(h.gammel, h.entity_id)
     gammel = {s['unique_id']: s for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for s in b['sensor']}
-    BER = [b for b in OK.SENSORER if not b.husk]  # (dagsloggen og regnskabet er trigger-skabeloner: dagslog() og regnskab() nedenfor)
+    NYE_110 = {'wattlas_sparemaal_i_dag', 'wattlas_i_dag_solgt_kr'}  # (nye i 1.1.0, ingen YAML-tvilling – prøves i sparemaal_solgt())
+    BER = [b for b in OK.SENSORER if not b.husk and b.noegle not in NYE_110]  # (dagsloggen og regnskabet er trigger-skabeloner: dagslog() og regnskab() nedenfor)
     assert set(gammel) == {b.noegle for b in BER}, 'hver gammel skabelon har sin Python-tvilling'
     for b in BER:  # samme enhed og klasser: historik og langtidsstatistik fortsætter på samme entity_id
         g = gammel[b.noegle]
@@ -164,6 +165,8 @@ async def dagslog():
         except TemplateError:
             assert tilstand is None, ('skabelonen fejler – Python skal også', forrige)
             continue
+        if isinstance(attr, dict) and isinstance(attr.get('dage'), list):  # bevidst forskel (1.1.0): dagens post har også 'salg' (kr.) og 'maal' (planmål)
+            attr = {**attr, 'dage': [{k: v for k, v in x.items() if k not in ('salg', 'maal')} if isinstance(x, dict) else x for x in attr['dage']]}
         assert tilstand == gl_t and attr == gl_a, (tilstand, gl_t, attr, gl_a)
         ens += 1
     dt_util.now = ur
@@ -249,7 +252,10 @@ async def regnskab():
                     continue
             ny_t, attr, ok = b.beregn(OK.Laeser(hass, forrige, tilstand))
             assert ok and ny_t == Template(g['state'], hass).async_render(v, parse_result=False), (ny_t,)
-            assert attr['regnskab'] == gl, (forloeb, skridt, {k: (attr['regnskab'].get(k), gl.get(k)) for k in gl if attr['regnskab'].get(k) != gl.get(k)})
+            # bevidst forskel (1.1.0): dagen og i går har også 'export_income' (solgt i kr.) – skabelonen fra 0.9.0 havde det ikke
+            uden = lambda r: {**r, **{k: {x: y for x, y in r[k].items() if x != 'export_income'} for k in ('current', 'yesterday') if isinstance(r.get(k), dict)}}  # noqa: E731
+            py, gl = uden(attr['regnskab']), uden(gl)  # (skabelonen fører feltet videre fra forrige tilstand, når den bygger på Pythons)
+            assert py == gl, (forloeb, skridt, {k: (py.get(k), gl.get(k)) for k in gl if py.get(k) != gl.get(k)})
             r = attr['regnskab']
             daekning['gyldig'] += r['valid'] and forrige.get('regnskab', {}).get('valid', False) if isinstance(forrige.get('regnskab'), dict) else 0
             daekning['pulje'] += r['grid_kwh'] > 0.01

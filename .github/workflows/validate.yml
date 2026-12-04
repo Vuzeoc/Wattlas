@@ -83,6 +83,7 @@ jobs:
       - run: python tests/test_bogfoering.py
       - run: python tests/test_forbindelse.py
       - run: python tests/test_ugerapport.py
+      - run: python tests/test_sparemaal_solgt.py
       - run: python tests/test_tarif_paamindelse.py
       - run: python tests/test_fuldladning.py
       - run: python tests/test_diagnose_log.py

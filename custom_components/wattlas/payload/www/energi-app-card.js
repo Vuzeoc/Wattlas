@@ -234,7 +234,11 @@ class EnergiAppCard extends HTMLElement {
       const i = this.n('sensor.solcelle_sparet_i_dag'); if (i !== null) m[ymd(new Date())] = i;
       return m;
     }
-    maal(d = new Date()) { return maalDag(this.n('number.solcelle_investering') || 0, d); }
+    // mål pr. dag: planens forventede besparelse (i dag: sensor.wattlas_sparemaal_i_dag, før: gemt i dagsloggen); ellers det faste mål
+    maal(d = new Date()) { const k = ymd(d), p = k === ymd(new Date()) ? this.n('sensor.wattlas_sparemaal_i_dag') : this.maalLog()[k];
+      return p >= 1 ? p : maalDag(this.n('number.solcelle_investering') || 0, d); }
+    maalLog() { const L = this.a('sensor.energi_dagslog', 'dage') || []; if (this._mlA !== L) { this._mlA = L; this._ml = {};
+      L.forEach(r => { if (r && r.d && typeof r.maal === 'number') this._ml[r.d] = r.maal; }); } return this._ml; }
     maalSum(fra, n) { let s = 0; for (let k = 0; k < n; k++) s += this.maal(addD(fra, k)); return s; }
 
     _klik(e) {
@@ -861,12 +865,15 @@ class EnergiAppCard extends HTMLElement {
       const dageAar = START >= aarFra ? dageAlt : Math.max(1, Math.round((nu - pd(aarFra)) / 864e5));
       // ingen investering sat (0): ingen procenter eller tilbagebetaling, ikke "1 kr." og titusinder af procent
       const harInv = inv > 1, rate = total / dageAlt, rest = Math.max(0, inv - total), aar = harInv && rate > 0 ? rest / rate / 365 : null;
+      const solgtKr = this.n('sensor.wattlas_i_dag_solgt_kr'), solgtKwh = this.n('sensor.wattlas_i_dag_solgt');
+      const solgtMd = (this.a('sensor.energi_dagslog', 'dage') || []).filter(r => r && typeof r.salg === 'number' && r.d >= mFra && r.d < idag).reduce((a, r) => a + r.salg, 0) + (solgtKr || 0);
       const i = S[idag], mUge = this.maalSum(man, dageIUge), mMd = this.maalSum(pd(mFra), dageIMd), mAar = this.maalSum(addD(nu, 1 - dageAar), dageAar);
       let h = `<div class="grid kpis">
         ${this.kpi('Sparet i dag', i !== undefined ? kr(i) : '–', 'mdi:calendar-today', i >= maal ? C.ok : C.err, {bar: (i || 0) / maal, sub: `mål ${kr(maal)}`})}
         ${this.kpi('Sparet denne uge', kr(uge), 'mdi:chart-line', uge >= mUge ? C.ok : C.err, {bar: uge / mUge, sub: `mål ${kr(mUge)}`})}
         ${this.kpi('Sparet denne måned', kr(md), 'mdi:trending-up', md >= mMd ? C.ok : C.err, {bar: md / mMd, sub: `mål ${kr(mMd)}`})}
         ${this.kpi('Sparet i år', kr(iAar), 'mdi:rocket-launch', C.ok, {bar: iAar / mAar, sub: START >= aarFra ? 'anlægget startede ' + pdFmt(pd(START)) : 'siden 1. januar'})}
+        ${this.kpi('Solgt i dag', solgtKr !== null ? kr(solgtKr) : '–', 'mdi:arrow-up-circle', C.bat, {sub: `${solgtKwh !== null ? nf(solgtKwh, 1) + ' kWh · ' : ''}${kr(solgtMd)} denne måned`})}
         ${this.kpi('Samlede besparelser', kr(total), 'mdi:piggy-bank', C.warn, {bar: harInv ? total / inv : 0, sub: harInv ? `${nf(100 * total / inv, 1)} % af investeringen` : 'investeringen er ikke sat'})}
         ${this.kpi('Samlet investering', harInv ? kr(inv) : 'ikke sat', 'mdi:briefcase', C.blue, {info: 'number.solcelle_investering', sub: 'tryk for at rette'})}
         ${this.kpi('Tjent hjem', harInv ? nf(100 * total / inv, 1) + ' %' : '–', 'mdi:calendar-check', C.goal, {bar: harInv ? total / inv : 0, sub: aar !== null ? `${nf(aar, 1)} år tilbage · ${pdFmt(addD(nu, rest / rate))}` : ''})}
@@ -903,13 +910,13 @@ class EnergiAppCard extends HTMLElement {
         if (key < START.slice(0, 7) || key > idag.slice(0, 7)) continue;
         const dd = new Date(nu.getFullYear(), k + 1, 0).getDate();
         const v = sum(key + '-01', key + '-31');
-        maaneder.push({lb: MDK[k], v, maal: this.maal(d) * ((key === idag.slice(0, 7) ? nu.getDate() : dd) - (key === START.slice(0, 7) ? pd(START).getDate() - 1 : 0))}); }
+        maaneder.push({lb: MDK[k], v, maal: this.maalSum(key === START.slice(0, 7) ? pd(START) : d, (key === idag.slice(0, 7) ? nu.getDate() : dd) - (key === START.slice(0, 7) ? pd(START).getDate() - 1 : 0))}); }
       const efter = maaneder;
       const aarLabels = efter.map(x => x.lb);
       const aarF = efter.map(x => x.v), aarM = efter.map(x => x.maal);
       h += `<div class="grid g21">${this.card('Resultater', res, {icon: 'mdi:table', right: `<div class="seg">${mOpts.map(([v, l]) => `<button data-a="maaned" data-v="${v}" class="${mk === v ? 'on' : ''}">${l}</button>`).join('')}</div>`})}
         ${this.card('År status ' + nu.getFullYear(), bars({labels: aarLabels, series: [{name: 'Faktisk', color: C.ok, values: aarF}, {name: 'Mål', color: '#64748b', values: aarM}], unit: 'kr.', height: 280, W: this.w('side')})
-          + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]) + `<p class="note">${FOER_NOV ? `Startsaldo før Wattlas: ${kr(FOER_NOV)} (indgår i totalen). ` : ''}Mål = investeringen tjent hjem på 15 år, fordelt efter årstid: halvt jævnt, halvt efter solen (i dag ${kr(maal, 2)}).</p>`, {icon: 'mdi:chart-bar'})}</div>`;
+          + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]) + `<p class="note">${FOER_NOV ? `Startsaldo før Wattlas: ${kr(FOER_NOV)} (indgår i totalen). ` : ''}Mål = planens forventede besparelse for dagen (priser, sol og forbrug – planen fra kl. 23:50 aftenen før; i dag ${kr(maal, 2)}). Uden plan: investeringen tjent hjem på 15 år, fordelt efter årstid.</p>`, {icon: 'mdi:chart-bar'})}</div>`;
       return h;
     }
 
