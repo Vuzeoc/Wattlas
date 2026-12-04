@@ -7,8 +7,12 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   sol og forbrug fra planen kl. 23:50 aftenen før, regnet som besparelsen selv (forbruget uden anlæg minus nettets pris). Ny sensor
   `sensor.wattlas_sparemaal_i_dag`. Hver dags mål gemmes i dagsloggen, så ugen og *Resultater* viser det bagefter, og månedens mål er summen af
   dagene. Uden en plan for hele døgnet bruges det faste mål som før (investeringen tjent hjem på 15 år, fordelt efter årstid)
-- **Solgt i kr.:** regnskabet tæller nu salget til salgsprisen (ny sensor `sensor.wattlas_i_dag_solgt_kr`, `salg` i dagsloggen), og Økonomi
-  viser *Solgt i dag* med kWh og månedens salg. Kroner tælles fra opdateringen – ikke bagud
+- **Salg på Økonomi:** regnskabet tæller nu salget til salgsprisen (ny sensor `sensor.wattlas_i_dag_solgt_kr`, `salg` i dagsloggen). Under
+  besparelserne står en række for salget – i dag, ugen, måneden, året, i alt, gennemsnitlig salgspris og egetforbrug af sol (kr. og kWh) –
+  og grafen *Salg de sidste 30 dage* viser kWh og kr. pr. dag. Kroner tælles fra opdateringen – ikke bagud; kWh findes fra dagsloggen
+- **Ugegrafen** farver hver dag efter dens eget mål (før dagens mål for hele ugen)
+- **Live:** sol-buerne går ikke længere hen over husets og elnettets priser, teksterne i flowet har en mørk kant, så linjerne ikke skærer dem
+  over, og en animeret prik står ikke længere i flowets øverste hjørne
 
 ## 1.0.0 – Wattlas uden YAML i din config
 - **Ingen YAML i din config:** Wattlas lægger ingen filer i `/config/packages` og tilføjer ingen `packages:`-linje længere – alt kører i

@@ -374,9 +374,9 @@ class EnergiAppCard extends HTMLElement {
       const evW = Math.max(0, this.n('sensor.wattlas_elbil_effekt') || 0), ev = evW > 50 || (frisk && lx.tilsluttet === true), bilSoc = ev && frisk && lx.bil_soc != null ? parseFloat(lx.bil_soc) : NaN;
       const kw = w => w >= 1000 ? nf(w / 1000, 1) + ' kW' : nf(w) + ' W';
       const F = [
-        ['M330,118 Q470,128 512,204', solHus, C.sol, 'Sol → hus', 478, 126],
-        ['M330,118 L330,352', solBat, C.sol, 'Sol → batteri', 352, 300],
-        ['M310,118 Q190,128 148,204', solNet, C.sol, 'Sol → elnet', 182, 126],
+        ['M330,118 C420,120 480,150 514,236', solHus, C.sol, 'Sol → hus', 497, 201],
+        ['M330,118 L330,352', solBat, C.sol, 'Sol → batteri', 352, 318],
+        ['M330,118 C240,120 180,150 146,236', solNet, C.sol, 'Sol → elnet', 163, 201],
         ['M146,250 L494,250', netHus, C.net, 'Elnet → hus', 400, 240],
         ['M150,290 Q190,372 288,398', netBat, C.net, 'Elnet → batteri', 190, 370],
         ['M372,398 Q470,372 512,296', batHus, C.bat, 'Batteri → hus', 488, 331]];
@@ -387,7 +387,7 @@ class EnergiAppCard extends HTMLElement {
         if (w < 30) return;
         const sw = Math.min(9, 2.5 + w / 1400), dur = Math.max(0.9, 3.2 - w / 4000).toFixed(2);
         flows += `<path d="${d}" class="fa" stroke="${c}" stroke-width="${sw}" style="filter:drop-shadow(0 0 6px ${c})"/>`;
-        for (let q = 0; q < 3; q++) flows += `<circle r="${Math.min(5.5, 2.5 + sw / 3)}" fill="#fff" opacity=".9"><animateMotion dur="${dur}s" begin="${(q * dur / 3).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`;
+        for (let q = 0; q < 3; q++) flows += `<circle r="${Math.min(5.5, 2.5 + sw / 3)}" fill="#fff" opacity=".9"><animateMotion dur="${dur}s" begin="-${(q * dur / 3).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`;
         labels += `<g class="fl"><rect x="${lx - 40}" y="${ly - 12}" width="80" height="22" rx="11" fill="#0a1426" stroke="${c}" stroke-opacity=".6"/><text x="${lx}" y="${ly + 4}" text-anchor="middle" fill="${c}">${kw(w)}</text></g>`;
       });
       const node = (x, y, c, icon, val, lab, sub, extra = '') => `<g>
@@ -416,12 +416,12 @@ class EnergiAppCard extends HTMLElement {
       const bx = ev ? 262 : 404, ba = ev ? 'end' : 'start';  // bilen står, hvor batteriets tal ellers er
       const extras =
         // kroner i timen ved den effekt, nettet måler nu (salg +, køb −); priserne pr. kWh nedenunder
-        tx(100, 178, udW > 30 && salg !== null ? krt(udW / 1000 * salg) : indW > 30 && koeb !== null ? krt(-indW / 1000 * koeb) : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb') +
-        tx(100, 192, [koeb !== null ? `køb ${nf(koeb, 2)}` : '', salg !== null ? `salg ${nf(salg, 2)} kr/kWh` : ''].filter(Boolean).join(' · '), C.net) +
+        tx(6, 150, udW > 30 && salg !== null ? krt(udW / 1000 * salg) : indW > 30 && koeb !== null ? krt(-indW / 1000 * koeb) : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb', 'start') +
+        tx(6, 164, [koeb !== null ? `køb ${nf(koeb, 2)}` : '', salg !== null ? `salg ${nf(salg, 2)} kr/kWh` : ''].filter(Boolean).join(' · '), C.net, 'ex', 'start') +
         tx(100, 342, ph.every(v => v !== null) ? ph.map((v, i) => `L${i + 1} ${nf(v / 1000, 1)}`).join(' · ') + ' kW' : '', 'var(--secondary-text-color)') +
         // husets forbrug i kroner i timen: sælges der, er strømmen værd salgsprisen (den kunne være solgt), ellers husets pris
-        tx(560, 178, (tjener ?? husK) != null ? `${nf(load / 1000 * (tjener ?? husK), 2)} kr/t` : '', C.hus, 'exb') +
-        tx(560, 192, tjener != null ? `${nf(tjener, 2)} kr/kWh – kunne være solgt` : husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus) +
+        tx(654, 150, (tjener ?? husK) != null ? `${nf(load / 1000 * (tjener ?? husK), 2)} kr/t` : '', C.hus, 'exb', 'end') +
+        tx(654, 164, tjener != null ? `${nf(tjener, 2)} kr/kWh – kunne være solgt` : husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus, 'ex', 'end') +
         anl.map(([n, v], k) => tx(398, 52 + 16 * k, v !== null ? `${esc(n)}: ${kw(Math.max(0, v))}` : '', C.sol, 'ex', 'start')).join('') +
         tx(bx, 410, bK !== null ? `${nf(bK, 1)} kWh over reserven` : '', C.bat, 'exb', ba) +
         tx(bx, 426, [bV !== null && !['Huawei', 'Growatt', 'SolaX', 'Sofar', 'Solis'].includes(this.st('sensor.emhass_maalekilde')?.state) ? nf(bV, 1) + ' V' : '',  /* Huawei: kanalens beregningsspænding, ikke batteriets */ bT !== null ? nf(bT, 1) + ' °C' : '', batPris !== null ? nf(batPris, 2) + ' kr/kWh' : ''].filter(Boolean).join(' · '), 'var(--secondary-text-color)', 'ex', ba) +
@@ -865,18 +865,32 @@ class EnergiAppCard extends HTMLElement {
       const dageAar = START >= aarFra ? dageAlt : Math.max(1, Math.round((nu - pd(aarFra)) / 864e5));
       // ingen investering sat (0): ingen procenter eller tilbagebetaling, ikke "1 kr." og titusinder af procent
       const harInv = inv > 1, rate = total / dageAlt, rest = Math.max(0, inv - total), aar = harInv && rate > 0 ? rest / rate / 365 : null;
-      const solgtKr = this.n('sensor.wattlas_i_dag_solgt_kr'), solgtKwh = this.n('sensor.wattlas_i_dag_solgt');
-      const solgtMd = (this.a('sensor.energi_dagslog', 'dage') || []).filter(r => r && typeof r.salg === 'number' && r.d >= mFra && r.d < idag).reduce((a, r) => a + r.salg, 0) + (solgtKr || 0);
+      // salg: kWh pr. dag (dagsloggens 'ud') og kr. (dagsloggens 'salg' – fra 1.1.0); i dag fra sensorerne
+      const DL = (this.a('sensor.energi_dagslog', 'dage') || []).filter(r => r && r.d && r.d < idag);
+      const sKr = this.n('sensor.wattlas_i_dag_solgt_kr'), sKwh = this.n('sensor.wattlas_i_dag_solgt');
+      const salg = (fra, k, nu0) => DL.filter(r => r.d >= fra && typeof r[k] === 'number').reduce((a, r) => a + r[k], 0) + (nu0 || 0);
+      const sFra = DL.find(r => typeof r.salg === 'number')?.d, sKrMd = salg(mFra, 'salg', sKr), sKwhMd = salg(mFra, 'ud', sKwh);
+      const kwhKr = DL.filter(r => r.d >= mFra && typeof r.salg === 'number').reduce((a, r) => a + (r.ud || 0), 0) + (sKr !== null ? sKwh || 0 : 0);
+      const ege = this.n('sensor.egetforbrug_i_dag'), egeAlt = this.n('sensor.egetforbrug_i_alt'), totKwh = this.n('sensor.wattlas_total_solgt');
+      const sub = (kwh, fra) => `${nf(kwh, 1)} kWh${fra && sFra && sFra > fra ? ` · kr. fra ${pdFmt(pd(sFra))}` : ''}`;
       const i = S[idag], mUge = this.maalSum(man, dageIUge), mMd = this.maalSum(pd(mFra), dageIMd), mAar = this.maalSum(addD(nu, 1 - dageAar), dageAar);
       let h = `<div class="grid kpis">
         ${this.kpi('Sparet i dag', i !== undefined ? kr(i) : '–', 'mdi:calendar-today', i >= maal ? C.ok : C.err, {bar: (i || 0) / maal, sub: `mål ${kr(maal)}`})}
         ${this.kpi('Sparet denne uge', kr(uge), 'mdi:chart-line', uge >= mUge ? C.ok : C.err, {bar: uge / mUge, sub: `mål ${kr(mUge)}`})}
         ${this.kpi('Sparet denne måned', kr(md), 'mdi:trending-up', md >= mMd ? C.ok : C.err, {bar: md / mMd, sub: `mål ${kr(mMd)}`})}
         ${this.kpi('Sparet i år', kr(iAar), 'mdi:rocket-launch', C.ok, {bar: iAar / mAar, sub: START >= aarFra ? 'anlægget startede ' + pdFmt(pd(START)) : 'siden 1. januar'})}
-        ${this.kpi('Solgt i dag', solgtKr !== null ? kr(solgtKr) : '–', 'mdi:arrow-up-circle', C.bat, {sub: `${solgtKwh !== null ? nf(solgtKwh, 1) + ' kWh · ' : ''}${kr(solgtMd)} denne måned`})}
         ${this.kpi('Samlede besparelser', kr(total), 'mdi:piggy-bank', C.warn, {bar: harInv ? total / inv : 0, sub: harInv ? `${nf(100 * total / inv, 1)} % af investeringen` : 'investeringen er ikke sat'})}
         ${this.kpi('Samlet investering', harInv ? kr(inv) : 'ikke sat', 'mdi:briefcase', C.blue, {info: 'number.solcelle_investering', sub: 'tryk for at rette'})}
         ${this.kpi('Tjent hjem', harInv ? nf(100 * total / inv, 1) + ' %' : '–', 'mdi:calendar-check', C.goal, {bar: harInv ? total / inv : 0, sub: aar !== null ? `${nf(aar, 1)} år tilbage · ${pdFmt(addD(nu, rest / rate))}` : ''})}
+      </div>
+      <div class="grid kpis">
+        ${this.kpi('Solgt i dag', sKr !== null ? kr(sKr) : '–', 'mdi:arrow-up-circle', C.bat, {sub: `${nf(sKwh || 0, 1)} kWh`})}
+        ${this.kpi('Solgt denne uge', kr(salg(ymd(man), 'salg', sKr)), 'mdi:chart-line', C.bat, {sub: sub(salg(ymd(man), 'ud', sKwh), ymd(man))})}
+        ${this.kpi('Solgt denne måned', kr(sKrMd), 'mdi:trending-up', C.bat, {sub: sub(sKwhMd, mFra)})}
+        ${this.kpi('Solgt i år', kr(salg(aarFra, 'salg', sKr)), 'mdi:rocket-launch', C.bat, {sub: sub(salg(aarFra, 'ud', sKwh), aarFra)})}
+        ${this.kpi('Solgt i alt', totKwh !== null ? nf(totKwh, 0) + ' kWh' : '–', 'mdi:transmission-tower-export', C.bat, {sub: sFra ? `${kr(salg('', 'salg', sKr))} siden ${pdFmt(pd(sFra))}` : 'kr. tælles fra 1.1.0'})}
+        ${this.kpi('Gns. salgspris', kwhKr > 0.05 ? nf(sKrMd / kwhKr, 2) + ' kr/kWh' : '–', 'mdi:cash', C.bat, {sub: 'denne måned'})}
+        ${this.kpi('Egetforbrug af sol', ege !== null ? nf(ege) + ' %' : '–', 'mdi:solar-power-variant', C.sol, {bar: (ege || 0) / 100, sub: egeAlt !== null ? `i alt ${nf(egeAlt)} %` : 'brugt i huset, ikke solgt'})}
       </div>`;
       // Overblik mål: akkumuleret faktisk + prognose til 2041 + investering
       const sorted = Object.entries(S).sort(), pts = [[dag0.getTime(), 0]].concat(FOER_NOV && FOER_DATO ? [[pd(FOER_DATO).getTime(), FOER_NOV]] : []);
@@ -893,9 +907,15 @@ class EnergiAppCard extends HTMLElement {
       const uv = ugeDage.map(d => { const v = S[ymd(d)]; return v === undefined ? null : v; });
       const ugeNr = isoUge(m0);
       h += this.card(`Uge ${ugeNr}`, bars({labels: ugeDage.map(d => UGEDAG[d.getDay()]), series: [
-          {name: 'Faktisk', color: v => v >= maal ? C.ok : v >= 0 ? C.warn : C.err, values: uv}, {name: 'Mål', color: '#64748b', values: ugeDage.map(d => this.maal(d))}], unit: 'kr.', W: this.w('side'), height: 260})
+          {name: 'Faktisk', color: (v, k) => v >= this.maal(ugeDage[k]) ? C.ok : v >= 0 ? C.warn : C.err, values: uv}, {name: 'Mål', color: '#64748b', values: ugeDage.map(d => this.maal(d))}], unit: 'kr.', W: this.w('side'), height: 260})
         + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]),
         {icon: 'mdi:calendar-week', right: `<button class="lnk" data-a="uge" data-v="-1">‹</button><button class="lnk" data-a="uge" data-v="1" ${this._ugeOffset >= 0 ? 'disabled' : ''}>›</button>`}) + '</div>';
+      // Salg de sidste 30 dage: kWh og kr. pr. dag (kr. fra 1.1.0)
+      const d30 = [...Array(30)].map((_, k) => addD(nu, k - 29)), DLm = Object.fromEntries(DL.map(r => [r.d, r]));
+      const v30 = (k, nu0) => d30.map(d => { const x = ymd(d) === idag ? nu0 : DLm[ymd(d)]?.[k]; return typeof x === 'number' ? x : null; });
+      h += this.card('Salg de sidste 30 dage', bars({labels: d30.map(d => String(d.getDate())), series: [{name: 'kWh solgt', color: C.sol, values: v30('ud', sKwh)},
+          {name: 'kr. solgt', color: C.ok, values: v30('salg', sKr)}], W: this.w('main'), height: 220, every: 2})
+        + this.legend([['kWh', C.sol], ['kr.', C.ok]]) + `<p class="note">Kun overskudssol sælges. Kroner tælles fra ${sFra ? pdFmt(pd(sFra)) : 'opdateringen til 1.1.0'}; kWh fra dagsloggen.</p>`, {icon: 'mdi:transmission-tower-export'});
       // Resultater pr. dag + årsstatus
       const mk = this._maaned || idag.slice(0, 7), [yy, mm] = mk.split('-').map(Number);
       const dimd = new Date(yy, mm, 0).getDate(), rows = [];
@@ -1176,7 +1196,7 @@ class EnergiAppCard extends HTMLElement {
   .donut{width:170px;height:170px}.donut .dv{font-size:17px;font-weight:700;fill:#fff}.donut .ds{font-size:9px;fill:var(--secondary-text-color)}
   .center{display:flex;justify-content:center}
   .flow{width:100%;max-width:860px;display:block;margin:0 auto}.flow .nv{font-size:17px;font-weight:700}.flow .nk{font-size:10px;font-weight:700;letter-spacing:.14em}
-  .flow .ns{fill:var(--secondary-text-color);font-size:11px}.flow .ex{font-size:11px}.flow .exb{font-size:13px;font-weight:700}.flow .fb{fill:none;stroke:rgba(125,211,252,.10);stroke-width:2;stroke-dasharray:2 6}
+  .flow .ns{fill:var(--secondary-text-color);font-size:11px}.ns,.ex,.exb{paint-order:stroke;stroke:#0b1526;stroke-width:4px;stroke-linejoin:round}.flow .ex{font-size:11px}.flow .exb{font-size:13px;font-weight:700}.flow .fb{fill:none;stroke:rgba(125,211,252,.10);stroke-width:2;stroke-dasharray:2 6}
   .flow .fa{fill:none;stroke-linecap:round;opacity:.9}.flow .fl text{font-size:12px;font-weight:700}
   .flow .spin{transform-box:fill-box;transform-origin:center;animation:spin 18s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
   .flowfoot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:6px;flex-wrap:wrap}
