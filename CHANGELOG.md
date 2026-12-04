@@ -2,7 +2,7 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 1.0.0 (under arbejde – Wattlas uden YAML i din config)
+## 1.0.0 – Wattlas uden YAML i din config
 - **Ingen YAML i din config:** Wattlas lægger ingen filer i `/config/packages` og tilføjer ingen `packages:`-linje længere – alt kører i
   integrationen. Ved opdateringen flyttes Wattlas' gamle pakker og dashboards til en backup-mappe (`/config/wattlas_backup_…`), og
   `packages:`-linjen fjernes kun, hvis Wattlas selv lagde den, og mappen er tom. **Opdatering fra en version med pakker kræver to genstarter:**
@@ -192,7 +192,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Elpris: din pris i dag.** Den pris, du faktisk har betalt pr. kWh i dag (hver times køb × timens pris), mod gennemsnittet af dagens
   timer indtil nu – og hvad timingen har sparet. Kun under *Købspris*.
 
-## 0.9.0
+## 0.9.0 (ikke udgivet – indgår i 1.0.0)
 - **Ny: op til tre fleksible forbrugere** (ønske fra GitHub). Nummeret er prioriteten: en fælles fasevagt regner en forbruger med, som er
   tændt, men ikke ses i målingerne endnu (lige tændt, eller en termostat, der holder pause), tænder dem på skift og lader de lavere vente,
   mens en højere venter på plads eller lige har fået sin plan. Er der for lidt plads, slukkes det højeste nummer først (en lavere, der bliver
