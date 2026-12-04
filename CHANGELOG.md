@@ -12,7 +12,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   besparelserne står en række for salget – i dag, ugen, måneden, året, i alt, gennemsnitlig salgspris og egetforbrug af sol (kr. og kWh) –
   og grafen *Salg de sidste 30 dage* viser kWh og kr. pr. dag. Kroner tælles fra opdateringen – ikke bagud; kWh findes fra dagsloggen
 - **Hvad-hvis: "Må sælge fra batteriet"** – regn ud, om salg fra batteriet ville betale sig i dit hus (med dit batteri, eller et andet),
-  med både EMHASS og Wattlas' lette hjerne. Det er kun en beregning: styringen sælger stadig ikke fra batteriet. Den lette hjerne kunne
+  med både EMHASS og Wattlas' lette hjerne (med EMHASS er det kun prøvet mod en falsk EMHASS, ikke en rigtig). Det er kun en beregning: styringen sælger stadig ikke fra batteriet. Den lette hjerne kunne
   sælge resten af et afladningstrin, også når det ikke betalte sig – nu sælger den kun bevidst, og strøm, der er tilbage, når planen
   slutter, regnes som værd den billigste købspris i planen efter tab og slid (ellers blev batteriet solgt ned til enhver positiv pris;
   ét meget billigt trin gør værdien lav). Hvad-hvis regner også den resterende strøm med, når planerne sammenlignes (gælder også
@@ -22,6 +22,23 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Ugegrafen** farver hver dag efter dens eget mål (før dagens mål for hele ugen)
 - **Live:** sol-buerne går ikke længere hen over husets og elnettets priser, teksterne i flowet har en mørk kant, så linjerne ikke skærer dem
   over, og en animeret prik står ikke længere i flowets øverste hjørne
+- **Overvågning viser de seneste beskeder** (logbogens sidste 7 dage, op til 15, nyeste først), så du kan se, hvad der skete og hvornår
+- **Rettet efter en gennemgang af hele koden (4/12):**
+  - **Sikkerhed:** en planlagt genstart af Home Assistant slår netladningen fra først, når Wattlas styrer (før lod inverteren lade videre
+    uden regulering under genstarten). Sonnen: styringen slået fra lige efter en netladnings-start sender nu altid din egen driftstilstand.
+    Elbil-laderen: en lader, der ikke holdt grænsen, startes ikke igen efter en halv time; en prøve, der viser, at laderen ikke ses i husets
+    måling, huskes – også efter en genstart; kan laderen ikke gives fri, prøves det igen (og ved deaktivering får du besked). Efter en
+    ældre version er hentet, kan styringen ikke slås til igen, før den kørende version er hentet igen
+  - **Nødstoppet** siger straks til, når resten af Wattlas ikke kan indlæses – også når inverteren ikke svarer, eller Wattlas ikke styrede
+    – og nævner elbil-laderen. Fjernes eller deaktiveres Wattlas i den situation, kommer samme kvittering som ellers. Programtallene skrives
+    kun, når de ikke allerede står i inverteren
+  - **Historik:** produktionen tælles fra livstidstælleren (Deyes dagstal for PV og GEN nulstilles ikke samtidig ved midnat og blev talt
+    dobbelt). Historikken mangler ikke længere dage, når appen har stået åben et døgn uden forbindelse
+  - **Elpris med kvarterpriser:** "Din pris i dag" tæller timens strøm én gang (før fire), og "Lige nu" er kvarterets pris
+  - **Mindre:** sparemålet tager ikke en last med, som den nyeste plan har taget ud; beskeden "regnet uden forbrugerne" forsvinder, når de
+    er med igen; den lette hjerne bruger det, batteriet har, når det næsten rækker til importloftet; Planens logik regner med din reserve
+    (også under 15 %); fanen Teknik vises kun for Deye og Sonnen; ferie-feltet og "Lige nu" bruger husets tid, også fra udlandet;
+    driftsbeskeder når frem uden logbogen; store egenskaber (målekilde, dagslog, regnskab) skrives ikke længere i databasen
 
 ## 1.0.0 – Wattlas uden YAML i din config
 - **Ingen YAML i din config:** Wattlas lægger ingen filer i `/config/packages` og tilføjer ingen `packages:`-linje længere – alt kører i

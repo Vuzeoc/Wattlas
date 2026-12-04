@@ -265,7 +265,7 @@ Kun til aflæsning. Inverterens indstillinger ændres i inverteren eller Solarma
 | Fane | Indhold |
 |---|---|
 | **Live** | energiflowet lige nu, hvad strømmen koster, sparet i dag, *Fremad* (hvor længe batteriet rækker og den billigste time) og dagen time for time |
-| **Økonomi** | sparet pr. dag, uge, måned og år, mål, tilbagebetalingstid og resultater pr. dag |
+| **Økonomi** | sparet pr. dag, uge, måned og år, målet (dagens plan; ellers et fast mål), tilbagebetalingstid, en række for salget (i dag, uge, måned, år, i alt, gns. salgspris, egetforbrug af sol), salget de sidste 30 dage og resultater pr. dag |
 | **Historik** | produktion, forbrug, salg, køb og batteri pr. måned, 30 dage eller år |
 | **Elpris** | købs- og salgspris time for time i dag og i morgen, inkl. tariffer |
 | **Solprognose** | prognose mod målt produktion i dag og de næste dage, og (i avanceret) *Plan mod virkelighed*: planen fra kl. 23:50 aftenen før mod det, der blev målt i går, for sol, forbrug og regning |

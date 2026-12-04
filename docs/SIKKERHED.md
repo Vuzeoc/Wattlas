@@ -9,7 +9,8 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
 - **Startspærre:** intet skrives til inverteren og EMHASS kaldes ikke, før alle påkrævede indstillinger er sat
   (`binary_sensor.wattlas_konfigureret`).
 - **Hårde grænser efter planen:** fasegrænse pr. fase, importloft, batteriets strøm- og effektgrænser og batterispænding
-  45–58 V gælder altid, også ved tilsidesættelser og regler.
+  45–58 V gælder altid, også ved tilsidesættelser og regler. Spændingsgrænsen gælder kun 48 V-kanalerne: højvolt-kanalerne (Huawei, Growatt,
+  SolaX, Sofar, Solis) regner med en fast spænding på 50 V, og dér er det batteriets eget BMS, der passer på spændingen.
 - **Plan-validering:** en plan bruges kun, hvis den er optimal, frisk, har rigtig længde og ligger inden for grænserne.
   Ellers bruges den gemte reserveplan (højst 2 timer gammel) eller selvforbrug.
 - **Friske målinger:** målinger ældre end 90 sekunder eller uden for gyldigt område stopper styringen.

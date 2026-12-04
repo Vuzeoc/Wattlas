@@ -27,7 +27,7 @@
     w(f) { const cw = this.clientWidth || 1100; return Math.max(320, f === 'half' && cw >= 900 ? (cw - 40) / 2 - 40 : cw - 64); }
 
     params() { const v = (id, d) => { const x = parseFloat(this._hass.states[id]?.state); return isNaN(x) ? d : x; };
-      P.minSoc = Math.max(15, v('number.wattlas_reserve', 15)); P.slutSoc = Math.max(P.minSoc, v('number.wattlas_slut_soc', 30));
+      P.minSoc = Math.max(5, v('number.wattlas_reserve', 15));  // samme bund som planen (bestilling: max(5, reserve)) – audit 4/12 E3 P.slutSoc = Math.max(P.minSoc, v('number.wattlas_slut_soc', 30));
       P.slid = v('number.wattlas_slid', 0.25); P.cap = v('number.wattlas_batteri_kwh', 0);
       P.maxNet = Math.min(v('number.wattlas_maks_netimport_w', 0) / 1000, (v('number.wattlas_max_net_kw', 0) || 999)) * 1000; }
     slots() {
@@ -53,7 +53,9 @@
       if (!this._hass) return;
       let body;
       try { body = this.side(); } catch (e) { body = `<div class="card">Fejl: ${esc(e.message)}</div>`; console.error(e); }
+      const rul = this.shadowRoot.querySelector('.scroll')?.scrollTop || 0;  // tabellen beholder sin plads, når siden tegnes om (audit 4/12 E11)
       this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="app">${body}</div>`;
+      const sc = this.shadowRoot.querySelector('.scroll'); if (sc) sc.scrollTop = rul;
     }
 
     side() {
@@ -88,7 +90,7 @@
           const brug = senere[0], bp = brug ? avg(brug.s.map(s => s.buy)) : null, kost = p / RT + P.slid;
           return `Køber ${nf(e, 1)} kWh til gns. <b>${kr(p)}</b>. Efter tab ind og ud (×${nf(1 / RT, 2)}) og slid (${kr(P.slid)}) koster strømmen <b>${kr(kost)}</b> pr. kWh, når den bruges.` +
             (bp !== null ? ` Den bruges ${dag(brug.s[0].t)} kl. ${hm(brug.s[0].t)}–${hm(brug.s[brug.s.length - 1].t + 1800e3)}, hvor strømmen koster gns. <b>${kr(bp)}</b> → <b style="color:${bp - kost > 0 ? C.ok : C.err}">${bp - kost > 0 ? 'gevinst' : 'tab'} ${kr(Math.abs(bp - kost))} pr. kWh</b>.`
-              : ' Strømmen gemmes til efter planens horisont (eller til slut-SOC på 30 %).');
+              : ` Strømmen gemmes til efter planens horisont (eller til slut-SOC på ${P.slutSoc} %).`);
         }
         if (x.akt === 'sollad') return `Overskudssol (${nf(e, 1)} kWh) gemmes i batteriet i stedet for at sælges til gns. ${kr(avg(x.s.map(s => s.sell)))}. Den er mere værd senere, hvor strømmen koster ${kr(Math.max(...S.map(s => s.buy || 0)))} på det dyreste.`;
         if (x.akt === 'aflad') {

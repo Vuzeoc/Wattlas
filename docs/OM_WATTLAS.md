@@ -124,14 +124,15 @@ Tallene er fra ét hus og regnet af udvikleren selv. Dit forbrug, din tarif og d
 
 ## Hvilke invertere
 
-Wattlas taler med inverteren gennem en *styrekanal*, en lille fil, der oversætter planen til netop din inverter.
+Wattlas taler med inverteren gennem en *styrekanal*, den del af integrationen, der oversætter planen til netop din inverter.
 Resten af Wattlas er det samme for alle.
 
 - **Deye, direkte.** Det er den inverter, udvikleren selv har, og den eneste direkte kobling, der kan testes i
   hverdagen. Den kører via integrationen Solarman.
 - **Gennem en SunMate-boks.** Styrer en SunMate din inverter, kan Wattlas styre gennem den. Det åbner for de mange
   invertere, boksen understøtter. Styrekanalen er med, men er ikke afprøvet med denne udgave endnu.
-- **Andre invertere.** Flere kan tilføjes. Vi har kun en Deye at teste på, så en direkte kobling til et andet mærke
+- **Andre invertere.** Huawei (også med EMMA), Growatt, SolaX, Sofar, Solis, Growatt SPF og SonnenBatterie har eksperimentelle
+  styrekanaler: de er prøvet mod simulerede invertere, ikke i drift. Flere kan tilføjes. Vi har kun en Deye at teste på, så en direkte kobling til et andet mærke
   kræver en, der har inverteren. **Har du en anden inverter, hjælper vi gerne med at bygge og teste koblingen sammen
   med dig** – opret et issue og fortæl, hvilken inverter du har. Se også [STYREKANALER.md](STYREKANALER.md).
 

@@ -47,7 +47,7 @@ Wattlas er open source. Idéer og ønsker er meget velkomne – opret et issue, 
 | **Styring** | EMHASS-plan (MPC) hvert 5. min., netladning i de billige timer, batteri til de dyre, solsalg kun ved positiv salgspris, ugentlig fuldladning (LiFePO4-balancering) |
 | **Sikkerhed** | Startspærre til alt er indstillet, fasegrænse pr. fase, importloft, plan-validering, reserveplan hvis EMHASS forsvinder, automatisk selvforbrug ved fejl, besked ved udfald |
 | **Tilsidesættelser** | Lad nu / ingen netladning / gem batteriet / brug batteriet / stop solsalg – altid med udløb |
-| **Regler** | Tidsstyrede regler (fx "hverdage 16–21: gem batteriet til 80 %"), med arbejdsdage via Workday |
+| **Regler** | Tidsstyrede regler (fx "hverdage 16–21: gem batteriet" eller "nat: lad fra elnettet til 80 %"), med arbejdsdage via Workday |
 | **Ferie og storm** | Ferie med hjemkomst-dato (standby i ferien, klar når I kommer hjem), "alle er væk", stormvarsel (Meteoalarm/DMI og vindstød), der fylder batteriet |
 | **Hvad-hvis** | Beregn planen med andre indstillinger uden at røre den rigtige styring |
 | **Fleksible forbrugere** | Lad planen lægge op til tre apparater (fx varmtvandsbeholder eller pool) i de bedste timer via en kontakt i HA |
@@ -110,28 +110,28 @@ og fleksibel forbruger.
 
 ## Hvilke invertere
 
-Wattlas taler med inverteren gennem en **styrekanal**, en fil med adapter-entiteter. Kernen er den samme for alle.
+Wattlas taler med inverteren gennem en **styrekanal** – den del af integrationen, der oversætter planen til netop din inverter. Kernen er den samme for alle.
 
 | Styrekanal | Status |
 |---|---|
-| `styrekanaler/deye_solarman` – Deye (3-faset, lavvolt-batteri) via [ha-solarman](https://github.com/davidrapan/ha-solarman) | styrelogikken kører dagligt hos udvikleren; selve udgivelsesversionen (indstillinger, startspærre) er valideret med HA's config-check, men ikke kørt i drift endnu |
-| `styrekanaler/deye_parallel` – to Deye i parallel (master + slave, fælles batteri) via ha-solarman | **eksperimentel**, ikke kørt på et rigtigt parallelanlæg – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/deye_esphome` – Deye (3-faset, lavvolt) via ESPHome ([klatremis/esphome-for-deye](https://github.com/klatremis/esphome-for-deye), ESP32 + RS485) | **eksperimentel**, ikke kørt på en rigtig inverter – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/sunmate` – SunMate.IO pulse styrer inverteren | **ikke testet** med denne version |
-| `styrekanaler/huawei` (+ `huawei_emma`) – Huawei SUN2000 + LUNA2000 med Huawei-elmåler eller EMMA via [Huawei Solar](https://github.com/wlcrs/huawei_solar) | testet mod en simuleret Huawei, **ikke kørt i drift endnu**; EMMA-udgaven er eksperimentel – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/sonnen` – SonnenBatterie via det lokale API v2 (fw 1.40+), bidrag fra [hornbech](https://github.com/hornbech) | **eksperimentel**, ikke kørt i drift; kan ikke stoppe solsalg eller gemme batteriet – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/growatt` – Growatt MOD/MID TL3-XH (3-faset hybrid, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift; Growatts sky understøttes ikke – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/solax` – SolaX X3-Hybrid G4 (3-faset, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/sofar` – Sofar HYD 3-faset (Passive Mode) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/solis` – Solis hybrid 3-faset (Remote Dispatch, plugin Solis FB00) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift; kræver Remote Dispatch i firmwaren – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| `styrekanaler/growatt_spf` – Growatt SPF off-grid (enfaset, 48 V, fx SPF 5000 ES) via Solar Assistants MQTT | **eksperimentel**, ikke kørt i drift; ingen nedtælling, intet salg – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Deye (3-faset, lavvolt-batteri) via [ha-solarman](https://github.com/davidrapan/ha-solarman) | kører i drift hos udvikleren (styring, nødstop og opdateringer prøvet på den rigtige inverter) |
+| to Deye i parallel (master + slave, fælles batteri) via ha-solarman | **eksperimentel**, ikke kørt på et rigtigt parallelanlæg – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Deye (3-faset, lavvolt) via ESPHome ([klatremis/esphome-for-deye](https://github.com/klatremis/esphome-for-deye), ESP32 + RS485) | **eksperimentel**, ikke kørt på en rigtig inverter – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| SunMate.IO pulse styrer inverteren | **ikke testet** med denne version |
+| Huawei SUN2000 + LUNA2000 med Huawei-elmåler eller EMMA via [Huawei Solar](https://github.com/wlcrs/huawei_solar) | testet mod en simuleret Huawei, **ikke kørt i drift endnu**; EMMA-udgaven er eksperimentel – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| SonnenBatterie via det lokale API v2 (fw 1.40+), bidrag fra [hornbech](https://github.com/hornbech) | **eksperimentel**, ikke kørt i drift; kan ikke stoppe solsalg eller gemme batteriet – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Growatt MOD/MID TL3-XH (3-faset hybrid, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift; Growatts sky understøttes ikke – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| SolaX X3-Hybrid G4 (3-faset, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Sofar HYD 3-faset (Passive Mode) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Solis hybrid 3-faset (Remote Dispatch, plugin Solis FB00) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift; kræver Remote Dispatch i firmwaren – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Growatt SPF off-grid (enfaset, 48 V, fx SPF 5000 ES) via Solar Assistants MQTT | **eksperimentel**, ikke kørt i drift; ingen nedtælling, intet salg – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Sunsynk / Sol-Ark / andre Deye-kloner | brug Deye-kanalen, hvis dine entiteter hedder det samme; ellers skriv din egen ([STYREKANALER.md](docs/STYREKANALER.md)) |
 
 Vi har kun en Deye at teste på. Har du en anden inverter, hjælper vi gerne med at bygge og teste en direkte kobling
 sammen med dig – opret et issue og fortæl, hvilken inverter du har.
 
-Begrænsninger i alpha: kun 48 V-batterier (spændingsvindue 45–58 V; Huawei-, Growatt-, SolaX-, Sofar- og Solis-kanalen omregner deres højvoltbatteri), 3-faset net, dansk nettarif med tre tidsperioden
-(0–6, 6–17/21–24, 17–21), spotpris fra Energi Data Service og solprognose i kvarterstal (Helios Forecast anbefales).
+Begrænsninger i alpha: 48 V-batterier (spændingsvindue 45–58 V; Huawei-, Growatt-, SolaX-, Sofar- og Solis-kanalen omregner deres højvoltbatteri), 3-faset net (undtagen den enfasede SPF-kanal), dansk nettarif med tre tidsperioder
+(0–6, 6–17/21–24, 17–21), spotpris fra Energi Data Service eller Nordpool og solprognose i kvarterstal (Helios Forecast anbefales; Solcast virker også).
 
 ## Kom i gang
 

@@ -266,7 +266,9 @@ def kort_config(d: dict) -> dict[str, dict]:
     """App-kortets opsætning i de to paneler, ud fra opsætningen (før: skrevet ind i YAML-dashboards af installeren)."""
     kanal, prefix = d.get("kanal"), d.get("prefix") or ""
     energi = {"tabs": ["live", "okonomi", "historik", "elpris", "sol"], "link": {"navn": "Styring", "url": "/wattlas-styring#styring"}}
-    styr = {"undertitel": "Styring", "tabs": ["styring", "regler", "plan", "overvaagning", "teknik"], "link": {"navn": "Energi", "url": "/wattlas-energi#live"}}
+    # Teknik viser Deye/Solarman-tallene (og Sonnens egne): for de andre kanaler var den en side med streger (audit 4/12 E4)
+    teknik = ["teknik"] if kanal in ("deye", "deye_parallel", "deye_esphome", "sonnen") else []
+    styr = {"undertitel": "Styring", "tabs": ["styring", "regler", "plan", "overvaagning", *teknik], "link": {"navn": "Energi", "url": "/wattlas-energi#live"}}
     std = KANALER[kanal][1] if kanal in KANALER else None
     if kanal in ("deye", "deye_parallel") and prefix and prefix != std:
         styr["inverter_prefix"] = f"{prefix}_"

@@ -301,7 +301,8 @@ Sådan styres:
 
 Begrænsninger – læs dem, før du slår styringen til:
 - **Ingen nedtælling.** Går Home Assistant eller Solar Assistant ned under netladning, lader inverteren videre med den sidste strøm,
-  til batteriet er fuldt.
+  til batteriet er fuldt. Ved en planlagt genstart af Home Assistant slår Wattlas sin netladning fra først, men SPF-kanalens styring
+  kører ikke under nedlukningen, så inverteren kan stadig lade videre, til Home Assistant er oppe igen (et par minutter).
 - **Fasegrænsen gælder kun inverterens egen net-indgang.** Wattlas kan ikke se husets andre forbrug på samme fase. Sæt den derfor til
   det, den gruppe kan tåle.
 - **Intet salg.** Off-grid sælger ikke, men planen regner stadig med salgspriser. Sæt *elselskabets gebyr ved salg* til fx 5 kr./kWh i

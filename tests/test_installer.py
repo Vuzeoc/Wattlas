@@ -193,3 +193,7 @@ for n in ('  emhass_selvforbrug:', '  emhass_genoptag:', '  wattlas_besked:', '-
     assert n in k, n
 assert 'def ' in I.kendt_tekst(True) and 'def ' not in k
 print('installer: alle tjek OK')
+# audit 4/12 E4: fanen Teknik kun for kanaler, hvis tal den kan vise (Deye-familien og Sonnen)
+for k, med in (('deye', True), ('deye_parallel', True), ('sonnen', True), ('huawei', False), ('growatt', False), ('sunmate', False), ('spf', False)):
+    assert ('teknik' in I.kort_config({'kanal': k, 'prefix': 'x'})['wattlas-styring']['tabs']) is med, k
+print('Teknik-fanen kun for Deye og Sonnen: OK')

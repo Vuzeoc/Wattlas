@@ -30,8 +30,10 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
   // shortcut: fast solfordeling for et sydvendt anlæg i Danmark (PVGIS-skøn); brug anlæggets egen historik, når der er et helt år
   const maalDag = (inv, d) => { const m = d.getMonth(); return Math.max(1, inv / 15 * (0.5 / 12 + 0.5 * SOL_MD[m] / 100) / new Date(d.getFullYear(), m + 1, 0).getDate()); };
   // din pris i dag: hver times købte kWh (kt[time]) × timens købspris, mod det enkle gennemsnit af timerne indtil nu (det, timingen gav)
-  const dinPris = (pi, kt, nuH) => { const kp = pi.filter(p => kt[p.h] > 0), kwh = kp.reduce((a, p) => a + kt[p.h], 0), hidtil = pi.filter(p => p.h <= nuH);
-    return {kwh, din: kwh > 0.05 ? kp.reduce((a, p) => a + kt[p.h] * p.buy, 0) / kwh : null, gns: hidtil.length ? hidtil.reduce((a, p) => a + p.buy, 0) / hidtil.length : null}; };
+  // kvarterpriser (og vintertidens dobbelte kl. 02): timens kWh deles ligeligt på timens priser – ellers taltes den én gang pr. pris (audit 4/12 E2)
+  const dinPris = (pi, kt, nuH) => { const n = {}; pi.forEach(p => { n[p.h] = (n[p.h] || 0) + 1; });
+    const kp = pi.filter(p => kt[p.h] > 0), kwh = kp.reduce((a, p) => a + kt[p.h] / n[p.h], 0), hidtil = pi.filter(p => p.h <= nuH);
+    return {kwh, din: kwh > 0.05 ? kp.reduce((a, p) => a + kt[p.h] / n[p.h] * p.buy, 0) / kwh : null, gns: hidtil.length ? hidtil.reduce((a, p) => a + p.buy, 0) / hidtil.length : null}; };
   // varmt vand: mål (water_heater/number) eller boost (kontakt/valgliste/knap)
   const vvBoost = dom => ['select', 'input_select', 'switch', 'input_boolean', 'button'].includes(dom);
   const vvGyldig = e => /^(water_heater|number|select|input_select|switch|input_boolean|button)[.][a-z0-9_]+$/.test(e);
@@ -215,9 +217,9 @@ class EnergiAppCard extends HTMLElement {
     async _hent() {
       this._loading = true;
       try {
-        const ig = ymd(addD(new Date(), -1)), fuld = !this._histR || this._histS !== START || ig < START;
+        const ig = ymd(addD(new Date(), -1)), fuld = !this._histR || this._histS !== START || ig < START || !(this._histD >= ig);
         const ny = await this._historik(fuld ? START : ig);
-        this._histR = [...(fuld ? [] : this._histR.filter(r => r.d < ig)), ...ny]; this._histS = START; this._dage = this._histR;
+        this._histR = [...(fuld ? [] : this._histR.filter(r => r.d < ig)), ...ny]; this._histS = START; this._histD = ymd(new Date()); this._dage = this._histR;
         const nu = new Date(), m0 = new Date(nu); m0.setHours(0, 0, 0, 0);
         const st = await this._hass.callWS({type: 'recorder/statistics_during_period', start_time: m0.toISOString(),
           statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower', 'sensor.wattlas_i_dag_koebt'], period: '5minute', types: ['mean', 'change']});
@@ -321,7 +323,7 @@ class EnergiAppCard extends HTMLElement {
       if (rul.scrollTop !== top) rul.scrollTop = top;
       requestAnimationFrame(() => { this.style.minHeight = ''; if (rul.scrollTop !== top && top <= rul.scrollHeight - rul.clientHeight) rul.scrollTop = top; });
       const host = this.shadowRoot.querySelector('.plan-host');
-      if (host && !customElements.get('emhass-plan-card')) { host.textContent = 'Henter planens logik …'; setTimeout(() => { this._last = 0; this._render(); }, 500); }
+      if (host && !customElements.get('emhass-plan-card')) { host.textContent = 'Henter planens logik …'; customElements.whenDefined('emhass-plan-card').then(() => { this._html = null; this._last = 0; this._render(); }); }
       else if (host) { if (!this._planEl) this._planEl = document.createElement('emhass-plan-card'); try { this._planEl.setConfig({}); } catch (e) {}
         this._planEl.hass = this._hass; host.appendChild(this._planEl); }
     }
@@ -485,8 +487,8 @@ class EnergiAppCard extends HTMLElement {
     prisStribe() {
       const pr = [...this.priserIdag().map(p => ({...p, d: 0})), ...this.priserIdag('raw_tomorrow').map(p => ({...p, d: 1}))];
       if (!pr.length) return '';
-      const nu = new Date().getHours(), sorted = pr.map(p => p.buy).sort((x, y) => x - y), lo = sorted[Math.floor(pr.length / 3)], hi = sorted[Math.floor(2 * pr.length / 3)];
-      const hl = pr.findIndex(p => p.d === 0 && p.h === nu);
+      const sorted = pr.map(p => p.buy).sort((x, y) => x - y), lo = sorted[Math.floor(pr.length / 3)], hi = sorted[Math.floor(2 * pr.length / 3)];
+      const hl = pr.reduce((a, p, k) => p.d === 0 && p.t <= new Date() ? k : a, -1);  // den seneste, der er startet (husets tid, kvarterpriser – audit 4/12 E5)
       return bars({labels: pr.map(p => String(p.h).padStart(2, '0')), series: [{name: 'Købspris', values: pr.map(p => p.buy), color: v => v <= lo ? C.lav : v <= hi ? C.hoej : C.spids}],
         unit: 'kr./kWh', fmt: v => nf(v, 2), highlight: hl, height: 170, W: this.w('full'), every: 2})
         + `<div class="legend"><span><i style="background:${C.lav}"></i>billigste tredjedel</span><span><i style="background:${C.hoej}"></i>mellem</span><span><i style="background:${C.spids}"></i>dyreste</span>${pr.some(p => p.d) ? '<span>· i morgen fra midten</span>' : '<span>· morgendagens priser kommer ca. kl. 13</span>'}</div>`;
@@ -644,7 +646,7 @@ class EnergiAppCard extends HTMLElement {
       const tj = (tjeneste, t) => `<button class="act" data-a="tj" data-v="${tjeneste}">${t}</button>`;  // Wattlas' egne tjenester (wattlas.…)
       const per = `<table class="tbl"><tbody>
         <tr><td>Drift</td><td>${esc(s('sensor.emhass_ui_drift')?.state || '–')}</td></tr>
-        <tr><td>Aktiv Deye-periode</td><td>${esc(s('sensor.emhass_ui_aktiv_periode')?.state || '–')} · effekt ${esc(s('sensor.emhass_ui_periode_effekt')?.state || '–')} W · SOC ${esc(s('sensor.emhass_ui_periode_soc')?.state || '–')} %</td></tr>
+        <tr><td>Aktiv periode</td><td>${esc(s('sensor.emhass_ui_aktiv_periode')?.state || '–')} · effekt ${esc(s('sensor.emhass_ui_periode_effekt')?.state || '–')} W · SOC ${esc(s('sensor.emhass_ui_periode_soc')?.state || '–')} %</td></tr>
         <tr><td>Fasestrøm (estimat)</td><td>${[1, 2, 3].map(i => esc(s('sensor.emhass_ui_fase_' + i)?.state || '–')).join(' · ')} A (regulerer ved ${nf(this.n('number.wattlas_fase_graense_a'))} A${this.n('number.wattlas_sikring_a') > 0 ? `, sikring ${nf(this.n('number.wattlas_sikring_a'))} A` : ''})</td></tr>
         <tr><td>Afladegrænse</td><td>${nf(this.n('sensor.emhass_ui_afladegraense_w'))} W</td></tr>
         <tr><td>Netopladning</td><td>${esc(s('switch.wattlas_netladning')?.state || '–')} · ${esc(s('number.wattlas_netladestroem')?.state || '–')} A</td></tr>
@@ -787,7 +789,8 @@ class EnergiAppCard extends HTMLElement {
       if (!s('switch.wattlas_ferie') || !s('switch.wattlas_storm')) return '<div></div>';
       if (!this.avanceret() && !['switch.wattlas_ferie', 'switch.wattlas_ingen_hjemme', 'switch.wattlas_storm'].some(on) && !(parseFloat(s('number.wattlas_sol_forsigtig')?.state) > 0)) return '<div></div>';
       const dt = id => { const v = s(id)?.state || '', d = /T.*([+-]\d\d:\d\d|Z)$/.test(v) ? new Date(v) : null;  // datetime-entitet: UTC → lokal tid
-        return d && !isNaN(d) ? new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : v.slice(0, 16).replace(' ', 'T'); };
+        // husets tid, som banneret – HA læser det gemte tal som husets tid, også når appen ses fra en anden tidszone (audit 4/12 E5)
+        return d && !isNaN(d) ? d.toLocaleString('sv-SE', {timeZone: this._hass?.config?.time_zone}).slice(0, 16).replace(' ', 'T') : v.slice(0, 16).replace(' ', 'T'); };
       const tog = (id, t, d) => `<div class="set"><div><b>${t}</b><span>${d}</span></div><button class="sw ${on(id) ? 'on' : ''}" data-a="tog" data-v="${id}"><i></i></button></div>`;
       const fra = new Date(dt('datetime.wattlas_ferie_fra')), til = new Date(dt('datetime.wattlas_ferie_til')), st = s('binary_sensor.wattlas_storm');
       const solcast = (s('text.wattlas_solcast_entiteter')?.state || '').replace(/^(unknown|unavailable)$/, '').trim(), fv = parseFloat(s('number.wattlas_sol_forsigtig')?.state) || 0;
@@ -913,7 +916,8 @@ class EnergiAppCard extends HTMLElement {
       </div>`;
       // Overblik mål: akkumuleret faktisk + prognose til 2041 + investering
       const sorted = Object.entries(S).sort(), pts = [[dag0.getTime(), 0]].concat(FOER_NOV && FOER_DATO ? [[pd(FOER_DATO).getTime(), FOER_NOV]] : []);
-      let acc = FOER_NOV; sorted.forEach(([d, v]) => { acc += v; pts.push([pd(d).getTime() + 864e5, acc]); });
+      // grøn starter dér, hvor resten af "samlet" kommer fra (dage ud over dagsloggens 400, et startbeløb) – så den ender på det samlede beløb (audit 4/12 E10)
+      let acc = Math.max(FOER_NOV, total - sorted.reduce((a, [, v]) => a + v, 0)); sorted.forEach(([d, v]) => { acc += v; pts.push([pd(d).getTime() + 864e5, acc]); });
       const y0 = dag0.getFullYear(), slut = new Date(y0 + 15, 11, 31), progn = [[nu.getTime(), total]];
       for (let y = nu.getFullYear() + 1; y <= y0 + 15; y++) { const t = new Date(y, 0, 1); progn.push([t.getTime(), total + rate * (t - nu) / 864e5]); }
       const dots = progn.slice(1).map(p => [p[0], p[1], String(new Date(p[0]).getFullYear())]);
@@ -1027,16 +1031,17 @@ class EnergiAppCard extends HTMLElement {
 
     // ---------- ELPRIS ----------
     elpris() {
-      const mode = this._prisMode, nuH = new Date().getHours();
+      const mode = this._prisMode, tz = this._hass?.config?.time_zone;
+      const nuH = Number(new Date().toLocaleString('en-GB', {hour: '2-digit', hour12: false, timeZone: tz})) % 24;  // husets time, som priserIdag (audit 4/12 E5)
       const liste = (pr, idag) => {
         if (!pr.length) return '<p class="note">Morgendagens priser er endnu ikke tilgængelige (kommer ca. kl. 13).</p>';
         const vals = pr.map(p => mode === 'koeb' ? p.buy : p.sell), mx = Math.max(...vals);
         const sortv = [...vals].sort((a, b) => a - b), lo = sortv[Math.floor(vals.length / 3)], hi = sortv[Math.floor(2 * vals.length / 3)];
         return `<div class="plist">${pr.map((p, k) => { const v = vals[k]; const c = mode === 'koeb' ? (v <= lo ? C.ok : v <= hi ? C.warn : C.err) : (v >= hi ? C.ok : v >= lo ? C.warn : C.err);
-          return `<div class="prow ${idag && p.h === nuH ? 'now' : ''}"><span>${String(p.h).padStart(2, '0')}</span><b>${nf(v, 2)} kr.</b><div class="pb"><i style="width:${Math.max(3, 100 * v / mx)}%;background:${c}"></i></div><small class="t ${tarif(p.h)}">${{lav: 'lav', hoej: 'høj', spids: 'spids'}[tarif(p.h)]}</small></div>`; }).join('')}</div>`;
+          return `<div class="prow ${idag && p === now ? 'now' : ''}"><span>${String(p.h).padStart(2, '0')}${pr.length > 25 ? ':' + String(p.t.getUTCMinutes()).padStart(2, '0') : ''}</span><b>${nf(v, 2)} kr.</b><div class="pb"><i style="width:${Math.max(3, 100 * v / mx)}%;background:${c}"></i></div><small class="t ${tarif(p.h)}">${{lav: 'lav', hoej: 'høj', spids: 'spids'}[tarif(p.h)]}</small></div>`; }).join('')}</div>`;
       };
       const pi = this.priserIdag(), pm = this.priserIdag('raw_tomorrow');
-      const v = pi.map(p => mode === 'koeb' ? p.buy : p.sell), now = pi.find(p => p.h === nuH);
+      const v = pi.map(p => mode === 'koeb' ? p.buy : p.sell), now = pi.filter(p => p.t <= new Date()).pop();  // den seneste, der er startet – som Live
       const mn = pi.length ? pi[v.indexOf(Math.min(...v))] : null, mx = pi.length ? pi[v.indexOf(Math.max(...v))] : null;
       const val = p => p ? nf(mode === 'koeb' ? p.buy : p.sell, 2) : '–';
       const head = `<div class="prices big"><div><span>Laveste · kl. ${mn ? String(mn.h).padStart(2, '0') : '–'}</span><b style="color:${mode === 'koeb' ? C.ok : C.err}">${val(mn)}</b></div>
@@ -1046,7 +1051,7 @@ class EnergiAppCard extends HTMLElement {
         {name: 'Lav tarif (00-06)', color: C.lav, values: sidste.map(r => r.bl)}, {name: 'Høj tarif', color: C.hoej, values: sidste.map(r => r.bh)},
         {name: 'Spidslast (17-21)', color: C.spids, values: sidste.map(r => r.bs)}], height: 280, W: this.w('half')});
       const ind = this.n('sensor.wattlas_i_dag_koebt');
-      const tz = this._hass?.config?.time_zone, kt = {};
+      const kt = {};
       ((this._idag || {})['sensor.wattlas_i_dag_koebt'] || []).forEach(r => {
         const h = Number(new Date(r.start).toLocaleString('en-GB', {hour: '2-digit', hour12: false, timeZone: tz})) % 24; kt[h] = (kt[h] || 0) + Math.max(0, r.change || 0); });
       const {kwh, din, gns: gnsH} = dinPris(pi, kt, nuH);

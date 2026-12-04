@@ -44,7 +44,8 @@ Se [STYREKANALER.md](STYREKANALER.md). Kan den styres fra HA med lade-/afladegr�
 en styrekanal til den.
 
 **Kan jeg bruge et højvolt-batteri?**
-Ikke i alpha. Spændingsvinduet 45–58 V er bygget ind som sikkerhedsgrænse.
+Ja, med Huawei-, Growatt-, SolaX-, Sofar- og Solis-kanalen: de regner selv om (med en fast regnespænding på 50 V), og batteriets eget BMS
+passer på spændingen. De øvrige kanaler kræver et 48 V-batteri, og dér er spændingsvinduet 45–58 V en sikkerhedsgrænse.
 
 **Hvor ser jeg, hvad Wattlas har gjort?**
 *Overvågning* viser alarmer og de seneste beskeder. Logbogen viser hver skrivning (`emhass.solsalg`, diagnoselog).
