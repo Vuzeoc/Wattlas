@@ -1085,9 +1085,11 @@ class EnergiAppCard extends HTMLElement {
       const ch = lines({series: [{pts: fcI, color: '#a78bfa', dash: '7 5', fill: 0.10, w: 2.5}, {pts: akt, color: C.sol, fill: 0.35, w: 3}], xmin: 4, xmax: 20, vlines: [{x: nuT, label: 'nu', color: '#e2e8f0'}],
         xticks: [4, 6, 8, 10, 12, 14, 16, 18, 20].map(x => [x, String(x).padStart(2, '0') + ':00']), unit: 'kW', fmt: v => nf(v, 1), W: this.w('main')});
       const D = this._dage || [], hist = D.slice(-3, -1);
-      const days = hist.map(r => ({d: r.d, v: r.pv, fakt: true})).concat(Object.entries(perDag).filter(([d]) => d >= idag).map(([d, v]) => ({d, v: d === idag ? progn : v})));
+      const days = hist.map(r => ({d: r.d, v: r.pv, fakt: true})).concat(Object.entries(perDag).filter(([d]) => d >= idag).map(([d, v]) => ({d, v: d === idag ? pvD + rest : v})));
       const mxv = Math.max(...days.map(x => x.v), 1);
-      const nd = `<div class="hbars">${days.map(x => `<div class="hb"><span>${x.d === idag ? 'I dag' : UGEDAG[pd(x.d).getDay()] + '. ' + Number(x.d.slice(8)) + '/' + Number(x.d.slice(5, 7))}</span><div><i style="width:${100 * x.v / mxv}%;background:${x.fakt ? C.ok : C.sol}">${nf(x.v, 1)}</i></div></div>`).join('')}</div>`
+      const nd = `<div class="hbars">${days.map(x => `<div class="hb"><span>${x.d === idag ? 'I dag' : UGEDAG[pd(x.d).getDay()] + '. ' + Number(x.d.slice(8)) + '/' + Number(x.d.slice(5, 7))}</span>${x.d === idag  // i dag: produceret indtil nu (faktisk) + prognosen for resten af dagen
+          ? `<div style="display:flex"><i style="width:${100 * pvD / mxv}%;background:${C.ok}">${nf(pvD, 1)}</i><i style="width:${100 * rest / mxv}%;background:${C.sol}">${nf(rest, 1)}</i></div>`
+          : `<div><i style="width:${100 * x.v / mxv}%;background:${x.fakt ? C.ok : C.sol}">${nf(x.v, 1)}</i></div>`}</div>`).join('')}</div>`
         + this.legend([['Faktisk', C.ok], ['Prognose', C.sol]]);
       const forkl = `<p class="note"><b style="color:${C.sol}">Gul flade</b> = målt produktion (begge invertere, 5-min-gennemsnit) – den slutter ved "nu", fordi resten af dagen ikke er sket endnu.
         <b style="color:#a78bfa">Violet stiplet</b> = prognosen for hele dagen.<br>Indtil nu: <b>${nf(pvD, 1)} kWh</b> produceret mod <b>${nf(fcSaaLangt, 1)} kWh</b> forventet${afv !== null ? ` (<b style="color:${afv >= 0 ? C.ok : C.warn}">${afv >= 0 ? '+' : ''}${nf(afv)} %</b>)` : ''} · resten af dagen ca. <b>${nf(rest, 1)} kWh</b>.</p>`;
