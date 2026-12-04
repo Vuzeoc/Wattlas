@@ -340,7 +340,11 @@ class Styring:
         # en enfaset bil på en trefaset lader: hele dens strøm ligger på én fase. "Mindste plads + hele bilens strøm" er sikkert, uanset hvilken
         # fase den sidder på – men kun når målingen lige nu passer med den bestilte strøm på én fase (±2 A), så en trefaset bil højst får for
         # meget plads i én måling (op går langsomt). Før: en tredjedel af bilens strøm – kun ca. 60 % af pladsen (audit 4/12 C3)
-        en = antal == 3 and bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W and abs(effekt / MAAL_V - self.sendt) <= logik.AFVIG_A
+        # … og faserne viser det: én fase bærer mindst 60 % af bilens effekt mere end den laveste. Uden det kunne en trefaset bil, der trækker
+        # en tredjedel af det bestilte (fx ved fuldt batteri), ligne en enfaset – og vagten ville så stoppe den, når den tog fuld strøm igen
+        ct = [self._v(e) for e in fasevagt.CT]
+        en = (antal == 3 and bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W and abs(effekt / MAAL_V - self.sendt) <= logik.AFVIG_A
+              and None not in ct and max(ct) - min(ct) >= 0.6 * effekt)
         self.en_fase_n = 0 if tilsluttet is False else self.en_fase_n + 1 if en else self.en_fase_n if self.en_fase_n >= 3 else 0
         rum, over, volt = self._plads(min(egen, egen_l), 1 if en else antal, egen_l)
         timer, klar, ny_periode = self._timer()

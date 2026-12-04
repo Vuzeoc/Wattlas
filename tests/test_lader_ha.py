@@ -787,6 +787,13 @@ async def main():
     # … en trefaset bil (verden() fordeler strømmen) regnes ikke som enfaset
     await ny(); fysik['f'] = 3; await til('lad_nu'); await trin(30, hus=500)
     assert hass.data[M.NOEGLE].en_fase_n == 0 and not problem('lader_over_graense'), hass.data[M.NOEGLE].en_fase_n
+    # … heller ikke, når den kun trækker en tredjedel af det bestilte (fuldt batteri: 16 A bestilt, 5,33 A pr. fase = 16 A "på én fase");
+    #    ellers huskedes den som enfaset, og vagten stoppede den, når den tog fuld strøm igen (VM-sporet 4/12)
+    fysik['adlyd_a'] = False; fysik['a'] = 16 / 3; await trin(10, hus=500)
+    assert hass.data[M.NOEGLE].en_fase_n == 0, ('trefaset bil på en tredjedel: ikke enfaset', hass.data[M.NOEGLE].en_fase_n)
+    fysik['a'] = 16; await trin(10, hus=500)
+    assert fysik['til'] and not problem('lader_over_graense'), ('fuld strøm igen: ingen falsk vagt', fysik)
+    fysik['adlyd_a'] = True
     # audit 4/12 C5: en halvt opsat kerne (nødstoppet aktivt) – laderens styring skriver ikke imod nødstoppets stop
     await ny(); await til('lad_nu'); n = len(kald)
     hass.data['wattlas_noedstop'] = types.SimpleNamespace(doed=True)

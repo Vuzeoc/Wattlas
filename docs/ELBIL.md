@@ -73,7 +73,7 @@ fra nettet, viger det for bilen.
 - **Wattlas tror på målingen, ikke på svaret.** Stopper bilen ikke, sendes stop igen, og du får besked. Trækker den mere, end Wattlas bad om, stoppes den.
 - Over hovedsikringen sænkes strømmen straks til laveste trin, og efter et minut stoppes der. Uden hovedsikring i opsætningen bruges fasegrænsen.
 - **Bil, der kun lader på én fase, på en trefaset lader** (mange plug-in-hybrider og ældre elbiler): Wattlas ser det på målingen (bilens strøm
-  passer med den bestilte på én fase) og regner så pladsen som den mindste plads på faserne plus hele bilens strøm – sikkert, uanset hvilken
+  passer med den bestilte på én fase, og den ene fase bærer den) og regner så pladsen som den mindste plads på faserne plus hele bilens strøm – sikkert, uanset hvilken
   fase bilen sidder på. Er bilen set på én fase tre målinger i træk, regner vagten for "trak mere strøm, end Wattlas bad om" også med én fase,
   til bilen kobles fra.
 - **Genstarter eller går Home Assistant ned, kører laderen videre på den sidste strøm**, til Wattlas er tilbage (ved en genstart typisk 1–2 minutter). Wattlas prøver at
