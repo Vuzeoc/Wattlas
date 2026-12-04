@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .kilder import as_timestamp, rund
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal, tarif
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, koeb, salg, tal, tarif
 
 REGNSKAB = "sensor.emhass_besparelse_regnskab"
 BOGFOERT, BOGFOERT_DATO = "number.solcelle_sparet_bogfoert", "date.solcelle_sparet_bogfoert_dato"
@@ -151,8 +151,8 @@ def regnskab(L: Laeser) -> Resultat:
     spot = sorted(priser, key=lambda x: x[0])[-1][1] if priser else 0
     T = {k: tal(L.st(e), 0) for k, e in _TARIF.items()}
     net = T["nettarif_" + tarif(nu.hour)]
-    buy = spot + (net + T["elafgift"]) * 1.25 + T["tillaeg"]
-    sell = spot / 1.25 - T["salg_nettarif"] * 1.25 - T["salg_gebyr"]
+    buy = koeb(spot, net, T["elafgift"], T["tillaeg"])
+    sell = salg(spot, T["salg_nettarif"], T["salg_gebyr"])
     dt = t - old.get("t", t)
     valid = ok and old.get("valid", False) and 0 < dt <= 90
     kap = T["batteri_kwh"]

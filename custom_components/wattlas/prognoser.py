@@ -11,7 +11,7 @@ from datetime import timedelta
 from homeassistant.util import dt as dt_util
 
 from .kilder import as_timestamp, rund
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal, tarif
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, koeb, tal, tarif
 
 PLAN, RESERVE, MAKS, STORM, OVERTAGET = ("sensor.emhass_gemt_plan", "number.wattlas_reserve", "number.wattlas_maks_soc", "binary_sensor.wattlas_storm",
                                          "switch.emhass_har_overtaget")
@@ -74,7 +74,7 @@ def _billigst(L: Laeser) -> tuple:
     for h, s in t.items():
         if n[h] != fuld:
             continue
-        p = s / fuld + (_net(L, int(h)) + tal(L.st(AFGIFT), 0)) * 1.25 + tal(L.st(TILLAEG), 0)
+        p = koeb(s / fuld, _net(L, int(h)), tal(L.st(AFGIFT), 0), tal(L.st(TILLAEG), 0))
         if pris is None or p < pris:
             start, pris = int(h), p
     return start, pris
@@ -99,7 +99,7 @@ def priser(L: Laeser) -> tuple[list[float], tuple[float, float] | None]:
         if not (isinstance(p, Mapping) and er_tal(p.get("price")) and as_timestamp(p.get("hour"), 0) > 0):
             continue
         s = as_timestamp(p.get("hour"), 0)
-        pris = float(p["price"]) + (_net(L, s) + tal(L.st(AFGIFT), 0)) * 1.25 + tal(L.st(TILLAEG), 0)
+        pris = koeb(float(p["price"]), _net(L, s), tal(L.st(AFGIFT), 0), tal(L.st(TILLAEG), 0))
         alle.append(pris)
         if s <= t and (nu is None or s >= nu[0]):
             nu = (s, pris)
@@ -135,7 +135,9 @@ _SERIER = (("L", "sensor.p_load_forecast", "forecasts", "p_load_forecast"), ("D0
 def _serie(L: Laeser, eid: str, attr: str, noegle: str) -> dict:
     """En EMHASS-serie som {tidspunkt: værdi} – kun fra samme publicering som solprognosen (en udeladt last står ellers på sin gamle plan)."""
     s, pv = L.hass.states.get(eid), L.hass.states.get(_PV)
-    if s is None or pv is None or abs(pv.last_reported.timestamp() - s.last_reported.timestamp()) >= 720:
+    # lasterne skal være fra præcis samme udgivelse (en udgivelse tager under 60 s): en last, den nyeste plan har taget ud, gav ellers et for højt
+    # sparemål (audit 4/12 D1). De andre serier må aldrig mangle – læst som 0 gav de et forkert mål hele dagen – så de har 12 min
+    if s is None or pv is None or abs(pv.last_reported.timestamp() - s.last_reported.timestamp()) >= (60 if attr == "deferrables_schedule" else 720):
         return {}
     return {str(x["date"]): x.get(noegle) for x in (s.attributes.get(attr) or [])}  # (et manglende felt tæller som 0, som skabelonen)
 

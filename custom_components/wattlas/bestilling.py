@@ -20,7 +20,7 @@ from . import indstilling
 from .inddata import heltal
 from .kilder import as_timestamp, rund
 from .plan import kandidat
-from .strompris import Laeser, er_tal, tal, tarif
+from .strompris import Laeser, er_tal, koeb, salg, tal, tarif
 
 SPOT, SOL = "sensor.wattlas_spotpris", "text.wattlas_solprognose_entitet"
 _T = {k: f"number.wattlas_{k}" for k in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr")}
@@ -42,15 +42,15 @@ def prognose(L: Laeser, start_ts: float) -> dict:
     pv = L.attr(L.st(SOL), "forecast") or []
     priser = (L.attr(SPOT, "raw_today") or []) + (L.attr(SPOT, "raw_tomorrow") or [])
     start = float(start_ts)
+    pvt = [(as_timestamp(_g(p, "datetime"), 0), p) for p in pv]  # tidspunkterne tolkes én gang, ikke for hver halve time (audit 4/12 D5)
+    prt = [(as_timestamp(_g(p, "hour"), 0), p) for p in priser]
     trin = min(3600, max(900, as_timestamp(_g(priser[1], "hour"), 0) - as_timestamp(_g(priser[0], "hour"), 0))) if len(priser) > 1 else 3600
     slut_pris = start
-    for p in priser:
-        pt = as_timestamp(_g(p, "hour"), 0)
+    for pt, p in prt:
         if pt > 0 and er_tal(_g(p, "price")):
             slut_pris = max(slut_pris, pt + trin)
     slut_sol = start
-    for p in pv:
-        pt = as_timestamp(_g(p, "datetime"), 0)
+    for pt, p in pvt:
         if pt > 0 and er_tal(_g(p, "watts")):
             slut_sol = max(slut_sol, pt + 900)
     n = min(72, max(0, int((min(slut_pris, slut_sol) - start) / 1800)))
@@ -58,10 +58,9 @@ def prognose(L: Laeser, start_ts: float) -> dict:
     ud: dict[str, list] = {"pv": [], "koeb": [], "salg": [], "fejl": []}
     for i in range(n):
         ts = start + i * 1800
-        watts = [float(_g(p, "watts")) for p in pv if ts <= as_timestamp(_g(p, "datetime"), 0) < ts + 1800 and er_tal(_g(p, "watts"))]
+        watts = [float(_g(p, "watts")) for t, p in pvt if ts <= t < ts + 1800 and er_tal(_g(p, "watts"))]
         slot_priser, time_pt, time_pris = [], 0, None
-        for p in priser:
-            pt = as_timestamp(_g(p, "hour"), 0)
+        for pt, p in prt:
             if ts <= pt < ts + 1800 and er_tal(_g(p, "price")):
                 slot_priser.append(float(_g(p, "price")))
             elif pt <= ts < pt + 3600 and pt > time_pt and er_tal(_g(p, "price")):
@@ -73,9 +72,8 @@ def prognose(L: Laeser, start_ts: float) -> dict:
                     and _lokal(ts, "%z") != _lokal(ts - 3600, "%z"))
         if not watts and gentaget:
             time_start = ts - int(_lokal(ts, "%M")) * 60
-            foer = [tal(_g(p, "watts"), None) for p in pv if as_timestamp(_g(p, "datetime"), 0) == time_start - 900]
-            efter = [tal(_g(p, "watts"), None) for p in pv if as_timestamp(_g(p, "datetime"), 0) == time_start + 3600
-                     and as_timestamp(_g(p, "datetime"), 0) != time_start - 900]
+            foer = [tal(_g(p, "watts"), None) for t, p in pvt if t == time_start - 900]
+            efter = [tal(_g(p, "watts"), None) for t, p in pvt if t == time_start + 3600 and t != time_start - 900]
             if foer == [0.0] and efter == [0.0]:
                 watts = [0.0, 0.0]
         if len(watts) == 2 and slot_priser:
@@ -83,8 +81,8 @@ def prognose(L: Laeser, start_ts: float) -> dict:
             net = T["nettarif_" + tarif(h)]
             spot = sum(slot_priser) / len(slot_priser)
             ud["pv"].append(rund(sum(watts) / 2, 2))
-            ud["koeb"].append(rund(spot + (net + T["elafgift"]) * 1.25 + T["tillaeg"], 6))
-            ud["salg"].append(rund(spot / 1.25 - T["salg_nettarif"] * 1.25 - T["salg_gebyr"], 6))
+            ud["koeb"].append(rund(koeb(spot, net, T["elafgift"], T["tillaeg"]), 6))
+            ud["salg"].append(rund(salg(spot, T["salg_nettarif"], T["salg_gebyr"]), 6))
         else:
             ud["fejl"].append(_lokal(ts, "%d/%m %H:%M %z"))
     return {**ud, "intervaller": n}
@@ -407,6 +405,8 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     await indstilling.saet(hass, "datetime.emhass_plan_tid", L.nu().timestamp())
     await indstilling.saet(hass, "switch.emhass_plan_gyldig", True)
     persistent_notification.async_dismiss(hass, "emhass_planfejl")
+    if not udeladt:  # alle fleksible forbrugere er med igen: beskeden passer ikke mere (audit 4/12 D3)
+        persistent_notification.async_dismiss(hass, "wattlas_forbruger_udeladt")
     hass.bus.async_fire("emhass_plan_record", {
         "input": {"pv": p["pv"], "buy": p["koeb"], "sell": p["salg"], "soc_init": soc / 100, "charge_limit": cl, "discharge_limit": dl, "start_ts": start_ts},
         "output": ud,

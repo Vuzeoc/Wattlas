@@ -194,6 +194,8 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
 
         e_wh = min(max(e_wh, min(0.0, smin * kap - e)), max(0.0, smax * kap - e))
         r = flyt(i, e_wh)
+        if r is None and e_wh < 0:  # afladning, der ikke helt rækker til importloftet: brug det, batteriet har (ikke 0 W – audit 4/12 D4)
+            r = flyt(i, e_wh, loes=True)
         if r is None:  # fx netladning, der nu ville gå over importloftet: intet
             e_wh, r = 0.0, flyt(i, 0.0, loes=True)
         e += e_wh

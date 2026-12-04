@@ -109,10 +109,12 @@ async def _forbered_opdatering(hass: HomeAssistant, entry: ConfigEntry, ro_s: fl
     genstartes igen. Køres hvert TJEK_S og igen, når Home Assistant lukker ned (genstartes der, før tjekket har nået det).
     Lykkes det ikke, sker opdateringen efter genstarten som før (to genstarter)."""
     version = await hass.async_add_executor_job(_paa_disk)
+    if version == VERSION and hass.data.pop(kontrol.NEDGRADERET, None):  # (den kørende version er hentet igen: styringen må slås til)
+        hass.data.pop(FORSOEGT, None)
     if version in (None, VERSION, entry.data.get("version"), hass.data.get(FORSOEGT)):
         return
     if installer._version(version) < installer._version(VERSION):  # nedgradering: straks (ingen ventetid – at give tilbage er altid sikkert)
-        hass.data[FORSOEGT] = version
+        hass.data[FORSOEGT] = hass.data[kontrol.NEDGRADERET] = version
         await _nedgradering(hass, version)
         return
     if await hass.async_add_executor_job(_ro) < ro_s or hass.data.get(FORSOEGT) == version:  # igen efter ventetiden: tjek og nedlukning kan køre samtidig
@@ -137,7 +139,9 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
     _LOGGER.error("Wattlas: der er hentet %s, som er ældre end den kørende %s. Styringen slås fra, og inverteren gives tilbage. Fjern Wattlas, "
                   "før Home Assistant genstartes, og tilføj den igen bagefter.", version, VERSION)
     ir.async_create_issue(hass, DOMAIN, "nedgradering", is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.ERROR,
-                          translation_key="nedgradering", translation_placeholders={"version": version, "koerende": VERSION})
+                          # 1.x har ingen pakker: en tilbagerulning skal blot genstartes, og styringen slås til igen (audit 4/12 B7 – tilbageleveringen bliver)
+                          translation_key="nedgradering_1x" if installer._version(version) >= installer._version("1.0.0") else "nedgradering",
+                          translation_placeholders={"version": version, "koerende": VERSION})
     if hass.is_stopping:  # (genstartet før tjekket nåede det: kernens kørsler starter ikke under nedlukningen – nødstoppets plan kalder inverteren direkte)
         if (ns := hass.data.get(noedstop_plan.NS)) is not None and ns._overtaget():
             await ns._afspil("forbrugere", "varmtvand", "inverter", "slip")

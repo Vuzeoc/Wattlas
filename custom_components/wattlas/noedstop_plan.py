@@ -68,10 +68,13 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
     soc, w = min_soc(reserve, storm), aflad(aflad_w)
     if maks_w is not None:
         w = min(w, int(maks_w))
+    def tal(u: str, v) -> list:  # kun når tallet ikke allerede står – planen afspilles hvert minut, til tjekket holder (audit 4/12 B5)
+        p = proxier[u]
+        return _kald(hass, p["set_value"], v, hvis=f"{{{{ ({_indre(p['state'])}) | float(-1) != {v} }}}}")
     for i in range(1, 7):
-        kald += _kald(hass, proxier[f"wattlas_program_{i}_soc"]["set_value"], soc)
+        kald += tal(f"wattlas_program_{i}_soc", soc)
         if w > 0:  # 0 W må aldrig skrives (Deye lukker så for solen ved fuldt batteri)
-            kald += _kald(hass, proxier[f"wattlas_program_{i}_power"]["set_value"], w)
+            kald += tal(f"wattlas_program_{i}_power", w)
     # solsalget tilbage, som selvforbruget gør, når styringen ikke er "til" (Wattlas slår det fra ved negativ pris; ellers stod det slukket – audit 3/12 A3)
     sol = proxier["wattlas_solsalg"]
     kald += _kald(hass, sol["turn_on"], hvis=f"{{{{ ({_indre(sol['availability'])}) and not ({_indre(sol['state'])}) "

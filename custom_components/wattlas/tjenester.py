@@ -22,7 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from . import diagnose, historik, indstilling, kontrol
 from .const import DOMAIN
-from .strompris import Laeser, som_skabelon, tal
+from .strompris import Laeser, logbog, som_skabelon, tal
 
 _LOGGER = logging.getLogger(__name__)
 HANDLING = "text.wattlas_besked_handling"
@@ -62,8 +62,7 @@ async def send_besked(hass: HomeAssistant, titel: Any, tekst: Any, tag: Any) -> 
     """script.emhass_ui_send_besked: seneste besked, logbog og notifikation – og til telefonen (wattlas.besked), når push er slået til."""
     async with _laas(hass, "send_besked"):
         await indstilling.saet(hass, SENESTE, _s(f"{dt_util.now().strftime('%d/%m %H:%M')} · {titel} · {tekst}"[:255]))
-        await hass.services.async_call("logbook", "log", {"name": "EMHASS", "message": _s(f"{titel}: {tekst}"), "entity_id": indstilling.eid(hass, SENESTE)},
-                                       blocking=True)
+        await logbog(hass, {"name": "EMHASS", "message": _s(f"{titel}: {tekst}"), "entity_id": indstilling.eid(hass, SENESTE)})
         await hass.services.async_call("persistent_notification", "create", {"title": _s(titel), "message": _s(tekst), "notification_id": _s(tag)},
                                        blocking=True)
         if (s := hass.states.get("switch.emhass_ui_push")) is None or s.state != "on":
@@ -152,7 +151,7 @@ async def tilsidesaet(hass: HomeAssistant, tilstand: str, minutter: Any = 120, s
                  "solsalg_auto": "solsalg automatisk igen"}[tilstand]
         if tilstand not in ("ingen", "solsalg_auto"):
             tekst += f" til {dt_util.as_local(dt_util.parse_datetime(til)):%d/%m %H:%M}"
-        await hass.services.async_call("logbook", "log", {"name": "Wattlas", "entity_id": indstilling.eid(hass, TS), "message": _s(tekst)}, blocking=True)
+        await logbog(hass, {"name": "Wattlas", "entity_id": indstilling.eid(hass, TS), "message": _s(tekst)})
         try:  # reguler straks i stedet for at vente op til 30 sek. (bevidst forskel: findes scriptet ikke, logges det blot)
             await kontrol.kald(hass, "emhass_reguler")
         except HomeAssistantError as e:

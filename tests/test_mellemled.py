@@ -42,3 +42,7 @@ for mappe in mellemled.KANALER:
     assert fra_yaml(t) == mellemled.for_opsaetning({'kanal': kanal, 'prefix': 'min_deye_2', 'ekstra': ekstra}), mappe
 assert mellemled.for_opsaetning({'kanal': 'huawei', 'prefix': 'x'}) is None and mellemled.for_opsaetning({}) is None
 print(f'Mellemleddene som data = kanalernes skabeloner ({len(mellemled.KANALER)} kanaler, {n} mellemled, også med eget prefix): OK')
+# audit 4/12 A5: navnene bygges én gang pr. opsætning – et nyt prefix giver nye navne (intet forældet)
+a = mellemled.spec({'kanal': 'deye', 'prefix': 'inv_a'})
+assert a is mellemled.spec({'kanal': 'deye', 'prefix': 'inv_a'}) and 'inv_b' in str(mellemled.spec({'kanal': 'deye', 'prefix': 'inv_b'})) and 'inv_b' not in str(a)
+print('Mellemleddenes navne gemt pr. opsætning, nyt prefix = nye navne: OK')

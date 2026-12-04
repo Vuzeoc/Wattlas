@@ -115,6 +115,11 @@ async def laesning():
     for x in grp._laes[2]:
         x.opdater(data)
     assert hass.states.get('sensor.min_sonnen_status').last_reported > foer, 'uændret svar: meldetiden følger læsningen (forbindelsen)'
+    kf = next(m for m in plat.entities.values() if m.entity_id == 'sensor.min_sonnen_konfiguration')  # audit 4/12 A6: ét tabt svar tåles
+    kf.opdater({'IC_InverterMaxPower_w': 4600}); kf.opdater(None)
+    assert hass.states.get('sensor.min_sonnen_konfiguration').state == '4600', 'ét tabt svar: tallet bliver'
+    kf.opdater(None)
+    assert hass.states.get('sensor.min_sonnen_konfiguration').state == 'unavailable', 'to i træk: utilgængelig'
     await hass.async_stop(force=True)
     print('Sonnens læsning (takt, svar, intet svar, meldetid): OK')
 

@@ -100,7 +100,9 @@ SENSORER = (
 
 
 # --- kortets daglige historik (tjenesten wattlas.historik – før sql.query med SQL i kortet; tests/test_historik_dage.py) ---
-PRODUKTION, KOEBT, SOLGT, LADET, AFLADET = ("sensor.wattlas_i_dag_produktion", "sensor.wattlas_total_koebt", "sensor.wattlas_total_solgt",
+# produktion fra livstidstælleren: Deyes dagstal er PV + GEN, og de to nulstilles ikke samtidig ved midnat – summen faldt, og statistikken talte
+# GEN-delen to gange (målt på live 4/12: +0,4–0,9 kWh hver nat). Alle kanaler har wattlas_total_produktion
+PRODUKTION, KOEBT, SOLGT, LADET, AFLADET = ("sensor.wattlas_total_produktion", "sensor.wattlas_total_koebt", "sensor.wattlas_total_solgt",
                                             "sensor.wattlas_i_dag_ladet", "sensor.wattlas_i_dag_afladet")
 PRISER = ("sensor.energi_data_service", "sensor.wattlas_spotpris")
 DAGE_IDER = (PRODUKTION, KOEBT, SOLGT, LADET, AFLADET, *PRISER)

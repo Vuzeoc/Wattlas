@@ -127,6 +127,12 @@ def rent():
         raise AssertionError('et hus over loftet uden batteri skal give PlanFejl')
     except L.PlanFejl as e:
         assert 'importloftet' in str(e)
+    # … mangler batteriet få Wh til at holde loftet, bruger planen det, batteriet har – ikke 0 W (audit 4/12 D4)
+    hus = [500] * N; hus[0] = 6000
+    for s0 in (0.3575, 0.36):
+        p = L.optimer(bestil(load_power_forecast=hus, maximum_power_from_grid=4000, battery_nominal_energy_capacity=5000, soc_init=s0,
+                             soc_final=0.15, battery_charge_power_max=0), 0)
+        assert p['p_batt'][0] > 1500 and p['p_grid'][0] < 4500, (s0, p['p_batt'][0], p['p_grid'][0])
     # 11g) to laster, hvor den første i rækkefølgen ville tage den andens eneste timer: den anden rækkefølge prøves, før der gives op
     pris = [3.0] * N; pris[4:8] = [0.5] * 4
     d = bestil(load_cost_forecast=pris, maximum_power_from_grid=11000, number_of_deferrable_loads=2, nominal_power_of_deferrable_loads=[3000, 9000],

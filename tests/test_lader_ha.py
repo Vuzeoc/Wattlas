@@ -165,7 +165,7 @@ async def main():
     fysik['adlyd_a'] = False
     await trin(8, hus=2400)
     assert problem('lader_over_graense') and not fysik['til'], ('nødstop på det målte', fysik)
-    n = len(kald); await trin(40, hus=2400)
+    n = len(kald); await trin(200, hus=2400)  # (over en halv time: pausen "over grænsen" udløber ikke – audit 4/12 C1)
     assert not any(k[1] == 'turn_on' for k in kald[n:]), ('nødstop: ikke start igen efter hvilen', kald[n:])
     # brugeren (eller bilen) starter selv, mens Wattlas siger stop
     await ny(); await til('stop'); await trin(2)
@@ -263,6 +263,19 @@ async def main():
     # … og prøvens bevis gælder ikke længere: efter pausen startes der ikke igen før en ny prøve (Fable-review 3/12 fund 1)
     st = await trin(160, maal=False)
     assert not fysik['til'] and st.state == 'ikke prøvet' and problem('lader_ikke_proevet') and KONF['inde'] is True, ('beviset trukket tilbage', st)
+    # … også gemt: en genstart (styringen startet igen med opsætningen) giver ikke det gamle bevis tilbage (audit 4/12 C2)
+    ent = types.SimpleNamespace(entry_id='e1', data={'lader': dict(KONF)})
+    ur_get, ur_upd = hass.config_entries.async_get_entry, hass.config_entries.async_update_entry
+    hass.config_entries.async_get_entry = lambda i: ent if i == 'e1' else None
+    hass.config_entries.async_update_entry = lambda e, data: setattr(e, 'data', data)
+    try:
+        await ny(); await til('lad_nu')
+        await M.aktiver(hass, ent); await trin(10, maal=False)
+        assert problem('lader_udenfor') and ent.data['lader']['inde'] is False and ent.data['lader']['proevet'] is False, ent.data
+        await M.aktiver(hass, ent); ur[0] += 4000; st = await trin(3)
+        assert not fysik['til'] and st.state == 'ikke prøvet', ('genstart: beviset er stadig væk', st)
+    finally:
+        hass.config_entries.async_get_entry, hass.config_entries.async_update_entry = ur_get, ur_upd
     print('Fejl i kald, skygge, spærre, manglende målinger, uden for målingen: OK')
 
     # energien tælles og nulstilles ved frakobling
@@ -441,6 +454,22 @@ async def main():
     S('switch.wattlas_skygge', 'on'); await trin(2)
     assert fysik['a'] == 13 and hass.data[M.NOEGLE].sendt is None, ('skygge slipper laderen', fysik)
     S('switch.wattlas_skygge', 'off')
+    # … fejler slippet (sky-udfald), prøves det igen næste trin – laderen bliver ikke stående på Wattlas' strøm (audit 4/12 C4)
+    await ny(); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2)
+    fysik['fejl'] = True; S('switch.wattlas_skygge', 'on'); await trin(2)
+    assert fysik['a'] == 16 and hass.data[M.NOEGLE].sendt is not None, ('slippet fejlede: huskes', fysik)
+    fysik['fejl'] = False; await trin(1)
+    assert fysik['a'] == 13 and hass.data[M.NOEGLE].sendt is None, ('slippet prøvet igen', fysik)
+    S('switch.wattlas_skygge', 'off')
+    # … og ved deaktivering (ingen næste styring prøver igen): besked om at give laderen fri selv
+    noter = []
+
+    async def note(c):
+        noter.append(c.data)
+    hass.services.async_register('persistent_notification', 'create', note)
+    await ny(); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2)
+    fysik['fejl'] = True; await M.afslut(hass, fjern=True); fysik['fejl'] = False
+    assert noter and 'laderens app' in noter[-1]['message'], noter
     # kan kun tændes og slukkes: opsætningens strøm gælder, ikke appens tal
     await ny(strom=None, maks_a=16); await saet('input_number', 'number.wattlas_lader_maks_a', value=10); await til('lad_nu')
     st = await trin(2, hus=2600)  # plads til 10 A, men ikke til de 16 A, laderen trækker

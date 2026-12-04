@@ -29,6 +29,8 @@ async def ny(scenarie, rnd):
         assert await async_setup_component(hass, dom, {dom: GAMMEL.get(dom) or {}}), dom
     assert await async_setup_component(hass, 'input_text', {'input_text': STYRING['input_text']})
     assert await async_setup_component(hass, 'persistent_notification', {})
+    if scenarie.get('gammel_besked'):  # (en besked fra en tidligere plan, der måtte tage en forbruger ud)
+        pn.async_create(hass, 'Planen er regnet uden dem.', 'Wattlas – fleksible forbrugere', 'wattlas_forbruger_udeladt')
     assert await async_setup_component(hass, 'script', {'script': {'emhass_test_helios': GAMMEL['script']['emhass_test_helios']}})
     log = []
     nu = dt_util.now()
@@ -157,6 +159,12 @@ async def main():
         assert gl == py, (navn, {k: (gl[k], py[k]) for k in gl if gl[k] != py[k]})
         print(f'  {navn}: {len(gl["kald"])} EMHASS-kald, fejl={bool(gl["fejl"])}, beskeder={sorted(gl["beskeder"])}: ens')
     print(f'Forløbet i Python = script.emhass_test_helios ({len(SCENARIER)} scenarier, hvert kald byte for byte): OK')
+    # bevidst forskel (audit 4/12 D3): lykkes en rigtig plan med alle forbrugere, fjernes beskeden "regnet uden dem" (scriptet lod den stå)
+    for sc, staar in (({'forbrugere': True, 'gammel_besked': True, 'svar': lambda d: 200}, False),
+                      ({'forbrugere': True, 'gammel_besked': True, 'svar': lambda d: 500 if d.get('number_of_deferrable_loads', 0) > 1 else 200}, True)):
+        f = await koer(sc, True, 7)
+        assert ('wattlas_forbruger_udeladt' in f['beskeder']) is staar, (staar, f['beskeder'])
+    print('  "Regnet uden forbrugerne" fjernes, når de er med igen: OK')
     # fund 26: batteriet under 5 % (planens gulv). Planen bestilles fra gulvet (soc_init = 5 %): den kan kun holde eller lade, og Wattlas'
     # egen kontrol (SOC ≥ 5 i hver række) godkender den – før blev ingen plan godkendt, og Wattlas ladede ikke selv batteriet op igen
     for navn, sc in (('falsk EMHASS (uløselig, når start < minimum)', {'soc': 3, 'svar': lambda d: 400 if d['soc_init'] < d['battery_minimum_state_of_charge'] else 200}),

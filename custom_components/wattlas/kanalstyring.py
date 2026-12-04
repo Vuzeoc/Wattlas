@@ -1023,8 +1023,8 @@ class Sonnen(Kanal):
             if tilstand == 1:
                 await self.lad(0)
                 await self.aflad(0)
-            if tilstand != tilbage:
-                await self.mode(tilbage)
+            # altid: statussen læses kun hvert 5. s, så "2" kan være fra før en netladnings-start (audit 4/12 A1)
+            await self.mode(tilbage)
             await self.saet("fjern_styret", False)
 
     def slip(self) -> tuple[list, str, str]:

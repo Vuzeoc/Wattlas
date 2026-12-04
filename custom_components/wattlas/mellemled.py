@@ -99,7 +99,17 @@ def _navngiv(x, erstat: list):
     return x
 
 
+_GEMT: dict = {}  # (hvad, kanal, prefix, ekstra) → navnene: hvert mellemled spørger ved hver læsning (audit 4/12 A5 – 21 × 2 opbygninger pr. skrivning)
+
+
 def _med_navne(data: dict, hvad):
+    noegle = (hvad.__name__, data.get("kanal"), data.get("prefix"), tuple(sorted((data.get("ekstra") or {}).items())))
+    if noegle not in _GEMT:  # (et nyt prefix eller nye ekstra navne = ny nøgle: intet bliver forældet)
+        _GEMT[noegle] = _byg(data, hvad)
+    return _GEMT[noegle]
+
+
+def _byg(data: dict, hvad):
     try:
         from . import installer
     except ImportError:

@@ -41,6 +41,12 @@ OPSAETNING = f"{DOMAIN}_opsaetning"  # hass.data: kopi af opsætningens data –
 # selvforbrugets vent gennem mellemleddene (planen uden gemt plan): hovedkontakten fra, og intet program står på netladning
 TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
                   + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
+DOED = {  # første gang stubben ser, at resten er død – straks, også når tilbageleveringen ikke lykkes (audit 4/12 B1)
+    True: "Wattlas' integration kunne ikke indlæses og styrer ikke. Nødstoppet giver inverteren tilbage – denne besked skiftes ud, når det er sket. "
+          "Står den her stadig om 15 minutter, så sæt selv inverteren i selvforbrug i inverterens app.",
+    False: "Wattlas' integration kunne ikke indlæses og kører ikke. Wattlas styrede ikke inverteren, så den er ikke rørt."}
+DOED_SLUT = " Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet."
+LADER = " Styrer Wattlas din elbil-lader, så stop eller indstil den selv i laderens app – den kan stå stoppet eller lade på den sidste strøm."
 GIVET = ("Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage, de fleksible forbrugere er "
          "slukket, og varmtvandet er sat tilbage. Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet.")
 
@@ -93,6 +99,7 @@ class Noedstop:
         self.vagt_udloest = False    # én gang pr. stop
         self._koerer = False         # (en afspilning, der venter på en inverter, der ikke svarer, må ikke få en ny oven i)
         self._opgivet = False        # "slip" kan ikke bekræftes (blindt): beskeden er vist, og resten afspilles ikke mere (til kernen kører igen)
+        self._meldt = False          # beskeden "kører ikke" er vist (én gang, til kernen kører igen)
 
     # --- kaldes af den levende kode ---
     async def gem(self, plan: dict) -> None:
@@ -227,6 +234,10 @@ class Noedstop:
 
     async def _minut(self) -> None:
         if self.doed:
+            if not self._meldt:
+                self._meldt = True
+                lader = LADER if (opsaetning(self.hass) or {}).get("lader") else ""
+                self._besked(DOED[bool(self._overtaget())] + lader + DOED_SLUT)
             if not self._overtaget():  # (planens husket "overtaget": hjælperen kan være væk, når resten ikke kører)
                 # men kanalens egen tilbagelevering kan mangle (fx slået fra lige før, eller netladning uden overtagelse): "slip" er vogtet
                 await self._slip()
@@ -329,7 +340,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return True  # (resten kunne ikke indlæses: intet at sætte op – nødstoppet tager sig af inverteren)
     try:
         if await kerne.async_setup_entry(hass, entry):
-            ns.doed, ns.doed_t, ns._opgivet = False, None, False  # (fx "Genindlæs" efter en forbigående fejl: kernen kører igen)
+            ns.doed, ns.doed_t, ns._opgivet, ns._meldt = False, None, False, False  # (fx "Genindlæs" efter en forbigående fejl: kernen kører igen)
             return True
         _LOGGER.error("Wattlas' opsætning fejlede – nødstoppet giver inverteren tilbage")
     except Exception:  # noqa: BLE001
@@ -342,6 +353,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if (kerne := hass.data.get(_KERNE)) is None:
+        # deaktiveret med død kerne: efter en genstart er der intet nødstop – står "overtaget", siges det (audit 4/12 B4)
+        if getattr(entry, "disabled_by", None) is not None and (ns := hass.data.get(NS)) is not None and ns._overtaget():
+            from homeassistant.helpers import issue_registry as ir
+            ir.async_create_issue(hass, DOMAIN, "deaktiveret_tjek", is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.ERROR,
+                                  translation_key="deaktiveret_tjek")
         return True
     return await kerne.async_unload_entry(hass, entry)
 
@@ -355,6 +371,19 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     if (ns := hass.data.get(NS)) is not None:  # resten kører ikke: giv alt tilbage med planen, før Wattlas forsvinder
         await ns.minut()
+    # samme kvittering og oprydning som kernens fjernelse (audit 4/12 B4) – installeren bruger kun standardbiblioteket
+    backup = None
+    try:
+        inst = await hass.async_add_import_executor_job(importlib.import_module, ".installer", __package__)
+        backup = await hass.async_add_executor_job(inst.afinstaller, hass.config.config_dir)
+    except Exception:  # noqa: BLE001 (fjernelsen gennemføres alligevel)
+        _LOGGER.exception("Wattlas: filer fra en ældre version kunne ikke flyttes")
+    for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", "anden_styring"):  # (som kerne.async_remove_entry)
+        ir.async_delete_issue(hass, DOMAIN, i)
+    tilbage = ns is None or not ns._overtaget()
+    ir.async_create_issue(hass, DOMAIN, "fjernet", is_fixable=True, is_persistent=False, severity=ir.IssueSeverity.WARNING if tilbage else ir.IssueSeverity.ERROR,
+                          translation_key="fjernet" if tilbage else "fjernet_tjek",
+                          translation_placeholders={"backup": f"\n\nFiler fra en ældre version er flyttet til `{backup}`." if backup else ""})
     # indstillingernes lager (som indstilling.fjern; audit B2) – også uden NS, og den levende Store tømmes, så den ikke skriver filen igen
     if (lager := hass.data.get(f"{DOMAIN}_indstillinger_lager")) is not None:
         lager[1].clear()

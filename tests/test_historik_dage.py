@@ -61,3 +61,10 @@ for _ in range(20000):
     x, d = rnd.choice((rnd.uniform(-100, 100), round(rnd.uniform(-50, 50), rnd.choice((1, 2, 3))), rnd.randint(-999, 999) / 20)), rnd.choice((0, 1, 2))
     assert H._rund(x, d) == c.execute('SELECT ROUND(?, ?)', (x, d)).fetchone()[0], (x, d)
 print(f'Kortets daglige historik i Python = SQL\'en (120 runder, {n}): OK')
+
+# audit 4/12 (live): produktionen kommer fra livstidstælleren – og den har alle kanaler (som skabelon eller tæller)
+from custom_components.wattlas import kanal_sensorer as KS  # noqa: E402
+assert H.PRODUKTION == 'sensor.wattlas_total_produktion'
+mangler = [m for m in KS.SPEC if 'wattlas_total_produktion' not in KS.SPEC[m] and 'wattlas_total_produktion' not in KS.TAELLERE.get(m, {})]
+assert not mangler, ('kanaler uden wattlas_total_produktion', mangler)
+print('Produktionen fra wattlas_total_produktion, som alle kanaler har: OK')

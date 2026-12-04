@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 from . import indstilling, kontrol
 from .kilder import as_timestamp
 from .noedstop_plan import noedstop_aktiv
-from .strompris import Laeser, er_tal, som_skabelon, tal
+from .strompris import Laeser, er_tal, logbog, som_skabelon, tal
 from .udloesere import efter_start
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ async def genoptag(hass: HomeAssistant) -> None:
     forskel (fund 22/36): også når opstarten er klar, men Wattlas hverken har overtaget eller er i skygge – fx efter nødstoppet og en vellykket
     "Genindlæs", eller "har overtaget" slukket udefra. Ellers styrede intet (reguleringen kræver det ene af de to) – uden besked."""
     L = Laeser(hass)
-    if hass.data.get(kontrol.DEAKTIVERET):  # (Wattlas er deaktiveret: overtager ikke – audit B5)
+    if hass.data.get(kontrol.DEAKTIVERET) or hass.data.get(kontrol.NEDGRADERET):  # (deaktiveret/ældre version hentet: overtager ikke – audit B5, 4/12 B3)
         return
     if L.st("switch.emhass_styring_aktiv") == "on" and L.st("script.emhass_genoptag") == "off" and (
             L.st("switch.emhass_opstart_klar") == "off" or (L.st("switch.emhass_har_overtaget") == "off" and L.st("switch.wattlas_skygge") == "off")):
@@ -95,8 +95,7 @@ async def udloeb(hass: HomeAssistant) -> None:
     if not _udloebet(Laeser(hass)):
         return
     await indstilling.saet(hass, TS, "ingen")
-    await hass.services.async_call("logbook", "log", {"name": "Wattlas", "entity_id": indstilling.eid(hass, TS), "message": "tilsidesættelse udløbet – følger planen igen"},
-                                   blocking=True)
+    await logbog(hass, {"name": "Wattlas", "entity_id": indstilling.eid(hass, TS), "message": "tilsidesættelse udløbet – følger planen igen"})
 
 
 def opret(hass: HomeAssistant):

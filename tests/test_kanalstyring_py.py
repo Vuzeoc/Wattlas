@@ -303,6 +303,10 @@ async def kanal(mappe, runder):
                         assert kald == [], (runde, 'SPF-stop: kun én skrivning', kald)
                         n['spf_stop_igen'] = n.get('spf_stop_igen', 0) + 1
                     continue
+                if mappe == 'sonnen' and p[0] and p[0][-1][:2] == ('sonnen', 'mode') and p[0][:-1] == y[0]:
+                    # bevidst forskel (audit 4/12 A1): slippet sender altid din egen driftstilstand – statussen kan være op til 5 s gammel.
+                    # YAML'en sendte den kun, når statussen viste en anden
+                    p = (y[0], *p[1:]); n['sonnen_altid_mode'] = n.get('sonnen_altid_mode', 0) + 1
                 # hukommelsen: YAML'ens hjælpere (y[2]) skal ende som Python's (p[3])
                 assert (y[0], y[1], y[2]) == (p[0], p[1], p[3]),(mappe, runde, aid_, nu.hour, {'yaml': y[:3], 'python': (p[0], p[1], p[3])}, tilst, attr, yhuk, faelles)
                 n['kald'] += bool(p[0]); n['ens'] += 1

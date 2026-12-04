@@ -15,7 +15,7 @@ from homeassistant.helpers.event import async_track_time_change
 from .kilder import rund
 from . import indstilling
 from .noedstop_plan import noedstop_aktiv
-from .strompris import Laeser, tal
+from .strompris import Laeser, logbog, tal
 from .udloesere import efter_start
 
 _GYLDIG = re.compile(r"^(switch|light|input_boolean)[.][a-z0-9_]+$")
@@ -96,8 +96,8 @@ async def trin(hass: HomeAssistant, nr: int) -> None:
                              or L.st(f"binary_sensor.{f}_over_regulering") == "on" and not (lavere_koerer and _alder(L, over.entity_id) < 600)):
         await hass.services.async_call("homeassistant", "turn_off", {"entity_id": ent}, blocking=True)
         if "on" in (L.st(f"binary_sensor.{f}_overbelaster"), L.st(f"binary_sensor.{f}_over_regulering")):
-            await hass.services.async_call("logbook", "log", {"name": "Wattlas", "entity_id": f"switch.{f}_aktiv", "message": (
-                f"fleksibel forbruger{'' if nr == 1 else f' {nr}'} slukket – der var for lidt plads på faserne eller under importloftet")}, blocking=True)
+            await logbog(hass, {"name": "Wattlas", "entity_id": f"switch.{f}_aktiv", "message": (
+                f"fleksibel forbruger{'' if nr == 1 else f' {nr}'} slukket – der var for lidt plads på faserne eller under importloftet")})
     # mangler der plads, viger netladningen – men kun, hvis det er nok (reguleringen læser reserven, højst i 5 min.)
     overskud = max(0, tal(L.st("sensor.emhass_solproduktion_samlet"), 0) - tal(L.st("sensor.emhass_m_load_w_totalpower"), 0))
     lader = max(0, -tal(L.st("sensor.emhass_m_battery_output_w_power"), 0) / 0.95 - overskud) if L.st("switch.wattlas_netladning") == "on" else 0

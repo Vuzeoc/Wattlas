@@ -18,8 +18,9 @@ template:
             {% set d = (now() + timedelta(days=1)).date() | string %}
             {% set ns = namespace(r=[]) %}
             {# en last, der er udeladt af den seneste plan, publiceres ikke og står på sin gamle plan: kun serier fra samme publicering #}
+            {# bevidst forskel (audit 4/12 D1): lasterne skal være højst 60 s fra solprognosen (før 720 s som de andre serier) #}
             {% macro serie(id, attr, key) %}{% set s, pv = states[id], states['sensor.p_pv_forecast'] %}
-              {%- set l = (s.attributes.get(attr) or []) if s is not none and pv is not none and (as_timestamp(pv.last_reported) - as_timestamp(s.last_reported)) | abs < 720 else [] -%}
+              {%- set l = (s.attributes.get(attr) or []) if s is not none and pv is not none and (as_timestamp(pv.last_reported) - as_timestamp(s.last_reported)) | abs < (60 if attr == 'deferrables_schedule' else 720) else [] -%}
               {{ dict(zip(l | map(attribute='date') | map('string') | list, l | map(attribute=key) | list)) | to_json }}{% endmacro %}
             {% set L = serie('sensor.p_load_forecast', 'forecasts', 'p_load_forecast') | from_json %}
             {% set D0 = serie('sensor.' ~ 'p_deferrable0', 'deferrables_schedule', 'p_deferrable0') | from_json %}

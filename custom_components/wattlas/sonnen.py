@@ -66,6 +66,7 @@ class SonnenMaaling(SensorEntity):
         self._attr_state_class = SensorStateClass.MEASUREMENT if enhed else None
         self._attr_available = False
         self._laes: tuple | None = None
+        self._tabt = 0  # tabte svar i træk
 
     async def async_added_to_hass(self) -> None:
         if self._laes is None:
@@ -82,8 +83,13 @@ class SonnenMaaling(SensorEntity):
     def opdater(self, data: Any) -> None:
         """Et svar (None = batteriet svarede ikke): tilstand og egenskaber skrives – også uændrede, så meldetiden følger læsningen."""
         if data is None:
-            self._attr_available = False
+            self._tabt += 1
+            # konfigurationen (hvert 5. min, ændres aldrig) beholder sit tal ved ét tabt svar – ellers var maks. ladestrømmen ukendt, og netladningen
+            # stoppede i ca. 10 min (audit 4/12 A6). Statussen (hvert 5. s) viser stadig, om batteriet svarer
+            if not (self._attr_unique_id == "min_sonnen_konfiguration" and self._tabt == 1):
+                self._attr_available = False
         else:
+            self._tabt = 0
             v = self._vaerdi(data) if isinstance(data, (dict, list)) else None
             self._attr_available = v != "unavailable"
             self._attr_native_value = None if v in (None, "unavailable") else (float(v) if self._attr_native_unit_of_measurement and er_tal(v) else v)

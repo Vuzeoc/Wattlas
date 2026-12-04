@@ -1019,6 +1019,10 @@ class WattlasOptionsFlow(OptionsFlow):
                     r = await lader_find.proev(self.hass, self._lader)
                     if r.get("nul_a"):  # står på 0 A: brugerens strøm huskes til en styring af samme lader – ikke givet fri (audit B3)
                         self.hass.data[lader.PROEVE] = {"d": dict(self._lader), "egen": r.get("egen")}
+                    gemt = self.config_entry.data.get("lader") or {}
+                    if not r.get("fejl") and not (r.get("start") and r.get("stop") and r.get("inde")) and gemt and lader._samme(gemt, self._lader):
+                        # prøven kørte og blev afvist: den gemte lader mister sit bevis, før styringen startes igen (audit 4/12 C2)
+                        self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "lader": {**gemt, "inde": False, "proevet": False}})
                     return r
                 finally:
                     await lader.aktiver(self.hass, self.config_entry)

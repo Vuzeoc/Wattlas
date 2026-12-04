@@ -189,8 +189,8 @@ async def solis():
     assert kald[-1][0] - kald[-2][0] >= 1.9, 'Solis skal have 2 s mellem Prepare og Apply'
     assert hass.states.get('switch.wattlas_solis_fjern_styret').state == 'on'
     # uændret: kun Apply (fornyelsen) – Prepare kun hvert 10. minut
-    k = await kør(hass, 'solis', kald)
-    if datetime.now().minute % 10:
+    foer, k = datetime.now().minute, await kør(hass, 'solis', kald)  # (klokken også før: kørslen venter 2 s, et minutskift må ikke vildlede – audit 4/12 E13)
+    if foer % 10 and datetime.now().minute % 10:
         assert k == [('press', 'apply_remote_dispatch', None)], k
     # inverteren er genstartet og har glemt ordren (målingerne modsiger den): Prepare igen med det samme
     sæt('sensor.emhass_maalekilde', 'Solis', {'balance_ok': False})

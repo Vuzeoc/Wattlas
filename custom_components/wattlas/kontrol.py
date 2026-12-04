@@ -25,7 +25,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 
 from . import indstilling
 from .const import PAAKRAEVET
-from .strompris import KOERSLER, Beskrivelse, Laeser, Resultat, er_tal, tal
+from .strompris import KOERSLER, Beskrivelse, Laeser, Resultat, er_tal, logbog, tal
 from .udloesere import efter_start
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,6 +37,7 @@ FRISK, KANAL, BRUGBAR = "binary_sensor.emhass_ui_data_frisk", "binary_sensor.emh
 GAMLE = ("emhass_hovedafbryder", "emhass_oprydning_efter_genstart", "wattlas_skygge_skift")  # de afløste automationer
 SCRIPTS = ("emhass_skriv_tal", "emhass_netopladning_fra", "emhass_selvforbrug", "emhass_start", "emhass_genoptag", "emhass_reguler",
            "emhass_test_helios")  # de afløste scripts (samme navne i hass.data[KOERSLER] og for Laeser: "script.<navn>" = kørslens on/off)
+NEDGRADERET = "wattlas_nedgraderet"  # hass.data: en ældre version er hentet – styringen må ikke slås til, til den kørende ligger på disken igen (audit 4/12 B3)
 DEAKTIVERET = "wattlas_deaktiveret"  # hass.data: opsætningen er deaktiveret – styringen må ikke slås til (kun fra), til den er aktiveret (kerne.py)
 HAENDELSE = "wattlas_koersel"  # en kørsel er startet eller slut (sensorer, der læste scriptets tilstand, regnes igen)
 VENT_S, START_VENT_S, SKYGGE_VENT_S = 15, 180, 120
@@ -452,6 +453,10 @@ async def oprydning(hass: HomeAssistant) -> None:
     await kald(hass, "emhass_selvforbrug")
     if _givet_tilbage(hass) and not _on(hass, STYRING):  # (slået til undervejs: flaget tilhører nu starten)
         await indstilling.saet(hass, OVERTAGET, False)
+        from . import kanalstyring
+        if hass.data.get(DEAKTIVERET) and kanalstyring.kanal(hass) is None:  # samme bevis som _giv_tilbage (kanalerne i Python: deres eget tjek)
+            from homeassistant.helpers import issue_registry as ir
+            ir.async_delete_issue(hass, "wattlas", "deaktiveret_tjek")  # oprydningen lykkedes senere: "tjek inverteren" passer ikke mere (audit 4/12 B6)
 
 
 async def skygge_skift(hass: HomeAssistant) -> None:
@@ -465,8 +470,8 @@ async def skygge_skift(hass: HomeAssistant) -> None:
                            "wattlas_skygge", "/wattlas-styring/app#styring"))
         return  # (Inverteren blev ikke givet tilbage – styringen bliver slået fra.)
     await hass.services.async_call("switch", "turn_on", {"entity_id": [STYRING]}, blocking=True)
-    await hass.services.async_call("logbook", "log", {"name": "Wattlas", "entity_id": SKYGGE, "message": (
-        "skygge: planlægger og viser, men styrer ikke inverteren" if _on(hass, SKYGGE) else "styrer inverteren igen")}, blocking=True)
+    await logbog(hass, {"name": "Wattlas", "entity_id": SKYGGE, "message": (
+        "skygge: planlægger og viser, men styrer ikke inverteren" if _on(hass, SKYGGE) else "styrer inverteren igen")})
 
 
 def opret(hass: HomeAssistant) -> Callable[[], None]:
@@ -492,6 +497,11 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
             # ellers stoppede oprydningen, og kanalernes styring tog inverteren igen. "Fra" og oprydningen virker (audit B5)
             _LOGGER.warning("Wattlas er deaktiveret: styringen overtager ikke inverteren. Aktivér Wattlas igen under Enheder og tjenester")
             hass.async_create_task(_job(indstilling.saet(hass, STYRING, False), "hovedafbryderen"), "wattlas_deaktiveret")
+            return
+        if ny.state == "on" and hass.data.get(NEDGRADERET):  # (samme spærre: den ældre version kan ikke overtage efter genstarten)
+            _LOGGER.warning("Wattlas: en ældre version (%s) er hentet: styringen overtager ikke inverteren. Hent den kørende version igen, "
+                            "eller fjern Wattlas før genstarten", hass.data[NEDGRADERET])
+            hass.async_create_task(_job(indstilling.saet(hass, STYRING, False), "hovedafbryderen"), "wattlas_nedgraderet")
             return
         afbrudte = list(hoved)
         for t in afbrudte:  # mode: restart – den nye venter, til de afbrudte er stoppet (deres kørsler med)
@@ -522,6 +532,11 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
         for t in hoved:
             t.cancel()
         await asyncio.gather(stop(hass, *SCRIPTS), skygge.stop(), ryd.stop(), return_exceptions=True)
+        if _on(hass, OVERTAGET):  # (audit 4/12 A2/B2) netladningen fra før genstarten – direkte, kørslerne nægter under nedlukningen.
+            try:  # bedste forsøg: genoptagelsen slår den alligevel fra efter genstarten, så det koster intet
+                await asyncio.wait_for(netopladning_fra(hass), 10)
+            except Exception as e:  # noqa: BLE001 (inverterens integration kan selv være ved at lukke)
+                _LOGGER.warning("Wattlas: netladningen kunne ikke slås fra før nedlukningen: %s", e)
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, ved_stop)
     # (de gamle automationer styrer kun, så længe de gamle scripts findes – genindlæses scripts før genstarten, tager Python over)
     return efter_start(hass, GAMLE, tilmeld, styrer=lambda: _yaml(hass, "emhass_selvforbrug"), genlyt=EVENT_SERVICE_REMOVED)

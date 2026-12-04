@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from homeassistant.util import dt as dt_util
 
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, periode, tal, tarif
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, koeb, periode, salg, tal, tarif
 
 PLAN_TID = "datetime.emhass_plan_tid"  # Wattlas' driftsflag (YAML) – flyttes med planen i fase 4
 
@@ -57,7 +57,7 @@ def koebspris(L: Laeser) -> Resultat:
         return None, {}, False
     h, n = L.nu().hour, lambda e: tal(L.st(f"number.wattlas_{e}"), 0)
     net = n("nettarif_" + tarif(h))
-    return round(tal(L.st(_SPOT), 0) + (net + n("elafgift")) * 1.25 + n("tillaeg"), 4), {}, True
+    return round(koeb(tal(L.st(_SPOT), 0), net, n("elafgift"), n("tillaeg")), 4), {}, True
 
 
 def salgspris(L: Laeser) -> Resultat:
@@ -65,7 +65,7 @@ def salgspris(L: Laeser) -> Resultat:
     if not er_tal(L.st(_SPOT)):
         return None, {}, False
     n = lambda e: tal(L.st(f"number.wattlas_{e}"), 0)  # noqa: E731
-    return round(tal(L.st(_SPOT), 0) / 1.25 - n("salg_nettarif") * 1.25 - n("salg_gebyr"), 4), {}, True
+    return round(salg(tal(L.st(_SPOT), 0), n("salg_nettarif"), n("salg_gebyr")), 4), {}, True
 
 
 _TARIF = tuple(f"number.wattlas_{e}" for e in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg"))

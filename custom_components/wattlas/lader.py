@@ -194,7 +194,7 @@ SLAGS = {"entiteter": Entiteter, "ocpp": Ocpp, "easee": Easee}
 
 class Styring:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        self.hass, self.d = hass, entry.data["lader"]
+        self.hass, self.d, self.entry = hass, entry.data["lader"], entry
         self.hold_kan = entry.data.get("kanal") != "sonnen"  # Sonnen kan ikke holde batteriet
         self.lader = SLAGS[self.d["slags"]](hass, self.d)
         self.husk, self.vagt, self.laas = logik.Husk(), logik.Vagt(), asyncio.Lock()
@@ -384,8 +384,11 @@ class Styring:
             if nu - self.udenfor >= UDENFOR_S:  # faserne passes ikke: strømmen ses ikke i husets måling
                 self._problem("lader_udenfor")
                 self._nulstil(nu)
-                # prøvens bevis holder ikke (fx en anden last fulgte laderen under prøven): uden ny prøve lades der ikke (kopi – opsætningen røres ikke)
-                self.d = {**self.d, "inde": False}
+                # prøvens bevis holder ikke (fx en anden last fulgte laderen under prøven): uden ny prøve lades der ikke – også gemt, så en
+                # genstart eller Genindlæs ikke giver det gamle bevis tilbage (audit 4/12 C2)
+                self.d = {**self.d, "inde": False, "proevet": False}
+                if (e := self.hass.config_entries.async_get_entry(getattr(self.entry, "entry_id", ""))) and _samme(e.data.get("lader") or {}, self.d):
+                    self.hass.config_entries.async_update_entry(e, data={**e.data, "lader": {**e.data["lader"], "inde": False, "proevet": False}})
                 self.pause, self.pause_grund = nu, "uden for målingen"  # prøv først igen om en halv time
                 return 0, "uden for målingen"
         else:  # (reparationen bliver stående: et højt husforbrug alene beviser ikke, at laderen er tilbage i målingen)
@@ -402,11 +405,13 @@ class Styring:
         else:
             self.tom = None
         if self.pause is not None:
-            if nu - self.pause < PROEV_IGEN_S and (ordre or grund == "hviler"):
+            # "over grænsen" udløber ikke: kun ny tilstand, bilen koblet fra eller en ny prøve starter igen (audit 4/12 C1)
+            udloebet = nu - self.pause >= PROEV_IGEN_S and self.pause_grund != "over grænsen"
+            if not udloebet and (ordre or grund == "hviler"):
                 if ordre:
                     self._nulstil(nu)
                 return 0, self.pause_grund
-            if nu - self.pause >= PROEV_IGEN_S:
+            if udloebet:
                 self.pause = None
         if ordre and not self.d.get("inde"):  # placeringen er ikke bevist: uden laderens egen strøm i pladsen ville den starte og stoppe i ring
             self._problem("lader_ikke_proevet")
@@ -419,11 +424,13 @@ class Styring:
 
     async def _udfoer(self, nu: float, ordre: int | None, effekt, antal: int, volt: float) -> None:
         if ordre is None:
-            if self.sendt is not None:
+            # kun når laderen tog imod: ellers prøves der igen hvert trin, og "svarer ikke" kommer efter tre (audit 4/12 C4)
+            if self.sendt is not None and await self._proev(self.lader.slip()):
                 self.sendt = None
                 self.vagt = logik.Vagt()
-                await self._proev(self.lader.slip())
             return
+        # shortcut: vagten regner med opsætningens faser – en enfaset bil på en trefaset lader opdages først af fasevagten (CT), ikke her
+        # (audit 4/12 C8); ret sammen med C3 (enfaset bil), hvis det bliver valgt
         besked = logik.vagt(nu, self.sendt or 0, effekt, antal, volt, self.vagt) if self.sendt is not None and self._ny_maaling(nu) else None
         if besked == "nødstop":
             self._problem("lader_over_graense")
@@ -518,13 +525,24 @@ class Styring:
             # Wattlas fjernes, gives den tilbage – ellers overtager den næste styring den stoppede lader (aktiver)
             slip = self.sendt is not None and (fjern or not kun_strom(self.d) and stille)
             self.efterladt = self.sendt is not None and not slip
-            if slip:
-                await self._proev(self.lader.slip())
+            if slip and not await self._proev(self.lader.slip()) and fjern:
+                await _ikke_fri(self.hass)
             self.sendt = None
 
 
 def _samme(a: dict, b: dict) -> bool:
     return all(a.get(k) == b.get(k) for k in ("slags", "strom", "til_fra", "stop", "devid", "enhed", "transaktion"))
+
+
+async def _ikke_fri(hass: HomeAssistant) -> None:
+    """Laderen kunne ikke få sin egen strøm tilbage, og ingen styring prøver igen (deaktiveret, fjernet): brugeren får besked (audit 4/12 C4)."""
+    try:
+        await hass.services.async_call("persistent_notification", "create", {
+            "notification_id": "wattlas_lader", "title": "Giv elbil-laderen fri",
+            "message": "Wattlas kunne ikke give elbil-laderen dens egen strøm tilbage. Sæt selv strømmen op i laderens app – ellers lader bilen ikke."},
+            blocking=True)
+    except Exception as e:  # noqa: BLE001 – fjernelsen skal gennemføres alligevel
+        _LOGGER.warning("Wattlas: beskeden om elbil-laderen kunne ikke vises: %s", e)
 
 
 async def _slip(hass: HomeAssistant, gl: dict) -> None:
@@ -534,6 +552,7 @@ async def _slip(hass: HomeAssistant, gl: dict) -> None:
         await lader.slip()
     except Exception as e:  # noqa: BLE001 – fjernelsen/skiftet skal gennemføres alligevel
         _LOGGER.warning("Wattlas: laderen kunne ikke gives tilbage: %s", e)
+        await _ikke_fri(hass)
 
 
 async def aktiver(hass: HomeAssistant, entry: ConfigEntry) -> None:

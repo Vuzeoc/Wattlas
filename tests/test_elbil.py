@@ -186,10 +186,10 @@ async def main():
     r = await menu()
     assert r['type'] == 'abort' and r['reason'] == 'genstart_foerst', r
     hass.states.async_set(ENT, ''); hass.states.async_set(TIL, 'off')
-    hass.states.async_set('sensor.vaerksted_power', '20', {'device_class': 'power', 'unit_of_measurement': 'W'})
+    hass.states.async_set('sensor.skur_power', '20', {'device_class': 'power', 'unit_of_measurement': 'W'})
     r = await menu()
     assert std(r) == {'elbil_sensor': None} and 'Ingen' in r['description_placeholders']['fundet'], r
-    assert 'sensor.vaerksted_power' not in r['data_schema'].schema['elbil_sensor'].config.get('exclude_entities', []), 'ingen kendt lader: alle effekter, undtagen husets egne'
+    assert 'sensor.skur_power' not in r['data_schema'].schema['elbil_sensor'].config.get('exclude_entities', []), 'ingen kendt lader: alle effekter, undtagen husets egne'
     # en kendt lader foreslås – den samlede effekt, ikke faserne eller slåede fra
     reg = er.async_get(hass)
     for platform, uid, enhed, navn in (('zaptec', 'x_total_charge_power', 'W', 'Zaptec Carport'), ('zaptec', 'x_phase1', 'W', 'Zaptec fase 1'), ('easee', 'a_import_power', 'kW', 'Equalizer'), ('deye', 'y', 'W', 'Inverter')):

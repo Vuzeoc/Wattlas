@@ -374,8 +374,13 @@ async def tilbage():
     assert ov() == 'on', 'hovedafbryderen slukkede "har overtaget", mens selvforbruget stadig skrev'
     await aabn(sf)  # (hovedafbryderen stoppede den igangværende skrivning, som før – oprydningen skriver den igen)
     assert ov() == 'on', ov()
+    from homeassistant.helpers import issue_registry as ir
+    hass.data[K.DEAKTIVERET] = True  # audit 4/12 B6: deaktiveret, mens inverteren ikke svarede – lykkes oprydningen senere, er "tjek inverteren" væk
+    ir.async_create_issue(hass, 'wattlas', 'deaktiveret_tjek', is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key='deaktiveret_tjek')
     await K.oprydning(hass)  # … næste minut: selvforbruget skriver alt, og først nu slukkes flaget
     assert ov() == 'off' and all(hass.states.get(f'number.wattlas_program_{i}_soc').state == '15.0' for i in range(1, 7)), ov()
+    assert ir.async_get(hass).async_get_issue('wattlas', 'deaktiveret_tjek') is None, 'givet tilbage: reparationen slettet'
+    del hass.data[K.DEAKTIVERET]
     # 3) styringen slås til, mens oprydningens eget selvforbrug skriver: flaget tilhører nu starten – oprydningen slukker det ikke
     await fra()
     op = await traeg(K.oprydning(hass))

@@ -33,7 +33,8 @@ def _maaling(k: str):
 
 
 SENSORER = tuple(Beskrivelse(f"emhass_m_{k}", f"EMHASS måling {k}", None, _maaling(k), (MK,), enhed=e, device_class=d,
-                             state_class="measurement" if e else None, minut=True)  # (tilgængeligheden bruger now())
+                             state_class="measurement" if e else None, minut=True,  # (tilgængeligheden bruger now())
+                             klasse="uden_attributter")  # (meldetiden skifter ved hver prøve: ikke i databasen – audit 4/12 A4)
                  for k, e, d in MAAL)
 
 FORKLARING = {  # styrekanalfejlens forklaring pr. kanal (ordret fra kanalernes skabeloner)

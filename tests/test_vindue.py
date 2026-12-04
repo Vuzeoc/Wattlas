@@ -227,6 +227,14 @@ async def nedgrader(hass, cfg, entry, stopper=False):
     assert st(hass, STYRING) == 'off', 'styringen slået fra (hentes denne version igen, styrer den ikke af sig selv)'
     if not stopper:
         assert st(hass, OVERTAGET) == 'off', st(hass, OVERTAGET)
+        await til(hass, STYRING)  # audit 4/12 B3: slås styringen til igen, sættes den tilbage på "fra" (den ældre version kan ikke overtage)
+        await hass.async_block_till_done()
+        assert st(hass, STYRING) == 'off' and st(hass, OVERTAGET) == 'off', ('ældre version hentet: styringen spærret', st(hass, STYRING))
+        await K._forbered_opdatering(hass, entry)  # (filerne er lagt tilbage: den kørende version ligger på disken igen)
+        assert not hass.data.get('wattlas_nedgraderet'), 'den kørende version hentet igen: spærren ryddet'
+        assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering').translation_key == 'nedgradering'  # (0.8.0: fjern før genstarten)
+        await K._nedgradering(hass, '1.0.0'); await hass.async_block_till_done()  # audit 4/12 B7: en 1.x-tilbagerulning skal blot genstartes
+        assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering').translation_key == 'nedgradering_1x'
     print(f'nedgradering{" lige før genstarten" if stopper else ""}: ingen pakker, inverteren givet tilbage, reparation: OK')
 
 

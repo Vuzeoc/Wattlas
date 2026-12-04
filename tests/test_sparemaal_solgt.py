@@ -109,3 +109,21 @@ console.log(JSON.stringify(ud));"""
     print("Kortet: i dag sensoren, før dagsloggen, ellers det faste mål: OK")
 else:
     print("(node findes ikke – kortets mål ikke prøvet)")
+
+# audit 4/12 D1: dagsplanen tager kun en last fra samme udgivelse som solprognosen (60 s) – en last, den nyeste plan har taget ud, gav et for
+# højt mål. De andre serier må stadig være op til 12 min gamle (en manglende serie læses som 0)
+from datetime import datetime as _dt, timezone as _tz  # noqa: E402
+from custom_components.wattlas import prognoser as PG  # noqa: E402
+
+
+def _st(t, attr):
+    return types.SimpleNamespace(state='x', attributes=attr, last_reported=_dt.fromtimestamp(t, _tz.utc))
+
+
+for alder, last_med, net_med in ((30, True, True), (300, False, True), (800, False, False)):
+    T = {PG._PV: _st(10_000, {}), 'sensor.p_deferrable0': _st(10_000 - alder, {'deferrables_schedule': [{'date': 'x', 'p_deferrable0': 2000}]}),
+         'sensor.p_grid_forecast': _st(10_000 - alder, {'forecasts': [{'date': 'x', 'p_grid_forecast': 500}]})}
+    Lx = Laeser(types.SimpleNamespace(states=types.SimpleNamespace(get=T.get)))
+    assert bool(PG._serie(Lx, 'sensor.p_deferrable0', 'deferrables_schedule', 'p_deferrable0')) is last_med, alder
+    assert bool(PG._serie(Lx, 'sensor.p_grid_forecast', 'forecasts', 'p_grid_forecast')) is net_med, alder
+print('Dagsplanen: lasterne kun fra samme udgivelse (60 s), de andre serier op til 12 min: OK')

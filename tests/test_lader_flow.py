@@ -205,6 +205,16 @@ async def main():
         if svar.get('inde') is False:
             assert 'ses ikke i husets måling' in r['description_placeholders']['svar'], r
         assert (M.NOEGLE in hass.data) == bool(gemt)
+    # audit 4/12 C2: en ny prøve af den gemte lader, der kører og afvises, tager beviset fra den gemte – før styringen startes igen;
+    # en prøve, der aldrig kørte (fx for lidt plads), rører den ikke
+    for svar, inde in (({'start': True, 'strom': True, 'stop': True, 'inde': False}, False), ({'fejl': 'plads'}, True)):
+        F.proev = lambda *_a, svar=svar: asyncio.sleep(.03, svar)
+        o = flow(); await o.async_step_lader({'lader': v2c}); await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False})
+        hass.config_entries.async_update_entry(entry, data={**entry.data, 'lader': {**o._lader, 'proevet': True, 'inde': True}})
+        await o.async_step_lader_proev({'proev': True}); await asyncio.sleep(.05); await o.async_step_lader_koer()
+        k = entry.data['lader']
+        assert k['inde'] is inde and k['proevet'] is inde, (svar, k)
+        assert hass.data[M.NOEGLE].d['inde'] is inde, 'styringen startet med den rettede opsætning'
     # audit 3/12 B3: teksten – står laderen på 0 A efter prøven, siges det (og brugerens strøm fra før), ikke "Intet er ændret"; en afvist prøve
     # gives aldrig fri af sig selv, en godkendt og gemt overtages, så "Slip laderen" giver den fri
     for svar, ventet in (({'start': True, 'strom': True, 'stop': True, 'inde': False, 'nul_a': True, 'egen': 16}, 'stoppet på 0 A efter prøven (før prøven: 16 A)'),

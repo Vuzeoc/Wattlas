@@ -29,6 +29,16 @@ def tarif(time: int) -> str:
     return "lav" if time < 6 else "spids" if 17 <= time < 21 else "hoej"
 
 
+def koeb(spot: float, net: float, afgift: float, tillaeg: float) -> float:
+    """Købspris: spot + (nettarif + elafgift) × 1,25 + tillæg. Ét sted for plan, regnskab, prisen nu, billigste time og prisniveau (audit 4/12 D2)."""
+    return spot + (net + afgift) * 1.25 + tillaeg
+
+
+def salg(spot: float, salg_net: float, gebyr: float) -> float:
+    """Salgspris: spot uden moms − indfødningstarif × 1,25 − gebyr."""
+    return spot / 1.25 - salg_net * 1.25 - gebyr
+
+
 def tal(v: Any, std: float | None = None) -> float | None:
     """Som Jinjas `| float(std)`."""
     try:
@@ -45,6 +55,11 @@ def er_tal(v: Any) -> bool:
 
 _TAL_RE = re.compile(r"^[+-]?(?!0\d)\d*(?:\.\d*)?$", re.ASCII)
 
+
+async def logbog(hass, data: dict) -> None:
+    """logbook.log – kun når logbogen findes: den er ikke en fast del af HA, og uden den stoppede kaldet resten (fx beskeden; audit 4/12 B8)."""
+    if hass.services.has_service("logbook", "log"):
+        await hass.services.async_call("logbook", "log", data, blocking=True)
 
 def som_skabelon(s: str) -> Any:
     """Som HA's tolkning af en skabelons resultat: tal, sand/falsk, None og lister bliver værdier, alt andet tekst (efter strip)."""

@@ -319,6 +319,10 @@
     "nedgradering": {
       "title": "Der er hentet en ældre Wattlas ({version})",
       "description": "Wattlas {koerende} kører, men {version} er hentet. En ældre version kan ikke overtage efter denne, så Wattlas slår styringen fra og sætter inverteren til selvforbrug. **Tjek inverteren** i dens egen app: svarede den ikke, står den med det sidste, Wattlas gav den. Hent {koerende} igen i Markedspladsen – eller fjern Wattlas (Indstillinger → Enheder og tjenester), genstart Home Assistant, og tilføj Wattlas igen."
+    },
+    "nedgradering_1x": {
+      "title": "Der er hentet en ældre Wattlas ({version})",
+      "description": "Wattlas {koerende} kører, men {version} er hentet. Til en sikkerheds skyld er styringen slået fra, og inverteren er sat til selvforbrug. **Tjek inverteren** i dens egen app: svarede den ikke, står den med det sidste, Wattlas gav den. Vil du bruge {version}, så genstart Home Assistant – {version} tager over, og du slår selv styringen til igen. Ellers hent {koerende} igen i Markedspladsen."
     }
   },
   "services": {

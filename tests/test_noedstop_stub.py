@@ -128,10 +128,14 @@ async def main():
     # 5) tjekket kan ikke regnes: ikke givet tilbage (prøves igen)
     hass, ns, kald = await opsaet(PLAN | {'tjek': "{{ states('switch.inv_netladning') | float }}"}, None)
     assert ns.plan['overtaget'] is True
+    assert any('skiftes ud, når det er sket' in b for b in beskeder(hass)), ('audit 4/12 B1: besked straks, også uden bekræftelse', beskeder(hass))
     await hass.async_stop(force=True)
-    # 6) Wattlas havde ikke overtaget: intet
+    # 6) Wattlas havde ikke overtaget: intet til inverteren – men besked om, at Wattlas ikke kører (audit 4/12 B1)
     hass, ns, kald = await opsaet(PLAN | {'overtaget': False}, None, overtaget='off')
-    assert kald == [] and not beskeder(hass)
+    assert kald == [] and [b for b in beskeder(hass) if 'styrede ikke inverteren' in b] and not any('laderens app' in b for b in beskeder(hass)), beskeder(hass)
+    await hass.async_stop(force=True)
+    hass, ns, kald = await opsaet(PLAN | {'overtaget': False}, None, overtaget='off', data={'lader': {'slags': 'ocpp'}})
+    assert any('laderens app' in b for b in beskeder(hass)), ('en elbil-lader styres ikke af nødstoppet: sagt', beskeder(hass))
     await hass.async_stop(force=True)
     # 7) ingen plan (resten fejlede allerede ved første opstart efter opdateringen): selvforbrugs-scriptet, hvis det findes; ellers besked
     hass, ns, kald = await opsaet(None, None, script=True)
@@ -158,6 +162,14 @@ async def main():
     await S.async_remove_entry(hass, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
     assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
     assert not os.path.exists(vaerdier), 'audit B2: indstillingernes lager ryddes også, når kun stubben kører'
+    from homeassistant.helpers import issue_registry as ir_
+    fj = ir_.async_get(hass).async_get_issue('wattlas', 'fjernet')  # audit 4/12 B4: samme kvittering som kernens fjernelse
+    assert fj is not None and fj.translation_key == 'fjernet', fj
+    # … og deaktiveret med død kerne, mens Wattlas havde overtaget: "tjek inverteren"
+    ns.plan = {**ns.plan, 'overtaget': True}
+    await S.async_unload_entry(hass, types.SimpleNamespace(disabled_by='user', data={}))
+    assert ir_.async_get(hass).async_get_issue('wattlas', 'deaktiveret_tjek') is not None
+    ns.plan = {**ns.plan, 'overtaget': False}
     # review 4/12: … også uden NS (Wattlas aldrig indlæst), og en levende Store (kernen døde efter indstilling.opret) tømmes og skriver ikke igen
     from homeassistant.helpers.storage import Store
     hass.data.pop(S.NS, None)

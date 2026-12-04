@@ -77,4 +77,13 @@ async def main():
     print(f'Kanalernes målinger i Python = skabelonerne i alle {len(KANALER)} kanaler ({i_alt} sammenligninger): OK')
 
 
+
+# audit 4/12 A7: "friske målinger" kræver målekildens navn i noedstop.KANALER – samme navne som maalinger.KILDER (en ny kanal skal stå begge steder)
+from custom_components.wattlas import noedstop as NS, sensor as SE  # noqa: E402
+assert set(NS.KANALER) == {n for v in MA.KILDER.values() for n in v}, set(NS.KANALER) ^ {n for v in MA.KILDER.values() for n in v}
+# audit 4/12 A4/D6: målingernes meldetid, målekildens tal og dagslog/regnskab skrives ikke i databasen (gendannes uden den)
+assert all(b.klasse == 'uden_attributter' for b in MA.SENSORER if b.noegle.startswith('emhass_m_'))
+assert {'values', 'raw_reported', 'sample_time', 'dage', 'regnskab'} <= SE.HuskendeSensor._unrecorded_attributes
+print('Målekildernes navne ens to steder, store egenskaber ikke i databasen: OK')
+
 asyncio.run(main())
