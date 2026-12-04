@@ -158,7 +158,21 @@ async def main():
     await S.async_remove_entry(hass, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
     assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
     assert not os.path.exists(vaerdier), 'audit B2: indstillingernes lager ryddes også, når kun stubben kører'
+    # review 4/12: … også uden NS (Wattlas aldrig indlæst), og en levende Store (kernen døde efter indstilling.opret) tømmes og skriver ikke igen
+    from homeassistant.helpers.storage import Store
+    hass.data.pop(S.NS, None)
+    for levende in (False, True):
+        open(vaerdier, 'w', encoding='utf-8').write('{"version": 1, "minor_version": 1, "key": "wattlas_indstillinger_vaerdier", "data": {}}')
+        if levende:
+            st, d = Store(hass, 1, 'wattlas_indstillinger_vaerdier'), {'number.wattlas_fase_graense_a': [16, 'x']}
+            hass.data['wattlas_indstillinger_lager'] = (st, d)
+            st.async_delay_save(lambda: d, 60)
+        await S.async_remove_entry(hass, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
+        await hass.async_block_till_done()
+        assert not os.path.exists(vaerdier), ('review 4/12: lageret ryddes uden NS', levende)
+        assert not levende or d == {}, 'den levende Store tømmes'
     await hass.async_stop(force=True)
+    assert not os.path.exists(vaerdier), 'nedlukningen skriver ikke lageret igen'
     # … fase 8: en plan gemt af en ældre version kan nævne selvforbrugs-scriptet, som ikke findes mere – den regnes så forfra (Deye: direkte)
     gl_plan = {**PLAN, 'inverter': [['script', 'emhass_selvforbrug', {}]], 'tjek': '{{ false }}', 'tjek_mild': '{{ false }}'}
     hass, ns, kald = await opsaet(gl_plan, None, data={'kanal': 'deye', 'prefix': 'inv'})

@@ -38,10 +38,11 @@ async def main():
     rnd = random.Random(11)
     v = lambda *x: rnd.choice(x)  # noqa: E731
     ur, nu = dt_util.now, [dt_util.now()]
+    base = ur().replace(year=2026, month=11, day=2, hour=18, minute=0, second=0, microsecond=0)  # fast start: tællingerne må ikke afhænge af dags dato
     dt_util.now = lambda tz=None: nu[0]
     n = {'sendt': 0, 'intet': 0, 'pct': 0}
     for runde in range(1500):
-        nu[0] = ur() + timedelta(days=rnd.randint(0, 13), hours=rnd.randint(-3, 3))
+        nu[0] = base + timedelta(days=rnd.randint(0, 13), hours=rnd.randint(-3, 3))
         dage = [{'d': str(nu[0].date() - timedelta(days=k)), 'sparet': v(12.4, 0, -3.5, 7), 'koeb': v(4.5, 9.25, 9.25, 0, 30.5), 'pv': v(10.2, 0, 33.6)}
                 for k in rnd.sample(range(0, 12), rnd.randint(0, 9))]
         S('sensor.energi_dagslog', '1', {'dage': dage} if rnd.random() < .9 else {})

@@ -716,6 +716,13 @@ async def main():
     await M.aktiver(hass, types.SimpleNamespace(data={'lader': K})); await trin(2)
     assert fysik['a'] == 16, ('godkendt prøve: Slip laderen giver den fri', fysik)
     await ny()
+    # review 4/12: afvist prøve, laderen aldrig gemt, Wattlas fjernes (også i skygge – prøven sendte selv de 0 A): brugerens 16 A tilbage
+    hass.data.pop(M.EGEN, None); S('number.lader_a', 0); fysik['a'] = 0
+    hass.data[M.PROEVE] = {'d': K, 'egen': 16}
+    S('switch.wattlas_skygge', 'on')
+    await M.slip_ved_fjernelse(hass, types.SimpleNamespace(data={}))
+    S('switch.wattlas_skygge', 'off')
+    assert fysik['a'] == 16 and M.PROEVE not in hass.data, ('fjernet efter afvist prøve: givet fri', fysik)
     print('Audit 3/12 B11 (skygge: ingen faldbakke) og B3 (prøvens 0 A huskes – kun givet fri efter en godkendt prøve): OK')
     await hass.async_stop(force=True)
 

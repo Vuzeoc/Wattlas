@@ -215,9 +215,9 @@ class EnergiAppCard extends HTMLElement {
     async _hent() {
       this._loading = true;
       try {
-        const ig = ymd(addD(new Date(), -1)), fuld = !this._hist || this._histS !== START || ig < START;
+        const ig = ymd(addD(new Date(), -1)), fuld = !this._histR || this._histS !== START || ig < START;
         const ny = await this._historik(fuld ? START : ig);
-        this._hist = [...(fuld ? [] : this._hist.filter(r => r.d < ig)), ...ny]; this._histS = START; this._dage = this._hist;
+        this._histR = [...(fuld ? [] : this._histR.filter(r => r.d < ig)), ...ny]; this._histS = START; this._dage = this._histR;
         const nu = new Date(), m0 = new Date(nu); m0.setHours(0, 0, 0, 0);
         const st = await this._hass.callWS({type: 'recorder/statistics_during_period', start_time: m0.toISOString(),
           statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower', 'sensor.wattlas_i_dag_koebt'], period: '5minute', types: ['mean', 'change']});

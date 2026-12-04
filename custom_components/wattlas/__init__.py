@@ -352,6 +352,12 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.data[OPSAETNING] = dict(entry.data)  # (kernen rydder den efter tilbageleveringen; er den død, prøver nødstoppet videre med den)
     if (kerne := hass.data.get(_KERNE)) is not None:
         await kerne.async_remove_entry(hass, entry)
-    elif (ns := hass.data.get(NS)) is not None:  # resten kører ikke: giv alt tilbage med planen, før Wattlas forsvinder
+        return
+    if (ns := hass.data.get(NS)) is not None:  # resten kører ikke: giv alt tilbage med planen, før Wattlas forsvinder
         await ns.minut()
-        await Store(hass, 1, f"{DOMAIN}_indstillinger_vaerdier").async_remove()  # (indstillingernes lager – som indstilling.fjern; audit B2)
+    # indstillingernes lager (som indstilling.fjern; audit B2) – også uden NS, og den levende Store tømmes, så den ikke skriver filen igen
+    if (lager := hass.data.get(f"{DOMAIN}_indstillinger_lager")) is not None:
+        lager[1].clear()
+        await lager[0].async_remove()
+    else:
+        await Store(hass, 1, f"{DOMAIN}_indstillinger_vaerdier").async_remove()

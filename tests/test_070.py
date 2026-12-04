@@ -648,6 +648,9 @@ console.log(JSON.stringify(ud));"""
                                     ['sensor.helios_power_now', 'sensor.helios_energy_today_remaining', 'sensor.helios_energy_day_2'],
                                     ['sensor.wattlas_solprognose_solcast', '', '']], p.stdout
     print('Kortets kr/t-fortegn og Solcast-prognose: OK')
+    # review 4/12: C10's lager hed _hist = historikfanens valg ('30', 'maaneder' …) → '30'.filter gav TypeError ved næste hentning
+    assert '_histR' in kort and not re.search(r"this\._hist\b\s*(=\s*\[|\.filter)", kort), 'historikkens rækker skal have eget navn (ikke fanens _hist)'
+    print('Kortets historiklager adskilt fra fanevalget: OK')
 
 
 asyncio.run(main())

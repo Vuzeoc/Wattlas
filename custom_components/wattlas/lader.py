@@ -579,7 +579,8 @@ async def afslut(hass: HomeAssistant, fjern: bool = False) -> None:
 
 async def slip_ved_fjernelse(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Wattlas fjernes (styringen er allerede lukket ved unload): laderen får sin egen strøm tilbage."""
-    gl = hass.data.pop(EGEN, None)
+    p = hass.data.pop(PROEVE, None)  # (en prøve, hvis lader aldrig blev gemt: Wattlas sendte selv de 0 A, så også i skygge – review 4/12)
+    gl = hass.data.pop(EGEN, None) or p
     if gl is None and not hass.states.is_state(indstilling.eid(hass, SKYGGE), "on"):  # skygge: Wattlas har intet sendt – en fremmed grænse røres ikke (audit B11)
         gl = {"d": entry.data.get("lader") or {}}  # (ellers: faldbakken – fx en lader, prøven efterlod på 0 A)
     if gl and gl["d"].get("slags") in SLAGS:
