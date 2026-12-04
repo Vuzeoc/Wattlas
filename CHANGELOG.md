@@ -4,7 +4,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 
 ## 1.1.0 (under arbejde)
 - **Dagligt sparemål ud fra planen:** målet for "Sparet i dag" (Live og Økonomi) er nu planens forventede besparelse for dagen – dagens priser,
-  sol og forbrug fra planen kl. 23:50 aftenen før, regnet som besparelsen selv (forbruget uden anlæg minus nettets pris). Ny sensor
+  sol og forbrug fra planen kl. 23:50 aftenen før, regnet som besparelsen selv (forbruget uden anlæg minus nettets pris; netstrøm i
+  batteriet hen over midnat er ikke med i målet), mindst 1 kr. Ny sensor
   `sensor.wattlas_sparemaal_i_dag`. Hver dags mål gemmes i dagsloggen, så ugen og *Resultater* viser det bagefter, og månedens mål er summen af
   dagene. Uden en plan for hele døgnet bruges det faste mål som før (investeringen tjent hjem på 15 år, fordelt efter årstid)
 - **Salg på Økonomi:** regnskabet tæller nu salget til salgsprisen (ny sensor `sensor.wattlas_i_dag_solgt_kr`, `salg` i dagsloggen). Under
@@ -13,8 +14,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Hvad-hvis: "Må sælge fra batteriet"** – regn ud, om salg fra batteriet ville betale sig i dit hus (med dit batteri, eller et andet),
   med både EMHASS og Wattlas' lette hjerne. Det er kun en beregning: styringen sælger stadig ikke fra batteriet. Den lette hjerne kunne
   sælge resten af et afladningstrin, også når det ikke betalte sig – nu sælger den kun bevidst, og strøm, der er tilbage, når planen
-  slutter, regnes som værd mindst den billigste købspris efter tab (ellers blev batteriet solgt ned til enhver positiv pris). Hvad-hvis
-  regner også den resterende strøm med, når planerne sammenlignes (gælder også EMHASS)
+  slutter, regnes som værd den billigste købspris i planen efter tab og slid (ellers blev batteriet solgt ned til enhver positiv pris;
+  ét meget billigt trin gør værdien lav). Hvad-hvis regner også den resterende strøm med, når planerne sammenlignes (gælder også
+  EMHASS), og eksportloftet og negative salgspriser gælder også batteriets salg
 - **Hvorfor sælger batteriet ikke?** *Planens logik* forklarer det nu med dagens tal: hvad en kWh sparer i huset mod hvad et salg giver
   efter tab og slid. FAQ'en har den lange forklaring
 - **Ugegrafen** farver hver dag efter dens eget mål (før dagens mål for hele ugen)

@@ -63,4 +63,50 @@ assert ud(billig) < 0.01, ("lav salgspris: intet salg", ud(billig))
 # (før: værdiløs → solgt ned til slut-niveauet til enhver positiv pris), men gerne til 6,00 kr.
 fuld = LH.optimer(bestil(set_nodischarge_to_grid=False, prod_price_forecast=[2.0] * N), 0)
 assert ud(fuld) < 0.01, ("salgspris under strømmens værdi i morgen: intet salg", ud(fuld))
+# Fable-review 4/12:
+# 1) rigtigt salg under ét gittertrin (stort batteri, lille inverter) må ikke klippes væk som "gitterets rest"
+lille = LH.optimer(bestil(set_nodischarge_to_grid=False, battery_discharge_power_max=1000, battery_charge_power_max=1000), 0)
+assert ud(lille) > 0.5, ("1 kW-inverter: salget i de dyre timer er stadig med", ud(lille))
+# 2) slutværdien er efter slid: planen hamstrer ikke batteriet (køber ikke mere end den låste plan, når salg ikke betaler sig)
+ind = lambda p: sum(max(0, g) for g in p["p_grid"]) / 2000  # noqa: E731
+kw = dict(prod_price_forecast=[0.5] * N, weight_battery_discharge=0.25)
+h_l, h_f = LH.optimer(bestil(**kw), 0), LH.optimer(bestil(set_nodischarge_to_grid=False, **kw), 0)
+assert ind(h_f) <= ind(h_l) + 0.6 and ud(h_f) < 0.01, ("ingen hamstring: køb som den låste plan", ind(h_f), ind(h_l))
+# 3) eksportloftet og negative salgspriser gælder også batteriets salg (før: strømmen "forsvandt" i beregningen)
+lo = LH.optimer(bestil(set_nodischarge_to_grid=False, maximum_power_to_grid=1000), 0)
+assert all(g >= -1000 - 1 for g in lo["p_grid"]) and ud(lo) > 0.5, ("loftet holdes, salget sker stadig", lo["p_grid"])
+neg = LH.optimer(bestil(set_nodischarge_to_grid=False, prod_price_forecast=[-0.2] * 34 + [6.0] * 6 + [-0.2] * 8), 0)
+assert all(g >= -1 for i, g in enumerate(neg["p_grid"]) if neg["salg"][i] < 0), ("ingen salg til negativ pris", neg["p_grid"])
+for p_ in (lo, neg, lille):  # energien stemmer: batteriets afladning = husets behov + salget (intet forsvinder)
+    for i in range(N):
+        assert abs(p_["p_load"][i] - p_["p_pv"][i] - p_["p_batt"][i] - p_["p_grid"][i]) < 2, (i, p_["p_load"][i], p_["p_batt"][i], p_["p_grid"][i])
+# 3b) dyrt køb, billigt salg uden for spidsen: gitterets rest i et trin, der dækker huset, må ikke sælges til 0,50 (kun spidsen til 12 kr.)
+rest_s = LH.optimer(bestil(set_nodischarge_to_grid=False, load_cost_forecast=[9.0] * N, prod_price_forecast=[0.5] * 34 + [12.0] * 6 + [0.5] * 8,
+                           soc_init=0.5), 0)
+assert all(g >= -1 or i in range(34, 40) for i, g in enumerate(rest_s["p_grid"])) and ud(rest_s) > 5, ("kun salg i spidsen", rest_s["p_grid"])
+# 3c) negativ købspris (strømmens værdi ved slut = 0) og negativ salgspris: batteriet tømmes ikke ud i nettet for at gøre plads
+neg2 = LH.optimer(bestil(set_nodischarge_to_grid=False, load_cost_forecast=[3.0] * 40 + [-0.1] * 8, prod_price_forecast=[-0.2] * N), 0)
+assert ud(neg2) < 0.01 and all(abs(neg2["p_load"][i] - neg2["p_pv"][i] - neg2["p_batt"][i] - neg2["p_grid"][i]) < 2 for i in range(N)),     ("intet salg til negativ pris, ingen forsvundet strøm", neg2["p_batt"], neg2["p_grid"])
+# 4) med salg tilladt er planen aldrig dårligere end den låste (med samme værdi af strømmen ved slut) – tilfældige bestillinger
+import random  # noqa: E402
+rnd = random.Random(4)
+for _ in range(150):
+    sol = rnd.random() < 0.5
+    k = dict(load_cost_forecast=[round(rnd.uniform(1, 9), 2) for _ in range(N)], pv_power_forecast=[rnd.choice((0, 0, 1500, 4000)) if sol else 0 for _ in range(N)], prod_price_forecast=[round(rnd.uniform(-0.5, 7), 2) for _ in range(N)],
+             load_power_forecast=[rnd.choice((300, 800, 2500)) for _ in range(N)], soc_init=rnd.choice((0.3, 0.6, 1.0)),
+             battery_nominal_energy_capacity=rnd.choice((10000, 30000, 80000)), battery_discharge_power_max=rnd.choice((1000, 3000, 5000)),
+             weight_battery_discharge=rnd.choice((0.0, 0.08, 0.25)))
+    try:
+        a_, b_ = LH.optimer(bestil(**k), 0), LH.optimer(bestil(set_nodischarge_to_grid=False, **k), 0)
+    except LH.PlanFejl:
+        continue
+    rv = max(0.0, min(k["load_cost_forecast"]) - k["weight_battery_discharge"]) * 0.95 / 1000 * k["battery_nominal_energy_capacity"] / 100
+    assert b_["total"] + b_["soc"][-1] * rv >= a_["total"] + a_["soc"][-1] * rv - 0.01, ("salg tilladt må aldrig gøre planen dårligere", k)
+    # uden sol (ingen grund til at gøre plads): batteriet sælger kun, når salgsprisen efter slid er mindst strømmens værdi senere
+    # (ellers er det gitterets rest – klipningen). Med sol må det sælge billigt for at gøre plads til sol, der ellers skæres fra
+    gulv = max(0.0, min(k["load_cost_forecast"]) - k["weight_battery_discharge"])
+    for i in range(N):
+        if not sol and b_["p_batt"][i] > 1 and b_["p_grid"][i] < -1:
+            assert k["prod_price_forecast"][i] - k["weight_battery_discharge"] >= gulv - 1e-6, ("salg med tab", i, k["prod_price_forecast"][i], gulv)
+print("Fable-review 4/12: lille inverter, ingen hamstring, eksportloft, negative priser, energibalance, aldrig dårligere: OK")
 print(f"Den lette hjerne: sælger fra batteriet kun når tilladt og det betaler sig ({ud(fri):.1f} kWh, {fri["total"] - laast["total"]:.0f} kr. bedre): OK")

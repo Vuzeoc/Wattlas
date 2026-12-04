@@ -39,7 +39,7 @@ assert OK.plan_maal(rows(48, net=-1000)) == 120.0, OK.plan_maal(rows(48, net=-10
 assert OK.plan_maal(rows(96, trin=900)) == 48.0                                      # kvarterer
 assert OK.plan_maal(rows(46)) == 46.0                                                # 23-timersdøgn (sommertid)
 assert OK.plan_maal(rows(40)) is None                                                # 20 t dækker ikke døgnet
-assert OK.plan_maal(rows(48, net=2000)) is None                                      # 0 kr. – under 1 kr. er intet mål
+assert OK.plan_maal(rows(48, net=2000)) == 1.0                                      # 0 kr. (fx lader til i morgen): mindst 1 kr., ikke det faste mål
 for skidt in ([], [[1, 2]], [["x"] * 6] * 48, [[t0, 0, 1, 1, 1, 1]] * 48, rows(24, trin=7200)):
     assert OK.plan_maal(skidt) is None, skidt
 print("Planmålet: samme regel som 'sparet', trin fra tidsstemplerne, kun et helt døgn: OK")

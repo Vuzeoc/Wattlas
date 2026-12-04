@@ -417,12 +417,12 @@ class EnergiAppCard extends HTMLElement {
       const bx = ev ? 262 : 404, ba = ev ? 'end' : 'start';  // bilen står, hvor batteriets tal ellers er
       const extras =
         // kroner i timen ved den effekt, nettet måler nu (salg +, køb −); priserne pr. kWh nedenunder
-        tx(6, 150, udW > 30 && salg !== null ? krt(udW / 1000 * salg) : indW > 30 && koeb !== null ? krt(-indW / 1000 * koeb) : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb', 'start') +
-        tx(6, 164, [koeb !== null ? `køb ${nf(koeb, 2)}` : '', salg !== null ? `salg ${nf(salg, 2)} kr/kWh` : ''].filter(Boolean).join(' · '), C.net, 'ex', 'start') +
+        tx(12, 150, udW > 30 && salg !== null ? krt(udW / 1000 * salg) : indW > 30 && koeb !== null ? krt(-indW / 1000 * koeb) : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb', 'start') +
+        tx(12, 164, [koeb !== null ? `køb ${nf(koeb, 2)}` : '', salg !== null ? `salg ${nf(salg, 2)} kr/kWh` : ''].filter(Boolean).join(' · '), C.net, 'ex', 'start') +
         tx(100, 342, ph.every(v => v !== null) ? ph.map((v, i) => `L${i + 1} ${nf(v / 1000, 1)}`).join(' · ') + ' kW' : '', 'var(--secondary-text-color)') +
         // husets forbrug i kroner i timen: sælges der, er strømmen værd salgsprisen (den kunne være solgt), ellers husets pris
-        tx(654, 150, (tjener ?? husK) != null ? `${nf(load / 1000 * (tjener ?? husK), 2)} kr/t` : '', C.hus, 'exb', 'end') +
-        tx(654, 164, tjener != null ? `${nf(tjener, 2)} kr/kWh – kunne være solgt` : husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus, 'ex', 'end') +
+        tx(648, 150, (tjener ?? husK) != null ? `${nf(load / 1000 * (tjener ?? husK), 2)} kr/t` : '', C.hus, 'exb', 'end') +
+        tx(648, 164, tjener != null ? `${nf(tjener, 2)} kr/kWh – kunne være solgt` : husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus, 'ex', 'end') +
         anl.map(([n, v], k) => tx(398, 52 + 16 * k, v !== null ? `${esc(n)}: ${kw(Math.max(0, v))}` : '', C.sol, 'ex', 'start')).join('') +
         tx(bx, 410, bK !== null ? `${nf(bK, 1)} kWh over reserven` : '', C.bat, 'exb', ba) +
         tx(bx, 426, [bV !== null && !['Huawei', 'Growatt', 'SolaX', 'Sofar', 'Solis'].includes(this.st('sensor.emhass_maalekilde')?.state) ? nf(bV, 1) + ' V' : '',  /* Huawei: kanalens beregningsspænding, ikke batteriets */ bT !== null ? nf(bT, 1) + ' °C' : '', batPris !== null ? nf(batPris, 2) + ' kr/kWh' : ''].filter(Boolean).join(' · '), 'var(--secondary-text-color)', 'ex', ba) +
@@ -510,7 +510,8 @@ class EnergiAppCard extends HTMLElement {
       else if (frisk && base) {
         // strømmen tilbage ved planens slut skulle ellers købes igen: værd mindst planens billigste købspris efter tab – ellers ser en plan,
         // der tømmer batteriet (fx med salg fra batteriet), billigere ud, end den er
-        const rest = (r, kwh) => r.socSlut / 100 * kwh * 0.95 * Math.min(...r.S.map(s => s.buy || 0)), rB = rest(base, ka), rA = rest(alt, kn < 1 ? 0 : kn);
+        const p0 = Math.min(...[...base.S, ...alt.S].map(s => s.buy ?? Infinity)), pris0 = Number.isFinite(p0) ? Math.max(0, p0) : 0;  // samme pris til begge
+        const rest = (r, kwh, sl) => r.socSlut / 100 * kwh * 0.95 * Math.max(0, pris0 - sl), rB = rest(base, ka, slid), rA = rest(alt, kn < 1 ? ka : kn, H.slid);
         const d = (alt.kr - rA) - (base.kr - rB), col = d <= 0 ? C.ok : C.err;
         const t0 = base.S[0].t, t1 = base.S[base.S.length - 1].t;
         const ch = lines({series: [{pts: base.S.map(s => [s.t, s.soc * fA]), color: C.cyan}, {pts: alt.S.map(s => [s.t, s.soc * fH]), color: C.blue, dash: '6 4'}], xmin: t0, xmax: t1,
@@ -521,15 +522,15 @@ class EnergiAppCard extends HTMLElement {
           <table class="tbl"><tbody><tr><td>Køb fra elnettet</td><td>${nf(base.imp, 1)} kWh</td><td>${nf(alt.imp, 1)} kWh</td></tr>
           <tr><td>Solgt til elnettet</td><td>${nf(base.exp, 1)} kWh</td><td>${nf(alt.exp, 1)} kWh</td></tr>
           <tr><td>Batteri afladet</td><td>${nf(base.cyk, 1)} kWh</td><td>${nf(alt.cyk, 1)} kWh</td></tr>
-          <tr><td>Strøm tilbage ved slut</td><td>${nf(base.socSlut / 100 * ka, 1)} kWh · ${kr(rB, 0)}</td><td>${nf(alt.socSlut / 100 * (kn < 1 ? 0 : kn), 1)} kWh · ${kr(rA, 0)}</td></tr>
+          <tr><td>Strøm tilbage ved slut</td><td>${nf(base.socSlut / 100 * ka, 1)} kWh · ${kr(rB, 0)}</td><td>${nf(alt.socSlut / 100 * (kn < 1 ? ka : kn), 1)} kWh · ${kr(rA, 0)}</td></tr>
           <tr><td>Laveste batteriniveau</td><td>${nf(base.socMin * fA, dek)} ${eh}</td><td>${nf(alt.socMin * fH, dek)} ${eh}</td></tr>
           ${andet ? `<tr><td>Batteri</td><td>${nf(ka, 1)} kWh</td><td>${kn < 1 ? 'intet' : nf(kn, 1) + ' kWh'}</td></tr>` : ''}${andet || bs ? `<tr><td>Forskel pr. døgn</td><td></td><td>${kr(d / doegn, 0)}</td></tr>` : ''}
           ${H.forbruger ? `<tr><td>Forbruger kører</td><td>–</td><td>${alt.fbT.length ? alt.fbT.map(tt => { const dd = new Date(tt); return String(dd.getHours()).padStart(2, '0') + ':' + String(dd.getMinutes()).padStart(2, '0'); }).join(', ') : 'ikke planlagt'}</td></tr>` : ''}</tbody></table>
           ${ch}${this.legend([['Batteriniveau nu', C.cyan], ['Hvad-hvis', C.blue]])}
-          <p class="note">Regning for hele planens horisont: køb − salg + slid. Forskellen regner også strømmen, der er tilbage ved planens slut, som værd den billigste købspris efter tab. ${d < -1 ? 'Ændringen sparer penge.' : d > 1 ? 'Ændringen koster penge – til gengæld får du det, du bad om (fx mere reserve).' : 'Næsten ingen forskel.'}</p>
+          <p class="note">Regning for hele planens horisont: køb − salg + slid. Forskellen regner også strømmen, der er tilbage ved planens slut, som værd den billigste købspris efter tab. ${d < -1 ? 'Ændringen sparer penge.' : d > 1 ? (bs && !andet ? 'Salg fra batteriet betaler sig ikke med disse priser – strømmen er mere værd i huset.' : 'Ændringen koster penge – til gengæld får du det, du bad om (fx mere reserve).') : 'Næsten ingen forskel.'}</p>
           ${andet ? `<p class="note">Andet batteri: samme strøm i batteriet nu og samme reserve i kWh – kun pladsen er ændret. Regnet på de næste ${nf(doegn * 24)} timers priser og sol, så sommer og vinter giver helt andre tal; prisen for batteriet er ikke med. Batteristørrelsen ændres ikke i styringen.</p>` : ''}
           ${bs ? `<p class="note">Salg fra batteriet er kun regnet her: planen må sælge strøm fra batteriet til nettet, når salgsprisen efter tab (ca. 10 %) og slid er højere end det, strømmen er værd i huset senere. Wattlas' styring sælger stadig ikke fra batteriet. Prøv også med et større batteri eller om sommeren – svaret afhænger af huset.</p>` : ''}
-          <button class="act" data-a="hhapply">Brug disse indstillinger${andet || bs ? ' (ikke batteriet' + (bs ? ' og batterisalget' : '') + ')' : ''}</button>`;
+          <button class="act" data-a="hhapply">Brug disse indstillinger${andet || bs ? ' (ikke ' + [andet ? 'batteriet' : '', bs ? 'batterisalget' : ''].filter(Boolean).join(' og ') + ')' : ''}</button>`;
       }
       return this.card('Hvad-hvis', `<div class="g2i"><div>${row('reserve', 'Reserve', '%', 5, 0)}${row('slut_soc', 'Batteri ved slut', '%', 5, 0)}${row('max_net_kw', 'Maks. fra elnettet', 'kW', 0.5, 1)}${row('slid', 'Batterislid', 'kr.', 0.05, 2)}${row('batteri_kwh', 'Batteri (0 = intet)', 'kWh', 2.5, 1)}
           <div class="set"><div><b>Med fleksibel forbruger</b><span>${esc((this.st('text.wattlas_forbruger1_navn')?.state || '').replace(/^unknown$/, '') || 'Forbruger 1')} · ${nf(v('number.wattlas_forbruger1_effekt'))} W i ${nf(v('number.wattlas_forbruger1_timer'), 1)} t</span></div><button class="sw ${H.forbruger ? 'on' : ''}" data-a="hhfb"><i></i></button></div>
@@ -877,8 +878,10 @@ class EnergiAppCard extends HTMLElement {
       const DL = (this.a('sensor.energi_dagslog', 'dage') || []).filter(r => r && r.d && r.d < idag);
       const sKr = this.n('sensor.wattlas_i_dag_solgt_kr'), sKwh = this.n('sensor.wattlas_i_dag_solgt');
       const salg = (fra, k, nu0) => DL.filter(r => r.d >= fra && typeof r[k] === 'number').reduce((a, r) => a + r[k], 0) + (nu0 || 0);
-      const sFra = DL.find(r => typeof r.salg === 'number')?.d, sKrMd = salg(mFra, 'salg', sKr), sKwhMd = salg(mFra, 'ud', sKwh);
-      const kwhKr = DL.filter(r => r.d >= mFra && typeof r.salg === 'number').reduce((a, r) => a + (r.ud || 0), 0) + (sKr !== null ? sKwh || 0 : 0);
+      const s1 = DL.find(r => typeof r.salg === 'number')?.d, sFra = s1 ?? (sKr !== null ? idag : undefined), sKrMd = salg(mFra, 'salg', sKr), sKwhMd = salg(mFra, 'ud', sKwh);
+      // gennemsnit kun over hele dage med kr. (opdateringsdagen har kr. for en del af dagen, men kWh for hele): fra dagen efter den første
+      const hele = DL.filter(r => s1 && r.d > s1 && r.d >= mFra && typeof r.salg === 'number'), medIdag = !!s1 && sKr !== null;
+      const kwhKr = hele.reduce((a, r) => a + (r.ud || 0), 0) + (medIdag ? sKwh || 0 : 0), krGns = hele.reduce((a, r) => a + r.salg, 0) + (medIdag ? sKr : 0);
       const ege = this.n('sensor.egetforbrug_i_dag'), egeAlt = this.n('sensor.egetforbrug_i_alt'), totKwh = this.n('sensor.wattlas_total_solgt');
       const sub = (kwh, fra) => `${nf(kwh, 1)} kWh${fra && sFra && sFra > fra ? ` · kr. fra ${pdFmt(pd(sFra))}` : ''}`;
       const i = S[idag], mUge = this.maalSum(man, dageIUge), mMd = this.maalSum(pd(mFra), dageIMd), mAar = this.maalSum(addD(nu, 1 - dageAar), dageAar);
@@ -897,7 +900,7 @@ class EnergiAppCard extends HTMLElement {
         ${this.kpi('Solgt denne måned', kr(sKrMd), 'mdi:trending-up', C.bat, {sub: sub(sKwhMd, mFra)})}
         ${this.kpi('Solgt i år', kr(salg(aarFra, 'salg', sKr)), 'mdi:rocket-launch', C.bat, {sub: sub(salg(aarFra, 'ud', sKwh), aarFra)})}
         ${this.kpi('Solgt i alt', totKwh !== null ? nf(totKwh, 0) + ' kWh' : '–', 'mdi:transmission-tower-export', C.bat, {sub: sFra ? `${kr(salg('', 'salg', sKr))} siden ${pdFmt(pd(sFra))}` : 'kr. tælles fra 1.1.0'})}
-        ${this.kpi('Gns. salgspris', kwhKr > 0.05 ? nf(sKrMd / kwhKr, 2) + ' kr/kWh' : '–', 'mdi:cash', C.bat, {sub: 'denne måned'})}
+        ${this.kpi('Gns. salgspris', kwhKr > 0.05 ? nf(krGns / kwhKr, 2) + ' kr/kWh' : '–', 'mdi:cash', C.bat, {sub: 'denne måned'})}
         ${this.kpi('Egetforbrug af sol', ege !== null ? nf(ege) + ' %' : '–', 'mdi:solar-power-variant', C.sol, {bar: (ege || 0) / 100, sub: egeAlt !== null ? `i alt ${nf(egeAlt)} %` : 'brugt i huset, ikke solgt'})}
       </div>`;
       // Overblik mål: akkumuleret faktisk + prognose til 2041 + investering
@@ -915,13 +918,13 @@ class EnergiAppCard extends HTMLElement {
       const uv = ugeDage.map(d => { const v = S[ymd(d)]; return v === undefined ? null : v; });
       const ugeNr = isoUge(m0);
       h += this.card(`Uge ${ugeNr}`, bars({labels: ugeDage.map(d => UGEDAG[d.getDay()]), series: [
-          {name: 'Faktisk', color: (v, k) => v >= this.maal(ugeDage[k]) ? C.ok : v >= 0 ? C.warn : C.err, values: uv}, {name: 'Mål', color: '#64748b', values: ugeDage.map(d => this.maal(d))}], unit: 'kr.', W: this.w('side'), height: 260})
+          {name: 'Faktisk', color: (v, k) => v >= this.maal(ugeDage[k]) ? C.ok : v >= 0 ? C.warn : C.err, values: uv}, {name: 'Mål', color: '#64748b', values: ugeDage.map(d => ymd(d) > idag ? null : this.maal(d))}], unit: 'kr.', W: this.w('side'), height: 260})
         + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]),
         {icon: 'mdi:calendar-week', right: `<button class="lnk" data-a="uge" data-v="-1">‹</button><button class="lnk" data-a="uge" data-v="1" ${this._ugeOffset >= 0 ? 'disabled' : ''}>›</button>`}) + '</div>';
       // Salg de sidste 30 dage: kWh og kr. pr. dag (kr. fra 1.1.0)
-      const d30 = [...Array(30)].map((_, k) => addD(nu, k - 29)), DLm = Object.fromEntries(DL.map(r => [r.d, r]));
+      const nD = this.w('main') < 500 ? 14 : 30, d30 = [...Array(nD)].map((_, k) => addD(nu, k - nD + 1)), DLm = Object.fromEntries(DL.map(r => [r.d, r]));  // (telefon: 14 dage, ellers bliver søjlerne 1 px)
       const v30 = (k, nu0) => d30.map(d => { const x = ymd(d) === idag ? nu0 : DLm[ymd(d)]?.[k]; return typeof x === 'number' ? x : null; });
-      h += this.card('Salg de sidste 30 dage', bars({labels: d30.map(d => String(d.getDate())), series: [{name: 'kWh solgt', color: C.sol, values: v30('ud', sKwh)},
+      h += this.card(`Salg de sidste ${nD} dage`, bars({labels: d30.map(d => String(d.getDate())), series: [{name: 'kWh solgt', color: C.sol, values: v30('ud', sKwh)},
           {name: 'kr. solgt', color: C.ok, values: v30('salg', sKr)}], W: this.w('main'), height: 220, every: 2})
         + this.legend([['kWh', C.sol], ['kr.', C.ok]]) + `<p class="note">Kun overskudssol sælges. Kroner tælles fra ${sFra ? pdFmt(pd(sFra)) : 'opdateringen til 1.1.0'}; kWh fra dagsloggen.</p>`, {icon: 'mdi:transmission-tower-export'});
       // Resultater pr. dag + årsstatus
@@ -944,7 +947,7 @@ class EnergiAppCard extends HTMLElement {
       const aarF = efter.map(x => x.v), aarM = efter.map(x => x.maal);
       h += `<div class="grid g21">${this.card('Resultater', res, {icon: 'mdi:table', right: `<div class="seg">${mOpts.map(([v, l]) => `<button data-a="maaned" data-v="${v}" class="${mk === v ? 'on' : ''}">${l}</button>`).join('')}</div>`})}
         ${this.card('År status ' + nu.getFullYear(), bars({labels: aarLabels, series: [{name: 'Faktisk', color: C.ok, values: aarF}, {name: 'Mål', color: '#64748b', values: aarM}], unit: 'kr.', height: 280, W: this.w('side')})
-          + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]) + `<p class="note">${FOER_NOV ? `Startsaldo før Wattlas: ${kr(FOER_NOV)} (indgår i totalen). ` : ''}Mål = planens forventede besparelse for dagen (priser, sol og forbrug – planen fra kl. 23:50 aftenen før; i dag ${kr(maal, 2)}). Uden plan: investeringen tjent hjem på 15 år, fordelt efter årstid.</p>`, {icon: 'mdi:chart-bar'})}</div>`;
+          + this.legend([['Faktisk', C.ok], ['Mål', '#64748b']]) + `<p class="note">${FOER_NOV ? `Startsaldo før Wattlas: ${kr(FOER_NOV)} (indgår i totalen). ` : ''}Mål = planens forventede besparelse for dagen (priser, sol og forbrug – planen fra kl. 23:50 aftenen før; i dag ${kr(maal, 2)}). Netstrøm, der ligger i batteriet hen over midnat, er ikke med i målet (i "sparet" er den). Uden plan for hele døgnet: investeringen tjent hjem på 15 år, fordelt efter årstid.</p>`, {icon: 'mdi:chart-bar'})}</div>`;
       return h;
     }
 

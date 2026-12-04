@@ -91,13 +91,20 @@ Er du i tvivl om en ændring, så prøv den i **Hvad-hvis** først.
 ### Hvad-hvis
 Prøv andre indstillinger uden at røre den rigtige styring.
 
-1. Skru på reserve, slut-niveau, maks. køb og slid. Slå evt. **Med fleksibel forbruger** til.
+1. Skru på reserve, slut-niveau, maks. køb og slid. Slå evt. **Med fleksibel forbruger** eller **Må sælge fra batteriet** til.
 2. Tryk **Beregn**. EMHASS laver en ekstra plan ved siden af den rigtige.
-3. Sammenlign: regning for hele horisonten, køb fra nettet, batteri afladet og laveste batteriniveau, plus en graf over
+3. Sammenlign: regning for hele horisonten, køb fra nettet, solgt til nettet, batteri afladet, laveste batteriniveau og strøm
+   tilbage ved slut, plus en graf over
    batteriniveauet med og uden ændringen.
 4. Er du tilfreds, tryk **Brug disse indstillinger**. Så kopieres tallene over i den rigtige styring.
 
 Et plus i *Forskel* betyder, at ændringen koster penge. Det kan være fint, hvis du får det, du bad om, fx mere reserve.
+*Forskel* regner også strømmen, der er tilbage, når planen slutter, som værd planens billigste købspris efter tab og slid – ellers
+ville en plan, der tømmer batteriet, se billigere ud, end den er. Derfor er *Forskel* ikke altid *Hvad-hvis* minus *Nuværende plan*.
+
+**Må sælge fra batteriet:** regner ud, om det ville betale sig at sælge strøm fra batteriet til nettet med dit batteri (eller et
+andet) og de næste timers priser. Det er kun en beregning – Wattlas' styring sælger stadig ikke fra batteriet. Det betaler sig typisk
+kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug, høj salgspris).
 
 **Et andet batteri:** skriv en anden størrelse under *Batteri* (0 = intet batteri). Strømmen i batteriet nu og reserven
 regnes i kWh, så et større batteri ikke får gratis strøm. Batteriet vises så i kWh, og *Forskel pr. døgn* er med. Det er

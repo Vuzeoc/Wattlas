@@ -49,7 +49,7 @@ SPAREMAAL = "sensor.wattlas_sparemaal_i_dag"
 def plan_maal(rows) -> float | None:
     """Dagens forventede besparelse ud fra planen (rækker [ts, sol W, forbrug W, net W, købspris, salgspris]) – samme regel som "sparet":
     hvad forbruget havde kostet uden anlæg minus nettets pris (køb til købspris, salg til salgspris). Batteriets lager ved døgnets start og
-    slut tælles ikke med (regnskabet gør). None, hvis planen ikke dækker døgnet (mindst 22 timer – 23/25-timersdøgn) eller målet er under 1 kr."""
+    slut tælles ikke med (regnskabet gør). None, hvis planen ikke dækker døgnet (mindst 22 timer – 23/25-timersdøgn); mindst 1 kr."""
     try:
         r = [[float(x) for x in row[:6]] for row in rows]
     except (TypeError, ValueError, IndexError):
@@ -63,7 +63,7 @@ def plan_maal(rows) -> float | None:
             return None
         timer += h
         s += (last * koeb - net * (koeb if net >= 0 else salg)) * h / 1000
-    return round(s, 2) if timer >= 22 and s >= 1 else None
+    return round(max(1.0, s), 2) if timer >= 22 else None  # (forventer planen under 1 kr. – fx en dag, der lader til i morgen – er målet 1 kr.)
 
 
 def sparemaal_i_dag(L: Laeser) -> Resultat:

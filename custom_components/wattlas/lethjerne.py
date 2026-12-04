@@ -148,14 +148,17 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         g = nl + b / h                                          # W fra nettet
         if g > imp + 1e-6 and not loes:  # importloftet gælder også husets eget forbrug: så må batteriet dække resten
             return None
+        if e_wh < 0 and not ingen_eksport_fra_batteri and (g < -eks or (g < 0 and salg[i] < 0)):
+            return None  # salg tilladt: batteriet sælger ikke over eksportloftet eller til negativ pris (kun solen skæres fra nedenfor)
         if g < -eks or (g < 0 and salg[i] < 0):                 # mere sol end der må/kan betale sig at sælge: resten skæres fra
             g = 0.0 if salg[i] < 0 and nl + b / h < 0 else max(g, -eks)
         pris = (max(g, 0) * koeb[i] - max(-g, 0) * salg[i]) * h / 1000 + (slid * -b / 1000 if b < 0 else 0)
         return g, -b / h, pris
 
     # salg tilladt: strøm, der er tilbage, når planen slutter, er ikke værdiløs – den skulle ellers købes igen (mindst til planens billigste
-    # købspris, efter afladningens tab). Uden den værdi sælger planen batteriet ned til slut-niveauet til enhver positiv pris.
-    rest_kr_wh = 0.0 if ingen_eksport_fra_batteri else max(0.0, min(koeb)) * eta_d / 1000
+    # købspris), og brugt i huset giver den afladningens tab og slid. Uden værdien sælger planen batteriet ned til enhver positiv pris.
+    # shortcut: den billigste købspris i planen – ét billigt trin gør værdien lav (sælger lidt for gerne); en prognose for i morgen var bedre
+    rest_kr_wh = 0.0 if ingen_eksport_fra_batteri else max(0.0, min(koeb) - slid) * eta_d / 1000
     V = [INF] * (M + 1)
     for s in range(s_slut, hi + 1):
         V[s] = -(s - s_slut) * G * rest_kr_wh
@@ -184,8 +187,10 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         s = min(M, max(0, round(e / G)))
         e_wh = valg[i][s] * G
         behov = max(0.0, netto[i]) * h / eta_d
-        if e_wh < 0 and (ingen_eksport_fra_batteri or -e_wh - behov < G - 1e-9):  # salg tilladt: kun bevidst salg (mindst ét helt trin
-            e_wh = max(e_wh, -behov)                                                # over husets behov) – ikke gitterets rest
+        # salg tilladt: resten af et trin over husets behov sælges kun, når salget betaler sig (salgspris efter tab og slid over strømmens værdi
+        # senere) – ellers er det gitterets rest, ikke et bevidst salg
+        if e_wh < 0 and (ingen_eksport_fra_batteri or (-e_wh - behov < G - 1e-9 and (salg[i] - slid) * eta_d / 1000 <= rest_kr_wh)):
+            e_wh = max(e_wh, -behov)
 
         e_wh = min(max(e_wh, min(0.0, smin * kap - e)), max(0.0, smax * kap - e))
         r = flyt(i, e_wh)

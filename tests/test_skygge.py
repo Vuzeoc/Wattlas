@@ -87,9 +87,10 @@ async def main():
     assert hass.states.get('sensor.wattlas_skygge').state == 'Slået fra'
     kald.clear()
     await kør('emhass_skriv_tal', entitet='number.wattlas_program_1_soc', vaerdi=80)
-    # (falder et minutskift her, sender oprydningen sin tilbagelevering igen – "netladning fra" – fordi testens kontakter ikke skifter;
-    #  det er ikke en skrivning fra skyggen og afhang af klokken, så den tæller ikke med)
-    assert [k for k in kald if k[:2] != ('switch', 'turn_off')] == [('number', 'set_value', ['number.wattlas_program_1_soc'], 80.0)], kald
+    # (et baggrundsforløb fra trinnet før – fx genoptagelsen eller oprydningen ved et minutskift – kan sende "netladning fra" igen, fordi
+    #  testens kontakter ikke skifter; det afhang af klokken og er en tilbagelevering, ikke en skrivning fra skyggen)
+    NETL = (['switch.wattlas_netladning'], *[[f'switch.emhass_netladning_p{i}'] for i in range(1, 7)])
+    assert [k for k in kald if not (k[:2] == ('switch', 'turn_off') and k[2] in NETL)] == [('number', 'set_value', ['number.wattlas_program_1_soc'], 80.0)], kald
     sæt('binary_sensor.emhass_ui_data_frisk', 'off')
     await kør('emhass_start')
     assert hass.states.get(OVERTAGET).state == 'on', 'uden skygge overtager Wattlas som før'
