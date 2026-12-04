@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from . import indstilling
+from .strompris import tarif
 
 _LOGGER = logging.getLogger(__name__)
 URL = "https://api.energidataservice.dk/dataset/DatahubPricelist"
@@ -90,7 +91,7 @@ def beregn(raekker: list[dict], gln: str, dato: str) -> dict[str, float]:
     if any(v > 0 for t in rabat for v in t):
         raise TarifFejl("en rabat på listen er ikke en rabat")
     net = [round(sum(t), 6) for t in zip(timer(gln, kode), *rabat, strict=True)]
-    if any(len({net[h] for h in periode}) != 1 for periode in (range(6), [*range(6, 17), 21, 22, 23], range(17, 21))):
+    if any(len({net[h] for h in range(24) if tarif(h) == k}) != 1 for k in ("lav", "hoej", "spids")):
         raise TarifFejl("netselskabets tarif har i dag andre tidsrum end kl. 0–6, 6–17/21–24 og 17–21")
     faelles = [timer(ENERGINET, k) for k in FAELLES]
     if any(len(set(t)) != 1 for t in faelles):

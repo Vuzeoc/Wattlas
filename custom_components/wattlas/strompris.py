@@ -17,6 +17,18 @@ from typing import Any
 from .hjaelpere import DRIFT_GAMMEL
 
 
+def periode(time: int) -> int:
+    """Det aktive program efter klokken (1: 01–05, 2: 05–09, 3: 09–13, 4: 13–17, 5: 17–21, 6: 21–01) – inverterens seks programmer.
+    Ét sted: reguleringen skriver, kanalen, alarmerne og overblikket læser samme program."""
+    return 6 if time < 1 else 1 if time < 5 else 2 if time < 9 else 3 if time < 13 else 4 if time < 17 else 5 if time < 21 else 6
+
+
+def tarif(time: int) -> str:
+    """Nettariffens tidsrum for timen: "lav" kl. 0–6, "spids" kl. 17–21, ellers "hoej". Ét sted for plan, regnskab, købspris, billigste time,
+    historik og hentningens tjek (tariffer.py afviser et netselskab med andre tidsrum)."""
+    return "lav" if time < 6 else "spids" if 17 <= time < 21 else "hoej"
+
+
 def tal(v: Any, std: float | None = None) -> float | None:
     """Som Jinjas `| float(std)`."""
     try:

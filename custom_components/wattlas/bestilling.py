@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import math
 from collections.abc import Mapping
 from datetime import datetime, timedelta
@@ -18,13 +17,10 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from . import indstilling
-
-_LOGGER = logging.getLogger(__name__)
-
 from .inddata import heltal
 from .kilder import as_timestamp, rund
 from .plan import kandidat
-from .strompris import Laeser, er_tal, tal
+from .strompris import Laeser, er_tal, tal, tarif
 
 SPOT, SOL = "sensor.wattlas_spotpris", "text.wattlas_solprognose_entitet"
 _T = {k: f"number.wattlas_{k}" for k in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr")}
@@ -84,7 +80,7 @@ def prognose(L: Laeser, start_ts: float) -> dict:
                 watts = [0.0, 0.0]
         if len(watts) == 2 and slot_priser:
             h = int(_lokal(ts, "%H"))
-            net = T["nettarif_lav"] if h < 6 else T["nettarif_spids"] if 17 <= h < 21 else T["nettarif_hoej"]
+            net = T["nettarif_" + tarif(h)]
             spot = sum(slot_priser) / len(slot_priser)
             ud["pv"].append(rund(sum(watts) / 2, 2))
             ud["koeb"].append(rund(spot + (net + T["elafgift"]) * 1.25 + T["tillaeg"], 6))
@@ -422,11 +418,3 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
             return
         await asyncio.sleep(0.25)
     raise Stop("Den gemte plan blev ikke opdateret inden for 15 s.")
-
-
-async def planlaeg_tjeneste(call) -> None:
-    """wattlas.planlaeg (kaldes af script.emhass_test_helios, så scriptets tilstand og navn bevares)."""
-    try:
-        await planlaeg(call.hass, call.data.get("hvadhvis"))
-    except Stop as e:
-        _LOGGER.warning("Wattlas: ingen ny plan – %s", e)

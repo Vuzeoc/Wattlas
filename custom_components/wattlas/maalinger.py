@@ -4,19 +4,13 @@ fortegn, sin reserve og sit regnestykke-tjek) og er kun tilgængelige, når kild
 værdien er et tal. Tvilling mod alle 12 kanaler: tests/test_maalinger.py."""
 from __future__ import annotations
 
+from .indstilling import kanal_mappe as _mappe  # den installerede kanals mappe – uden opsætning ingen målekilde (testene sætter _mappe her)
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, som_skabelon, tal
 
 MK = "sensor.emhass_maalekilde"
 KILDER = {"deye_solarman": ("Deye", "Solarman"), "deye_parallel": ("Deye", "Solarman"), "deye_esphome": ("Deye", "ESPHome"), "sunmate": ("Deye", "SunMate"),
           "growatt": ("Growatt",), "growatt_spf": ("SPF",), "huawei": ("Huawei",), "huawei_emma": ("Huawei",), "sofar": ("Sofar",), "solax": ("SolaX",),
           "solis": ("Solis",), "sonnen": ("Sonnen",)}  # kanalens mappe → målekildens navne, når den har en måling ("Ingen" = ingen)
-
-
-def _mappe(hass) -> str | None:
-    """Den installerede kanals mappe (opsætningens "kanal") – uden opsætning ingen målekilde."""
-    from . import installer, opsaetning
-    d = opsaetning(hass)
-    return installer.KANALER.get(d.get("kanal"), (None,))[0] if d else None
 
 
 MAAL = (("load_w_totalpower", "W", "power"), ("grid_out_total_power", "W", "power"), ("battery_output_w_power", "W", "power"),

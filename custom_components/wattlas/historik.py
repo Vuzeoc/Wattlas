@@ -14,7 +14,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from .strompris import Beskrivelse
+from .strompris import Beskrivelse, tarif
 
 LAST, ELBIL, FORBRUGERE, UDE = ("sensor.emhass_m_load_w_totalpower", "sensor.wattlas_elbil_effekt", "sensor.wattlas_forbrugere_effekt",
                                 "sensor.wattlas_udetemperatur")
@@ -130,7 +130,7 @@ def dage(rows: dict, start: str) -> list[dict]:
         h, dag = timer[t], ud.setdefault(d, {k: [] for k in ("pv", "b", "s", "ch", "dis", "bl", "bs", "bh")})
         for k in ("pv", "b", "s", "ch", "dis"):
             dag[k].append(h.get(k, 0))
-        dag["bl" if lokal.hour < 6 else "bs" if 17 <= lokal.hour < 21 else "bh"].append(h.get("b", 0))
+        dag[{"lav": "bl", "spids": "bs", "hoej": "bh"}[tarif(lokal.hour)]].append(h.get("b", 0))
     return [{"d": d, **{k: _rund(sum(v), 1) for k, v in x.items()}} for d, x in sorted(ud.items())]  # (sum() lægger sammen som SQLite's SUM)
 
 

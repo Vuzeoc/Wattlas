@@ -109,7 +109,10 @@ async def koer(scenarie, ny_vej, frø):
     fejl = None
     try:
         if ny_vej:
-            await BE.planlaeg_tjeneste(type('Kald', (), {'hass': hass, 'data': {'hvadhvis': scenarie.get('hvadhvis')}})())
+            try:
+                await BE.planlaeg(hass, scenarie.get('hvadhvis'))
+            except BE.Stop:
+                pass  # (som kontrol._planlaeg: logges, ingen fejl – før wattlas.planlaeg_tjeneste)
         else:
             await hass.services.async_call('script', 'emhass_test_helios', {'hvadhvis': scenarie['hvadhvis']} if 'hvadhvis' in scenarie else {}, blocking=True)
     except HomeAssistantError:

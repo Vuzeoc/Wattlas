@@ -30,23 +30,15 @@ from . import mellemled
 from .const import DOMAIN
 from .hjaelpere import GAMMEL, KANAL_HJAELPERE
 from .indstilling import med_gamle
-from .strompris import Laeser, er_tal, tal
+from .maalekilde import _har
+from .mellemled_entitet import domaene as _dom
+from .strompris import Laeser, er_tal, periode, tal
 
 _LOGGER = logging.getLogger(__name__)
 STYRING, OVERTAGET = "switch.emhass_styring_aktiv", "switch.emhass_har_overtaget"
 MAKS_LADE_W = "number.wattlas_maks_ladeeffekt_w"
 SPAERRET = ("unknown", "unavailable")
 V = 50  # kanalens faste beregningsspænding for højvoltbatterier (A × 50 = W)
-
-
-def periode(time: int) -> int:
-    """Det aktive program efter klokken (1: 01–05, 2: 05–09, 3: 09–13, 4: 13–17, 5: 17–21, 6: 21–01) – som kernens."""
-    return 6 if time < 1 else 1 if time < 5 else 2 if time < 9 else 3 if time < 13 else 4 if time < 17 else 5 if time < 21 else 6
-
-
-def _har(L: Laeser, e: str) -> bool:
-    """Som has_value()."""
-    return L.hass.states.get(e) is not None and L.st(e) not in SPAERRET
 
 
 def _floor(x: float) -> float:
@@ -1100,10 +1092,6 @@ class _Led:
 
     def _prog(self) -> str | None:
         return self._uid.removeprefix("emhass_netladning_") if self._uid.startswith("emhass_netladning_") else None
-
-
-def _dom(uid: str) -> str:
-    return "switch" if uid.startswith("emhass_netladning") or uid in ("wattlas_netladning", "wattlas_solsalg") else "number"
 
 
 class KanalKontakt(_Led, SwitchEntity):

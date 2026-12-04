@@ -73,11 +73,11 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
   };
   const monday = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const tarif = hr => hr < 6 ? 'lav' : (hr >= 17 && hr < 21 ? 'spids' : 'hoej');  // nettariffens tidsrum – ét sted i kortet
   const tv = k => T[k] || 0;
-  const net = hr => hr < 6 ? tv('lav') : (hr >= 17 && hr < 21 ? tv('spids') : tv('hoej'));
+  const net = hr => tv(tarif(hr));
   const buy = (spot, hr) => spot + (net(hr) + tv('afgift')) * 1.25 + tv('tillaeg');
   const sell = spot => spot / 1.25 - tv('salg_net') * 1.25 - tv('salg_gebyr');
-  const tarif = hr => hr < 6 ? 'lav' : (hr >= 17 && hr < 21 ? 'spids' : 'hoej');
 
 
   // ---------- SVG-grafer ----------
@@ -248,7 +248,6 @@ class EnergiAppCard extends HTMLElement {
       else if (a === 'vmaaned') { this._valgtMaaned = v; this._hist = 'maaned'; }
       else if (a === 'info') { const ev = new Event('hass-more-info', {bubbles: true, composed: true}); ev.detail = {entityId: v}; this.dispatchEvent(ev); return; }
       else if (a === 'reload') { this._dage = null; this._hent(); return; }
-      else if (a === 'script') { this._hass.callService('script', v, {}); return; }
       else if (a === 'tj') { this._hass.callService('wattlas', v, {}); return; }
       else if (a === 'dur') this._dur = v;
       else if (a === 'tsoc') this._tsoc = Number(v);
@@ -622,7 +621,6 @@ class EnergiAppCard extends HTMLElement {
         ${chip(s('sensor.optim_status')?.state === 'Optimal', 'EMHASS: ' + (s('sensor.optim_status')?.state || '–'))}${chip(on('binary_sensor.wattlas_forbindelse'), 'Inverterforbindelse')}
         ${chip(on('switch.emhass_har_overtaget'), 'Har overtaget')}${chip(on('switch.emhass_opstart_klar'), 'Opstart klar')}</div>`;
       const tog = (id, t, d) => `<div class="set"><div><b>${t}</b><span>${d}</span></div><button class="sw ${on(id) ? 'on' : ''}" data-a="tog" data-v="${id}"><i></i></button></div>`;
-      const knap = (script, t) => `<button class="act" data-a="script" data-v="${script}">${t}</button>`;
       const tj = (tjeneste, t) => `<button class="act" data-a="tj" data-v="${tjeneste}">${t}</button>`;  // Wattlas' egne tjenester (wattlas.…)
       const per = `<table class="tbl"><tbody>
         <tr><td>Drift</td><td>${esc(s('sensor.emhass_ui_drift')?.state || '–')}</td></tr>

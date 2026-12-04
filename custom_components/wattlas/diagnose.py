@@ -78,13 +78,8 @@ def oejebliksbillede(hass: HomeAssistant) -> dict:
     for i in (1, 2, 3):
         if (v := tal(L.st(f"{_P}grid_current_v_l{i}"))) is None or not 210 <= v <= 250:
             grunde.append(f"L{i}: spænding uden for 210–250 V")
-    raa = hjaelper = tal(L.st(_P + "battery_soc"))  # (scriptet læste den samme sensor to gange)
-    if raa is None or not 0 <= raa <= 100:
+    if (soc := tal(L.st(_P + "battery_soc"))) is None or not 0 <= soc <= 100:  # (scriptet læste samme sensor to gange: to ens linjer, "afviger" aldrig)
         grunde.append("Original SOC uden for 0–100 %")
-    if hjaelper is None or not 0 <= hjaelper <= 100:
-        grunde.append("SOC-hjælper uden for 0–100 %")
-    if raa is not None and hjaelper is not None and abs(raa - hjaelper) >= 0.1:
-        grunde.append(f"SOC original/hjælper afviger: {raa} / {hjaelper}")
     if (v := tal(L.st(_P + "battery_voltage"))) is None or not 45 <= v <= 58:
         grunde.append(f"Batterispænding uden for 45–58 V: {v}")
     if L.st(_P + "inverter_status") != "Normal":

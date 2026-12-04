@@ -234,7 +234,7 @@ async def netopladning_fra(hass: HomeAssistant) -> None:
 
 async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt: Any = None) -> None:
     """emhass_selvforbrug (single): netladningen fra, og alle seks programmer på reserven (og afladegrænsen) – så kører inverteren selv."""
-    from .noedstop_plan import aflad
+    from .noedstop_plan import aflad, min_soc
     if _skygge(hass):
         return
     await kald(hass, "emhass_netopladning_fra")
@@ -244,12 +244,12 @@ async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt:
     L = _L(hass)
     reserve = tal(L.st("number.wattlas_reserve"), tal(15 if reserve_gemt is None else reserve_gemt, 15))
     storm = L.st("binary_sensor.wattlas_storm") == "on" and L.st(STYRING) == "on"
-    min_soc = int(min(max(5, reserve, 80 if storm else 0), 100))
+    soc = min_soc(reserve, storm)
     x = (tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) or tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0)
          or tal(0 if aflad_gemt is None else aflad_gemt, 0))
     aflad_w = aflad(x)
     for i in range(1, 7):
-        await kald(hass, "emhass_skriv_tal", entitet=f"number.wattlas_program_{i}_soc", vaerdi=min_soc)
+        await kald(hass, "emhass_skriv_tal", entitet=f"number.wattlas_program_{i}_soc", vaerdi=soc)
         if aflad_w > 0:
             await kald(hass, "emhass_skriv_tal", entitet=f"number.wattlas_program_{i}_power", vaerdi=aflad_w)
     L = _L(hass)

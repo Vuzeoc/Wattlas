@@ -2,7 +2,7 @@
 Hvert 30. s: hvilken række i den gemte plan gælder nu, fuldladning, tilsidesættelse/tidsregel, storm og elbil – og så ladebudgettet
 (importloft, fasegrænse, batteriets egen grænse, plads til forbrugere og lader), ladestrømmen (op højst +10 A, ned med det samme) og om
 netladningen må slås til. Som scriptets variabler tolkes hvert trin som et skabelonresultat. Skriver intet – tests/test_reguler.py
-sammenligner med scriptets egne trin. Ikke koblet på endnu: scriptet styrer stadig."""
+sammenligner med scriptets egne trin. Koblet på siden fase 6: kontrol._reguler (emhass_reguler, hvert 30. s fra drift.py) kalder koer()."""
 from __future__ import annotations
 
 import logging
@@ -12,7 +12,7 @@ from typing import Any
 from . import indstilling, kontrol
 from .kilder import as_datetime, as_timestamp
 from .fasevagt import STOP as FASEVAERN
-from .strompris import Laeser, er_tal, som_skabelon, tal
+from .strompris import Laeser, er_tal, periode, som_skabelon, tal
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def beslut(L: Laeser) -> dict | None:
     t = nu.timestamp()
     v["plan_alder"] = _v(t - as_timestamp(st("datetime.emhass_plan_tid"), 0))
     h = nu.hour
-    v["periode"] = 6 if h < 1 else 1 if h < 5 else 2 if h < 9 else 3 if h < 13 else 4 if h < 17 else 5 if h < 21 else 6
+    v["periode"] = periode(h)
     v["soc"] = soc = _v(tal(st("sensor.emhass_m_battery_soc"), -1))
     p_batt = _v(sel["row"][1] if sel["valid"] else 0)
     p_net = _v(sel["row"][2] if sel["valid"] else 0)

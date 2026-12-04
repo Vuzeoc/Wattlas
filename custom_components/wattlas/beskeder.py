@@ -7,7 +7,7 @@ import math
 import re
 
 from .kilder import rund
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, som_skabelon, tal
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, periode, som_skabelon, tal
 
 STYRING, OVERTAGET, SKYGGE = "switch.emhass_styring_aktiv", "switch.emhass_har_overtaget", "switch.wattlas_skygge"
 RESERVE = "number.wattlas_reserve"
@@ -17,14 +17,9 @@ START, HELIOS = "script.emhass_start", "script.emhass_test_helios"
 KILDE, BESKED = "sensor.emhass_maalekilde", "binary_sensor.emhass_ui_beskeddata_ok"
 
 
-def periode(L: Laeser) -> int:
-    h = L.nu().hour
-    return 6 if h < 1 else 1 if h < 5 else 2 if h < 9 else 3 if h < 13 else 4 if h < 17 else 5 if h < 21 else 6
-
-
 def _program(felt: str):
     def beregn(L: Laeser) -> Resultat:
-        v = L.st(f"number.wattlas_program_{periode(L)}_{felt}")
+        v = L.st(f"number.wattlas_program_{periode(L.nu().hour)}_{felt}")
         return (v if er_tal(v) else None), {}, er_tal(v)  # skabelonen viser tilstanden ordret
     return beregn
 
@@ -100,14 +95,14 @@ def indstillingsfejl(L: Laeser) -> Resultat:
     soc = tal(L.st(SOC), -1)
     kap = min(100, max(5, math.floor(tal(L.st(PLAN_SOC), 15) / 5) * 5))
     forventet = cap if (b > 150 and g is not None and abs(g) <= 50) or kap >= 100 or soc <= kap else min(cap, max(0, math.floor(b / 100) * 100))
-    v = _koerer(L) and b > 150 and abs(tal(L.st(f"number.wattlas_program_{periode(L)}_power"), -99999) - forventet) > 100
+    v = _koerer(L) and b > 150 and abs(tal(L.st(f"number.wattlas_program_{periode(L.nu().hour)}_power"), -99999) - forventet) > 100
     return v, _forklaring("Effektgrænsen afviger fra den forventede regulering i mindst to minutter. Ved afladning og cirka nul netmål bruges loftet "
                           "beregnet ud fra aflæst strømgrænse, højst wattlas_maks_afladestroem_a, og aktuel spænding, ellers planlagt effekt begrænset "
                           "af samme loft. SOC-mål og mindst 15 % reserve gælder."), True
 
 
 def lader_ikke(L: Laeser) -> Resultat:
-    v = (_koerer(L) and L.st("switch.wattlas_netladning") == "on" and L.st(f"switch.emhass_netladning_p{periode(L)}") == "on"
+    v = (_koerer(L) and L.st("switch.wattlas_netladning") == "on" and L.st(f"switch.emhass_netladning_p{periode(L.nu().hour)}") == "on"
          and L.st(SKYGGE) != "on" and tal(L.st(PLAN_B), 0) < -500
          and tal(L.st(SOC), 100) + 2 < tal(L.st("sensor.emhass_ui_periode_soc"), 0) and tal(L.st(BATT), -99999) > -100)
     return v, _forklaring("Netopladning er tilladt i den aktive periode, men batteriet tager ikke imod strøm trods afstand til SOC-målet. "

@@ -11,7 +11,7 @@ from datetime import timedelta
 from homeassistant.util import dt as dt_util
 
 from .kilder import as_timestamp, rund
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal, tarif
 
 PLAN, RESERVE, MAKS, STORM, OVERTAGET = ("sensor.emhass_gemt_plan", "number.wattlas_reserve", "number.wattlas_maks_soc", "binary_sensor.wattlas_storm",
                                          "switch.emhass_har_overtaget")
@@ -88,7 +88,7 @@ def billigste_time(L: Laeser) -> Resultat:
 
 def _net(L: Laeser, ts: float) -> float:
     time_ = int(_lokal(ts).strftime("%H"))
-    return tal(L.st(LAV), 0) if time_ < 6 else tal(L.st(SPIDS), 0) if 17 <= time_ < 21 else tal(L.st(HOEJ), 0)
+    return tal(L.st({"lav": LAV, "spids": SPIDS, "hoej": HOEJ}[tarif(time_)]), 0)
 
 
 def priser(L: Laeser) -> tuple[list[float], tuple[float, float] | None]:

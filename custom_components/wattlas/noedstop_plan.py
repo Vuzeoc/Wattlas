@@ -19,7 +19,7 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.template import Template
 
-from . import indstilling, installer, mellemled
+from . import TJEK_MELLEMLED, indstilling, installer, mellemled  # (TJEK_MELLEMLED: stubbens – samme tjek i planen og uden plan)
 from .hjaelpere import GAMMEL
 from .strompris import Laeser, er_tal, tal
 
@@ -30,9 +30,6 @@ NETLADNING = ["wattlas_netladning"] + [f"emhass_netladning_p{i}" for i in range(
 OVERTAGET = "switch.emhass_har_overtaget"
 SPAERRET = ("", "unknown", "unavailable")
 VV_GEMT, VV_FOER = "number.wattlas_varmtvand_brugerens", "text.wattlas_varmtvand_foer"  # (som varmtvand.GEMT/FOER)
-# selvforbrugets vent gennem mellemleddene: hovedkontakten fra, og intet program står på netladning (også stubbens plan uden gemt plan)
-TJEK_MELLEMLED = ("{{ is_state('switch.wattlas_netladning', 'off') "
-                  + "".join(f"and (states('switch.emhass_netladning_p{i}') != 'on') " for i in range(1, 7)) + "}}")
 
 
 def noedstop_aktiv(hass: HomeAssistant) -> bool:

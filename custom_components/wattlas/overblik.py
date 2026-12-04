@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from homeassistant.util import dt as dt_util
 
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, periode, tal, tarif
 
 PLAN_TID = "datetime.emhass_plan_tid"  # Wattlas' driftsflag (YAML) – flyttes med planen i fase 4
 
@@ -30,8 +30,7 @@ def energi_over_reserve(L: Laeser) -> Resultat:
 
 
 def aktiv_periode(L: Laeser) -> Resultat:
-    h = L.nu().hour
-    return (6 if h < 1 else 1 if h < 5 else 2 if h < 9 else 3 if h < 13 else 4 if h < 17 else 5 if h < 21 else 6), {}, True
+    return periode(L.nu().hour), {}, True
 
 
 def _fase(i: int):
@@ -57,7 +56,7 @@ def koebspris(L: Laeser) -> Resultat:
     if not er_tal(L.st(_SPOT)):
         return None, {}, False
     h, n = L.nu().hour, lambda e: tal(L.st(f"number.wattlas_{e}"), 0)
-    net = n("nettarif_lav") if h < 6 else n("nettarif_spids") if 17 <= h < 21 else n("nettarif_hoej")
+    net = n("nettarif_" + tarif(h))
     return round(tal(L.st(_SPOT), 0) + (net + n("elafgift")) * 1.25 + n("tillaeg"), 4), {}, True
 
 

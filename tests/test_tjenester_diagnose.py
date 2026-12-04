@@ -2,7 +2,7 @@
 # To HA'er får samme tilfældige målinger (tal, tekst, unknown/unavailable, manglende, nan/inf, skæve alderstider) og samme frosne ur;
 # hændelsen emhass_diagnose_record (årsag + øjebliksbillede) og loglinjen (system_log.write) skal være ens – også når øjebliksbilledet ikke
 # kan tolkes (en egenskab, der ikke er en simpel værdi, gør det til tekst). Kør: python tests/test_tjenester_diagnose.py
-import asyncio, random
+import asyncio, random, re
 from datetime import datetime, timedelta
 import yaml
 from tvillingtest import REPO, ny_hass
@@ -85,10 +85,28 @@ async def koer(vej, seed):
     return log
 
 
+# Bevidst forskel (audit 3/12 C11): scriptet læste SOC-sensoren to gange ("original" og "hjælper" = samme tal), så "uden for 0–100 %" stod
+# altid to gange, og "afviger" kunne aldrig ske. Python melder den én gang: scriptets anden linje fjernes her – i hændelsen (repr), i
+# øjebliksbilledet som tekst (\'…\') og i loglinjens JSON ("…"). Den står altid lige efter "Original SOC …" (samme betingelse).
+HJAELPER = re.compile(r''', ?(\\?['"])SOC-hjælper uden for 0–100 %\1''')
+fjernet = [0]
+
+
+def uden_hjaelper(x):
+    ud = []
+    for s in x:
+        s, n = HJAELPER.subn('', s)
+        fjernet[0] += n
+        ud.append(s)
+    return tuple(ud)
+
+
 async def main():
     n = {'hændelser': 0, 'tekst': 0, 'grunde': 0, 'ingen grunde': 0}
     for seed in range(25):
         y, p = await koer('yaml', seed), await koer('python', seed)
+        assert not any('SOC-hjælper' in s or 'afviger' in s for x in p for s in x), 'Python melder SOC én gang'
+        y = [uden_hjaelper(x) for x in y]
         if y != p:
             a, b = next(((a, b) for a, b in zip(y, p) if a != b), (len(y), len(p)))
             i = next((i for i, (c, d) in enumerate(zip(str(a), str(b))) if c != d), 0)
@@ -99,7 +117,7 @@ async def main():
                 n['tekst'] += x[2].startswith(("'", '"'))  # (øjebliksbilledet kunne ikke tolkes: tekst)
                 n['grunde'] += "'control_reasons': ['" in x[2]
                 n['ingen grunde'] += "'control_reasons': []" in x[2]
-    assert all(x > 10 for x in n.values()), n
+    assert all(x > 10 for x in n.values()) and fjernet[0] > 50, (n, fjernet)
     print(f'Diagnosen i Python = scriptet (25 × 60 kald, {n}): OK')
 
 

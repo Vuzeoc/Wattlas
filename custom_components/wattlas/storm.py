@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from .kilder import as_timestamp, rund
 from .strompris import Beskrivelse, Laeser, er_tal, tal
 
-STORM_K, VEJR, EID = "switch.wattlas_storm", "text.wattlas_vejr_entitet", "binary_sensor.wattlas_storm"
+STORM_K, VEJR = "switch.wattlas_storm", "text.wattlas_vejr_entitet"
 _ENHED = {"m/s": 1, "km/h": 1 / 3.6, "mph": 0.44704, "kn": 0.514444, "ft/s": 0.3048}
 
 
