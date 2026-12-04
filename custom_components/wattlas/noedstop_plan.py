@@ -98,6 +98,41 @@ def forbrugere(hass) -> list:
     return ud
 
 
+def lader(hass) -> list:
+    """Elbil-laderen stoppes, når Wattlas styrer den (som lader.stop: kontakt/knap/valg og strømmen ned, kun et tal: 0 A, OCPP: 0 A på
+    transaktionen, Easee: pause og 0 A) – så den ikke lader uden fasevagt, mens resten er død (audit 4/12 C5). Kun mens laderen bruger strøm
+    (eller dens effekt er ukendt): et bekræftet stop sendes ikke igen hvert minut."""
+    s = hass.data.get("wattlas_lader")  # (lader.NOEGLE – den kørende styring)
+    if s is None or getattr(s, "sendt", None) is None or getattr(s, "skygge", False):
+        return []
+    d = s.d
+    eff = d.get("effekt") or ""
+    hvis = f"not is_number(states('{eff}')) or states('{eff}') | float > 300"
+    ud: list = []
+    if d.get("slags") == "ocpp" and d.get("transaktion") and d.get("devid"):
+        tx = d["transaktion"]
+        return [["ocpp", "set_charge_rate", {"devid": d["devid"], "conn_id": 1, "custom_profile": {
+            "chargingProfileId": 1, "stackLevel": 0, "chargingProfilePurpose": "TxProfile", "chargingProfileKind": "Relative",
+            "transactionId": f"{{{{ states('{tx}') | int(0) }}}}",
+            "chargingSchedule": {"chargingRateUnit": "A", "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 0}]}}},
+                 f"{{{{ ({hvis}) and states('{tx}') | int(0) > 0 }}}}"]]
+    if d.get("slags") == "easee" and d.get("enhed"):
+        return [["easee", "action_command", {"device_id": d["enhed"], "action_command": "pause"}, f"{{{{ {hvis} }}}}"],
+                ["easee", "set_charger_dynamic_limit", {"device_id": d["enhed"], "current": 0}, f"{{{{ {hvis} }}}}"]]
+    if e := d.get("til_fra"):
+        if e.startswith("select."):
+            ud.append(["select", "select_option", {"entity_id": e, "option": d.get("fra_valg")}, f"{{{{ {hvis} }}}}"])
+        else:
+            ud.append(["homeassistant", "turn_on" if d.get("omvendt") else "turn_off", {"entity_id": e}, f"{{{{ {hvis} }}}}"])
+    elif knap := d.get("stop"):
+        ud.append(["button", "press", {"entity_id": knap}, f"{{{{ {hvis} }}}}"])
+    if strom := d.get("strom"):  # kun et tal: 0 A (opsætningen tillader det kun, når det kan); ellers strømmen ned til tallets laveste
+        st = hass.states.get(strom)
+        lav = 0 if not ud else int(max(0.0, tal(st.attributes.get("min") if st else 0, 0)))
+        ud.append(["number", "set_value", {"entity_id": strom, "value": lav}, f"{{{{ {hvis} }}}}"])
+    return ud
+
+
 def varmtvand(hass) -> list:
     """Varmtvandet tilbage (som kerne._varmtvand_tilbage): brugerens mål, eller en boost stoppes/valget sættes tilbage. Værdierne skrives ind i
     planen: varmtvandets hukommelse er integrationens egne entiteter (varmtvand.py), som er utilgængelige, når resten ikke kører – derfor
@@ -147,7 +182,7 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
             slip, tjek, mild = ks.slip()
             blind = ks.blind()
     return {"overtaget": L.st(OVERTAGET) == "on", "kanal": kanal, "aflad_w": aflad_w, "inverter": inv, "forbrugere": forbrugere(hass),
-            "varmtvand": varmtvand(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild, "blind": blind}
+            "varmtvand": varmtvand(hass), "lader": lader(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild, "blind": blind}
 
 
 def egen_plan(hass: HomeAssistant, data: dict) -> dict | None:

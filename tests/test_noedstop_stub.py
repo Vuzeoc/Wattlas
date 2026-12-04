@@ -47,14 +47,15 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
 
     async def falsk(call):
         e = call.data.get('entity_id', '')
-        kald.append((call.domain, call.service, e or call.data.get('topic', ''), call.data.get('value', call.data.get('payload'))))
+        kald.append((call.domain, call.service, e or call.data.get('topic', ''),
+                     call.data.get('value', call.data.get('payload', (call.data.get('custom_profile') or {}).get('transactionId')))))
         if e in (imens or {}): hass.states.async_set(*imens[e])  # (noget andet sker, mens kaldet står på)
         if e in fejler: raise HomeAssistantError('svarer ikke')
         if call.service == 'turn_off' and not haenger: hass.states.async_set(e, 'off')
         if call.service == 'set_value' and not (soc_vaek and e == 'number.inv_p1_soc'): hass.states.async_set(e, str(float(call.data['value'])))
         if call.service == 'select_option' and not haenger: hass.states.async_set(e, call.data['option'])
     for d, t in (('switch', 'turn_off'), ('number', 'set_value'), ('homeassistant', 'turn_off'), ('input_boolean', 'turn_off'), ('select', 'select_option'), ('mqtt', 'publish'),
-                 ('huawei_solar', 'set_maximum_feed_grid_power'), ('huawei_solar', 'stop_forcible_charge')):
+                 ('huawei_solar', 'set_maximum_feed_grid_power'), ('huawei_solar', 'stop_forcible_charge'), ('ocpp', 'set_charge_rate')):
         hass.services.async_register(d, t, falsk)
     if script:
         async def selvforbrug(call):
@@ -134,6 +135,30 @@ async def main():
     hass, ns, kald = await opsaet(PLAN | {'overtaget': False}, None, overtaget='off')
     assert kald == [] and [b for b in beskeder(hass) if 'styrede ikke inverteren' in b] and not any('laderens app' in b for b in beskeder(hass)), beskeder(hass)
     await hass.async_stop(force=True)
+    # audit 4/12 C5: elbil-laderen stoppes af nødstoppet (også når inverteren ikke var overtaget) – OCPP: 0 A på transaktionen (som tal)
+    hass, ns, kald = await opsaet(None, None)
+    import types
+    hass.data['wattlas_lader'] = types.SimpleNamespace(sendt=10, skygge=False, d={'slags': 'ocpp', 'devid': 'lader', 'transaktion': 'sensor.tx',
+                                                                                'effekt': 'sensor.lader_w'})
+    LP = NP.lader(hass)
+    E = hass.data['wattlas_lader']
+    hass.states.async_set('number.lader_a', '16', {'min': 6})
+    for d, ventet in (({'slags': 'entiteter', 'til_fra': 'switch.lader', 'strom': 'number.lader_a'}, [('homeassistant', 'turn_off', 'switch.lader'), ('number', 'set_value', 6)]),
+                      ({'slags': 'entiteter', 'strom': 'number.lader_a'}, [('number', 'set_value', 0)]),
+                      ({'slags': 'entiteter', 'stop': 'button.stop'}, [('button', 'press', 'button.stop')]),
+                      ({'slags': 'easee', 'enhed': 'x'}, [('easee', 'action_command', 'pause'), ('easee', 'set_charger_dynamic_limit', 0)])):
+        E.d = d
+        fik = [(k[0], k[1], k[2].get('entity_id') if k[0] in ('homeassistant', 'button') else k[2].get('value', k[2].get('action_command', k[2].get('current'))))
+               for k in NP.lader(hass)]
+        assert fik == ventet, (d, fik)
+    E.d = {'slags': 'ocpp', 'devid': 'lader', 'transaktion': 'sensor.tx', 'effekt': 'sensor.lader_w'}
+    hass.data['wattlas_lader'].skygge = True
+    assert NP.lader(hass) == [], 'skygge: Wattlas har ikke sendt noget – laderen røres ikke'
+    await hass.async_stop(force=True)
+    for w, ventet in (('3000', True), ('0', False), ('unavailable', True)):
+        hass, ns, kald = await opsaet(PLAN | {'overtaget': False, 'lader': LP}, None, overtaget='off', tilst=(('sensor.tx', '42'), ('sensor.lader_w', w)))
+        assert (('ocpp', 'set_charge_rate', '', 42) in kald) is ventet, (w, kald)
+        await hass.async_stop(force=True)
     hass, ns, kald = await opsaet(PLAN | {'overtaget': False}, None, overtaget='off', data={'lader': {'slags': 'ocpp'}})
     assert any('laderens app' in b for b in beskeder(hass)), ('en elbil-lader styres ikke af nødstoppet: sagt', beskeder(hass))
     await hass.async_stop(force=True)

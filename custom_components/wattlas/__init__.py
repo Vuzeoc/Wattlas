@@ -46,7 +46,8 @@ DOED = {  # første gang stubben ser, at resten er død – straks, også når t
           "Står den her stadig om 15 minutter, så sæt selv inverteren i selvforbrug i inverterens app.",
     False: "Wattlas' integration kunne ikke indlæses og kører ikke. Wattlas styrede ikke inverteren, så den er ikke rørt."}
 DOED_SLUT = " Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet."
-LADER = " Styrer Wattlas din elbil-lader, så stop eller indstil den selv i laderens app – den kan stå stoppet eller lade på den sidste strøm."
+LADER = (" Styrede Wattlas din elbil-lader, stopper nødstoppet den. Tjek den i laderens app, og sæt selv strømmen op igen, når Wattlas kører igen"
+         " (Wattlas giver den ikke fri af sig selv bagefter).")
 GIVET = ("Wattlas' integration kunne ikke indlæses, mens den styrede. Inverteren er sat i selvforbrug og givet tilbage, de fleksible forbrugere er "
          "slukket, og varmtvandet er sat tilbage. Se Indstillinger → System → Logfiler, og genstart Home Assistant, når fejlen er rettet.")
 
@@ -152,7 +153,8 @@ class Noedstop:
                         continue
                     if domaene == "mqtt" and mqtt:  # (for tæt på hinanden kan en ordre gå tabt – den sidste er net-ladestrømmen)
                         await asyncio.sleep(SEND_PAUSE_S)
-                    await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=False), blocking=True)
+                    # (laderens OCPP-transaktion skal være et tal – resten tolkes ikke)
+                    await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=d == "lader"), blocking=True)
                     mqtt = mqtt or domaene == "mqtt"
                     if maerke:
                         sendt.append(maerke)
@@ -238,6 +240,7 @@ class Noedstop:
                 self._meldt = True
                 lader = LADER if (opsaetning(self.hass) or {}).get("lader") else ""
                 self._besked(DOED[bool(self._overtaget())] + lader + DOED_SLUT)
+            await self._afspil("lader")  # elbil-laderen stoppes, uanset inverteren (den styres for sig – audit 4/12 C5)
             if not self._overtaget():  # (planens husket "overtaget": hjælperen kan være væk, når resten ikke kører)
                 # men kanalens egen tilbagelevering kan mangle (fx slået fra lige før, eller netladning uden overtagelse): "slip" er vogtet
                 await self._slip()

@@ -436,10 +436,9 @@ def _tal(v: str) -> float:
 
 async def _forbrugere_fra(hass: HomeAssistant) -> None:
     """De fleksible forbrugere, Wattlas styrer, slukkes: deres automationer forsvinder ved genstarten, og en tændt kontakt blev ellers stående."""
-    for i in range(1, 4):
-        ent = s.state if (s := hass.states.get(indstilling.eid(hass, f"text.wattlas_forbruger{i}_entitet"))) else ""
-        if not (hass.states.is_state(indstilling.eid(hass, f"switch.wattlas_forbruger{i}_aktiv"), "on") and hass.states.is_state(ent, "on")
-                and re.fullmatch(r"(switch|light|input_boolean)\.[a-z0-9_]+", ent)):
+    for _dom, _tj, data, _hvis in noedstop_plan.forbrugere(hass):  # (samme regel som nødstoppets plan – ét sted; audit 4/12 C9)
+        ent = data["entity_id"]
+        if not hass.states.is_state(ent, "on"):
             continue
         try:
             await hass.services.async_call("homeassistant", "turn_off", {"entity_id": ent}, blocking=True)

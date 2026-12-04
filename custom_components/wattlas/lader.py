@@ -251,8 +251,7 @@ class Styring:
         """(plads pr. fase, over hovedsikringen, spænding). egen: laderens strøm i husets måling (CT'en); egen_l: laderens egen måling."""
         if not self.hass.states.is_state("binary_sensor.emhass_ui_data_frisk", "on"):
             return None, False, MAAL_V
-        w = [self._v(f"sensor.emhass_m_external_ct_w_l{i}") for i in (1, 2, 3)]
-        v = [self._v(f"sensor.emhass_m_grid_current_v_l{i}") for i in (1, 2, 3)]
+        w, v = [self._v(e) for e in fasevagt.CT], [self._v(e) for e in fasevagt.V]
         g, loft = self._v("number.wattlas_fase_graense_a"), self._v("number.wattlas_import_graense_w")
         rum = logik.plads(w, v, g, self._v("sensor.emhass_m_grid_out_total_power"), loft, egen, antal)
         if rum is None:
