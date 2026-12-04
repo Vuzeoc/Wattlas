@@ -693,7 +693,7 @@
       "install_fejl": "Installationen blev ikke gennemført: {fejl}",
       "genstart_foerst": "Genstart Home Assistant først – Wattlas' nye filer er ikke indlæst endnu.",
       "lader_styret": "Wattlas styrer allerede din lader og kender dens måling. *Kun fra elnettet* slås til og fra på fanen Elbil i appen.",
-      "lader_ikke_styret": "{svar}\n\nWattlas styrer ikke laderen. Intet er ændret. Se guiden *Elbil-lader* for, hvad laderen skal kunne."
+      "lader_ikke_styret": "{svar}\n\nWattlas styrer ikke laderen. {efter} Se guiden *Elbil-lader* for, hvad laderen skal kunne."
     }
   }
 }

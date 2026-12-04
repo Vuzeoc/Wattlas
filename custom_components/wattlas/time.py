@@ -23,5 +23,6 @@ class Klokkeslaet(Indstilling, TimeEntity):
             self._attr_native_value = t
 
     async def async_set_value(self, value: time) -> None:
+        await self._videre(value)  # (vinduet før anden genstart: også til den gamle hjælper – audit B8)
         self._attr_native_value = value
         self.async_write_ha_state()

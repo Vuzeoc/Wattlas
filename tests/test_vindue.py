@@ -230,6 +230,49 @@ async def nedgrader(hass, cfg, entry, stopper=False):
     print(f'nedgradering{" lige før genstarten" if stopper else ""}: ingen pakker, inverteren givet tilbage, reparation: OK')
 
 
+async def lader_og_tid():
+    """Audit 3/12 B6/B8: i vinduet."""
+    hass, cfg, entry = await vindue()
+    # audit 3/12 B8: også klokkeslæt, dato og tidspunkt (i husets tidszone – input_datetime gemmer lokal tid uden zone)
+    await hass.config.async_set_time_zone('Europe/Copenhagen')
+    from datetime import date, datetime as dtm
+    from homeassistant.util import dt as dt_util
+    ferie = dtm(2030, 12, 20, 8, 0, tzinfo=dt_util.get_default_time_zone())
+    for dom, e, data, gl in (('time', 'time.wattlas_lader_klar', {'time': '07:30:00'}, '07:30:00'),
+                             ('date', 'date.solcelle_start_dato', {'date': date(2025, 7, 9)}, '2025-07-09'),
+                             ('datetime', 'datetime.wattlas_ferie_fra', {'datetime': ferie.astimezone(dt_util.UTC)}, '2030-12-20 08:00:00')):
+        await hass.services.async_call(dom, 'set_value', {'entity_id': e, **data}, blocking=True)
+        g = hass.states.get('input_datetime.' + e.split('.', 1)[1])
+        assert g.state == gl, (e, g.state, gl)
+    assert hass.states.get('input_datetime.wattlas_ferie_fra').attributes['timestamp'] == ferie.timestamp(), 'samme øjeblik'
+    print('vinduet: klokkeslæt, dato og tidspunkt går videre til de gamle hjælpere: OK')
+    # audit 3/12 B6: laderen læser de gamle hjælpere i vinduet (0.8.0's kort og egne automationer skriver dem): tilstand, "klar kl.", 100 % og skygge
+    L = sys.modules['custom_components.wattlas.lader']
+    import types
+    await hass.services.async_call('input_select', 'select_option', {'entity_id': 'input_select.wattlas_lader_tilstand', 'option': 'lad_nu'}, blocking=True)
+    for e in ('input_boolean.wattlas_lader_tur', 'input_boolean.wattlas_skygge'):
+        await hass.services.async_call('input_boolean', 'turn_on', {'entity_id': e}, blocking=True)
+    await hass.services.async_call('input_datetime', 'set_datetime', {'entity_id': 'input_datetime.wattlas_lader_klar', 'time': '06:15:00'}, blocking=True)
+    hass.states.async_set('sensor.bil_soc', '50')
+    hass.states.async_set('binary_sensor.bil_stik', 'on')
+    assert (st(hass, 'select.wattlas_lader_tilstand'), st(hass, 'switch.wattlas_lader_tur'), st(hass, 'switch.wattlas_skygge')) == ('fra', 'off', 'off'), "Wattlas' egne står på andet"
+    s = L.Styring(hass, types.SimpleNamespace(data={'lader': {'slags': 'entiteter', 'effekt': 'sensor.lader_w', 'strom': 'number.lader_a', 'faser': 3,
+                                                               'inde': True, 'bil_soc': 'sensor.bil_soc', 'bil_kwh': 60}}))
+    meldt = []
+    hass.bus.async_listen('wattlas_lader', lambda ev: meldt.append(ev.data))
+    await s._trin()
+    await hass.async_block_till_done()
+    assert s.tilstand == 'lad_nu' and meldt and meldt[-1]['skygge'] is True and meldt[-1]['klar'] == '06:15', (s.tilstand, meldt[-1:])
+    assert s._bil(True, 0.0)[1] == L.logik.bil_rest(50, 100.0, 60.0, 0.0), ('100 % til næste tur', s._bil(True, 0.0))
+    s.d = {**s.d, 'status': 'binary_sensor.bil_stik'}
+    hass.states.async_set('binary_sensor.bil_stik', 'off')
+    await s._trin()
+    await hass.async_block_till_done()
+    assert st(hass, 'input_boolean.wattlas_lader_tur') == 'off', 'bilen er kørt: "100 % til næste tur" slås fra (den gamle hjælper)'
+    print('vinduet: laderen læser tilstand, "klar kl.", 100 % og skygge fra de gamle hjælpere: OK')
+    await hass.async_stop(force=True)
+
+
 async def fjernelse():
     """Fund 10: Wattlas fjernes i vinduet (inverteren træg: 0.8.0's selvforbrug skriver længere end ventetiden)."""
     hass, cfg, entry = await vindue()
@@ -292,6 +335,8 @@ async def main(valg):
         await nedgrader(hass, cfg, entry)
         await nedgrader(hass, cfg, entry, stopper=True)
         await hass.async_stop(force=True)
+    if not valg or 'lader' in valg:
+        await lader_og_tid()
     if not valg or 'fjern' in valg:
         await fjernelse()
     if not valg or 'growatt' in valg:

@@ -186,8 +186,13 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
             if await vent(lambda w: w < 300, STOP_S):
                 r["stop"] = r["start"]  # et stop tæller kun, hvis den først ladede
                 # brugerens egen strøm tilbage – men en lader, der kun stoppes med 0 A (OCPP, Easee), bliver på 0 A: der er ingen styring
-                # endnu, der kan stoppe den igen. Den står stoppet, til brugeren vælger en tilstand (så overtager styringen) eller sætter stikket i igen
-                if not kun_strom(d):
+                # endnu, der kan stoppe den igen. Den står stoppet, til brugeren vælger en tilstand (så overtager styringen) eller sætter stikket i igen.
+                # nul_a/egen: til teksten og til styringen, så "Slip laderen" kan give den brugerens strøm tilbage (audit B3)
+                if kun_strom(d):
+                    r["nul_a"] = True
+                    if s.lader.egen is not None:
+                        r["egen"] = s.lader.egen
+                else:
                     try:
                         await asyncio.wait_for(s.lader.slip(), 30)
                     except Exception:  # noqa: BLE001

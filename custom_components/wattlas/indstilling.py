@@ -126,8 +126,8 @@ def med_gamle(entiteter) -> list[str]:
 
 async def saet(hass: HomeAssistant, nyt: str, vaerdi) -> None:
     """Skriver en indstilling eller et driftsflag under det navn, der gælder nu (eid): til/fra (bool), tal, tekst, valg, tidspunkt (datetime
-    med tidszone eller et tidsstempel) og dato (date eller "ÅÅÅÅ-MM-DD")."""
-    from datetime import date, datetime
+    med tidszone eller et tidsstempel), dato (date eller "ÅÅÅÅ-MM-DD") og klokkeslæt (time eller "TT:MM:SS")."""
+    from datetime import date, datetime, time
 
     from homeassistant.util import dt as dt_util
     e = eid(hass, nyt)
@@ -139,6 +139,9 @@ async def saet(hass: HomeAssistant, nyt: str, vaerdi) -> None:
         await kald(dom, "set_value", {"entity_id": [e], "value": vaerdi}, blocking=True)
     elif dom in ("select", "input_select"):
         await kald(dom, "select_option", {"entity_id": [e], "option": vaerdi}, blocking=True)
+    elif dom == "time" or (dom == "input_datetime" and _GAMMEL_AF.get(nyt) == e and nyt.startswith("time.")):  # klokkeslæt (før datetime: samme gamle domæne)
+        t = vaerdi if isinstance(vaerdi, time) else dt_util.parse_time(str(vaerdi))
+        await kald(dom, "set_value" if dom == "time" else "set_datetime", {"entity_id": [e], "time": t if dom == "time" else t.isoformat()}, blocking=True)
     elif dom == "date" or (dom == "input_datetime" and _GAMMEL_AF.get(nyt) == e and nyt.startswith("date.")):
         d = vaerdi if isinstance(vaerdi, date) and not isinstance(vaerdi, datetime) else dt_util.parse_date(str(vaerdi)[:10])
         await kald(dom, "set_value" if dom == "date" else "set_datetime", {"entity_id": [e], "date": d if dom == "date" else d.isoformat()}, blocking=True)
@@ -147,8 +150,10 @@ async def saet(hass: HomeAssistant, nyt: str, vaerdi) -> None:
         if dom == "datetime":
             await kald(dom, "set_value", {"entity_id": [e], "datetime": t}, blocking=True)
         else:
-            # (den gamle hjælper: som før – et tidspunkt som tekst, et tal som tidsstempel)
-            await kald(dom, "set_datetime", {"entity_id": [e], **({"datetime": vaerdi.isoformat()} if isinstance(vaerdi, datetime) else {"timestamp": vaerdi if isinstance(vaerdi, (int, float)) else float(vaerdi)})}, blocking=True)
+            # (den gamle hjælper: et tidspunkt som tekst i lokal tid – input_datetime tager klokken fra teksten og ser bort fra zonen, så et tidspunkt
+            # i UTC fra datetime-entiteten blev forskudt; audit B8 – et tal som tidsstempel)
+            lokal = dt_util.as_local(vaerdi) if isinstance(vaerdi, datetime) and vaerdi.tzinfo else vaerdi
+            await kald(dom, "set_datetime", {"entity_id": [e], **({"datetime": lokal.isoformat()} if isinstance(vaerdi, datetime) else {"timestamp": vaerdi if isinstance(vaerdi, (int, float)) else float(vaerdi)})}, blocking=True)
     else:
         raise ValueError(f"Wattlas: {e} kan ikke skrives")
 

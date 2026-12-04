@@ -35,6 +35,7 @@ UDENFOR_S = 60       # så længe må laderen trække, uden at husets måling vi
 LANGSOM_S = 900      # sky-ladere hæves højst hvert kvarter (sænkes altid straks)
 PLAN_S = 720         # planens højeste alder
 TUR = "switch.wattlas_lader_tur"  # "100 % til næste tur"
+SKYGGE = "switch.wattlas_skygge"
 TILSKUD, TILSKUD_MAKS_W = "number.wattlas_lader_tilskud_w", 22000.0  # Solladning: så meget må komme fra net/batteri (hjælperens max)
 PROBLEMER = ("lader_stopper_ikke", "lader_over_graense", "lader_udenfor", "lader_svarer_ikke", "lader_ikke_proevet")
 FRI = {"disconnected", "not_connected", "no_ev_connected", "unplugged", "available", "idle", "charger_free", "a_not_connected", "free", "ready", "locked", "a", "1"}  # Wallbox: Ready/Locked uden bil ("Locked, car connected" med)
@@ -43,6 +44,9 @@ I_GANG = {"charging", "suspendedev", "suspendedevse"}
 HVILER = {"available", "preparing", "finishing"}
 NOEGLE = f"{DOMAIN}_lader"  # hass.data: den kørende styring
 EGEN = f"{DOMAIN}_lader_efterladt"  # hass.data: laderen, en lukket styring efterlod (opsætning, egen strøm, stoppet?) – til den næste eller til fjernelse
+# hass.data: laderen, prøven efterlod på 0 A ({"d", "egen", "efterladt"}): overtages kun af en styring af samme lader – aldrig givet fri af sig selv
+# efter en afvist prøve (audit B3); "efterladt" (godkendt og gemt): "Slip laderen" giver den fri
+PROEVE = f"{DOMAIN}_lader_proeve"
 
 
 def _tal(s) -> float | None:
@@ -279,14 +283,14 @@ class Styring:
         if self.soc[0] != v:
             self.soc = (v, ladet)
         # "100 % til næste tur" løfter målet, til bilen kobles fra. Solen må lade op til sin egen grænse, dog aldrig under målet
-        maal = 100.0 if self.hass.states.is_state(TUR, "on") else self._v("number.wattlas_lader_maal", 80.0)
+        maal = 100.0 if self.hass.states.is_state(indstilling.eid(self.hass, TUR), "on") else self._v("number.wattlas_lader_maal", 80.0)
         sol = max(maal, self._v("number.wattlas_lader_sol_maal", 100.0))
         kwh, siden = float(d["bil_kwh"]), ladet - self.soc[1]
         return v, logik.bil_rest(v, maal, kwh, siden), logik.bil_rest(v, sol, kwh, siden)
 
     def _timer(self) -> tuple[float, str, bool]:
         """Timer til "klar kl.", klokkeslættet, og om fristen lige er passeret (så begynder en ny periode)."""
-        s = self.hass.states.get("time.wattlas_lader_klar")
+        s = self.hass.states.get(indstilling.eid(self.hass, "time.wattlas_lader_klar"))
         t = dt_util.parse_time(s.state) if s else None
         if t is None:
             return 24.0, "", False
@@ -315,7 +319,8 @@ class Styring:
 
     async def _trin(self) -> None:
         nu = monotonic()
-        tilstand = getattr(self.hass.states.get("select.wattlas_lader_tilstand"), "state", "fra")
+        # (indstilling.eid: i vinduet før anden genstart efter en opdatering gælder den gamle hjælper – kortet og egne automationer skriver den; audit B6)
+        tilstand = getattr(self.hass.states.get(indstilling.eid(self.hass, "select.wattlas_lader_tilstand")), "state", "fra")
         if tilstand != self.tilstand:
             self.pause = self.tom = None
             self.tilstand = tilstand
@@ -345,8 +350,8 @@ class Styring:
         rest = max(0.0, kwh - ladet) if rest is None else rest
         # "100 % til næste tur" slår fra af sig selv: bilen er kørt (laderen eller bilens eget stik siger det), eller den er fuld
         stik_ud = bool(self.d.get("bil_stik")) and self.hass.states.is_state(self.d["bil_stik"], "off")
-        if self.hass.states.is_state(TUR, "on") and (tilsluttet is False or stik_ud or (soc is not None and soc >= 99)):
-            await self.hass.services.async_call("switch", "turn_off", {"entity_id": TUR})
+        if self.hass.states.is_state(indstilling.eid(self.hass, TUR), "on") and (tilsluttet is False or stik_ud or (soc is not None and soc >= 99)):
+            await self.hass.services.async_call("switch", "turn_off", {"entity_id": TUR})  # (går videre til den gamle hjælper i vinduet)
         # lader bilen kun på én fase (mange biler), regnes tiden ud fra det målte, ikke fra opsætningens faser
         antal_e = 1 if antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
         faerdig, noed = logik.noedvendig(rest, maks, antal_e, volt, timer) if maks > 0 else (False, False)
@@ -362,7 +367,7 @@ class Styring:
             ind.plads_a = None  # ingen måling af laderen, eller Wattlas er ikke klar: ingen start, og stop efter to minutter
         ordre, grund = logik.beslut(ind, self.husk)
         ordre, grund = self._undtagelser(nu, ordre, grund, effekt, egen_v, tilsluttet)
-        skygge = self.skygge = self.hass.states.is_state("switch.wattlas_skygge", "on")
+        skygge = self.skygge = self.hass.states.is_state(indstilling.eid(self.hass, SKYGGE), "on")
         await self._udfoer(nu, None if skygge else ordre, effekt, antal, volt)  # skygge: laderen slippes (som "fra") og vises kun
         await self._reserve(0 if skygge or ordre is None or grund in ("bilen tager ikke imod", "effekten mangler", "hviler", "over grænsen", "ikke prøvet") else logik._oensket(ind), ordre or 0)
         self._meld({"grund": grund, "ordre_a": ordre, "effekt_w": None if effekt is None else round(effekt), "plads_a": None if rum is None else round(rum, 1),
@@ -449,7 +454,8 @@ class Styring:
             await asyncio.wait_for(kald, 3 * KALD_S)
         except Exception as e:  # noqa: BLE001 – fx integrationens egen fejlklasse eller et sky-udfald: tælles, så brugeren får besked
             self.fejl += 1
-            _LOGGER.warning("Wattlas: laderen tog ikke imod (%s: %s)", type(e).__name__, str(e)[:200])
+            if self.fejl in (1, 3) or self.fejl % 360 == 0:  # ikke hvert 10. sekund, mens laderens integration er nede (audit B9) – forsøgene røres ikke
+                _LOGGER.warning("Wattlas: laderen tog ikke imod (%s: %s) – %d gange i træk", type(e).__name__, str(e)[:200], self.fejl)
             if self.fejl >= 3:
                 self._problem("lader_svarer_ikke")
             return False
@@ -495,7 +501,13 @@ class Styring:
 
     async def luk(self, _ev=None, fjern: bool = False) -> None:
         """Home Assistant lukker, eller Wattlas fjernes: en bil må ikke lade uden fasevagt. Når HA lukker, når det ikke altid frem (OCPP lukker
-        forbindelsen først – set i test-VM'en). Laderens egen maksstrøm er bagstopper."""
+        forbindelsen først – set i test-VM'en). Laderens egen maksstrøm er bagstopper.
+        Anden gang (fx først nedlukningen, så en nedgradering, der ses under den): kun en efterladt lader gives fri, og kun med fjern (audit B10)."""
+        if self.lukket:
+            async with self.laas:  # (efter den første: så vides det, om den efterlod laderen)
+                if fjern and self.efterladt:
+                    self.efterladt = not await self._proev(self.lader.slip())
+            return
         stille = self.sendt == 0 and (w := self._effekt()) is not None and w < logik.TOMGANG_W  # stoppet og bekræftet før luk
         self.lukket = True
         async with self.laas:
@@ -540,7 +552,13 @@ async def aktiver(hass: HomeAssistant, entry: ConfigEntry) -> None:
         s.lader.egen = gl.get("egen")
         if gl.get("efterladt"):
             s.sendt = 0
-    s.af = [async_track_time_interval(hass, s.trin, timedelta(seconds=TRIN_S), cancel_on_shutdown=True), hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, s.luk)]
+    if (p := hass.data.get(PROEVE)) and _samme(p["d"], ny):
+        del hass.data[PROEVE]
+        if s.lader.egen is None:
+            s.lader.egen = p.get("egen")
+        if p.get("efterladt"):
+            s.sendt = 0
+    s.af = [async_track_time_interval(hass, s.trin, timedelta(seconds=TRIN_S), cancel_on_shutdown=True), hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, s.luk)]  # (ikke _once: afslut fjerner den også efter nedlukningen)
     hass.data[NOEGLE] = s
 
 
@@ -561,6 +579,8 @@ async def afslut(hass: HomeAssistant, fjern: bool = False) -> None:
 
 async def slip_ved_fjernelse(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Wattlas fjernes (styringen er allerede lukket ved unload): laderen får sin egen strøm tilbage."""
-    gl = hass.data.pop(EGEN, None) or {"d": entry.data.get("lader") or {}}
-    if gl["d"].get("slags") in SLAGS:
+    gl = hass.data.pop(EGEN, None)
+    if gl is None and not hass.states.is_state(indstilling.eid(hass, SKYGGE), "on"):  # skygge: Wattlas har intet sendt – en fremmed grænse røres ikke (audit B11)
+        gl = {"d": entry.data.get("lader") or {}}  # (ellers: faldbakken – fx en lader, prøven efterlod på 0 A)
+    if gl and gl["d"].get("slags") in SLAGS:
         await _slip(hass, gl)

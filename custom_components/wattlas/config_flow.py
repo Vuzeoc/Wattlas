@@ -1016,7 +1016,10 @@ class WattlasOptionsFlow(OptionsFlow):
             async def koer() -> dict:
                 await lader.afslut(self.hass)  # kun én styrer laderen ad gangen
                 try:
-                    return await lader_find.proev(self.hass, self._lader)
+                    r = await lader_find.proev(self.hass, self._lader)
+                    if r.get("nul_a"):  # står på 0 A: brugerens strøm huskes til en styring af samme lader – ikke givet fri (audit B3)
+                        self.hass.data[lader.PROEVE] = {"d": dict(self._lader), "egen": r.get("egen")}
+                    return r
                 finally:
                     await lader.aktiver(self.hass, self.config_entry)
             self._opgave = self.hass.async_create_task(koer())
@@ -1027,6 +1030,10 @@ class WattlasOptionsFlow(OptionsFlow):
     async def async_step_lader_resultat(self, user_input=None) -> ConfigFlowResult:
         r, self._opgave = (self._opgave.result(), None) if getattr(self, "_opgave", None) else (self._svar, None)
         self._svar = r
+        # en lader, der kun stoppes med 0 A, står stoppet efter prøven: sig det, og hvordan den gives fri (audit B3)
+        foer = f" (før prøven: {r['egen']:g} A)" if r.get("egen") else ""
+        nul = f"Laderen står stoppet på 0 A efter prøven{foer}. " if r.get("nul_a") else ""
+        efter = (nul + "Giv den fri ved at sætte strømmen op igen i laderens egen app – eller tag stikket ud, og sæt det i igen.") if nul else "Intet er ændret."
         if r.get("fejl"):
             tekst = LADER_FEJL.get(r["fejl"], f"Laderen tog ikke imod: {r['fejl']}")
             kan = False
@@ -1039,19 +1046,22 @@ class WattlasOptionsFlow(OptionsFlow):
                 tekst += ("\n\nLaderen ses ikke i husets måling: husets forbrug fulgte ikke laderen op og ned. Laderen skal sidde bag den måler, "
                           "Wattlas bruger – ellers kan Wattlas ikke passe på faserne. Tændte eller slukkede noget andet samtidig, så prøv igen.")
         if kan and user_input is None:
-            return self.async_show_form(step_id="lader_resultat", data_schema=vol.Schema({}), description_placeholders={"svar": tekst, "raad": "Tryk *Send* for at gemme."})
+            raad = (nul + "Tryk *Send* for at gemme – så giver *Slip laderen* den fri igen.") if nul else "Tryk *Send* for at gemme."
+            return self.async_show_form(step_id="lader_resultat", data_schema=vol.Schema({}), description_placeholders={"svar": tekst, "raad": raad})
         if kan:
             d = {**self._lader, "proevet": True, "inde": True}  # (kun prøven beviser placeringen – uden prøve lader Wattlas ikke)
             if lader_find.kan(self.hass, d)[1] and not r["strom"]:  # strømmen kunne ikke bekræftes: kun tænd/sluk
                 if d["slags"] != "entiteter" or not (d.get("til_fra") or d.get("start") and d.get("stop")):  # uden tallet skal den kunne stoppes
-                    return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst})
+                    return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst, "efter": efter})
                 nu = getattr(self.hass.states.get(d.pop("strom", None) or ""), "state", None)
                 try:
                     d["maks_a"] = max(int(d.get("maks_a") or 16), int(float(nu)))
                 except (TypeError, ValueError):
                     pass
+            if nul:  # godkendt og gemt: "Slip laderen" (tilstanden efter opsætningen) giver den brugerens strøm tilbage
+                self.hass.data[lader.PROEVE] = {"d": d, "egen": r.get("egen"), "efterladt": True}
             return await self._gem_lader(d)
-        return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst})
+        return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst, "efter": efter})
 
     async def _gem_lader(self, d: dict | None) -> ConfigFlowResult:
         data = {k: v for k, v in self.config_entry.data.items() if k != "lader"}

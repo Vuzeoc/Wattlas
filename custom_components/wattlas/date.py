@@ -22,5 +22,6 @@ class Dato(Indstilling, DateEntity):
         self._attr_native_value = (dt_util.parse_date(v[:10]) if v else None) or dt_util.now().date()
 
     async def async_set_value(self, value: date) -> None:
+        await self._videre(value)  # (vinduet før anden genstart: også til den gamle hjælper – audit B8)
         self._attr_native_value = value
         self.async_write_ha_state()

@@ -78,6 +78,8 @@ async def main():
         if call.domain == 'number':
             if fys['lyd_a']:
                 fys['a'] = call.data['value']
+            if fys.get('kun_tal'):  # en lader uden kontakt: lader, når tallet er over 0
+                fys['til'] = call.data['value'] > 0
             S('number.v2c_intensity', call.data['value'], A)
         else:
             til = call.service == 'turn_off'  # pause-kontakt
@@ -124,6 +126,13 @@ async def main():
     assert not F.kun_strom({'slags': 'entiteter', 'til_fra': 'switch.x', 'strom': 'number.x'}) and F.kun_strom({'slags': 'entiteter', 'strom': 'number.x'})
     assert F.kun_strom({'slags': 'ocpp', 'til_fra': 'switch.charge_control'}) and F.kun_strom({'slags': 'easee'})
     assert await proev(lyd_a=False) == {'start': True, 'strom': False, 'stop': True, 'inde': True} and not fys['til']
+    # audit 3/12 B3: et strøm-tal uden kontakt stoppes med 0 A og bliver der – prøven siger det og husker brugerens strøm fra før (16 A)
+    fys.update({'a': 16, 'til': False, 'lyd_a': True, 'lyd_start': True, 'lyd_stop': True, 'hus': 300, 'f1': False, 'ude': False, 'anden': 0, 'kun_tal': True})
+    S('number.v2c_intensity', 16, A); verden()
+    kun_tal = {k: x for k, x in d[v2c].items() if k not in ('til_fra', 'omvendt')}
+    r = await F.proev(hass, {**kun_tal, 'faser': 3}, sov)
+    assert r == {'start': True, 'strom': True, 'stop': True, 'inde': True, 'nul_a': True, 'egen': 16} and fys['a'] == 0, (r, fys)
+    fys['kun_tal'] = False
     assert (await proev(lyd_stop=False))['stop'] is False
     assert await proev(lyd_start=False) == {'start': False, 'strom': False, 'stop': False, 'inde': False}
     assert await proev(hus=3400) == {'fejl': 'plads'} and (await proev(hus=2500))['stop'] and await proev(til=True) == {'fejl': 'lader_allerede'}
@@ -196,6 +205,30 @@ async def main():
         if svar.get('inde') is False:
             assert 'ses ikke i husets måling' in r['description_placeholders']['svar'], r
         assert (M.NOEGLE in hass.data) == bool(gemt)
+    # audit 3/12 B3: teksten – står laderen på 0 A efter prøven, siges det (og brugerens strøm fra før), ikke "Intet er ændret"; en afvist prøve
+    # gives aldrig fri af sig selv, en godkendt og gemt overtages, så "Slip laderen" giver den fri
+    for svar, ventet in (({'start': True, 'strom': True, 'stop': True, 'inde': False, 'nul_a': True, 'egen': 16}, 'stoppet på 0 A efter prøven (før prøven: 16 A)'),
+                         ({'start': True, 'strom': True, 'stop': True, 'inde': False}, 'Intet er ændret'), ({'fejl': 'plads'}, 'Intet er ændret'),
+                         ({'start': True, 'strom': True, 'stop': True, 'inde': True, 'nul_a': True, 'egen': 16}, None)):
+        async def falsk(*_):
+            await asyncio.sleep(.03)
+            return svar
+        F.proev = falsk
+        hass.data.pop(M.PROEVE, None)
+        hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != 'lader'})
+        o = flow(); await o.async_step_lader({'lader': v2c}); await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False})
+        await o.async_step_lader_proev({'proev': True}); await asyncio.sleep(.05); await o.async_step_lader_koer()
+        r = await o.async_step_lader_resultat()
+        if ventet:
+            assert r['type'] == 'abort' and ventet in r['description_placeholders']['efter'], (svar, r)
+            assert not (hass.data.get(M.PROEVE) or {}).get('efterladt'), 'afvist: aldrig givet fri af sig selv'
+            assert (M.PROEVE in hass.data) == bool(svar.get('nul_a')) and not (M.NOEGLE in hass.data and hass.data[M.NOEGLE].sendt is not None), 'afvist: ikke givet fri'
+        else:
+            assert 'stoppet på 0 A' in r['description_placeholders']['raad'] and 'Slip laderen' in r['description_placeholders']['raad'], r
+            r = await o.async_step_lader_resultat({})
+            s = hass.data[M.NOEGLE]
+            assert r['type'] == 'create_entry' and s.sendt == 0 and s.lader.egen == 16 and M.PROEVE not in hass.data, ('godkendt: overtaget', s.sendt, s.lader.egen)
+    hass.data.pop(M.PROEVE, None)
     # fund 12: kun en start-knap + et strøm-tal, der kan sættes til 0 – strømmen bekræftes ikke: uden tallet kan laderen ikke stoppes, så den gemmes ikke
     hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != 'lader'})
     S('button.kun_start', 'unknown')

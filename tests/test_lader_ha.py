@@ -642,6 +642,81 @@ async def main():
     fysik['til'] = False
     await ny()
     print('Fable-review 3/12 (placering ikke bevist, elmåler, kun start-knap, skygge ved luk, deaktivering): OK')
+
+    # ---- audit 3/12 ----
+    # B9: laderens integration er nede – hvert stop-forsøg tælles (reparationen efter 3), men advarslen logges kun ved 1., 3. og hver 360. fejl
+    import logging
+    advarsler = []
+    logging.getLogger(M.__name__).addHandler(type('H', (logging.Handler,), {'emit': lambda _s, r: advarsler.append(r.getMessage()) if 'tog ikke imod' in r.getMessage() else None})())
+    s = hass.data[M.NOEGLE]
+
+    async def nede():
+        raise HomeAssistantError('skyen er nede')
+    for _ in range(721):
+        assert await s._proev(nede()) is False
+    assert s.fejl == 721 and problem('lader_svarer_ikke') and len(advarsler) == 4, (s.fejl, len(advarsler))
+    assert '720 gange' in advarsler[-1], advarsler[-1]
+
+    async def ok():
+        return None
+    assert await s._proev(ok()) and s.fejl == 0 and not problem('lader_svarer_ikke')
+    # B10: HA lukker (luk), og en nedgradering ses først bagefter (afslut med fjern): den efterladte lader får brugerens strøm tilbage
+    await ny(til_fra=None); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2); await til('stop'); await trin(2)
+    assert fysik['a'] == 0
+    s = hass.data[M.NOEGLE]
+    await s.luk(object())
+    assert fysik['a'] == 0, 'nedlukningen alene: bliver på 0 A'
+    await M.afslut(hass, fjern=True)
+    assert fysik['a'] == 13 and M.EGEN not in hass.data, ('nedgraderet under nedlukningen: brugerens strøm tilbage', fysik)
+    # … omvendt rækkefølge: givet fri først – nedlukningens luk() sender ikke stop bagefter (fx efter et afbrudt start-trin)
+    await ny(til_fra=None); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2); await til('stop'); await trin(2)
+    s = hass.data[M.NOEGLE]
+    await M.afslut(hass, fjern=True)
+    assert fysik['a'] == 13
+    s.husk.sat = 16; kald.clear()
+    await s.luk(object())
+    assert fysik['a'] == 13 and kald == [], ('intet stop efter frigivelsen', kald)
+    # … og i skygge: intet skrevet, heller ikke ved den anden luk
+    await ny(); await til('lad_nu'); S('switch.wattlas_skygge', 'on'); await trin(2); kald.clear()
+    s = hass.data[M.NOEGLE]
+    await s.luk(object())
+    await M.afslut(hass, fjern=True)
+    assert kald == [], ('skygge: intet skrevet', kald)
+    S('switch.wattlas_skygge', 'off')
+    print('Audit 3/12 B9 (advarsel ikke hvert trin), B10 (nedlukning før nedgradering, begge rækkefølger, skygge): OK')
+
+    # B11: fjernes Wattlas i skygge, skrives intet til en lader, Wattlas aldrig har rørt (faldbakken springes over) …
+    easee = types.SimpleNamespace(data={'lader': {**KONF, 'slags': 'easee', 'enhed': 'eas'}})
+    hass.data.pop(M.EGEN, None); fysik.pop('easee', None)
+    S('switch.wattlas_skygge', 'on'); kald.clear()
+    await M.slip_ved_fjernelse(hass, easee)
+    assert kald == [] and 'easee' not in fysik, ('skygge: Easees grænse røres ikke', kald)
+    # … men en lader, Wattlas selv efterlod, gives stadig tilbage
+    S('number.lader_a', 0); fysik['a'] = 0
+    hass.data[M.EGEN] = {'d': {**KONF, 'til_fra': None}, 'egen': 13, 'efterladt': True}
+    await M.slip_ved_fjernelse(hass, easee)
+    assert fysik['a'] == 13 and M.EGEN not in hass.data, ('skygge: den efterladte lader tilbage', fysik)
+    S('switch.wattlas_skygge', 'off')
+    await M.slip_ved_fjernelse(hass, easee)
+    assert fysik.get('easee') == [('set_charger_dynamic_limit', 32)], ('uden skygge: faldbakken som før', fysik.get('easee'))
+    # B3: prøven efterlod et strøm-tal på 0 A (brugerens 16 A huskes). En anden lader (eller ingen) rører den ikke …
+    K = {**KONF, 'til_fra': None}
+    S('number.lader_a', 0); fysik['a'] = 0
+    hass.data[M.PROEVE] = {'d': K, 'egen': 16}
+    await M.aktiver(hass, types.SimpleNamespace(data={'lader': {**K, 'strom': 'number.anden_a'}})); await til('fra'); await trin(2)
+    assert fysik['a'] == 0 and M.PROEVE in hass.data, 'en anden lader: intet givet fri'
+    # … en afvist prøve af den gemte lader: overtaget, men ikke givet fri af sig selv – "Stop" og så "Slip laderen" giver de 16 A tilbage
+    await M.aktiver(hass, types.SimpleNamespace(data={'lader': K})); await trin(2)
+    assert fysik['a'] == 0 and M.PROEVE not in hass.data, ('afvist prøve: aldrig givet fri af sig selv', fysik)
+    await til('stop'); await trin(2); await til('fra'); await trin(2)
+    assert fysik['a'] == 16, ('Stop → Slip laderen: brugerens strøm fra før prøven', fysik)
+    # … godkendt og gemt: "Slip laderen" (tilstanden efter opsætningen) giver den fri
+    S('number.lader_a', 0); fysik['a'] = 0
+    hass.data[M.PROEVE] = {'d': K, 'egen': 16, 'efterladt': True}
+    await M.aktiver(hass, types.SimpleNamespace(data={'lader': K})); await trin(2)
+    assert fysik['a'] == 16, ('godkendt prøve: Slip laderen giver den fri', fysik)
+    await ny()
+    print('Audit 3/12 B11 (skygge: ingen faldbakke) og B3 (prøvens 0 A huskes – kun givet fri efter en godkendt prøve): OK')
     await hass.async_stop(force=True)
 
 

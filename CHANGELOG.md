@@ -90,6 +90,12 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **App'en, Live:** ved negativ pris står der fx "−0,20 kr/t" og ikke "+-0,20 kr/t"
 - **App'en, Økonomi og Historik:** gamle dage hentes kun én gang; derefter hentes kun fra i går (før hele anlæggets levetid hvert 10. minut)
 - **Indstillingerne overlever, at Wattlas har været slukket i over en uge:** grænser, tariffer, reserve, forbrugere og den bogførte besparelse gemmes også i Wattlas' eget lager (Home Assistant glemmer en gendannet værdi efter 7 dage). Lageret slettes, når Wattlas fjernes
+- **Elbil-prøven siger, når laderen står stoppet på 0 A** (Easee, OCPP og et strøm-tal uden kontakt) og hvordan den gives fri – før stod der "Intet er ændret". Din strøm fra før prøven huskes, så *Slip laderen* sætter den tilbage; efter en godkendt prøve gives laderen fri i *Slip laderen*, efter en afvist aldrig af sig selv
+- **Elbil i tiden mellem de to genstarter efter en opdatering fra 0.8.0:** laderen læser tilstanden, "klar kl.", "100 % til næste tur" og skygge fra de gamle hjælpere, som det gamle kort skriver – og klokkeslæt, datoer og tidspunkter (fx ferie og "klar kl.") sendes videre til dem
+- **Laderens integration nede:** advarslen "laderen tog ikke imod" logges ved 1., 3. og hver 360. fejl – ikke hvert 10. sekund (stop prøves stadig hvert trin)
+- **Nedgradering lige før en genstart giver også elbil-laderen tilbage** (din egen strøm) – før kun, når nedgraderingen blev set, mens Home Assistant kørte
+- **Fjernes Wattlas i skygge, skrives der intet til en lader, Wattlas ikke har rørt** (før fik en Easee 32 A og en OCPP-lader sin højeste strøm)
+- **"Inverteren ikke givet tilbage"** tænder også `binary_sensor.wattlas_problem` og står under Overvågning i appen
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

@@ -445,13 +445,26 @@ async def lader_deaktiveret(skygge=False, nedgradering=False):
         await s.lader.lad(16, False); s.sendt = 16  # Wattlas har styret laderen (brugerens 13 A huskes) …
         await s.lader.stop(); s.sendt = 0  # … og stoppet den: tallet står på 0 A
         assert st(hass, 'number.lader_a') == '0.0'
-    if nedgradering:  # audit 3/12 B10: der hentes en ældre version – den starter i "fra" og giver aldrig brugerens strøm tilbage
+    fejl = []
+    if nedgradering == 'stopper':  # audit 3/12 B10: HA lukker (laderens luk() via stop-hændelsen), og nedgraderingen ses først under nedlukningen
+        h = type('H', (logging.Handler,), {'emit': lambda _s, r: fejl.append(r.getMessage()) if r.levelno >= logging.ERROR and 'listener' in r.getMessage() else None})()
+        logging.getLogger('homeassistant.core').addHandler(h)
+        hass.bus.async_fire(core.EVENT_HOMEASSISTANT_STOP)
+        await hass.async_block_till_done()
+        assert st(hass, 'number.lader_a') == '0.0', 'nedlukningen alene: 0 A'
+        hass.set_state(core.CoreState.stopping)
+        try:
+            await K._nedgradering(hass, '0.0.1')
+        finally:
+            hass.set_state(core.CoreState.running)
+    elif nedgradering:  # audit 3/12 B10: der hentes en ældre version – den starter i "fra" og giver aldrig brugerens strøm tilbage
         await K._nedgradering(hass, '0.0.1')
     else:
         await hass.config_entries.async_set_disabled_by(entry.entry_id, config_entries.ConfigEntryDisabler.USER)
     await hass.async_block_till_done()
     assert float(st(hass, 'number.lader_a')) == 13, ('deaktiveret: laderen har brugerens egen strøm' + (' (skygge: intet skrevet)' if skygge else ''), st(hass, 'number.lader_a'))
     assert L.NOEGLE not in hass.data and L.EGEN not in hass.data
+    assert not fejl, ('stop-lytteren fjernet efter nedlukningen', fejl)
     print(f'Lader{" i skygge" if skygge else ""}, Wattlas {"nedgraderet" if nedgradering else "deaktiveret"}: {"intet skrevet" if skygge else "brugerens strøm tilbage"}: OK')
     await hass.async_stop(force=True)
 
@@ -462,7 +475,7 @@ async def main(valg):
                     ('growatt', growatt()), ('growatt_uden_svar', growatt(svarer=False)),
                     ('growatt_slip_rejser', growatt(slip='rejser')), ('growatt_tjek_fejler', growatt(slip='tjek')),
                     ('lader_deaktiveret', lader_deaktiveret()), ('lader_skygge_deaktiveret', lader_deaktiveret(skygge=True)),
-                    ('lader_nedgradering', lader_deaktiveret(nedgradering=True)),
+                    ('lader_nedgradering', lader_deaktiveret(nedgradering=True)), ('lader_nedgradering_stop', lader_deaktiveret(nedgradering='stopper')),
                     ('sluk_foerst', sluk_foerst()), ('sluk_foerst_loft', sluk_foerst(loft=3)), ('sluk_foerst_intet', sluk_foerst(overtaget=False)),
                     ('sofar', sofar()), ('deaktiveret', deaktiveret()), ('deaktiveret_svarer', deaktiveret(svarer=True)),
                     ('deaktiveret_fjernet', deaktiveret(fjern_bagefter=True))):

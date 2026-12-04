@@ -30,5 +30,6 @@ class Tidspunkt(Indstilling, DateTimeEntity):
         return {"timestamp": self.native_value.timestamp()} if self.native_value else {}
 
     async def async_set_value(self, value: datetime) -> None:
+        await self._videre(value)  # (vinduet før anden genstart: også til den gamle hjælper – audit B8)
         self._attr_native_value = value
         self.async_write_ha_state()

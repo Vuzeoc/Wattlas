@@ -610,7 +610,7 @@ class EnergiAppCard extends HTMLElement {
       const s = id => this.st(id), on = id => s(id)?.state === 'on';
       const ALARM = [['planfejl', 'Mangler aktuel plan'], ['datafejl', 'Mangler friske målinger'], ['styrekanalfejl', 'Styrekanal til inverteren'], ['inverterfejl', 'Inverterstatus'],
         ['netbelastning', 'Høj netbelastning'], ['temperatur', 'Batteritemperatur'], ['lav_soc', 'Batteri under reserve'], ['indstillingsfejl', 'Periode følger ikke planen'],
-        ['lader_ikke', 'Netopladning uden ladeeffekt'], ['soc_afvigelse', 'SOC-afvigelse']];
+        ['lader_ikke', 'Netopladning uden ladeeffekt'], ['soc_afvigelse', 'SOC-afvigelse'], ['ikke_givet_tilbage', 'Inverteren ikke givet tilbage']];
       if ([1, 2, 3].some(i => (s('text.wattlas_elmaaler_l' + i)?.state || '').includes('.')))  // faseværnet: kun med en valgt elmåler
         ALARM.push(['fase_advarsel', 'Faser tæt på grænsen (elmåler)'], ['elmaaler_fejl', 'Elmåleren svarer ikke']);
       const al = ALARM.map(([k, n]) => { const e = s('binary_sensor.emhass_ui_' + k), a = e?.state === 'on';

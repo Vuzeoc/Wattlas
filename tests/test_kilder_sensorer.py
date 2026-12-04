@@ -16,6 +16,7 @@ REPO = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(REPO))
 from custom_components.wattlas import kilder as KI  # noqa: E402
 from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
+NY_ALARM = 'binary_sensor.emhass_ui_ikke_givet_tilbage'
 
 
 def render(skabelon, hass):
@@ -92,6 +93,8 @@ async def main():
             S(e, '1', {'detailedForecast': solcast_raekker()})
         S(KI.FORSIGTIG, TAL(rnd.randint(0, 150), 30))
         for e in KI.ALARMER:
+            if e == NY_ALARM:  # bevidst forskel (audit 3/12 A5): ny i 1.0.0, ikke i 0.9.0's skabelon – prøves for sig efter tvillingen
+                continue
             if rnd.random() < .85:
                 S(e, vaelg('off', 'off', 'on', 'unavailable'), vaelg({}, {'friendly_name': e.split('.')[1].replace('_', ' ').title()}))
 
@@ -124,6 +127,15 @@ async def main():
     assert ens > 4000, ens
     assert all(len(udfald[b.noegle]) >= 2 for b in KI.SENSORER), {k: len(x) for k, x in udfald.items()}
     print(f'Kilde-sensorerne i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
+    # … og den nye advarsel "inverteren er ikke givet tilbage" tænder også Wattlas problem (audit 3/12 A5)
+    problem = next(b for b in KI.SENSORER if b.noegle == 'wattlas_problem')
+    for e in KI.ALARMER:
+        S(e, 'off')
+    assert problem.beregn(KI.Laeser(hass))[0] is False
+    S(NY_ALARM, 'on', {'friendly_name': 'Wattlas inverteren er ikke givet tilbage'})
+    v, attr, _ = problem.beregn(KI.Laeser(hass))
+    assert v is True and attr['alarmer'] == ['Wattlas inverteren er ikke givet tilbage'], (v, attr)
+    print('Wattlas problem med "ikke givet tilbage" (ny i 1.0.0): OK')
 
     # 2) en ny kilde i indstillingen følges (som en skabelon): sensoren genberegnes ved ændringer i den nye kilde, ikke i den gamle
     from homeassistant.helpers.entity_component import EntityComponent

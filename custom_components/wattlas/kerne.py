@@ -142,7 +142,7 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
         if (ns := hass.data.get(noedstop_plan.NS)) is not None and ns._overtaget():
             await ns._afspil("forbrugere", "varmtvand", "inverter", "slip")
         await indstilling.saet(hass, STYRING, False)  # (hentes denne version igen, styrer den ikke videre af sig selv)
-        # shortcut: laderen gives ikke tilbage her – dens egen luk() ved nedlukningen er allerede kørt (lader.py, audit B10 – kun mens HA kører)
+        await lader.afslut(hass, fjern=True)  # (laderens luk() ved nedlukningen kan være kørt først: så gives en efterladt lader fri nu – audit B10)
         return
     await _giv_tilbage(hass)
     await lader.afslut(hass, fjern=True)  # også laderen: den ældre version starter i "fra" og giver aldrig brugerens strøm tilbage (audit B10)
