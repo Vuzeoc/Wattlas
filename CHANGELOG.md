@@ -23,7 +23,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Live:** sol-buerne går ikke længere hen over husets og elnettets priser, teksterne i flowet har en mørk kant, så linjerne ikke skærer dem
   over, og en animeret prik står ikke længere i flowets øverste hjørne
 - **Varmt vand ved soloverskud:** to nye valg – *kun med fuldt batteri* og *i mindst N minutter* uafbrudt overskud (standard: som før) –
-  og et boost-valg med blød bindestreg (fx myUplink) virker nu. Efter et stop for plads hæves der først igen efter en halv time
+  og et boost-valg med blød bindestreg (fx myUplink) virker nu. En valgliste, der melder "unknown" (myUplink efter et udfald), sættes
+  tilbage alligevel (før blev fx "Luxury" hængende) – også af nødstoppet. Efter et stop for plads hæves der først igen efter en halv time
 - **Overvågning viser de seneste beskeder** (logbogens sidste 7 dage, op til 15, nyeste først), så du kan se, hvad der skete og hvornår
 - **Rettet efter en gennemgang af hele koden (4/12):**
   - **Sikkerhed:** en planlagt genstart af Home Assistant slår netladningen fra først, når Wattlas styrer (før lod inverteren lade videre

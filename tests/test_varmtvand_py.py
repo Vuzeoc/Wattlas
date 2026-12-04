@@ -150,6 +150,10 @@ async def main():
                 await asyncio.sleep(.01)
             assert not hass.states.get(aid).attributes.get('current'), 'automationen kører stadig'
             resultat[vej] = (list(kald), hukommelse(vej), {e: hass.states.get(e).state for e in UDSTYR})
+        if resultat['yaml'] != resultat['python'] and any(e == 'select.vp' and v == 'unknown' for e, v, *_ in tilstand) and resultat['yaml'][1][2]:
+            # bevidst forskel (1.1.0): en valgliste, Wattlas har sat, og som melder "unknown" (myUplink efter et udfald), sættes tilbage
+            bloed[0] += 1
+            continue
         if resultat['yaml'] != resultat['python'] and any(e == 'text.wattlas_varmtvand_boost' and v == 'One-time increase' for e, v, *_ in tilstand):
             # bevidst forskel (1.1.0): boost-valget uden blød bindestreg matcher listens "One-time in­crease" (YAML'en fandt det ikke)
             bloed[0] += 1

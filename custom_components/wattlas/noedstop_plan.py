@@ -151,9 +151,10 @@ def varmtvand(hass) -> list:
                  f"{{{{ {klar} and ({nu_} | float(-999) - {gemt}) | abs > 0.4 }}}}"]]
     if dom in ("switch", "input_boolean") and foer:  # (også en, der endnu ikke viser "on")
         return [[dom, "turn_off", {"entity_id": ent}, f"{{{{ {klar} }}}}"]]
-    if dom in ("select", "input_select") and foer:  # kun hvis den stadig står på Wattlas' valg
+    if dom in ("select", "input_select") and foer:  # kun hvis den stadig står på Wattlas' valg – eller er "unknown" (myUplink efter et udfald)
+        b = chr(0xAD)  # (blød bindestreg: valget sammenlignes uden, som varmtvand.py)
         return [[dom, "select_option", {"entity_id": ent, "option": foer},
-                 f"{{{{ is_state('{ent}', {valg!r}) and {foer!r} in (state_attr('{ent}', 'options') or []) }}}}"]]
+                 f"{{{{ (states('{ent}') | replace('{b}', '')) in [{valg.replace(b, '')!r}, 'unknown'] and {foer!r} in (state_attr('{ent}', 'options') or []) }}}}"]]
     return []
 
 

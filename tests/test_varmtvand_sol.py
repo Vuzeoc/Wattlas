@@ -63,6 +63,45 @@ async def main():
         hass.services.async_register('datetime', 'set_value', lambda c: None)
         await VV.trin(hass, vent_s=.05)
         assert kald == ['One-time in­crease'], kald
+        # komfort-tilstand som boost (Normal → Luxury → Normal). myUplink melder "unknown", når forbindelsen kommer tilbage: tilbagestillingen
+        # sendes alligevel (før blev Luxury hængende); "unavailable": intet sendes, og "før" står til næste kørsel
+        CM = {'options': ['Economy', 'Normal', 'Luxury']}
+
+        async def cm(call):
+            kald.append(call.data['option']); S('select.cm', call.data['option'], CM)
+        hass.services.async_register('select', 'select_option', cm)
+        for tilstand, sendt in (('unknown', ['Luxury', 'Normal']), ('unavailable', ['Luxury'])):
+            kald.clear(); S(VV.NET, 0); S(VV.FOER, ''); S('sensor.wattlas_prisniveau', 'billig'); S(VV.ENT, 'select.cm'); S(VV.VALG, 'Luxury'); S('select.cm', 'Normal', CM)
+            nu[0] += timedelta(hours=4)
+            await VV.trin(hass, vent_s=.05)
+            assert kald == ['Luxury'] and hass.states.get(VV.FOER).state == 'Normal', (kald, hass.states.get(VV.FOER))
+            S('select.cm', tilstand, CM); S('sensor.wattlas_prisniveau', 'normal'); nu[0] += timedelta(minutes=31)
+            await VV.trin(hass, vent_s=.05)
+            assert kald == sendt, (tilstand, kald)
+            assert hass.states.get(VV.FOER).state == ('' if tilstand == 'unknown' else 'Normal'), (tilstand, hass.states.get(VV.FOER))
+        # … svarer den ikke (står stadig "unknown" efter kaldet), bevares "før" til næste kørsel
+        async def doev(call):
+            kald.append(call.data['option'])
+        hass.services.async_register('select', 'select_option', doev)
+        kald.clear(); S(VV.FOER, 'Normal'); S('select.cm', 'unknown', CM)
+        await VV.trin(hass, vent_s=.05)
+        assert kald == ['Normal'] and hass.states.get(VV.FOER).state == 'Normal', (kald, hass.states.get(VV.FOER))
+        nu[0] += timedelta(hours=4); kald.clear()
+        await VV.trin(hass, vent_s=.05)  # (og "færdig af sig selv" gælder ikke en ukendt tilstand: den prøves igen)
+        assert kald == ['Normal'] and hass.states.get(VV.FOER).state == 'Normal', (kald, hass.states.get(VV.FOER))
+        # … ønsket stadig (billigt), men tilstanden ukendt: ikke "færdig af sig selv" – "før" bevares, intet sendes
+        S('sensor.wattlas_prisniveau', 'billig'); nu[0] += timedelta(hours=4); kald.clear()
+        await VV.trin(hass, vent_s=.05)
+        assert kald == [] and hass.states.get(VV.FOER).state == 'Normal', (kald, hass.states.get(VV.FOER))
+        S('sensor.wattlas_prisniveau', 'normal')
+        # … stubbens nødstop: samme tilbagestilling, også ved "unknown"
+        from custom_components.wattlas import noedstop_plan as NP
+        from homeassistant.helpers.template import Template
+        S(VV.FOER, 'Normal'); S(VV.VALG, 'Luxury')
+        (dom, tj, data, hvis), = NP.varmtvand(hass)
+        for tilstand, ventet in (('unknown', True), ('Luxury', True), ('Normal', False), ('Economy', False)):
+            S('select.cm', tilstand, CM)
+            assert Template(hvis, hass).async_render(parse_result=True) is ventet and data['option'] == 'Normal', (tilstand, hvis)
     finally:
         dt_util.now = ur
     await hass.async_stop(force=True)

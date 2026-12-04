@@ -174,7 +174,10 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
            and L.st("switch.emhass_styring_aktiv") == "on" and L.st("switch.emhass_har_overtaget") == "on" and plads)
     oensket = maa and (krav(L, net) or (gemt > 0 and siden < 1800) or (foer != "" and siden_b < 1800))
     hoej = min(nu + ekstra, maks) if maks is not None and nu is not None else None
-    if not (svarer if boost else nu is not None):  # beholderen svarer ikke: intet ændres
+    # en valgliste, Wattlas har sat (før står), og som melder "unknown" (myUplink, hver gang forbindelsen kommer tilbage): tilbagestillingen må
+    # stadig sendes – ellers blev fx "Luxury" hængende. Start kræver stadig en læsbar tilstand
+    ukendt_tilbage = valgliste and foer != "" and st == "unknown"
+    if not (svarer if boost else nu is not None) and not ukendt_tilbage:  # beholderen svarer ikke: intet ændres
         return
 
     def maal() -> float | None:
@@ -208,17 +211,17 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     elif boost and foer != "" and not oensket:
         if kontakt:
             await kald(dom, "turn_off", {"entity_id": ent}, blocking=True)
-        if valgliste and paa and foer in opts:
+        if valgliste and (paa or st == "unknown") and foer in opts:  # (ikke over et valg, brugeren selv har sat imens)
             await kald(dom, "select_option", {"entity_id": ent, "option": foer}, blocking=True)
 
         def af() -> bool:
             s = L.st(ent)
-            return not (s == "on" if kontakt else valgliste and s == valg)
+            return not (s == "on") if kontakt else not valgliste or (s != valg and s != "unknown")  # (stadig ukendt: "før" står, prøv igen)
         if not await _vent(hass, ent, af, vent_s):  # ikke slukket/sat tilbage: "før" står, så næste kørsel prøver igen
             return
         await slut(dt_util.now().timestamp() - (10200 if valgliste and paa else 0))
         await saet(FOER, "")
-    elif boost and foer != "" and siden_b > 1800 and (dom == "button" or not paa):  # færdig af sig selv: 3 timers pause
+    elif boost and foer != "" and siden_b > 1800 and (dom == "button" or not paa) and not ukendt_tilbage:  # færdig af sig selv: 3 timers pause
         await slut(dt_util.now().timestamp() + (10200 if kontakt else 0))
         await saet(FOER, "")
     elif not boost and oensket and gemt == 0 and nu > 0 and nu < maks - 0.4 and siden > 600 and not plads_hvile:  # hæv: brugerens mål gemmes først
