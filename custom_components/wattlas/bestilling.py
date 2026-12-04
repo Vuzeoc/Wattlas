@@ -261,8 +261,9 @@ def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float) -> dict:
     kn = tal(hh.get("batteri_kwh", ka), ka)
     f = ka / kn if kn >= 1 and ka > 0 else 1
     slut = max(min(tal(hh.get("slut_soc", 30), 30), maks), r)
-    batt = ({"battery_charge_power_max": 0, "battery_discharge_power_max": 0, "soc_final": tal(soc, 15) / 100} if kn < 1
-            else {"battery_nominal_energy_capacity": int(kn * 1000), "soc_init": min(tal(maks, 100), tal(soc, 15) * f) / 100,
+    s = max(tal(soc, 15), r)  # under 5 %: fra gulvet som den rigtige plan (ellers kan EMHASS ikke løse den – audit 3/12 C8)
+    batt = ({"battery_charge_power_max": 0, "battery_discharge_power_max": 0, "soc_final": s / 100} if kn < 1
+            else {"battery_nominal_energy_capacity": int(kn * 1000), "soc_init": min(tal(maks, 100), s * f) / 100,
                   "battery_minimum_state_of_charge": min(tal(maks, 100) - 5, r * f) / 100, "soc_final": min(tal(maks, 100), slut * f) / 100} if f != 1 else {})
     return {"battery_minimum_state_of_charge": r / 100, "soc_final": slut / 100,
             "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), tal(hh.get("max_net_kw", 0), 0) * 1000 or 99999))),

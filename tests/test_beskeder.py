@@ -52,9 +52,15 @@ async def main():
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
     TAL = lambda *x: str(vaelg(*x, 'unknown', 'unavailable'))  # noqa: E731
 
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    ur, uret = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: uret[0]  # (hele døgnet: det aktive program for hver time – audit 3/12 C5)
+
     def tilfaeldig():
         for e in list(hass.states.async_entity_ids()):
             hass.states.async_remove(e)
+        uret[0] = ur() + timedelta(hours=rnd.randint(0, 23), minutes=rnd.randint(0, 59))
         for e in (BS.STYRING, BS.OVERTAGET, BS.SKYGGE, BS.FRISK, BS.BRUGBAR, BS.START, BS.HELIOS, 'binary_sensor.wattlas_konfigureret',
                   'switch.emhass_opstart_klar', 'binary_sensor.emhass_styrekanal_ok', 'binary_sensor.emhass_reserveplan_aktiv',
                   'switch.wattlas_netladning', 'binary_sensor.emhass_ui_netdata_ok', *(f'switch.emhass_netladning_p{i}' for i in range(1, 7))):
@@ -89,7 +95,7 @@ async def main():
             S(BS.BATT, TAL(rnd.uniform(-6000, 6000)))
         if rnd.random() < .15:
             S(NS.STATUS, 'Normal')
-        nu = __import__('time').time()
+        nu = uret[0].timestamp()
         S(NS.KILDE, vaelg(*NS.KANALER[:4], 'SPF', 'Andet', 'unknown'), {'sample_time': vaelg(*[nu - rnd.uniform(-3, 40)] * 4, None, 'x', str(nu - 3))})
         for e in ('sensor.wattlas_maks_afladestroem', 'sensor.wattlas_maks_ladestroem', 'number.wattlas_maks_afladestroem_a', 'number.wattlas_maks_ladestroem_a'):
             S(e, TAL(round(rnd.uniform(0, 250), 1), 0, 100, -5))
@@ -124,6 +130,7 @@ async def main():
                 assert attr.get(a) == a_gl, (runde, b.noegle, a, attr.get(a), a_gl)
             ens += 1
             udfald.setdefault(b.noegle, {}).setdefault(bool(v), 0); udfald[b.noegle][bool(v)] += 1
+    dt_util.now = ur
     assert ens > 7000, ens
     for b in NS.SENSORER:  # hver nødstop-sensor er både sand og falsk (eller > 0 og 0) i mindst 30 runder – ellers prøves kontrollerne ikke
         assert min(udfald[b.noegle].values(), default=0) >= 30 and len(udfald[b.noegle]) == 2, (b.noegle, udfald[b.noegle])

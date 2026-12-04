@@ -96,6 +96,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Nedgradering lige før en genstart giver også elbil-laderen tilbage** (din egen strøm) – før kun, når nedgraderingen blev set, mens Home Assistant kørte
 - **Fjernes Wattlas i skygge, skrives der intet til en lader, Wattlas ikke har rørt** (før fik en Easee 32 A og en OCPP-lader sin højeste strøm)
 - **"Inverteren ikke givet tilbage"** tænder også `binary_sensor.wattlas_problem` og står under Overvågning i appen
+- **Hvad-hvis med batteriet under 5 %** regner fra 5 % som den rigtige plan – før svarede EMHASS "fejl 400" ved "uden batteri" eller et andet batteri
+- **Husprognosens historik** (husforbrug og udetemperatur) hentes hvert 5. minut lige før planen – ikke hvert 30. sekund (en tiendedel af databasens arbejde)
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

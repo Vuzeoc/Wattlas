@@ -39,11 +39,14 @@ async def main():
         assert kilder <= set(b.kilder), (b.noegle, 'skabelonens kilder skal udløse genberegning', kilder - set(b.kilder))
     rnd = random.Random(5)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
-    nu = dt_util.now()
+    ur, uret = dt_util.now, [dt_util.now()]
+    dt_util.now = lambda tz=None: uret[0]  # (hele døgnet: aktivt program og nettarif for hver time – audit 3/12 C5/C6)
 
     def tilfaeldig():
         for e in list(hass.states.async_entity_ids()):
             hass.states.async_remove(e)
+        uret[0] = ur() + timedelta(hours=rnd.randint(0, 23), minutes=rnd.randint(0, 59))
+        nu = uret[0]
         t = nu - timedelta(minutes=rnd.uniform(0, 300))
         S(OB.PLAN_TID, vaelg(t.strftime('%Y-%m-%d %H:%M:%S'), 'unknown', '1971-01-01 00:00:00', 'x'))
         S('sensor.emhass_m_battery_soc', str(vaelg(rnd.uniform(0, 100), 10, 'unknown', 'unavailable')))
@@ -77,6 +80,7 @@ async def main():
             for k, a in (g.get('attributes') or {}).items():
                 assert attr.get(k) == (Template(a, hass).async_render() if '{' in a else a), (runde, b.noegle, k)
             ens += 1
+    dt_util.now = ur
     assert ens > 1000, ens
     print(f'Overblikkets visnings-sensorer i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
     await hass.async_stop(force=True)

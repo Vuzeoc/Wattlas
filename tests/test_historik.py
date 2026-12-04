@@ -53,5 +53,24 @@ for runde in range(40):
         assert len(py) == antal and py == json.loads(data), (b.noegle, runde, len(py), antal, [x for x in zip(py, json.loads(data)) if x[0] != x[1]][:3])
         ens += 1
 print(f'Husprognosens historik i Python = SQL-sensorerne fra 0.9.0 ({ens} sammenligninger på tilfældige statistikker): OK')
+
+# audit 3/12 C9: hentes ved start og hvert 5. minut kl. xx:x0:05 (før genberegningen og recorderens statistik kl. xx:x0:10) – ikke hvert 30. s
+import asyncio  # noqa: E402
+tider, start, hentet, fjernet = [], [], [], []
+H.async_track_time_change = lambda hass, f, **k: (tider.append((f, k)), lambda: fjernet.append('tid'))[1]
+H.async_at_started = lambda hass, f: (start.append(f), lambda: fjernet.append('start'))[1]
+for b in H.SENSORER:
+    tider.clear(); start.clear(); hentet.clear(); fjernet.clear()
+    s = H.HistorikSensor(b)
+    s.hass = object()
+    s.async_schedule_update_ha_state = lambda force_refresh=False: hentet.append(force_refresh)
+    asyncio.run(s.async_added_to_hass())
+    assert s.should_poll is False, 'ingen polling hvert 30. s'
+    assert [k for _f, k in tider] == [{'minute': list(range(0, 60, 5)), 'second': 5}] and len(start) == 1, (tider, start)
+    start[0](None); tider[0][0](None)
+    assert hentet == [True, True], hentet
+    s._call_on_remove_callbacks()
+    assert sorted(fjernet) == ['start', 'tid'], fjernet
+print('Historikken hentes ved start og hvert 5. minut før genberegningen (ikke hvert 30. s): OK')
 assert H._rund(2.5) == 3 and H._rund(-2.5) == -3 and H._rund(0.25, 1) == 0.3, 'SQLite runder halve væk fra nul'
 print('Afrunding som SQLite: OK')

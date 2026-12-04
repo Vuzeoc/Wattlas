@@ -193,7 +193,7 @@ async def laster():
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
     ur, nu = dt_util.now, [dt_util.now()]
     dt_util.now = lambda tz=None: nu[0]
-    ens, udfald = 0, {'forbruger': 0, 'elbil': 0, 'hh': 0, 'tom': 0}
+    ens, udfald = 0, {'forbruger': 0, 'elbil': 0, 'hh': 0, 'tom': 0, 'hh_gulv': 0}
     for _ in range(2500):
         for e in list(hass.states.async_entity_ids()):
             hass.states.async_remove(e)
@@ -220,7 +220,14 @@ async def laster():
         assert py == gl, (py, gl)
         gh = T.Template(var['hh_ekstra'], hass).async_render(v)
         ph = BE.hh_ekstra(L, hh, soc, maks)
+        if soc < 5 and hh is not None:
+            # bevidst forskel (audit 3/12 C8): hvad-hvis regner som den rigtige plan fra gulvet (5 %) – 0.9.0 sendte den målte SOC, så
+            # soc_init/soc_final lå under minimum, og EMHASS svarede 400. Gulvet er altid 5 % her, så scriptet med SOC 5 er facit.
+            udfald['hh_gulv'] += gh != T.Template(var['hh_ekstra'], hass).async_render({**v, 'soc': 5.0})
+            gh = T.Template(var['hh_ekstra'], hass).async_render({**v, 'soc': 5.0})
         assert ph == gh and all(type(ph[k]) is type(gh[k]) for k in gh), (ph, gh)
+        if ph:  # EMHASS kan løse hvad-hvis: start og slut ikke under minimum
+            assert ph.get('soc_init', 1) >= ph['battery_minimum_state_of_charge'] <= ph['soc_final'], ph
         navne = [x['friendly_name'] for x in py.get('custom_deferrable_forecast_id', [])]
         udfald['forbruger'] += any('forbruger' in x for x in navne)
         udfald['elbil'] += 'Wattlas elbil' in navne
@@ -228,7 +235,7 @@ async def laster():
         udfald['tom'] += not py
         ens += 1
     dt_util.now = ur
-    assert all(x > 100 for x in udfald.values()), udfald
+    assert all(x > 100 for k, x in udfald.items() if k != 'hh_gulv') and udfald['hh_gulv'] > 20, udfald
     print(f'Bestillingens udskydelige laster og hvad-hvis = scriptet ({ens} sammenligninger, {udfald}): OK')
     await hass.async_stop(force=True)
 

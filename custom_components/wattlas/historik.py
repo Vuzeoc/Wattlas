@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
@@ -57,8 +58,9 @@ def udetemperatur(rows: dict) -> list:
 
 
 class HistorikSensor(SensorEntity):
-    """Hentes hvert 30. s (som SQL-sensoren). Uden recorder (fx i tests) røres intet."""
-    _attr_should_poll = True
+    """Hentes ved start og hvert 5. minut kl. xx:x0:05 – lige før genberegningen (xx:x0:10, drift.py) og recorderens 5-minutters statistik
+    (xx:x0:10), så planen ser de samme rækker som før hvert 30. s (SQL-sensoren). Uden recorder (fx i tests) røres intet."""
+    _attr_should_poll = False
     _unrecorded_attributes = frozenset({"data"})
 
     def __init__(self, b: Beskrivelse) -> None:
@@ -68,10 +70,11 @@ class HistorikSensor(SensorEntity):
         self._attr_extra_state_attributes = {}
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(async_at_started(self.hass, self._ved_start))  # straks efter start (ellers først efter 30 s)
+        self.async_on_remove(async_at_started(self.hass, self._hent))  # straks efter start
+        self.async_on_remove(async_track_time_change(self.hass, self._hent, minute=list(range(0, 60, 5)), second=5))
 
     @callback
-    def _ved_start(self, _hass) -> None:
+    def _hent(self, _x) -> None:
         self.async_schedule_update_ha_state(True)
 
     async def async_update(self) -> None:
