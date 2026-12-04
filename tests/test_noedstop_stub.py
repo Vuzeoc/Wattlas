@@ -151,8 +151,13 @@ async def main():
     import types
     hass, ns, kald = await opsaet(None, None)
     assert kald == [] and not hass.config_entries.async_entries('wattlas')
+    import os
+    vaerdier = os.path.join(hass.config.config_dir, '.storage', 'wattlas_indstillinger_vaerdier')  # (indstillingernes lager fra en tidligere kørsel)
+    os.makedirs(os.path.dirname(vaerdier), exist_ok=True)
+    open(vaerdier, 'w', encoding='utf-8').write('{"version": 1, "minor_version": 1, "key": "wattlas_indstillinger_vaerdier", "data": {}}')
     await S.async_remove_entry(hass, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
     assert ('switch', 'turn_off', 'switch.inv_battery_grid_charging', None) in kald and ('input_boolean', 'turn_off', OV, None) in kald, kald
+    assert not os.path.exists(vaerdier), 'audit B2: indstillingernes lager ryddes også, når kun stubben kører'
     await hass.async_stop(force=True)
     # … fase 8: en plan gemt af en ældre version kan nævne selvforbrugs-scriptet, som ikke findes mere – den regnes så forfra (Deye: direkte)
     gl_plan = {**PLAN, 'inverter': [['script', 'emhass_selvforbrug', {}]], 'tjek': '{{ false }}', 'tjek_mild': '{{ false }}'}

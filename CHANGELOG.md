@@ -89,6 +89,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **App'en med Solcast:** "resten af dagen" og "i morgen" regnes af prognosens kurve – før blev effekten i watt vist som kWh
 - **App'en, Live:** ved negativ pris står der fx "−0,20 kr/t" og ikke "+-0,20 kr/t"
 - **App'en, Økonomi og Historik:** gamle dage hentes kun én gang; derefter hentes kun fra i går (før hele anlæggets levetid hvert 10. minut)
+- **Indstillingerne overlever, at Wattlas har været slukket i over en uge:** grænser, tariffer, reserve, forbrugere og den bogførte besparelse gemmes også i Wattlas' eget lager (Home Assistant glemmer en gendannet værdi efter 7 dage). Lageret slettes, når Wattlas fjernes
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

@@ -21,8 +21,8 @@ FEJL = []  # fejl i loggen (fx en entitet oprettet to gange)
 logging.getLogger('homeassistant').addHandler(type('H', (logging.Handler,), {'emit': lambda s, r: FEJL.append(r.getMessage()) if r.levelno >= logging.ERROR else None})())
 
 
-async def ny_hass(gemt=(), levende=()):
-    hass = core.HomeAssistant(tempfile.mkdtemp())
+async def ny_hass(gemt=(), levende=(), cfg=None):
+    hass = core.HomeAssistant(cfg or tempfile.mkdtemp())
     hass.config_entries = config_entries.ConfigEntries(hass, {})
     loader.async_setup(hass)
     assert await bootstrap.async_load_base_functionality(hass)
@@ -157,6 +157,42 @@ async def main():
     assert not FEJL, FEJL
     await hass.async_stop(force=True)
     print('Fjernelse og tilføjelse uden genstart: OK')
+
+    # 7) audit 3/12 B2: Wattlas' eget lager. HA glemmer en gendannet tilstand 7 dage efter, at entiteten sidst fandtes (Wattlas deaktiveret
+    # eller kunne ikke starte) – her: core.restore_state slettet før næste start. Grænser, tekster og valg kommer så fra lageret
+    import os
+    cfg = tempfile.mkdtemp()
+    fil = os.path.join(cfg, '.storage', 'wattlas_indstillinger_vaerdier')
+    glem = lambda: os.path.exists(p := os.path.join(cfg, '.storage', 'core.restore_state')) and os.remove(p)  # noqa: E731
+    hass = await ny_hass(cfg=cfg)
+    for dom, svc, e, data in (('number', 'set_value', 'number.wattlas_fase_graense_a', {'value': 21}), ('text', 'set_value', 'text.wattlas_forbruger1_navn', {'value': 'Pool'}),
+                              ('switch', 'turn_on', 'switch.wattlas_forbruger1_aktiv', {}), ('number', 'set_value', 'number.solcelle_sparet_bogfoert', {'value': 1234.56}),
+                              ('number', 'set_value', 'number.emhass_plan_batteri_w', {'value': 3000})):  # (planens tal: gemmes ikke – skifter ved hver plan)
+        await hass.services.async_call(dom, svc, {'entity_id': e, **data}, blocking=True)
+    await hass.async_stop()
+    glem()
+    hass = await ny_hass(cfg=cfg)
+    assert (st(hass, 'number.wattlas_fase_graense_a'), st(hass, 'text.wattlas_forbruger1_navn'), st(hass, 'switch.wattlas_forbruger1_aktiv'),
+            st(hass, 'number.solcelle_sparet_bogfoert'), st(hass, 'number.emhass_plan_batteri_w')) == ('21.0', 'Pool', 'on', '1234.56', '-50000.0'),         [st(hass, e) for e in ('number.wattlas_fase_graense_a', 'text.wattlas_forbruger1_navn', 'switch.wattlas_forbruger1_aktiv', 'number.solcelle_sparet_bogfoert', 'number.emhass_plan_batteri_w')]
+    await hass.async_stop()
+    # den nyeste værdi vinder stadig: lageret (ændret før) mod den gamle hjælper (rettet bagefter, tilbage på 0.9.x) – og mod en ældre gendannet tilstand
+    glem()
+    hass = await ny_hass(cfg=cfg, gemt=[('input_number.wattlas_fase_graense_a', '18', 0), ('text.wattlas_forbruger1_navn', 'Gammel', 30 * 86400)])
+    assert (st(hass, 'number.wattlas_fase_graense_a'), st(hass, 'text.wattlas_forbruger1_navn')) == ('18.0', 'Pool'),         (st(hass, 'number.wattlas_fase_graense_a'), st(hass, 'text.wattlas_forbruger1_navn'))
+    await hass.async_block_till_done()
+    # fjernelse: lageret ryddes – en ny installation får standarderne, ikke de gamle grænser
+    I.fjern(hass)
+    assert not hass.data[I.LAGER][1], 'lageret tømt ved fjernelse'
+    await hass.async_block_till_done()
+    assert not os.path.exists(fil), 'lageret slettet ved fjernelse'
+    await hass.async_stop()
+    glem()
+    assert not os.path.exists(fil), 'heller ikke skrevet igen ved nedlukningen'
+    hass = await ny_hass(cfg=cfg)
+    assert (st(hass, 'number.wattlas_fase_graense_a'), st(hass, 'text.wattlas_forbruger1_navn'), st(hass, 'number.solcelle_sparet_bogfoert')) == ('0.0', 'unknown', '0.0'),         (st(hass, 'number.wattlas_fase_graense_a'), st(hass, 'text.wattlas_forbruger1_navn'))
+    await hass.async_stop()
+    assert not FEJL, FEJL
+    print("Eget lager (efter HA's 7 dage), nyeste vinder, ryddet ved fjernelse: OK")
 
 
 asyncio.run(main())

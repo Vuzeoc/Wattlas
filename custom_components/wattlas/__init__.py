@@ -354,3 +354,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         await kerne.async_remove_entry(hass, entry)
     elif (ns := hass.data.get(NS)) is not None:  # resten kører ikke: giv alt tilbage med planen, før Wattlas forsvinder
         await ns.minut()
+        await Store(hass, 1, f"{DOMAIN}_indstillinger_vaerdier").async_remove()  # (indstillingernes lager – som indstilling.fjern; audit B2)

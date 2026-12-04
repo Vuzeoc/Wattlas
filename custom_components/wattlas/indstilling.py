@@ -9,17 +9,26 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers import discovery, restore_state
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .hjaelpere import GAMMEL, HJAELPERE, KANAL_HJAELPERE, Hjaelper
+from .hjaelpere import DRIFT, GAMMEL, HJAELPERE, KANAL_HJAELPERE, Hjaelper
 
 TILFOEJ = f"{DOMAIN}_indstillinger"   # hass.data: domæne → (add_entities, klasse)
 FJERNET = f"{DOMAIN}_indstillinger_fjernet"
+# Wattlas' eget lager med indstillingernes værdier: HA glemmer en gendannet tilstand 7 dage efter, at entiteten sidst fandtes (Wattlas deaktiveret
+# eller ude af stand til at starte) – så var alle grænser, tariffer og den bogførte besparelse væk (audit 3/12 B2). Ryddes ved fjernelse.
+LAGER_NOEGLE = f"{DOMAIN}_indstillinger_vaerdier"  # (stubben rydder samme fil, når resten er død ved fjernelsen)
+LAGER = f"{DOMAIN}_indstillinger_lager"  # hass.data: (Store, {entity_id: [tilstand, last_changed]})
+LAGER_S = 60  # samlede skrivninger (fx "ladet" under en ladning): højst én pr. minut
+# planens tal skifter ved hver plan og regnes igen efter start (slid); en startværdi (initial) gælder alligevel ved hver start
+_IKKE_GEMT = {h.entity_id for h in HJAELPERE if h.initial is not None} | {h.entity_id for h in DRIFT if h.noegle.startswith("emhass_plan_")}
 
 
 class Indstilling(RestoreEntity):
@@ -35,14 +44,36 @@ class Indstilling(RestoreEntity):
     async def _forrige(self) -> str | None:
         """Den nyeste værdi af Wattlas' egen fra sidste kørsel og den gamle input_*-hjælpers (opdatering fra 0.9.x – eller tilbage til 0.9.x
         og op igen, hvor den gamle er rettet siden). Lige gamle: Wattlas' egen."""
-        k = [s for s in (await self.async_get_last_state(), _gammel(self.hass, self._h)) if s is not None and s.state not in ("unknown", "unavailable")]
-        return max(k, key=lambda s: s.last_changed).state if k else None
+        k = [s for s in (await self.async_get_last_state(), _gemt(self.hass, self.entity_id), _gammel(self.hass, self._h))
+             if s is not None and s.state not in ("unknown", "unavailable")]
+        return max(k, key=lambda s: s.last_changed).state if k else None  # (lige gamle: den første – Wattlas' egen før den gamle hjælpers)
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        super()._async_write_ha_state()
+        if (lager := self.hass.data.get(LAGER)) is None or self._h.entity_id in _IKKE_GEMT:
+            return
+        s = self.hass.states.get(self.entity_id)
+        if s is None or s.state in ("unknown", "unavailable"):  # (kun værdier: listen bliver aldrig mindre af en start, hvor noget mangler)
+            return
+        v = [s.state, s.last_changed.isoformat()]  # med det rigtige tidspunkt: den nyeste værdi skal stadig vinde
+        if lager[1].get(self.entity_id) != v:
+            lager[1][self.entity_id] = v
+            lager[0].async_delay_save(lambda: lager[1], LAGER_S)
 
     async def _videre(self, vaerdi) -> None:
         """Vinduet før anden genstart efter en opdatering: de gamle pakker styrer og hører kun den gamle hjælper – en skrivning hertil (panelet,
         egne automationer, fjernelsen) sendes videre til den. Fejler den, rejses fejlen, og Wattlas' egen ændres ikke."""
         if eid(self.hass, self._h.entity_id) != self._h.entity_id:
             await saet(self.hass, self._h.entity_id, vaerdi)
+
+
+def _gemt(hass: HomeAssistant, e: str) -> State | None:
+    """Værdien fra Wattlas' eget lager (også efter HA's 7 dage)."""
+    if (lager := hass.data.get(LAGER)) is None or not isinstance(v := lager[1].get(e), list) or len(v) != 2:
+        return None
+    t = dt_util.parse_datetime(str(v[1]))
+    return State(e, str(v[0]), last_changed=t, last_updated=t) if t is not None else None
 
 
 def _gammel(hass: HomeAssistant, h: Hjaelper) -> State | None:
@@ -126,6 +157,12 @@ async def opret(hass: HomeAssistant, config: ConfigType) -> None:
     if hass.data.get(TILFOEJ) is not None:  # én gang pr. kørsel (platformene kan sætte integrationen op igen undervejs)
         return
     hass.data[TILFOEJ] = {}
+    lager = Store(hass, 1, LAGER_NOEGLE)
+    try:  # før platformene: ellers skrev standardværdierne oven i det gemte
+        gemt = await lager.async_load()
+    except Exception:  # noqa: BLE001 (ødelagt fil = intet gemt – HA's egen gendannelse gælder stadig)
+        gemt = None
+    hass.data[LAGER] = (lager, gemt if isinstance(gemt, dict) else {})
     for domaene in sorted({h.domaene for h in HJAELPERE + tuple(h for hs in KANAL_HJAELPERE.values() for h in hs)} | {"sensor", "binary_sensor"}):
         await discovery.async_load_platform(hass, domaene, DOMAIN, {}, config)
 
@@ -158,6 +195,9 @@ def fjern(hass: HomeAssistant) -> None:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
     hass.data[FJERNET] = True
+    if (lager := hass.data.get(LAGER)) is not None:  # en ny installation skal starte med standarderne, ikke med de gamle grænser
+        lager[1].clear()
+        hass.async_create_task(lager[0].async_remove(), "wattlas_ryd_indstillinger")
     from . import OPSAETNING
     hass.data.pop(OPSAETNING, None)  # (kopien fra fjernelsen: uden den styrer kanalen ikke videre)
 
