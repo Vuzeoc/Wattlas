@@ -211,6 +211,7 @@ class Styring:
         self.sendt_nu, self.sendt_tid = -1e9, dt_util.utcnow()
         self.frist = None  # den seneste "klar kl."
         self.skygge = False  # det seneste trin var i skygge (intet sendt – husk.sat er kun det, Wattlas ville)
+        self.en_fase_n = 0  # målinger i træk, hvor bilen lader på én fase (trefaset lader); fra 3 huskes det, til bilen kobles fra
 
     # --- aflæsning ---
     def _v(self, e: str, std: float | None = None) -> float | None:
@@ -334,7 +335,12 @@ class Styring:
         egen_l = effekt or 0.0  # det, laderen selv måler (til elmåleren ved hovedsikringen, der ser den, uanset hvor CT'en sidder)
         if self.sendt is not None:  # højst det, Wattlas har bedt om: en gammel måling fra før en sænkning ville ellers give plads, der ikke findes
             egen_l = min(egen_l, self.sendt * antal * MAAL_V)
-        rum, over, volt = self._plads(min(egen, egen_l), antal, egen_l)
+        # en enfaset bil på en trefaset lader: hele dens strøm ligger på én fase. "Mindste plads + hele bilens strøm" er sikkert, uanset hvilken
+        # fase den sidder på – men kun når målingen lige nu passer med den bestilte strøm på én fase (±2 A), så en trefaset bil højst får for
+        # meget plads i én måling (op går langsomt). Før: en tredjedel af bilens strøm – kun ca. 60 % af pladsen (audit 4/12 C3)
+        en = antal == 3 and bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W and abs(effekt / MAAL_V - self.sendt) <= logik.AFVIG_A
+        self.en_fase_n = 0 if tilsluttet is False else self.en_fase_n + 1 if en else self.en_fase_n if self.en_fase_n >= 3 else 0
+        rum, over, volt = self._plads(min(egen, egen_l), 1 if en else antal, egen_l)
         timer, klar, ny_periode = self._timer()
         ladet = await self._tael(nu, effekt, tilsluttet, ny_periode)
         graense = int(self.d.get("maks_a") or 32)
@@ -429,8 +435,9 @@ class Styring:
                 self.sendt = None
                 self.vagt = logik.Vagt()
             return
-        # shortcut: vagten regner med opsætningens faser – en enfaset bil på en trefaset lader opdages først af fasevagten (CT), ikke her
-        # (audit 4/12 C8); ret sammen med C3 (enfaset bil), hvis det bliver valgt
+        # er bilen set på én fase (3 målinger i træk, til den kobles fra), regner vagten med én fase: ellers så 16 A på én fase ud som 5,3 A
+        # (audit 4/12 C8). Før det er set, opdager fasevagten (CT'en) en fuld fase
+        antal = 1 if self.en_fase_n >= 3 else antal
         besked = logik.vagt(nu, self.sendt or 0, effekt, antal, volt, self.vagt) if self.sendt is not None and self._ny_maaling(nu) else None
         if besked == "nødstop":
             self._problem("lader_over_graense")

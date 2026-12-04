@@ -753,6 +753,33 @@ async def main():
     S('switch.wattlas_skygge', 'off')
     assert fysik['a'] == 16 and M.PROEVE not in hass.data, ('fjernet efter afvist prøve: givet fri', fysik)
     print('Audit 3/12 B11 (skygge: ingen faldbakke) og B3 (prøvens 0 A huskes – kun givet fri efter en godkendt prøve): OK')
+
+    # audit 4/12 C3/C8: en enfaset bil på en trefaset lader – hele bilens strøm ligger på L1 (verden() fordeler den ellers på tre faser)
+    def verden1(**k):
+        verden(**k)
+        w = fysik['a'] * 230 if fysik['til'] and fysik['bil'] else 0
+        for i in (1, 2, 3):
+            S(f'sensor.emhass_m_external_ct_w_l{i}', fysik['hus'] + (w if i == 1 else 0))
+
+    async def trin1(n=1, **k):
+        for _ in range(n):
+            verden1(**k); ur[0] += 10
+            await hass.data[M.NOEGLE].trin(); verden1()
+        await hass.async_block_till_done()
+        return hass.states.get('sensor.wattlas_lader')
+    S('number.wattlas_fase_graense_a', 23); S('number.wattlas_sikring_a', 25)
+    await ny(); fysik['f'] = 1; await til('lad_nu')
+    st = await trin1(90, hus=500)
+    assert fysik['til'] and fysik['a'] == 16 and abs(st.attributes['plads_a'] - (23 - (500 + 16 * 230) / 230 + 16)) < 0.2, ('plads til 16 A på bilens fase', fysik, st.attributes)
+    assert hass.data[M.NOEGLE].en_fase_n >= 3
+    fysik['adlyd_a'] = False; S('number.wattlas_lader_maks_a', 6); await saet('number', 'number.wattlas_lader_maks_a', value=6)
+    await trin1(10, hus=500)
+    assert problem('lader_over_graense'), ('enfaset bil: 16 A mod bestilt 6 A opdages af vagten', fysik)
+    fysik['adlyd_a'] = True; await saet('number', 'number.wattlas_lader_maks_a', value=16)
+    # … en trefaset bil (verden() fordeler strømmen) regnes ikke som enfaset
+    await ny(); fysik['f'] = 3; await til('lad_nu'); await trin(30, hus=500)
+    assert hass.data[M.NOEGLE].en_fase_n == 0 and not problem('lader_over_graense'), hass.data[M.NOEGLE].en_fase_n
+    print('Audit 4/12 C3/C8 (enfaset bil: plads på én fase, vagten regner med én fase; trefaset uændret): OK')
     await hass.async_stop(force=True)
 
 
