@@ -119,7 +119,12 @@ class DagsTaeller(RestoreSensor):
 
     @callback
     def _planlaeg(self) -> None:
-        self.async_on_remove(async_track_point_in_time(self.hass, self._ved_midnat, self._naeste))
+        # én afmelding, der erstattes hver midnat (før lagde hver midnat en ny på listen – 365 om året; audit 4/12 A, udeladt)
+        if getattr(self, "_af_midnat", None) is None:
+            self.async_on_remove(lambda: self._af_midnat())
+        else:
+            self._af_midnat()
+        self._af_midnat = async_track_point_in_time(self.hass, self._ved_midnat, self._naeste)
         if self.hass is not None and self.platform is not None:
             self.async_write_ha_state()
 

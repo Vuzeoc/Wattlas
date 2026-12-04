@@ -148,6 +148,12 @@ async def main():
         midnat.add(hass.states.get(par[0][0]).attributes.get('last_reset'))
         n['midnat'] = len(midnat)
     assert n['utilgængelig'] and n['overtaget'] == 2 and n['genstartet'] >= 5 and n['midnat'] > 20, n
+    # audit 4/12 (A, udeladt): midnatstimeren afmeldes og erstattes – listen af afmeldinger vokser ikke hver nat
+    ent = plat.entities[par[0][1]]
+    foer = len(ent._on_remove or [])
+    for _ in range(30):
+        ent._ved_midnat(NU[0])
+    assert len(ent._on_remove or []) == foer, (foer, len(ent._on_remove or []))
     # HA's egen tæller kunne gemme NaN (integration med en "nan"-kilde): Wattlas' fortsætter fra den sidst viste værdi – ikke fra NaN (stod fast) og
     # ikke fra 0 (en total, der falder, ses som negativ energi)
     from homeassistant.core import State

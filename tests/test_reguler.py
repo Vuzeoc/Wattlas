@@ -126,6 +126,13 @@ async def main():
         y = ud[0]
         assert py is not None, (runde, y)
         forskel = {k: (y[k], py[k]) for k in NAVNE if not ens(y[k], py[k])}
+        if 'ladeamp' in forskel:  # bevidst forskel (audit 4/12 A3): en sænkning rundes ned til hele 5 A (scriptet skrev den præcise)
+            ns_ = hass.states.get('number.wattlas_netladestroem')
+            cur = float(ns_.state) if hass.states.is_state('switch.wattlas_netladning', 'on') and ns_.state not in ('x',) else 0
+            trin = float(ns_.attributes.get('step') or 1)
+            ya, pa = (float(x) for x in forskel['ladeamp'])
+            if 0 < ya < cur and pa == math.floor(math.floor(ya / 5) * 5 / trin) * trin:
+                del forskel['ladeamp']; n['ned 5 A'] = n.get('ned 5 A', 0) + 1
         assert not forskel, (runde, nu[0], forskel)
         n['kørt'] += 1
         if py['netladning'] is True:  # faseværnet fra elmåleren (ikke i scriptet): hvert af de to stop forhindrer netladningen, resten uændret
@@ -143,6 +150,7 @@ async def main():
             n[f"ts_{y['ts']}"] += 1
     dt_util.now = ur
     assert all(x > 15 for x in n.values()), n
+    assert n.get('ned 5 A', 0) > 0, ('sænkningen til hele 5 A skal være prøvet', n)
     print(f'Reguleringens beslutning i Python = scriptets trin (3000 runder, {n}): OK')
     await hass.async_stop(force=True)
 

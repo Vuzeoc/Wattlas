@@ -158,7 +158,13 @@ def beslut(L: Laeser) -> dict | None:
     target = min(maks_a, installed, register_max, current + 10,
                  math.floor(float(lb) * 0.95 / vb) / 1) if 45 <= vb <= 58 and endelige else 0
     ny = (math.floor(target / step) / 1 * step) if step > 0 else 0
-    v["ladeamp"] = la = _v(current if current > 0 and ny > 0 and 0 <= ny - current < 10 else ny)
+    if current > 0 and ny > 0 and 0 <= ny - current < 10:
+        la = current
+    elif 0 < ny < current:  # ned med det samme – men til hele 5 A, så små udsving ikke skriver hver runde (målt: op til 157 skrivninger/døgn; audit 4/12 A3)
+        la = math.floor(math.floor(ny / 5) * 5 / step) * step if step > 0 else 0  # (altid ≤ det beregnede)
+    else:
+        la = ny
+    v["ladeamp"] = la = _v(la)
     nl = L.hass.states.get("switch.wattlas_netladning")
     v["netladning"] = (st("binary_sensor.wattlas_pv_maaling_ok") == "on" and p_batt < -150 and p_net > 150 and ok and float(la) >= 5
                        and (fa or ts == "lad" or st("switch.wattlas_netladning") != "off" or (nu - nl.last_changed).total_seconds() >= 600)
@@ -200,24 +206,24 @@ async def koer(hass, vente: dict | None = None) -> str | None:
     await indstilling.saet(hass, "switch.emhass_plan_gyldig", True)
     for e, x in (("number.emhass_plan_batteri_w", v["p_batt"]), ("number.emhass_plan_net_w", v["p_net"]), ("number.emhass_plan_soc", v["maal"])):
         await indstilling.saet(hass, e, x)
-    periode, soc, maal, p_batt = v["periode"], v["soc"], v["maal"], v["p_batt"]
+    per, soc, maal, p_batt = v["periode"], v["soc"], v["maal"], v["p_batt"]
     if v["netladning"]:
         try:
             await skriv("number.wattlas_netladestroem", int(float(v["ladeamp"])))
-            await skriv(f"number.wattlas_program_{periode}_soc", _kap(maal, True))
+            await skriv(f"number.wattlas_program_{per}_soc", _kap(maal, True))
             if L.st("switch.wattlas_skygge") == "on" and L.st("switch.emhass_har_overtaget") != "on":
                 if (L.attr("sensor.wattlas_skygge", "ville") or {}).get("switch.wattlas_netladning") != "on":
                     hass.bus.async_fire("wattlas_skygge", {"entitet": "switch.wattlas_netladning", "vaerdi": "on"})
                 return "Skygge – netladningen slås ikke til."
             for i in range(1, 7):
-                if i != int(periode) and L.st(f"switch.emhass_netladning_p{i}") != "off":
+                if i != int(per) and L.st(f"switch.emhass_netladning_p{i}") != "off":
                     await kald("switch", "turn_off", {"entity_id": f"switch.emhass_netladning_p{i}"}, blocking=True)
             if not tal(L.st("number.wattlas_netladestroem"), 9999) <= tal(v["ladeamp"], 0) + 0.5:
                 await kontrol.kald(hass, "emhass_netopladning_fra")
                 return "Ladestrømmen blev ikke sat – netladningen slås ikke til (prøves igen næste runde)."
             if L.st("switch.emhass_styring_aktiv") != "on":
                 return "betingelse"
-            await kald("switch", "turn_on", {"entity_id": ["switch.wattlas_netladning", f"switch.emhass_netladning_p{periode}"]}, blocking=True)
+            await kald("switch", "turn_on", {"entity_id": ["switch.wattlas_netladning", f"switch.emhass_netladning_p{per}"]}, blocking=True)
             return None
         except Exception:  # bevidst forskel (scriptet stoppede blot): fejler en skrivning undervejs, slås netladningen fra, før fejlen sendes videre
             try:
@@ -226,7 +232,7 @@ async def koer(hass, vente: dict | None = None) -> str | None:
                 _LOGGER.exception("Wattlas: netladningen kunne ikke slås fra efter en fejl")
             raise
     await kontrol.kald(hass, "emhass_netopladning_fra")
-    await skriv(f"number.wattlas_program_{periode}_soc", 100 if soc >= 99 and p_batt <= 150 else _kap(maal, False))
+    await skriv(f"number.wattlas_program_{per}_soc", 100 if soc >= 99 and p_batt <= 150 else _kap(maal, False))
     cap = math.floor(tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) / 500) / 1 * 500  # hele 500 W: Deyes tidsplan skrives ikke om for småting
     kap = _kap(maal, False)
     if p_batt > 150 and v["p_net"] is not None and abs(v["p_net"]) <= 50:
@@ -235,5 +241,5 @@ async def koer(hass, vente: dict | None = None) -> str | None:
         effekt = cap  # batteriet kan ikke aflade under kapaciteten alligevel; 0 W her får Deye til at lukke for solen
     else:
         effekt = min(cap, max(0, math.floor(p_batt / 100) / 1 * 100))
-    await skriv(f"number.wattlas_program_{periode}_power", effekt)
+    await skriv(f"number.wattlas_program_{per}_power", effekt)
     return None
