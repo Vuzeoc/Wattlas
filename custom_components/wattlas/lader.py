@@ -311,6 +311,9 @@ class Styring:
     async def trin(self, _nu=None) -> None:
         if self.laas.locked() or self.lukket:  # en langsom lader: ét kald ad gangen. Lukket: aldrig igen
             return
+        from .noedstop_plan import noedstop_aktiv
+        if noedstop_aktiv(self.hass):  # en halvt opsat kerne: nødstoppet har stoppet laderen – den startes ikke igen imod det (audit 4/12 C5)
+            return
         async with self.laas:
             try:
                 await self._trin()

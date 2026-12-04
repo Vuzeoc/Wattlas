@@ -787,6 +787,12 @@ async def main():
     # … en trefaset bil (verden() fordeler strømmen) regnes ikke som enfaset
     await ny(); fysik['f'] = 3; await til('lad_nu'); await trin(30, hus=500)
     assert hass.data[M.NOEGLE].en_fase_n == 0 and not problem('lader_over_graense'), hass.data[M.NOEGLE].en_fase_n
+    # audit 4/12 C5: en halvt opsat kerne (nødstoppet aktivt) – laderens styring skriver ikke imod nødstoppets stop
+    await ny(); await til('lad_nu'); n = len(kald)
+    hass.data['wattlas_noedstop'] = types.SimpleNamespace(doed=True)
+    await trin(5)
+    assert len(kald) == n and not fysik['til'], ('nødstop aktivt: laderen startes ikke', kald[n:])
+    del hass.data['wattlas_noedstop']
     print('Audit 4/12 C3/C8 (enfaset bil: plads på én fase, vagten regner med én fase; trefaset uændret): OK')
     await hass.async_stop(force=True)
 
