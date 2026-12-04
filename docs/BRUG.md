@@ -82,8 +82,8 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 **Skygge:** øverst på siden står så *Wattlas i skygge* og fx *Ville lade fra nettet med ca. 40 A*. Den fulde liste over,
 hvad Wattlas ville have skrevet (ladestrøm, mål-SOC og effekt pr. tidsprogram, netladning og solsalg), står i
 `sensor.wattlas_skygge` (egenskaben `ville`). Slår du skyggen til, mens Wattlas styrer, sættes inverteren først tilbage til
-selvforbrug; slår du den fra, overtager Wattlas på den normale måde. Skyggen gælder inverteren – en *fleksibel forbruger*,
-du selv har slået til, følger stadig planen. Økonomien måler, hvad batteriet faktisk har sparet, også i skygge (altså med
+selvforbrug; slår du den fra, overtager Wattlas på den normale måde. I skygge holdes en *fleksibel forbruger*, som Wattlas
+styrer, slukket – slå *Wattlas styrer forbrugeren* fra imens, hvis den skal køre som før. Økonomien måler, hvad batteriet faktisk har sparet, også i skygge (altså med
 den anden styring).
 
 Er du i tvivl om en ændring, så prøv den i **Hvad-hvis** først.

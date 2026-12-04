@@ -32,6 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # test_vindue henter 0.8.0 med git archive (tagget skal med)
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
@@ -110,3 +112,4 @@ jobs:
       - run: python tests/test_ferie_storm.py
       - run: python tests/test_070.py
       - run: python tests/test_lethjerne.py
+      - run: python tests/test_vindue.py

@@ -634,6 +634,20 @@ console.log(JSON.stringify([Math.round(aar), +maalDag(150000, new Date(2027, 10,
     assert aar == 10000 and nov == 18.72 and jun == 37.39 and nul == 1, ('mål pr. år/nov/jun', aar, nov, jun, nul)
     assert dp == {'kwh': 4, 'din': 1.5, 'gns': 2.5} and ingen is None and gns == 1.5, ('din pris: (3×1 + 1×3)/4 mod (1+2+3+4)/4', dp, ingen, gns)
     print('Økonomi-mål efter årstid og din pris i dag: OK')
+    # audit 3/12 C7: fortegn efter beløbet (negativ pris gav "+-0,20 kr/t"); C2: Solcast har ingen søstersensorer (watt blev vist som kWh)
+    fn = re.search(r"\n  const nf = .*?\n.*?\n", kort, re.S); fk = re.search(r"\n  const krt = .*?\n", kort); fp = re.search(r"\n    prog\(k\) \{.*?\n", kort)
+    assert fn and fk and fp, 'nf/krt/prog findes ikke i kortet'
+    js = fn.group(0) + fk.group(0) + "const K = {e: '', st(id) { return id === 'text.wattlas_solprognose_entitet' ? {state: this.e} : null; }," + fp.group(0) + """};
+const ud = [krt(2 * 0.1), krt(2 * -0.1), krt(-1.5 * 0.4), krt(-1.5 * -0.1)];
+for (const e of ['sensor.helios_power_now', 'sensor.wattlas_solprognose_solcast']) { K.e = e; ud.push([K.prog('power_now'), K.prog('energy_today_remaining'), K.prog('energy_day_2')]); }
+console.log(JSON.stringify(ud));"""
+    p = subprocess.run([node, '-'], input=js, capture_output=True, text=True, encoding='utf-8')
+    assert p.returncode == 0, p.stderr
+    nb = '\u00a0'
+    assert json.loads(p.stdout) == ['+0,20 kr/t', '−0,20 kr/t', '−0,60 kr/t', '+0,15 kr/t',
+                                    ['sensor.helios_power_now', 'sensor.helios_energy_today_remaining', 'sensor.helios_energy_day_2'],
+                                    ['sensor.wattlas_solprognose_solcast', '', '']], p.stdout
+    print('Kortets kr/t-fortegn og Solcast-prognose: OK')
 
 
 asyncio.run(main())

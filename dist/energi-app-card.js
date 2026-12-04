@@ -21,6 +21,7 @@ if (!customElements.get('emhass-plan-card')) import('./emhass-plan-card.js' + ne
   const nf = (v, d = 0) => v === null || v === undefined || isNaN(v) ? '–' :
     Number(v).toLocaleString('da-DK', {minimumFractionDigits: d, maximumFractionDigits: d});
   const kr = (v, d = 0) => nf(v, d) + ' kr.';
+  const krt = v => (v >= 0 ? '+' : '−') + nf(Math.abs(v), 2) + ' kr/t'; // fortegn efter beløbet: negativ pris giver ikke "+-"
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const pd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -195,7 +196,7 @@ class EnergiAppCard extends HTMLElement {
       const g = GAMMEL[id] && this._hass?.states[GAMMEL[id]];
       return g && !g.attributes?.restored ? g : this._hass?.states[id];
     }
-    prog(k) { const e = this.st('text.wattlas_solprognose_entitet')?.state || ''; return k === 'power_now' ? e : e.replace(/_power_now$/, '_' + k); }
+    prog(k) { const e = this.st('text.wattlas_solprognose_entitet')?.state || ''; return k === 'power_now' ? e : /_power_now$/.test(e) ? e.replace(/_power_now$/, '_' + k) : ''; }
     n(id) { const s = this.st(id); const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? null : v; }
     a(id, k) { return this.st(id)?.attributes?.[k]; }
 
@@ -214,7 +215,9 @@ class EnergiAppCard extends HTMLElement {
     async _hent() {
       this._loading = true;
       try {
-        this._dage = await this._historik(START);
+        const ig = ymd(addD(new Date(), -1)), fuld = !this._hist || this._histS !== START || ig < START;
+        const ny = await this._historik(fuld ? START : ig);
+        this._hist = [...(fuld ? [] : this._hist.filter(r => r.d < ig)), ...ny]; this._histS = START; this._dage = this._hist;
         const nu = new Date(), m0 = new Date(nu); m0.setHours(0, 0, 0, 0);
         const st = await this._hass.callWS({type: 'recorder/statistics_during_period', start_time: m0.toISOString(),
           statistic_ids: ['sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_load_w_totalpower', 'sensor.wattlas_i_dag_koebt'], period: '5minute', types: ['mean', 'change']});
@@ -410,7 +413,7 @@ class EnergiAppCard extends HTMLElement {
       const bx = ev ? 262 : 404, ba = ev ? 'end' : 'start';  // bilen står, hvor batteriets tal ellers er
       const extras =
         // kroner i timen ved den effekt, nettet måler nu (salg +, køb −); priserne pr. kWh nedenunder
-        tx(100, 178, udW > 30 && salg !== null ? `+${nf(udW / 1000 * salg, 2)} kr/t` : indW > 30 && koeb !== null ? `−${nf(indW / 1000 * koeb, 2)} kr/t` : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb') +
+        tx(100, 178, udW > 30 && salg !== null ? krt(udW / 1000 * salg) : indW > 30 && koeb !== null ? krt(-indW / 1000 * koeb) : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb') +
         tx(100, 192, [koeb !== null ? `køb ${nf(koeb, 2)}` : '', salg !== null ? `salg ${nf(salg, 2)} kr/kWh` : ''].filter(Boolean).join(' · '), C.net) +
         tx(100, 342, ph.every(v => v !== null) ? ph.map((v, i) => `L${i + 1} ${nf(v / 1000, 1)}`).join(' · ') + ' kW' : '', 'var(--secondary-text-color)') +
         // husets forbrug i kroner i timen: sælges der, er strømmen værd salgsprisen (den kunne være solgt), ellers husets pris
@@ -1029,7 +1032,7 @@ class EnergiAppCard extends HTMLElement {
       const akt = ((this._idag || {})['sensor.emhass_solproduktion_samlet'] || []).map(r => { const d = new Date(r.start); return [d.getHours() + d.getMinutes() / 60, (r.mean || 0) / 1000]; });
       const nuT = nu.getHours() + nu.getMinutes() / 60;
       const fcSaaLangt = fcI.filter(p => p[0] <= nuT).reduce((a, p) => a + p[1] * 0.25, 0); // 15-min-værdier i kW
-      const rest = this.n(this.prog('energy_today_remaining')) || 0, afv = fcSaaLangt > 0.2 ? (pvD - fcSaaLangt) / fcSaaLangt * 100 : null;
+      const rest = this.n(this.prog('energy_today_remaining')) ?? fcI.filter(p => p[0] > nuT).reduce((a, p) => a + p[1] * 0.25, 0), afv = fcSaaLangt > 0.2 ? (pvD - fcSaaLangt) / fcSaaLangt * 100 : null;
       const ch = lines({series: [{pts: fcI, color: '#a78bfa', dash: '7 5', fill: 0.10, w: 2.5}, {pts: akt, color: C.sol, fill: 0.35, w: 3}], xmin: 4, xmax: 20, vlines: [{x: nuT, label: 'nu', color: '#e2e8f0'}],
         xticks: [4, 6, 8, 10, 12, 14, 16, 18, 20].map(x => [x, String(x).padStart(2, '0') + ':00']), unit: 'kW', fmt: v => nf(v, 1), W: this.w('main')});
       const D = this._dage || [], hist = D.slice(-3, -1);
@@ -1038,7 +1041,7 @@ class EnergiAppCard extends HTMLElement {
       const nd = `<div class="hbars">${days.map(x => `<div class="hb"><span>${x.d === idag ? 'I dag' : UGEDAG[pd(x.d).getDay()] + '. ' + Number(x.d.slice(8)) + '/' + Number(x.d.slice(5, 7))}</span><div><i style="width:${100 * x.v / mxv}%;background:${x.fakt ? C.ok : C.sol}">${nf(x.v, 1)}</i></div></div>`).join('')}</div>`
         + this.legend([['Faktisk', C.ok], ['Prognose', C.sol]]);
       const forkl = `<p class="note"><b style="color:${C.sol}">Gul flade</b> = målt produktion (begge invertere, 5-min-gennemsnit) – den slutter ved "nu", fordi resten af dagen ikke er sket endnu.
-        <b style="color:#a78bfa">Violet stiplet</b> = Helios-prognosen for hele dagen.<br>Indtil nu: <b>${nf(pvD, 1)} kWh</b> produceret mod <b>${nf(fcSaaLangt, 1)} kWh</b> forventet${afv !== null ? ` (<b style="color:${afv >= 0 ? C.ok : C.warn}">${afv >= 0 ? '+' : ''}${nf(afv)} %</b>)` : ''} · resten af dagen ca. <b>${nf(rest, 1)} kWh</b>.</p>`;
+        <b style="color:#a78bfa">Violet stiplet</b> = prognosen for hele dagen.<br>Indtil nu: <b>${nf(pvD, 1)} kWh</b> produceret mod <b>${nf(fcSaaLangt, 1)} kWh</b> forventet${afv !== null ? ` (<b style="color:${afv >= 0 ? C.ok : C.warn}">${afv >= 0 ? '+' : ''}${nf(afv)} %</b>)` : ''} · resten af dagen ca. <b>${nf(rest, 1)} kWh</b>.</p>`;
       h += `<div class="grid g21">${this.card('Solproduktion i dag', ch + this.legend([['Målt produktion', C.sol], ['Prognose', '#a78bfa']]) + forkl, {icon: 'mdi:chart-bell-curve'})}${this.card('Næste dage', nd, {icon: 'mdi:calendar-range'})}</div>`;
       return h + this.planVirkelighed();
     }

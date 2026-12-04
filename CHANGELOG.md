@@ -74,6 +74,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Huawei: stoppes netladningen, mens en ladeordre er på vej, sendes ordren ikke – eller den stoppes straks bagefter**
 - **App'en, Live:** strømmen til og fra elnettet vises højst som det målte, og elnet og hus vises i kr/t (med kr/kWh under)
 - **App'en, Solprognose:** dagens prognose er hele dagens solprognose – før var den produceret + resten af dagen og stod altid på 100 % om aftenen
+- **App'en med Solcast:** "resten af dagen" og "i morgen" regnes af prognosens kurve – før blev effekten i watt vist som kWh
+- **App'en, Live:** ved negativ pris står der fx "−0,20 kr/t" og ikke "+-0,20 kr/t"
+- **App'en, Økonomi og Historik:** gamle dage hentes kun én gang; derefter hentes kun fra i går (før hele anlæggets levetid hvert 10. minut)
 
 ## 0.10.0 (ikke udgivet – mellemtrin på vejen til 1.0.0)
 - **Elbil-laderen går ikke længere op lige efter et hul i målingerne:** manglede husets målinger et øjeblik, kunne laderens strøm stige på

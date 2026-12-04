@@ -148,7 +148,7 @@ Begrænsninger i alpha: kun 48 V-batterier (spændingsvindue 45–58 V; Huawei-,
 
 ## Udvikling
 
-`dist/`, `dashboards/` og `custom_components/wattlas/payload/` (kortene) er genereret fra udviklerens
+`dashboards/` og `custom_components/wattlas/payload/` (kortene) er genereret fra udviklerens
 egen installation. Ret ikke direkte i dem i en pull request – beskriv ændringen i en issue. Integrationens egen kode
 (`custom_components/wattlas/*.py`) har tests i `tests/`. De kræver `pip install homeassistant` og køres enkeltvis, fx
 `python tests/test_installer.py`.
