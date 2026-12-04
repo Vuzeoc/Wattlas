@@ -22,6 +22,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Ugegrafen** farver hver dag efter dens eget mål (før dagens mål for hele ugen)
 - **Live:** sol-buerne går ikke længere hen over husets og elnettets priser, teksterne i flowet har en mørk kant, så linjerne ikke skærer dem
   over, og en animeret prik står ikke længere i flowets øverste hjørne
+- **Varmt vand ved soloverskud:** to nye valg – *kun med fuldt batteri* og *i mindst N minutter* uafbrudt overskud (standard: som før) –
+  og et boost-valg med blød bindestreg (fx myUplink) virker nu. Efter et stop for plads hæves der først igen efter en halv time
 - **Overvågning viser de seneste beskeder** (logbogens sidste 7 dage, op til 15, nyeste først), så du kan se, hvad der skete og hvornår
 - **Rettet efter en gennemgang af hele koden (4/12):**
   - **Sikkerhed:** en planlagt genstart af Home Assistant slår netladningen fra først, når Wattlas styrer (før lod inverteren lade videre
@@ -32,6 +34,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   - **Nødstoppet** siger straks til, når resten af Wattlas ikke kan indlæses – også når inverteren ikke svarer, eller Wattlas ikke styrede
     – og nævner elbil-laderen. Fjernes eller deaktiveres Wattlas i den situation, kommer samme kvittering som ellers. Programtallene skrives
     kun, når de ikke allerede står i inverteren
+  - **Elbil og netladning:** en bil, der kun lader på én fase, får hele pladsen på sin fase (før ca. 60 %), og vagten for "trak mere
+    strøm" regner med én fase. Nødstoppet stopper også elbil-laderen, når resten af Wattlas ikke kan indlæses. En sky-lader (Easee,
+    Zaptec …) beholder sin plads, mens den venter på at blive hævet. Netladestrømmen sænkes i hele 5 A, så den skrives sjældnere
   - **Historik:** produktionen tælles fra livstidstælleren (Deyes dagstal for PV og GEN nulstilles ikke samtidig ved midnat og blev talt
     dobbelt). Historikken mangler ikke længere dage, når appen har stået åben et døgn uden forbindelse
   - **Elpris med kvarterpriser:** "Din pris i dag" tæller timens strøm én gang (før fire), og "Lige nu" er kvarterets pris

@@ -32,10 +32,12 @@ STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL = ("select.wattlas_varmtvand_styr
                                                   "number.wattlas_varmtvand_pris_under", "number.wattlas_varmtvand_sol_w",
                                                   "time.wattlas_varmtvand_fra", "time.wattlas_varmtvand_til")
 KOEBSPRIS = "sensor.emhass_ui_koebspris"
+SOL_FULDT, SOL_MIN, NET = "switch.wattlas_varmtvand_sol_fuldt", "number.wattlas_varmtvand_sol_min", "sensor.emhass_m_grid_out_total_power"
+SOL_START = "wattlas_varmtvand_sol_start"  # hass.data: siden hvornår nettet uafbrudt har været under −soloverskud (genstart: forfra)
 MAADER = {"maal": ("water_heater", "number"), "liste": ("select", "input_select"), "kontakt": ("switch", "input_boolean"), "knap": ("button",)}
 _DEL = {"fjerdedel": 4, "halvdel": 2}
 UDLOESERE = (VV, "sensor.wattlas_prisniveau", "binary_sensor.emhass_ui_datafejl", "switch.emhass_styring_aktiv", "switch.emhass_har_overtaget",
-             STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL, KOEBSPRIS)
+             STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL, KOEBSPRIS, SOL_FULDT, SOL_MIN)
 GAMMEL = "wattlas_varmtvand"  # automationen, det afløser
 VENT_S = 120
 PLADS_STOP = "wattlas_varmtvand_plads_stop"  # hass.data: sidste stop for plads (fase/importloft)
@@ -56,6 +58,39 @@ def _tid(s: str) -> int | None:
     return t * 60 + m if 0 <= t < 24 and 0 <= m < 60 else None
 
 
+def _ren(s: str) -> str:
+    """Et valg uden bløde bindestreger (fx myUplinks "One-time in\u00adcrease"), til at sammenligne med."""
+    return str(s).replace("\u00ad", "").strip()
+
+
+@callback
+def sol_spor(hass: HomeAssistant, *_a) -> None:
+    """Siden hvornår nettet uafbrudt har været under −soloverskud: sættes ved første måling under, nulstilles ved en måling over eller en
+    ukendt måling (lytter på nettets måling – ikke kun ved kørslerne)."""
+    L = Laeser(hass)
+    sol, net = tal(L.st(SOL_W), 1500), tal(L.st(NET))
+    if sol > 0 and net is not None and net < -sol:
+        hass.data.setdefault(SOL_START, dt_util.now().timestamp())
+    else:
+        hass.data.pop(SOL_START, None)
+
+
+def _sol_ok(L: Laeser) -> bool:
+    """Soloverskuddets ekstra krav (standard: ingen): batteriet fuldt (som resten af Wattlas: emhass_batteri_fuldt, eller ved planens højeste
+    niveau, når det er sat lavere) og overskuddet i mindst N min uafbrudt."""
+    if L.st(SOL_FULDT) == "on":
+        from .bestilling import maks_soc
+        soc = tal(L.st("sensor.emhass_m_battery_soc"))
+        if not (L.st("binary_sensor.emhass_batteri_fuldt") == "on" or soc is not None and soc >= maks_soc(L) - 1.5):
+            return False
+    n = tal(L.st(SOL_MIN), 0)
+    if n > 0:
+        start = L.hass.data.get(SOL_START)
+        if start is None or dt_util.now().timestamp() - start < n * 60:
+            return False
+    return True
+
+
 def krav(L: Laeser, net: float) -> bool:
     """Hvornår: opfyldt, når mindst ét af de valgte krav holder (ukendte priser/tider: ikke opfyldt). Standard = reglen fra før valgene:
     den billigste tredjedel af timerne (prisniveauet "billig") eller over 1,5 kW ud på nettet."""
@@ -65,7 +100,7 @@ def krav(L: Laeser, net: float) -> bool:
     if b in _DEL and billig(L, _DEL[b]):
         return True
     sol = tal(L.st(SOL_W), 1500)
-    if sol > 0 and net < -sol:
+    if sol > 0 and net < -sol and _sol_ok(L):
         return True
     graense, pris = tal(L.st(PRIS_UNDER), 0), tal(L.st(KOEBSPRIS))
     if graense > 0 and pris is not None and pris <= graense:
@@ -101,6 +136,7 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     """Én kørsel af automationen (variablerne regnes én gang ved starten, så første passende gren)."""
     L = Laeser(hass)
     kald = hass.services.async_call
+    sol_spor(hass)
     ent = _tekst(L, ENT)
     if not (_GYLDIG.fullmatch(ent) and (L.st(VV) == "on" or tal(L.st(GEMT), 0) > 0 or _tekst(L, FOER) != "")):
         return
@@ -108,6 +144,8 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     kontakt, valgliste = dom in ("switch", "input_boolean"), dom in ("select", "input_select")
     boost = kontakt or valgliste or dom == "button"
     st, valg, foer = L.st(ent), _tekst(L, VALG), _tekst(L, FOER)
+    if valgliste:  # det valg, der står i listen (uden bløde bindestreger i sammenligningen) – det er det, der sendes og sammenlignes med
+        valg = next((o for o in (L.attr(ent, "options") or []) if _ren(o) == _ren(valg)), valg)
     svarer = st != "unavailable" and (dom == "button" or st != "unknown")
     nu_ts = dt_util.now().timestamp()
     siden_b = nu_ts - (tal(L.attr(SLUT, "timestamp")) or 0)
@@ -223,6 +261,7 @@ def opret(hass: HomeAssistant):
     def tilmeld() -> list:
         udloes()  # (HA er startet: som automationens "homeassistant start")
         return [async_track_time_change(hass, udloes, minute=list(range(0, 60, 5)), second=0),
-                async_track_state_change_event(hass, indstilling.med_gamle(UDLOESERE), udloes)]
+                async_track_state_change_event(hass, indstilling.med_gamle(UDLOESERE), udloes),
+                async_track_state_change_event(hass, [NET, *indstilling.med_gamle([SOL_W])], lambda _e: sol_spor(hass))]
     return efter_start(hass, (GAMMEL,), tilmeld)
 

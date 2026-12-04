@@ -123,6 +123,12 @@ målet i den billigste tredjedel af døgnets timer, og når solen sender over 1,
   (fjernes Wattlas imens, får du en besked om at sætte den selv).
 - Ændrer du selv målet, mens det er hævet, er det dit nye ønske, og Wattlas sætter ikke noget tilbage.
 - Slået fra som standard. Beholder-feltet er låst, mens målet er hævet.
+- **Soloverskud** har to valg (standard: som før): *kun med fuldt batteri* (husbatteriet er ladet helt op – eller nået planens
+  højeste niveau, hvis du har sat det lavere) og *i mindst N minutter* uafbrudt over grænsen, så et kort salg ikke starter beholderen.
+  Falder overskuddet under grænsen et øjeblik, eller er målingen ukendt, starter tiden forfra – også efter en genstart.
+- **Boost-valg** med usynlige tegn (fx myUplinks "One-time increase", der har en blød bindestreg): Wattlas sender det valg, der står i
+  beholderens egen liste.
+- Er der stoppet, fordi en fase eller importloftet var fyldt, hæves der først igen efter en halv time.
 
 **Boost** (fx varmepumper uden et mål, Wattlas kan hæve): vælg i stedet en kontakt (`switch`/`input_boolean`), en valgliste
 (`select`/`input_select`, fx *Hot water boost* med valget *engangsopvarmning*) eller en knap (`button`). I de samme timer tænder

@@ -107,6 +107,10 @@ ANDRE: tuple[Hjaelper, ...] = (
              "kr./kWh", ny=True),
     Hjaelper("number", "wattlas_varmtvand_sol_w", "Wattlas · varmt vand ved soloverskud (0 = fra)", "mdi:solar-power", 0, 30000, 100, "box", "W",
              ny=True, standard=1500),
+    # 1.1.0: soloverskuddet kun med fuldt batteri og først efter N min uafbrudt (standard = som før)
+    Hjaelper("switch", "wattlas_varmtvand_sol_fuldt", "Wattlas · varmt vand ved soloverskud kun med fuldt batteri", "mdi:battery-check", ny=True),
+    Hjaelper("number", "wattlas_varmtvand_sol_min", "Wattlas · varmt vand: soloverskud i mindst (0 = straks)", "mdi:timer-sand", 0, 120, 5, "box", "min",
+             ny=True),
     Hjaelper("time", "wattlas_varmtvand_fra", "Wattlas · varmt vand i tidsrummet fra (= til: fra)", "mdi:clock-start", ny=True),
     Hjaelper("time", "wattlas_varmtvand_til", "Wattlas · varmt vand i tidsrummet til", "mdi:clock-end", ny=True),
     _t("wattlas_workday_entitet", "Wattlas · Workday-sensor"),
