@@ -274,6 +274,7 @@ async def varmtvand_test():
     S('sensor.emhass_m_grid_out_total_power', '1000'); await koer(); assert temp() == 60, 'beholderen æder overskuddet: holdes'
     S('number.wattlas_import_graense_w', '11000'); S('sensor.emhass_m_grid_out_total_power', '12000'); await koer()
     assert temp() == 55 and gemt() == 0, 'importloft'
+    hass.data.pop('wattlas_varmtvand_plads_stop', None)  # (en halv time senere: hvilen efter et stop for plads er forbi – test_varmtvand_plads)
     # en langsom beholder: målet kravler ikke op (den gamle visning er ikke brugerens ændring, og det hævede gemmes aldrig)
     S('sensor.emhass_m_grid_out_total_power', '500'); S('sensor.wattlas_prisniveau', 'billig'); langsom[0] = True; aeld(); await koer()  # ekstra er stadig 5
     assert temp() == 55 and gemt() == 55, 'langsom: hævet, ikke vist endnu'
@@ -380,9 +381,10 @@ async def boost_test():
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_entitet', value='select.vp_boost')
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value='One-time increase')  # skrevet af, uden den usynlige bindestreg
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(99999); await koer()
-    assert not kald and foer() == '', ('valget skal være ordret', kald)
+    # (1.1.0: før skulle valget være ordret – nu sendes listens eget valg, også uden den bløde bindestreg; myUplink)
+    assert kald == [('valg', BOOST)] and foer() == 'Off', ('billig: boost med listens valg', kald, foer())
     await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value=BOOST); await koer()
-    assert kald == [('valg', BOOST)] and foer() == 'Off', ('billig: boost', kald, foer())
+    assert kald == [('valg', BOOST)], ('samme valg ordret: i gang, intet nyt', kald)
     await koer(); assert len(kald) == 1, 'i gang: intet nyt'
     # engangsopvarmning: pumpen går selv tilbage = færdig, og så 3 timers pause
     S('select.vp_boost', 'Off', OPT); aeld(); await koer()
@@ -430,6 +432,7 @@ async def boost_test():
     assert hass.states.get('switch.elpatron').state == 'off' and foer() == '', 'fase over grænsen: stoppet'
     await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'off', 'fase over grænsen: startes ikke'
     S('sensor.emhass_m_external_ct_w_l1', '500')
+    hass.data.pop('wattlas_varmtvand_plads_stop', None)  # (en halv time senere: hvilen efter et stop for plads er forbi – test_varmtvand_plads)
     # en kontakt, der selv slukker (tanken er varm): én opvarmning, så 3 timers pause – ikke en ny hvert 15. min
     S('sensor.wattlas_prisniveau', 'billig'); await pause(700); await koer(); assert hass.states.get('switch.elpatron').state == 'on'
     S('switch.elpatron', 'off'); aeld(); await koer(); assert foer() == '', 'kontakt slukket af sig selv: færdig'
