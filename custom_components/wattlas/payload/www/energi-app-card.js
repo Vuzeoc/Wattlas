@@ -1088,7 +1088,7 @@ class EnergiAppCard extends HTMLElement {
       const days = hist.map(r => ({d: r.d, v: r.pv, fakt: true})).concat(Object.entries(perDag).filter(([d]) => d >= idag).map(([d, v]) => ({d, v: d === idag ? pvD + rest : v})));
       const mxv = Math.max(...days.map(x => x.v), 1);
       const nd = `<div class="hbars">${days.map(x => `<div class="hb"><span>${x.d === idag ? 'I dag' : UGEDAG[pd(x.d).getDay()] + '. ' + Number(x.d.slice(8)) + '/' + Number(x.d.slice(5, 7))}</span>${x.d === idag  // i dag: produceret indtil nu (faktisk) + prognosen for resten af dagen
-          ? `<div style="display:flex"><i style="width:${100 * pvD / mxv}%;background:${C.ok}">${nf(pvD, 1)}</i><i style="width:${100 * rest / mxv}%;background:${C.sol}">${nf(rest, 1)}</i></div>`
+          ? `<div style="display:flex">${pvD >= 0.05 || rest < 0.05 ? `<i style="width:${100 * pvD / mxv}%;background:${C.ok}">${nf(pvD, 1)}</i>` : ''}${rest >= 0.05 ? `<i style="width:${100 * rest / mxv}%;background:${C.sol}">${nf(rest, 1)}</i>` : ''}</div>`  // (tom del vises ikke: padding gør en 0-bredde synlig)
           : `<div><i style="width:${100 * x.v / mxv}%;background:${x.fakt ? C.ok : C.sol}">${nf(x.v, 1)}</i></div>`}</div>`).join('')}</div>`
         + this.legend([['Faktisk', C.ok], ['Prognose', C.sol]]);
       const forkl = `<p class="note"><b style="color:${C.sol}">Gul flade</b> = målt produktion (begge invertere, 5-min-gennemsnit) – den slutter ved "nu", fordi resten af dagen ikke er sket endnu.
