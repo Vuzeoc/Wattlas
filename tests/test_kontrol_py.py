@@ -7,7 +7,6 @@
 import asyncio, random, sys
 import yaml
 from tvillingtest import REPO, ny_hass
-sys.path.insert(0, str(REPO.parent / 'wattlas-src'))
 from custom_components.wattlas import kontrol as K
 from custom_components.wattlas.hjaelpere import DRIFT
 from homeassistant.core import callback
@@ -20,9 +19,29 @@ PROG = tuple(f'number.wattlas_program_{i}_{x}' for i in range(1, 7) for x in ('s
 HANDLINGER = ('skriv', 'netfra', 'selvforbrug', 'start', 'genoptag', 'til', 'fra', 'oprydning', 'skygge')
 
 
+def _forventet(h):
+    """Den YAML-definition, Python-entiteten svarer til (input_*-standarderne udeladt) – samme regel som byggets flyt_indstillinger._forventet
+    (kopieret her: byggemappen er privat og findes ikke på GitHub)."""
+    if h.domaene == 'number':
+        d = {'name': h.navn, 'min': h.min, 'max': h.max, 'step': h.step}
+        if h.mode != 'slider': d['mode'] = h.mode
+        if h.initial is not None: d['initial'] = h.initial
+        if h.enhed: d['unit_of_measurement'] = h.enhed
+    elif h.domaene == 'text':
+        d = {'name': h.navn, 'max': h.max} | ({'min': h.min} if h.min else {})
+    elif h.domaene == 'time':
+        d = {'name': h.navn, 'has_date': False, 'has_time': True}
+    elif h.domaene in ('datetime', 'date'):
+        d = {'name': h.navn, 'has_date': True, 'has_time': h.domaene == 'datetime'}
+    elif h.domaene == 'select':
+        d = {'name': h.navn, 'options': list(h.valg)}
+    else:
+        d = {'name': h.navn} | ({'initial': h.initial} if h.initial is not None else {})
+    return d | ({'icon': h.ikon} if h.ikon else {})
+
+
 def drift_som_yaml():
     """hjaelpere.DRIFT = YAML'ens definitioner (som flyt_indstillinger tjekkede dem i bygget)."""
-    import flyt_indstillinger as fi
     defs = {}
     for f in F8.glob('*.yaml'):
         d = yaml.safe_load(f.read_text(encoding='utf-8').replace('!secret', '')) or {}
@@ -30,7 +49,7 @@ def drift_som_yaml():
             defs |= {f'{dom}.{k}': v or {} for k, v in (d.get(dom) or {}).items()}
     for h in DRIFT:
         assert h.gammel in defs, h.gammel
-        assert defs[h.gammel] == fi._forventet(h), (h.gammel, defs[h.gammel], fi._forventet(h))
+        assert defs[h.gammel] == _forventet(h), (h.gammel, defs[h.gammel], _forventet(h))
     return len(DRIFT)
 
 
