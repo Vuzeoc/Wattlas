@@ -195,4 +195,10 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         ud["p_pv"].append(round(pv[i], 2))
         ud["p_load"].append(round(last[i], 2))
     ud["total"] = -round(total, 2)  # som EMHASS: værdien, der maksimeres
+    if not ingen_eksport_fra_batteri:
+        # salg fra batteriet: gitteret (trin på G Wh) sælger ellers resten af hvert trin, også når det ikke betaler sig – planen uden salg
+        # regnes også, og den bedste bruges, så salg aldrig gør planen dårligere
+        laast = optimer({**d, "set_nodischarge_to_grid": True}, start_ts, last_reserve)
+        if laast["total"] >= ud["total"]:
+            return laast
     return ud

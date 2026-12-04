@@ -267,7 +267,8 @@ def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float) -> dict:
                   "battery_minimum_state_of_charge": min(tal(maks, 100) - 5, r * f) / 100, "soc_final": min(tal(maks, 100), slut * f) / 100} if f != 1 else {})
     return {"battery_minimum_state_of_charge": r / 100, "soc_final": slut / 100,
             "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), tal(hh.get("max_net_kw", 0), 0) * 1000 or 99999))),
-            "weight_battery_discharge": max(0, min(1, tal(hh.get("slid", 0.25), 0.25))), "publish_prefix": "hh_", **batt}
+            "weight_battery_discharge": max(0, min(1, tal(hh.get("slid", 0.25), 0.25))), "publish_prefix": "hh_", **batt,
+            **({"set_nodischarge_to_grid": False} if hh.get("batterisalg") in (True, "True", "true", "on") else {})}  # (1.1.0: regnes, styres ikke)
 
 
 def uden_laveste(fb: dict) -> dict:

@@ -130,6 +130,8 @@ async def main():
          'aflader ok': 0, 'aflader uafgjort': 0}
     for seed in range(8):
         y, p = await koer('yaml', seed), await koer('python', seed)  # (efter hinanden: uret er fælles)
+        # bevidst forskel (1.1.0): hvad-hvis sender også 'batterisalg' (standard False – salg fra batteriet kun i beregningen); scriptet kendte det ikke
+        p = [(h, [tuple(x.replace(", 'batterisalg': False", '') if isinstance(x, str) else x for x in e) for e in L]) for h, L in p]
         for i, (a, b) in enumerate(zip(y, p)):
             assert a == b, (seed, i, next(((c, d) for c, d in zip(a[1], b[1]) if c != d), (len(a[1]), len(b[1]))))
         assert len(y) == len(p)

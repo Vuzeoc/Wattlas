@@ -10,6 +10,11 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Salg på Økonomi:** regnskabet tæller nu salget til salgsprisen (ny sensor `sensor.wattlas_i_dag_solgt_kr`, `salg` i dagsloggen). Under
   besparelserne står en række for salget – i dag, ugen, måneden, året, i alt, gennemsnitlig salgspris og egetforbrug af sol (kr. og kWh) –
   og grafen *Salg de sidste 30 dage* viser kWh og kr. pr. dag. Kroner tælles fra opdateringen – ikke bagud; kWh findes fra dagsloggen
+- **Hvad-hvis: "Må sælge fra batteriet"** – regn ud, om salg fra batteriet ville betale sig i dit hus (med dit batteri, eller et andet),
+  med både EMHASS og Wattlas' lette hjerne. Det er kun en beregning: styringen sælger stadig ikke fra batteriet. Den lette hjerne kunne
+  sælge resten af et afladningstrin, også når det ikke betalte sig – nu bruger den planen uden salg, hvis den er billigere
+- **Hvorfor sælger batteriet ikke?** *Planens logik* forklarer det nu med dagens tal: hvad en kWh sparer i huset mod hvad et salg giver
+  efter tab og slid. FAQ'en har den lange forklaring
 - **Ugegrafen** farver hver dag efter dens eget mål (før dagens mål for hele ugen)
 - **Live:** sol-buerne går ikke længere hen over husets og elnettets priser, teksterne i flowet har en mørk kant, så linjerne ikke skærer dem
   over, og en animeret prik står ikke længere i flowets øverste hjørne

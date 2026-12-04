@@ -392,6 +392,10 @@
           "name": "Fleksibel forbruger",
           "description": "Regn med den fleksible forbruger."
         },
+        "batterisalg": {
+          "name": "Salg fra batteriet",
+          "description": "Lad planen sælge fra batteriet til nettet (kun i beregningen – styringen sælger ikke fra batteriet)."
+        },
         "batteri_kwh": {
           "name": "Batteri",
           "description": "Batteriets størrelse i beregningen (kWh, 0 = uden batteri). Udeladt: det rigtige."

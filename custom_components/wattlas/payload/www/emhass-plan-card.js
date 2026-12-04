@@ -145,7 +145,7 @@
         <tr><td>Batteri</td><td>${nf(P.cap, 2)} kWh · må ikke under ${P.minSoc} % · skal slutte på mindst ${P.slutSoc} %</td></tr>
         <tr><td>Tab</td><td>${nf(P.eff * 100)} % ind og ${nf(P.eff * 100)} % ud → ${nf(RT * 100, 1)} % kommer tilbage</td></tr>
         <tr><td>Maks. effekt</td><td>lade ${nf(this.n('sensor.emhass_ui_plan_ladegraense_w') / 1000, 1)} kW · aflade ${nf(this.n('sensor.emhass_ui_afladegraense_w') / 1000, 1)} kW · fra nettet ${nf(P.maxNet / 1000, 0)} kW</td></tr>
-        <tr><td>Salg fra batteri</td><td>Nej – batteriet sælger aldrig til nettet, kun overskudssol sælges</td></tr>
+        <tr><td>Salg fra batteri</td><td>Nej – kun overskudssol sælges. En kWh i batteriet er mest værd i dit eget hus: den sparer købsprisen (i perioden ${nf(Math.min(...buys), 2)}–${nf(Math.max(...buys), 2)} kr.), mens et salg højst giver ${nf(Math.max(0, Math.max(...S.map(s => s.sell || 0)) * RT - P.slid), 2)} kr. efter tab og slid (højeste salgspris ${nf(Math.max(...S.map(s => s.sell || 0)), 2)} kr. × ${nf(RT * 100)} % − ${kr(P.slid)}). Salg fra batteriet kan kun betale sig, når batteriet har mere, end huset bruger, før det fyldes igen</td></tr>
         <tr><td>Solprognose</td><td>Solprognose (Wattlas-indstilling) – ${nf(pvK, 1)} kWh i perioden</td></tr>
         <tr><td>Husprognose</td><td>Sidste 8 døgn halvtime for halvtime, justeret for udetemperatur – ${nf(lK, 1)} kWh</td></tr>
         <tr><td>Priser</td><td>Spotpris + nettarif (lav/høj/spids) + elafgift + moms (køb) · spot − gebyrer (salg)</td></tr>

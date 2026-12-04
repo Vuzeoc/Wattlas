@@ -6,6 +6,11 @@ Fanen viser hver beslutning med priser og regnestykke.
 
 **Hvorfor sælger den ikke fra batteriet?**
 Det er fravalgt (`set_nodischarge_to_grid`). Kun overskudssol sælges, og kun når salgsprisen efter gebyrer er positiv.
+Grunden er økonomien med danske priser: en kWh i batteriet sparer hele købsprisen (spot + nettarif + elafgift + moms), når huset
+bruger den, mens et salg kun giver spotprisen minus gebyrer. Dertil går ca. 10 % tabt ind og ud af batteriet, og hver afladet kWh
+slider (`number.wattlas_slid`). Salg fra batteriet kan derfor kun betale sig, når batteriet har mere strøm, end huset bruger, før det
+fyldes igen – fx et stort batteri, et lille forbrug og en meget høj salgspris. *Planens logik* viser dagens tal under *Salg fra batteri*.
+Salg fra batteriet som valgfri indstilling er på listen; det kræver, at hver styrekanal kan få inverteren til at aflade til nettet sikkert.
 
 **Der er kommet en ny version, men jeg kan ikke se den?**
 Markedspladsen tjekker Wattlas for nye versioner hvert andet døgn (og ved genstart). Vil du se den med det samme, så tryk

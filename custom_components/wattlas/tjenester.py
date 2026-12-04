@@ -125,7 +125,7 @@ async def hvadhvis(hass: HomeAssistant, d: dict) -> None:
     await _tekst(hass, HV_STATUS, f"beregner {dt_util.now():%H:%M}")
     if not await kontrol.vent_faerdig(hass, "emhass_test_helios", HV_VENT_S):
         return  # (continue_on_timeout: false – status bliver stående, som før)
-    hv = {k: _s(d.get(k, x)) for k, x in (("reserve", 15), ("slut_soc", 30), ("max_net_kw", 11), ("slid", 0.25), ("forbruger", False))}
+    hv = {k: _s(d.get(k, x)) for k, x in (("reserve", 15), ("slut_soc", 30), ("max_net_kw", 11), ("slid", 0.25), ("forbruger", False), ("batterisalg", False))}
     hv["batteri_kwh"] = _s(d["batteri_kwh"] if "batteri_kwh" in d else _st(hass, "number.wattlas_batteri_kwh"))
     await kontrol.kald(hass, "emhass_test_helios", hvadhvis=hv)
 

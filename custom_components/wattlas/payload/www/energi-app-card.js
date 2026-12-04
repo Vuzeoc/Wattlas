@@ -259,6 +259,7 @@ class EnergiAppCard extends HTMLElement {
       else if (a === 'hhset') { const [k, d] = v.split('|'), lim = {reserve: [5, 80], slut_soc: [5, 100], max_net_kw: [0, Math.max(1, (this.n('number.wattlas_maks_netimport_w') || 50000) / 1000)], slid: [0, 1], batteri_kwh: [0, 100]}[k];
         this._hh[k] = Math.max(lim[0], Math.min(lim[1], Math.round((this._hh[k] + Number(d)) * 100) / 100)); this._hhKoert = false; }
       else if (a === 'hhfb') { this._hh.forbruger = !this._hh.forbruger; this._hhKoert = false; }
+      else if (a === 'hhbs') { this._hh.batterisalg = !this._hh.batterisalg; this._hhKoert = false; }
       else if (a === 'rny' && this._reglerUdkast().length < 8) { this._reglerUdkast().push({navn: 'Ny regel', aktiv: false, type: 'gem', dage: 'hverdage', fra: '16:00', til: '21:00', soc: 80}); this._rDirty = true; }
       else if (a === 'rdel') { this._reglerUdkast().splice(Number(v), 1); this._rDirty = true; }
       else if (a === 'rtog') { const r = this._reglerUdkast()[Number(v)]; r.aktiv = !r.aktiv; this._rDirty = true; }
@@ -476,8 +477,8 @@ class EnergiAppCard extends HTMLElement {
       put(`sensor.${pre}soc_batt_forecast`, 'battery_scheduled_soc', 'soc_batt_forecast', 'soc'); put(`sensor.${pre}unit_load_cost`, 'unit_load_cost_forecasts', 'unit_load_cost', 'buy');
       put(`sensor.${pre}unit_prod_price`, 'unit_prod_price_forecasts', 'unit_prod_price', 'sell'); put(`sensor.${pre}p_deferrable0`, 'deferrables_schedule', `${pre}p_deferrable0`, 'fb');
       const S = [...m.values()].filter(s => s.b !== undefined).sort((x, y) => x.t - y.t); if (!S.length) return null;
-      const k = w => w / 2000, r = {S, kr: 0, imp: 0, cyk: 0, fbT: [], socMin: 100, socSlut: S[S.length - 1].soc};
-      S.forEach(s => { const g = s.g || 0, b = s.b || 0; r.kr += (g > 0 ? k(g) * (s.buy || 0) : -k(-g) * (s.sell || 0)) + Math.max(0, k(b)) * slid; r.imp += Math.max(0, k(g));
+      const k = w => w / 2000, r = {S, kr: 0, imp: 0, exp: 0, cyk: 0, fbT: [], socMin: 100, socSlut: S[S.length - 1].soc};
+      S.forEach(s => { const g = s.g || 0, b = s.b || 0; r.kr += (g > 0 ? k(g) * (s.buy || 0) : -k(-g) * (s.sell || 0)) + Math.max(0, k(b)) * slid; r.imp += Math.max(0, k(g)); r.exp += Math.max(0, k(-g));
         r.cyk += Math.max(0, k(b)); r.socMin = Math.min(r.socMin, s.soc ?? 100); if ((s.fb || 0) > 50) r.fbT.push(s.t); });
       return r;
     }
@@ -495,12 +496,12 @@ class EnergiAppCard extends HTMLElement {
       const v = id => parseFloat(this.st(id)?.state);
       const slid = Number.isFinite(v('number.wattlas_slid')) ? v('number.wattlas_slid') : 0.25;  // 0 er et gyldigt valg (som i den rigtige plan)
       if (!this._hh) { this._hh = {reserve: v('number.wattlas_reserve') || 15, slut_soc: v('number.wattlas_slut_soc') || 30,
-        max_net_kw: v('number.wattlas_max_net_kw') || (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; this._hhStart = {...this._hh}; }
+        max_net_kw: v('number.wattlas_max_net_kw') || (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batterisalg: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; this._hhStart = {...this._hh}; }
       const H = this._hh, status = (this.st('text.wattlas_hvadhvis_status')?.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = status.startsWith('beregner');
       const base = this.planKr('', slid), alt = this.planKr('hh_', H.slid);
       const frisk = alt && status.startsWith('ok') && this._hhKoert;
       // andet batteri: procenter kan ikke sammenlignes, så batteriet vises i kWh
-      const ka = v('number.wattlas_batteri_kwh') || 0, kn = this._hhKoertMed?.batteri_kwh ?? ka, andet = Math.abs(kn - ka) > 0.01;
+      const ka = v('number.wattlas_batteri_kwh') || 0, kn = this._hhKoertMed?.batteri_kwh ?? ka, andet = Math.abs(kn - ka) > 0.01, bs = !!this._hhKoertMed?.batterisalg;
       const fA = andet ? ka / 100 : 1, fH = andet ? kn / 100 : 1, eh = andet ? 'kWh' : '%', dek = andet ? 1 : 0;
       const row = (k, t, u, step, dec) => `<div class="set"><div><b>${t}</b></div><div class="stp"><button data-a="hhset" data-v="${k}|-${step}">−</button><em>${k === 'max_net_kw' && !H[k] ? 'ingen grænse' : nf(H[k], dec) + ' ' + u}</em><button data-a="hhset" data-v="${k}|${step}">+</button></div></div>`;
       let res = `<p class="note">Vælg ændringer og tryk "Beregn". EMHASS laver en ekstra plan ved siden af den rigtige – styringen ændres ikke.</p>`;
@@ -515,17 +516,20 @@ class EnergiAppCard extends HTMLElement {
         res = `<div class="cmp"><div><span>Nuværende plan</span><b>${kr(base.kr, 0)}</b></div><div><span>Hvad-hvis</span><b>${kr(alt.kr, 0)}</b></div>
           <div style="border-color:${col}"><span>Forskel</span><b style="color:${col}">${d > 0 ? '+' : ''}${kr(d, 0)}</b></div></div>
           <table class="tbl"><tbody><tr><td>Køb fra elnettet</td><td>${nf(base.imp, 1)} kWh</td><td>${nf(alt.imp, 1)} kWh</td></tr>
+          <tr><td>Solgt til elnettet</td><td>${nf(base.exp, 1)} kWh</td><td>${nf(alt.exp, 1)} kWh</td></tr>
           <tr><td>Batteri afladet</td><td>${nf(base.cyk, 1)} kWh</td><td>${nf(alt.cyk, 1)} kWh</td></tr>
           <tr><td>Laveste batteriniveau</td><td>${nf(base.socMin * fA, dek)} ${eh}</td><td>${nf(alt.socMin * fH, dek)} ${eh}</td></tr>
-          ${andet ? `<tr><td>Batteri</td><td>${nf(ka, 1)} kWh</td><td>${kn < 1 ? 'intet' : nf(kn, 1) + ' kWh'}</td></tr><tr><td>Forskel pr. døgn</td><td></td><td>${kr(d / doegn, 0)}</td></tr>` : ''}
+          ${andet ? `<tr><td>Batteri</td><td>${nf(ka, 1)} kWh</td><td>${kn < 1 ? 'intet' : nf(kn, 1) + ' kWh'}</td></tr>` : ''}${andet || bs ? `<tr><td>Forskel pr. døgn</td><td></td><td>${kr(d / doegn, 0)}</td></tr>` : ''}
           ${H.forbruger ? `<tr><td>Forbruger kører</td><td>–</td><td>${alt.fbT.length ? alt.fbT.map(tt => { const dd = new Date(tt); return String(dd.getHours()).padStart(2, '0') + ':' + String(dd.getMinutes()).padStart(2, '0'); }).join(', ') : 'ikke planlagt'}</td></tr>` : ''}</tbody></table>
           ${ch}${this.legend([['Batteriniveau nu', C.cyan], ['Hvad-hvis', C.blue]])}
           <p class="note">Regning for hele planens horisont: køb − salg + slid. ${d < -1 ? 'Ændringen sparer penge.' : d > 1 ? 'Ændringen koster penge – til gengæld får du det, du bad om (fx mere reserve).' : 'Næsten ingen forskel.'}</p>
           ${andet ? `<p class="note">Andet batteri: samme strøm i batteriet nu og samme reserve i kWh – kun pladsen er ændret. Regnet på de næste ${nf(doegn * 24)} timers priser og sol, så sommer og vinter giver helt andre tal; prisen for batteriet er ikke med. Batteristørrelsen ændres ikke i styringen.</p>` : ''}
-          <button class="act" data-a="hhapply">Brug disse indstillinger${andet ? ' (ikke batteriet)' : ''}</button>`;
+          ${bs ? `<p class="note">Salg fra batteriet er kun regnet her: planen må sælge strøm fra batteriet til nettet, når salgsprisen efter tab (ca. 10 %) og slid er højere end det, strømmen er værd i huset senere. Wattlas' styring sælger stadig ikke fra batteriet. Prøv også med et større batteri eller om sommeren – svaret afhænger af huset.</p>` : ''}
+          <button class="act" data-a="hhapply">Brug disse indstillinger${andet || bs ? ' (ikke batteriet' + (bs ? ' og batterisalget' : '') + ')' : ''}</button>`;
       }
       return this.card('Hvad-hvis', `<div class="g2i"><div>${row('reserve', 'Reserve', '%', 5, 0)}${row('slut_soc', 'Batteri ved slut', '%', 5, 0)}${row('max_net_kw', 'Maks. fra elnettet', 'kW', 0.5, 1)}${row('slid', 'Batterislid', 'kr.', 0.05, 2)}${row('batteri_kwh', 'Batteri (0 = intet)', 'kWh', 2.5, 1)}
           <div class="set"><div><b>Med fleksibel forbruger</b><span>${esc((this.st('text.wattlas_forbruger1_navn')?.state || '').replace(/^unknown$/, '') || 'Forbruger 1')} · ${nf(v('number.wattlas_forbruger1_effekt'))} W i ${nf(v('number.wattlas_forbruger1_timer'), 1)} t</span></div><button class="sw ${H.forbruger ? 'on' : ''}" data-a="hhfb"><i></i></button></div>
+          <div class="set"><div><b>Må sælge fra batteriet</b><span>kun i beregningen</span></div><button class="sw ${H.batterisalg ? 'on' : ''}" data-a="hhbs"><i></i></button></div>
           <button class="act" data-a="hhrun" ${koerer ? 'disabled' : ''}>${koerer ? 'Beregner …' : 'Beregn'}</button></div><div>${res}</div></div>`, {icon: 'mdi:flask-outline', right: `<span class="muted">${esc(status)}</span>`});
     }
     forbruger(n = 1) {  // 1-3; nummeret er prioriteten
