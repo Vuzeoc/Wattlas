@@ -138,7 +138,11 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     kald = hass.services.async_call
     sol_spor(hass)
     ent = _tekst(L, ENT)
-    if not (_GYLDIG.fullmatch(ent) and (L.st(VV) == "on" or tal(L.st(GEMT), 0) > 0 or _tekst(L, FOER) != "")):
+    if not _GYLDIG.fullmatch(ent):
+        _LOGGER.debug("Wattlas varmt vand: intet gøres – entiteten %r er ikke gyldig (tom eller forkert domæne)", ent)
+        return
+    if not (L.st(VV) == "on" or tal(L.st(GEMT), 0) > 0 or _tekst(L, FOER) != ""):
+        _LOGGER.debug("Wattlas varmt vand: intet gøres – slået fra (%s=%s), og intet at sætte tilbage", VV, L.st(VV))
         return
     dom = ent.split(".")[0]
     kontakt, valgliste = dom in ("switch", "input_boolean"), dom in ("select", "input_select")
@@ -178,6 +182,7 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     # stadig sendes – ellers blev fx "Luxury" hængende. Start kræver stadig en læsbar tilstand
     ukendt_tilbage = valgliste and foer != "" and st == "unknown"
     if not (svarer if boost else nu is not None) and not ukendt_tilbage:  # beholderen svarer ikke: intet ændres
+        _LOGGER.debug("Wattlas varmt vand: intet gøres – beholderen %s svarer ikke (tilstand=%r, mål=%r)", ent, st, nu)
         return
 
     def maal() -> float | None:
@@ -221,6 +226,7 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
             s = L.st(ent)
             return not (s == "on") if kontakt else not valgliste or (s != valg and s != "unknown")  # (stadig ukendt: "før" står, prøv igen)
         if not await _vent(hass, ent, af, vent_s):  # ikke slukket/sat tilbage: "før" står, så næste kørsel prøver igen
+            _LOGGER.debug("Wattlas varmt vand: boosten på %s er ikke stoppet/sat tilbage inden for %s s – prøves igen", ent, vent_s)
             return
         await slut(dt_util.now().timestamp() - (10200 if valgliste and paa else 0))
         await saet(FOER, "")
@@ -239,8 +245,11 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     elif not boost and gemt > 0 and not oensket:  # sæt tilbage
         await beholder(gemt)
         if not await _vent(hass, ent, lambda: abs((maal() if maal() is not None else nu) - gemt) <= 0.4, vent_s):
+            _LOGGER.debug("Wattlas varmt vand: %s viste ikke brugerens mål %s inden for %s s – prøves igen", ent, gemt, vent_s)
             return
         await saet(GEMT, 0)
+    else:
+        _LOGGER.debug("Wattlas varmt vand: ingen handling (ingen gren passer)")
 
 
 def opret(hass: HomeAssistant):
@@ -248,7 +257,9 @@ def opret(hass: HomeAssistant):
     laas, koe = asyncio.Lock(), [0]
 
     async def koer() -> None:
+        _LOGGER.debug("Wattlas varmt vand: kørsel udløst (i kø: %s)", koe[0])
         if koe[0] >= 3:
+            _LOGGER.debug("Wattlas varmt vand: kørslen droppes – allerede 3 i kø")
             return
         koe[0] += 1
         try:
