@@ -4,6 +4,7 @@
 import pathlib, shutil, sys, tempfile, time
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / 'custom_components' / 'wattlas'))
 import installer as I  # kun denne fil – uden at indlæse Home Assistant
+sys.path.pop(0)  # (ellers skygger pakkens select.py/datetime.py for standardbiblioteket – på Linux henter subprocess 'select')
 
 LINJE = I.PACKAGES_LINJE
 
