@@ -621,6 +621,14 @@ async def main():
     await trin(1, til=True, haeng=11040); st = await trin(3, haeng=11040)
     assert not fysik['til'], ('ikke bevist: en ladning, der allerede kører, stoppes', st)
     assert float(hass.states.get('number.wattlas_lader_reserve').state) == 0, 'batteriet viger ikke for en bil, der ikke lades'
+    # audit 4/12 C6: reserven meldes igen hvert trin, mens den er over 0 (reguleringen bruger den 5 min efter sidste melding); 0 skrives ikke igen
+    s_, RS = hass.data[M.NOEGLE], 'number.wattlas_lader_reserve'
+    await s_._reserve(16, 10); r1 = hass.states.get(RS).last_reported
+    await asyncio.sleep(0.01); await s_._reserve(16, 10)
+    assert float(hass.states.get(RS).state) == 3 * 6 * 230 and hass.states.get(RS).last_reported > r1, hass.states.get(RS)
+    await s_._reserve(0, 0); r1 = hass.states.get(RS).last_reported
+    await asyncio.sleep(0.01); await s_._reserve(0, 0)
+    assert float(hass.states.get(RS).state) == 0 and hass.states.get(RS).last_reported == r1
     S('switch.wattlas_netladning', 'off')
     await ny(inde=None); fysik['maal'] = False; fysik['til'] = True; await til('lad_nu')  # lader allerede (startet et andet sted), Wattlas har intet sendt
     st = await trin(1, haeng=11040)

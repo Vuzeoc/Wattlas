@@ -139,7 +139,9 @@ def beslut(L: Laeser) -> dict | None:
         if reserve == 0 and (a := _alder(L, f"number.wattlas_forbruger{i}_reserve")) is not None and a < 300 \
                 and st(st(f"text.wattlas_forbruger{i}_entitet")) == "off":
             reserve = tal(st(f"number.wattlas_forbruger{i}_reserve"), 0)
-    if (a := _alder(L, "number.wattlas_lader_reserve")) is not None and a < 300:
+    # laderens reserve: alder fra sidste melding (laderen melder den igen hvert trin, mens den er over 0 – audit 4/12 C6). De 300 s er stadig
+    # sikringen mod en lader-styring, der er død
+    if (s_ := L._s("number.wattlas_lader_reserve")) is not None and (L.nu() - s_.last_reported).total_seconds() < 300:
         reserve += tal(st("number.wattlas_lader_reserve"), 0)
     vb = tal(st("sensor.emhass_m_battery_voltage"), 0)
     hardware = max(0, min(tal(st("number.wattlas_maks_ladestroem_a"), 0), tal(st("sensor.wattlas_maks_ladestroem"), 0)) * vb / 0.95 - surplus)

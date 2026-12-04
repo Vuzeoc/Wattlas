@@ -501,7 +501,9 @@ class Styring:
         """Netladning af batteriet viger for bilen (emhass_reguler læser reserven, højst i fem minutter)."""
         e = "number.wattlas_lader_reserve"
         w = round(3 * max(0, vil - ordre) * MAAL_V) if vil and self.hass.states.is_state("switch.wattlas_netladning", "on") else 0
-        if (nu := self._v(e)) is not None and nu != w:
+        # skrives igen hvert trin, mens den er over 0: reguleringen bruger den kun i 5 min efter sidste melding, og en sky-lader hæves først efter
+        # 15 min med plads – ellers tog netladningen pladsen tilbage undervejs (audit 4/12 C6)
+        if (nu := self._v(e)) is not None and (nu != w or w > 0):
             await indstilling.saet(self.hass, e, w)
 
     def _problem(self, navn: str) -> None:
