@@ -12,7 +12,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   og grafen *Salg de sidste 30 dage* viser kWh og kr. pr. dag. Kroner tælles fra opdateringen – ikke bagud; kWh findes fra dagsloggen
 - **Hvad-hvis: "Må sælge fra batteriet"** – regn ud, om salg fra batteriet ville betale sig i dit hus (med dit batteri, eller et andet),
   med både EMHASS og Wattlas' lette hjerne. Det er kun en beregning: styringen sælger stadig ikke fra batteriet. Den lette hjerne kunne
-  sælge resten af et afladningstrin, også når det ikke betalte sig – nu bruger den planen uden salg, hvis den er billigere
+  sælge resten af et afladningstrin, også når det ikke betalte sig – nu sælger den kun bevidst, og strøm, der er tilbage, når planen
+  slutter, regnes som værd mindst den billigste købspris efter tab (ellers blev batteriet solgt ned til enhver positiv pris). Hvad-hvis
+  regner også den resterende strøm med, når planerne sammenlignes (gælder også EMHASS)
 - **Hvorfor sælger batteriet ikke?** *Planens logik* forklarer det nu med dagens tal: hvad en kWh sparer i huset mod hvad et salg giver
   efter tab og slid. FAQ'en har den lange forklaring
 - **Ugegrafen** farver hver dag efter dens eget mål (før dagens mål for hele ugen)

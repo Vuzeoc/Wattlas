@@ -508,7 +508,10 @@ class EnergiAppCard extends HTMLElement {
       if (koerer) res = `<div class="loading">Beregner alternativ plan …</div>`;
       else if (frisk && !base) res = `<p class="note">Hvad-hvis er beregnet, men der er ingen nuværende plan at sammenligne med lige nu. Prøv igen, når planen er frisk.</p>`;
       else if (frisk && base) {
-        const d = alt.kr - base.kr, col = d <= 0 ? C.ok : C.err;
+        // strømmen tilbage ved planens slut skulle ellers købes igen: værd mindst planens billigste købspris efter tab – ellers ser en plan,
+        // der tømmer batteriet (fx med salg fra batteriet), billigere ud, end den er
+        const rest = (r, kwh) => r.socSlut / 100 * kwh * 0.95 * Math.min(...r.S.map(s => s.buy || 0)), rB = rest(base, ka), rA = rest(alt, kn < 1 ? 0 : kn);
+        const d = (alt.kr - rA) - (base.kr - rB), col = d <= 0 ? C.ok : C.err;
         const t0 = base.S[0].t, t1 = base.S[base.S.length - 1].t;
         const ch = lines({series: [{pts: base.S.map(s => [s.t, s.soc * fA]), color: C.cyan}, {pts: alt.S.map(s => [s.t, s.soc * fH]), color: C.blue, dash: '6 4'}], xmin: t0, xmax: t1,
           xticks: [0, 0.25, 0.5, 0.75, 1].map(f => { const tt = t0 + (t1 - t0) * f, dd = new Date(tt); return [tt, String(dd.getHours()).padStart(2, '0') + ':00']; }), unit: eh, fmt: x => nf(x, dek), height: 200, W: this.w('half'), area: false});
@@ -518,11 +521,12 @@ class EnergiAppCard extends HTMLElement {
           <table class="tbl"><tbody><tr><td>Køb fra elnettet</td><td>${nf(base.imp, 1)} kWh</td><td>${nf(alt.imp, 1)} kWh</td></tr>
           <tr><td>Solgt til elnettet</td><td>${nf(base.exp, 1)} kWh</td><td>${nf(alt.exp, 1)} kWh</td></tr>
           <tr><td>Batteri afladet</td><td>${nf(base.cyk, 1)} kWh</td><td>${nf(alt.cyk, 1)} kWh</td></tr>
+          <tr><td>Strøm tilbage ved slut</td><td>${nf(base.socSlut / 100 * ka, 1)} kWh · ${kr(rB, 0)}</td><td>${nf(alt.socSlut / 100 * (kn < 1 ? 0 : kn), 1)} kWh · ${kr(rA, 0)}</td></tr>
           <tr><td>Laveste batteriniveau</td><td>${nf(base.socMin * fA, dek)} ${eh}</td><td>${nf(alt.socMin * fH, dek)} ${eh}</td></tr>
           ${andet ? `<tr><td>Batteri</td><td>${nf(ka, 1)} kWh</td><td>${kn < 1 ? 'intet' : nf(kn, 1) + ' kWh'}</td></tr>` : ''}${andet || bs ? `<tr><td>Forskel pr. døgn</td><td></td><td>${kr(d / doegn, 0)}</td></tr>` : ''}
           ${H.forbruger ? `<tr><td>Forbruger kører</td><td>–</td><td>${alt.fbT.length ? alt.fbT.map(tt => { const dd = new Date(tt); return String(dd.getHours()).padStart(2, '0') + ':' + String(dd.getMinutes()).padStart(2, '0'); }).join(', ') : 'ikke planlagt'}</td></tr>` : ''}</tbody></table>
           ${ch}${this.legend([['Batteriniveau nu', C.cyan], ['Hvad-hvis', C.blue]])}
-          <p class="note">Regning for hele planens horisont: køb − salg + slid. ${d < -1 ? 'Ændringen sparer penge.' : d > 1 ? 'Ændringen koster penge – til gengæld får du det, du bad om (fx mere reserve).' : 'Næsten ingen forskel.'}</p>
+          <p class="note">Regning for hele planens horisont: køb − salg + slid. Forskellen regner også strømmen, der er tilbage ved planens slut, som værd den billigste købspris efter tab. ${d < -1 ? 'Ændringen sparer penge.' : d > 1 ? 'Ændringen koster penge – til gengæld får du det, du bad om (fx mere reserve).' : 'Næsten ingen forskel.'}</p>
           ${andet ? `<p class="note">Andet batteri: samme strøm i batteriet nu og samme reserve i kWh – kun pladsen er ændret. Regnet på de næste ${nf(doegn * 24)} timers priser og sol, så sommer og vinter giver helt andre tal; prisen for batteriet er ikke med. Batteristørrelsen ændres ikke i styringen.</p>` : ''}
           ${bs ? `<p class="note">Salg fra batteriet er kun regnet her: planen må sælge strøm fra batteriet til nettet, når salgsprisen efter tab (ca. 10 %) og slid er højere end det, strømmen er værd i huset senere. Wattlas' styring sælger stadig ikke fra batteriet. Prøv også med et større batteri eller om sommeren – svaret afhænger af huset.</p>` : ''}
           <button class="act" data-a="hhapply">Brug disse indstillinger${andet || bs ? ' (ikke batteriet' + (bs ? ' og batterisalget' : '') + ')' : ''}</button>`;

@@ -54,8 +54,13 @@ ud = lambda p: sum(max(0, -g) for g in p["p_grid"]) / 2000  # noqa: E731  (kWh s
 assert ud(laast) < 0.01, ("låst: intet salg fra batteriet", ud(laast))
 assert ud(fri) > 5, ("tilladt og det betaler sig: batteriet sælger i de dyre timer", ud(fri))
 assert all(-9000 - 1 <= g for g in fri["p_grid"]), "eksportloftet holdes"
+assert all(g >= -1 or i in range(34, 40) for i, g in enumerate(fri["p_grid"])), ("kun bevidst salg i de dyre timer – ikke gitterets rest", fri["p_grid"])
 assert fri["total"] > laast["total"] + 1, ("salget skal gøre planen billigere (total = værdien, der maksimeres)", fri["total"], laast["total"])
 # betaler det sig ikke (salgsprisen under det, strømmen er værd i huset efter tab og slid), sælger den ikke, selv om det er tilladt
 billig = LH.optimer(bestil(set_nodischarge_to_grid=False, prod_price_forecast=[0.5] * N, soc_init=0.5), 0)
 assert ud(billig) < 0.01, ("lav salgspris: intet salg", ud(billig))
+# strøm tilbage ved planens slut er værd mindst den billigste købspris efter tab (3,00 × 0,95 = 2,85): et fuldt batteri sælges ikke til 2,00 kr.
+# (før: værdiløs → solgt ned til slut-niveauet til enhver positiv pris), men gerne til 6,00 kr.
+fuld = LH.optimer(bestil(set_nodischarge_to_grid=False, prod_price_forecast=[2.0] * N), 0)
+assert ud(fuld) < 0.01, ("salgspris under strømmens værdi i morgen: intet salg", ud(fuld))
 print(f"Den lette hjerne: sælger fra batteriet kun når tilladt og det betaler sig ({ud(fri):.1f} kWh, {fri["total"] - laast["total"]:.0f} kr. bedre): OK")

@@ -153,9 +153,12 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         pris = (max(g, 0) * koeb[i] - max(-g, 0) * salg[i]) * h / 1000 + (slid * -b / 1000 if b < 0 else 0)
         return g, -b / h, pris
 
+    # salg tilladt: strøm, der er tilbage, når planen slutter, er ikke værdiløs – den skulle ellers købes igen (mindst til planens billigste
+    # købspris, efter afladningens tab). Uden den værdi sælger planen batteriet ned til slut-niveauet til enhver positiv pris.
+    rest_kr_wh = 0.0 if ingen_eksport_fra_batteri else max(0.0, min(koeb)) * eta_d / 1000
     V = [INF] * (M + 1)
     for s in range(s_slut, hi + 1):
-        V[s] = 0.0
+        V[s] = -(s - s_slut) * G * rest_kr_wh
     valg: list[list[int]] = []
     for i in range(n - 1, -1, -1):
         pris = {dd: r[2] for dd in range(-ned, op + 1) if (r := flyt(i, dd * G)) is not None}  # afhænger ikke af SOC: én gang pr. trin
@@ -180,8 +183,10 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
     for i in range(n):
         s = min(M, max(0, round(e / G)))
         e_wh = valg[i][s] * G
-        if e_wh < 0 and ingen_eksport_fra_batteri:
-            e_wh = max(e_wh, -max(0.0, netto[i]) * h / eta_d)
+        behov = max(0.0, netto[i]) * h / eta_d
+        if e_wh < 0 and (ingen_eksport_fra_batteri or -e_wh - behov < G - 1e-9):  # salg tilladt: kun bevidst salg (mindst ét helt trin
+            e_wh = max(e_wh, -behov)                                                # over husets behov) – ikke gitterets rest
+
         e_wh = min(max(e_wh, min(0.0, smin * kap - e)), max(0.0, smax * kap - e))
         r = flyt(i, e_wh)
         if r is None:  # fx netladning, der nu ville gå over importloftet: intet
@@ -196,9 +201,10 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         ud["p_load"].append(round(last[i], 2))
     ud["total"] = -round(total, 2)  # som EMHASS: værdien, der maksimeres
     if not ingen_eksport_fra_batteri:
-        # salg fra batteriet: gitteret (trin på G Wh) sælger ellers resten af hvert trin, også når det ikke betaler sig – planen uden salg
-        # regnes også, og den bedste bruges, så salg aldrig gør planen dårligere
+        # salg fra batteriet: planen uden salg regnes også, og den bedste bruges (med værdien af strømmen, der er tilbage ved slut), så
+        # salg aldrig gør planen dårligere
         laast = optimer({**d, "set_nodischarge_to_grid": True}, start_ts, last_reserve)
-        if laast["total"] >= ud["total"]:
+        vaerdi = lambda p: p["total"] + p["soc"][-1] / 100 * kap * rest_kr_wh  # noqa: E731
+        if vaerdi(laast) >= vaerdi(ud):
             return laast
     return ud
