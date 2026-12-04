@@ -38,6 +38,7 @@ UDLOESERE = (VV, "sensor.wattlas_prisniveau", "binary_sensor.emhass_ui_datafejl"
              STYRING, BILLIGST, PRIS_UNDER, SOL_W, FRA, TIL, KOEBSPRIS)
 GAMMEL = "wattlas_varmtvand"  # automationen, det afløser
 VENT_S = 120
+PLADS_STOP = "wattlas_varmtvand_plads_stop"  # hass.data: sidste stop for plads (fase/importloft)
 TIK_S = 3 * VENT_S  # en kørsel, der hænger (en beholder, der aldrig svarer), opgives, så de næste kan køre
 _GYLDIG = re.compile(r"(water_heater|number|select|input_select|switch|input_boolean|button)\.[a-z0-9_]+")
 
@@ -127,9 +128,12 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     # inverteren er givet tilbage; en beholder, der ikke svarede i det minut, sættes så tilbage her – som automationen gjorde)
     maade = L.st(STYRING)
     passer = maade not in MAADER or dom in MAADER[maade]  # (automatisk: efter entiteten; et valg, entiteten ikke passer til: intet startes)
+    plads = (graense <= 0 or net < graense) and fase_plads
+    # stoppet for plads inden for en halv time: ikke hæve/starte igen endnu – netladningen fylder faserne op til grænsen, så én måling lidt over
+    # gav op/ned flere gange i timen (audit 4/12 C7; før 10 min). Selve stoppet er uændret (straks)
+    plads_hvile = nu_ts - hass.data.get(PLADS_STOP, 0) < 1800
     maa = (not noedstop_aktiv(hass) and passer and L.st(VV) == "on" and (boost or ekstra > 0 and maks is not None) and L.st("binary_sensor.emhass_ui_datafejl") != "on"
-           and L.st("switch.emhass_styring_aktiv") == "on" and L.st("switch.emhass_har_overtaget") == "on" and (graense <= 0 or net < graense)
-           and fase_plads)
+           and L.st("switch.emhass_styring_aktiv") == "on" and L.st("switch.emhass_har_overtaget") == "on" and plads)
     oensket = maa and (krav(L, net) or (gemt > 0 and siden < 1800) or (foer != "" and siden_b < 1800))
     hoej = min(nu + ekstra, maks) if maks is not None and nu is not None else None
     if not (svarer if boost else nu is not None):  # beholderen svarer ikke: intet ændres
@@ -149,7 +153,9 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
                    {"entity_id": ent, "temperature" if vh else "value": v}, blocking=True)
 
     opts = L.attr(ent, "options") or []
-    if boost and oensket and foer == "" and not paa and siden_b > (600 if kontakt else 10800) and (not valgliste or valg in opts):
+    if not plads and (gemt > 0 or foer != ""):  # (et stop for plads: hvilen gælder fra nu)
+        hass.data[PLADS_STOP] = nu_ts
+    if boost and oensket and foer == "" and not paa and siden_b > (600 if kontakt else 10800) and not plads_hvile and (not valgliste or valg in opts):
         # (højst VENT_S på kaldet: hænger det, ville TIK_S afbryde kørslen, før "før" er skrevet – en boost, Wattlas ikke kendte. En fejl fra
         # udstyret stopper kørslen som før: intet skrives, næste kørsel prøver igen)
         try:
@@ -177,7 +183,7 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     elif boost and foer != "" and siden_b > 1800 and (dom == "button" or not paa):  # færdig af sig selv: 3 timers pause
         await slut(dt_util.now().timestamp() + (10200 if kontakt else 0))
         await saet(FOER, "")
-    elif not boost and oensket and gemt == 0 and nu > 0 and nu < maks - 0.4 and siden > 600:  # hæv: brugerens mål gemmes først
+    elif not boost and oensket and gemt == 0 and nu > 0 and nu < maks - 0.4 and siden > 600 and not plads_hvile:  # hæv: brugerens mål gemmes først
         await saet(GEMT, nu)
         await saet(SAT, hoej)
         await beholder(hoej)

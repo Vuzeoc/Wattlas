@@ -138,6 +138,7 @@ async def main():
                                                blocking=True)
             else:
                 try:  # (som automationen: en fejl fra udstyret stopper kørslen)
+                    hass.data.pop(VV.PLADS_STOP, None)  # bevidst forskel (audit 4/12 C7, test_varmtvand_plads): hvilen efter et stop for plads
                     await VV.trin(hass, 0.05)
                 except HomeAssistantError:
                     pass
