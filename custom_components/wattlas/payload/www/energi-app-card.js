@@ -620,6 +620,13 @@ class EnergiAppCard extends HTMLElement {
     // ---------- OVERVÅGNING ----------
     overvaagning() {
       const s = id => this.st(id), on = id => s(id)?.state === 'on';
+      const SB = 'text.emhass_ui_seneste_besked', sb = s(SB)?.state;  // hver besked skrives her ("dd/mm HH:MM · titel · tekst") – logbogen husker dem
+      if (this._bkK !== sb) {  // ny besked: hent efter 10 s – databasen gemmer først logbogen inden for 5 s (recorderens commit_interval)
+        const ny = this._bkK !== undefined; this._bkK = sb;
+        setTimeout(() => this._logbog('_bk', [SB, 'input_text.emhass_ui_seneste_besked'], e => (e.state || '').includes(' · '), 15), ny ? 10000 : 0); }
+      const bk = (this._bk || []).map(e => { const [, titel, ...r] = e.state.split(' · '), d = new Date(e.when * 1000), godt = titel.startsWith('Normal igen');
+        return `<li><span>${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</span><div><b style="color:${godt ? C.ok : C.warn}">${esc(titel)}</b><br><small>${esc(r.join(' · ').split('\n')[0])}</small></div></li>`; }).join('')
+        || '<li><span></span>Ingen beskeder de sidste 7 dage</li>';
       const ALARM = [['planfejl', 'Mangler aktuel plan'], ['datafejl', 'Mangler friske målinger'], ['styrekanalfejl', 'Styrekanal til inverteren'], ['inverterfejl', 'Inverterstatus'],
         ['netbelastning', 'Høj netbelastning'], ['temperatur', 'Batteritemperatur'], ['lav_soc', 'Batteri under reserve'], ['indstillingsfejl', 'Periode følger ikke planen'],
         ['lader_ikke', 'Netopladning uden ladeeffekt'], ['soc_afvigelse', 'SOC-afvigelse'], ['ikke_givet_tilbage', 'Inverteren ikke givet tilbage']];
@@ -642,11 +649,12 @@ class EnergiAppCard extends HTMLElement {
         <tr><td>Afladegrænse</td><td>${nf(this.n('sensor.emhass_ui_afladegraense_w'))} W</td></tr>
         <tr><td>Netopladning</td><td>${esc(s('switch.wattlas_netladning')?.state || '–')} · ${esc(s('number.wattlas_netladestroem')?.state || '–')} A</td></tr>
         <tr><td>Seneste diagnose</td><td>${esc(s('sensor.emhass_diagnose_seneste')?.state || '–')}</td></tr></tbody></table>`;
-      return `<div class="grid g2">${this.card(`Advarsler · ${nAl ? nAl + ' aktive' : 'alt OK'}`, `<ul class="alarm">${al}</ul>`, {icon: 'mdi:shield-alert-outline'})}
+      return `<div class="grid g2"><div class="stack">${this.card(`Advarsler · ${nAl ? nAl + ' aktive' : 'alt OK'}`, `<ul class="alarm">${al}</ul>`, {icon: 'mdi:shield-alert-outline'})}
+        ${this.card('Seneste beskeder', `<ul class="logl">${bk}</ul>`, {icon: 'mdi:message-text-clock-outline'})}</div>
         <div class="stack">${this.card('Forbindelser og plan', forb, {icon: 'mdi:lan-connect'})}
         ${this.card('Beskeder til telefonen', tog('switch.emhass_ui_push', 'Push til mobilen', 'Advarsler sendes som push-besked til mobilen') + tog('switch.emhass_ui_recovery', 'Besked når det er normalt igen', '') +
           `<div class="set"><div><b>Send også til</b><span>notify.mobile_app_… eller dit eget script.…</span></div><input class="inp" data-set="text|text.wattlas_besked_handling" value="${esc((s('text.wattlas_besked_handling')?.state || '').replace(/^(unknown|unavailable)$/, ''))}" placeholder="notify.mobile_app_din_telefon"></div>` +
-          `<p class="note">Seneste: ${esc((s('text.emhass_ui_seneste_besked')?.state || '').replace(/^(unknown|unavailable)$/, '') || 'ingen endnu')}</p><div class="toolbar">${tj('testbesked', 'Send testbesked')}${tj('diagnose', 'Gem diagnose nu')}${tj('planlaeg', 'Beregn ny plan nu')}</div>`, {icon: 'mdi:cellphone-message'})}
+          `<div class="toolbar">${tj('testbesked', 'Send testbesked')}${tj('diagnose', 'Gem diagnose nu')}${tj('planlaeg', 'Beregn ny plan nu')}</div>`, {icon: 'mdi:cellphone-message'})}
         ${this.systemtest()}${this.card('Teknik i styringen', per, {icon: 'mdi:cog-outline'})}</div></div>`;
     }
 
@@ -799,16 +807,16 @@ class EnergiAppCard extends HTMLElement {
       try { await this._hass.callService('wattlas', 'tilsidesaet', {tilstand: v, minutter, soc: this._tsoc}); this._log = null; }
       catch (e) { alert('Kunne ikke sætte tilsidesættelse: ' + (e.message || e)); }
     }
-    async _hentLog() {
-      this._log = [];
+    async _logbog(felt, ids, vaelg, n) {  // logbogens seneste 7 dage, nyeste først (uden logbog: tom liste)
+      this[felt] = [];
       try {
-        const r = await this._hass.callWS({type: 'logbook/get_events', start_time: new Date(Date.now() - 7 * 864e5).toISOString(), entity_ids: ['select.wattlas_tilsidesaettelse', 'input_select.wattlas_tilsidesaettelse']});
-        this._log = (r || []).filter(e => e.message).reverse().slice(0, 8);
-      } catch (e) { this._log = []; }
+        const r = await this._hass.callWS({type: 'logbook/get_events', start_time: new Date(Date.now() - 7 * 864e5).toISOString(), entity_ids: ids});
+        this[felt] = (r || []).filter(vaelg).reverse().slice(0, n);
+      } catch (e) { this[felt] = []; }
       this._last = 0; this._render();
     }
     styring() {
-      if (this._log === null) this._hentLog();
+      if (this._log === null) this._logbog('_log', ['select.wattlas_tilsidesaettelse', 'input_select.wattlas_tilsidesaettelse'], e => e.message, 8);
       const on = this.st('switch.emhass_styring_aktiv')?.state === 'on', mode = this.st('sensor.emhass_planvalg')?.state;
       const skygge = this.st('switch.wattlas_skygge')?.state === 'on', ville = this.st('sensor.wattlas_skygge')?.state;
       const pb = this.n('number.emhass_plan_batteri_w') || 0, pn = this.n('number.emhass_plan_net_w') || 0, ps = this.n('number.emhass_plan_soc');
