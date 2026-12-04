@@ -194,6 +194,9 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
                    {"entity_id": ent, "temperature" if vh else "value": v}, blocking=True)
 
     opts = L.attr(ent, "options") or []
+    _LOGGER.debug("Wattlas varmt vand: må=%s ønsket=%s krav=%s nødstop=%s passer=%s plads=%s før=%r på=%s siden_boost=%.0f s hvile=%s valg=%r "
+                  "tilstand=%r svarer=%s", maa, oensket, krav(L, net), noedstop_aktiv(hass), passer, plads, foer, paa, siden_b, plads_hvile, valg, st,
+                  svarer)
     if not plads and (gemt > 0 or foer != ""):  # (et stop for plads: hvilen gælder fra nu)
         hass.data[PLADS_STOP] = nu_ts
     if boost and oensket and foer == "" and not paa and siden_b > (600 if kontakt else 10800) and not plads_hvile and (not valgliste or valg in opts):
@@ -261,10 +264,14 @@ def opret(hass: HomeAssistant):
         if not hass.is_stopping:
             hass.async_create_task(koer(), "wattlas_varmtvand")
 
+    @callback
+    def spor(_e) -> None:  # (en lambda ville køre i en tråd uden for HA's løkke)
+        sol_spor(hass)
+
     def tilmeld() -> list:
         udloes()  # (HA er startet: som automationens "homeassistant start")
         return [async_track_time_change(hass, udloes, minute=list(range(0, 60, 5)), second=0),
                 async_track_state_change_event(hass, indstilling.med_gamle(UDLOESERE), udloes),
-                async_track_state_change_event(hass, [NET, *indstilling.med_gamle([SOL_W])], lambda _e: sol_spor(hass))]
+                async_track_state_change_event(hass, [NET, *indstilling.med_gamle([SOL_W])], spor)]
     return efter_start(hass, (GAMMEL,), tilmeld)
 
