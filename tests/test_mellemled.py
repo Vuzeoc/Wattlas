@@ -45,4 +45,8 @@ print(f'Mellemleddene som data = kanalernes skabeloner ({len(mellemled.KANALER)}
 # audit 4/12 A5: navnene bygges én gang pr. opsætning – et nyt prefix giver nye navne (intet forældet)
 a = mellemled.spec({'kanal': 'deye', 'prefix': 'inv_a'})
 assert a is mellemled.spec({'kanal': 'deye', 'prefix': 'inv_a'}) and 'inv_b' in str(mellemled.spec({'kanal': 'deye', 'prefix': 'inv_b'})) and 'inv_b' not in str(a)
+# audit 5/12 D4: … og nye ekstra navne (slavens prefix i Deye parallel) = nye navne
+p1 = mellemled.spec({'kanal': 'deye_parallel', 'prefix': 'inv_a', 'ekstra': {'min_slave': 'slave_a'}})
+p2 = mellemled.spec({'kanal': 'deye_parallel', 'prefix': 'inv_a', 'ekstra': {'min_slave': 'slave_b'}})
+assert 'slave_a' in str(p1) and 'slave_b' in str(p2) and 'slave_b' not in str(p1), 'nye ekstra navne = nye navne'
 print('Mellemleddenes navne gemt pr. opsætning, nyt prefix = nye navne: OK')

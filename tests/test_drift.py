@@ -156,6 +156,12 @@ async def udloesere():
     kald.clear(); g(); await hass.async_block_till_done()
     assert kald == [], ('intet nyt løb, mens HA lukker', kald)
     hass.set_state(core.CoreState.running)
+    # audit 5/12 D3: en halvt opsat kerne (stubbens nødstop har givet inverteren tilbage): intet nyt løb imod nødstoppet
+    import types
+    hass.data['wattlas_noedstop'] = types.SimpleNamespace(doed=True)
+    kald.clear(); g(); await hass.async_block_till_done()
+    assert kald == [], ('intet løb imod nødstoppet', kald)
+    del hass.data['wattlas_noedstop']
     DR.async_track_time_change, DR.async_track_state_change_event = gl_t, gl_s
     await hass.async_stop(force=True)
     print('Udløsere som automationernes (tider, entiteter, start) og ét løb ad gangen: OK')

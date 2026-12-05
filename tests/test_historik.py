@@ -46,8 +46,10 @@ for runde in range(40):
     for b in H.SENSORER:
         dage, periode, ider = H._HENT[b.noegle]
         tabel = 'statistics_short_term' if periode == '5minute' else 'statistics'
-        rows = {e: [r for r in raekker[(tabel, e)] if r['start'] >= nu - dage * 86400] for e in ider if raekker[(tabel, e)]}  # (som statistics_during_period)
-        antal, data = c.execute(sql[b.noegle]['query']).fetchone()
+        # (audit 5/12 D2: samme "nu" begge steder i hele sekunder – SQLite's 'now' var et andet ur, og rækken på et 5-minutters-mærke kom med hos
+        # den ene og ikke hos den anden, når testen løb hen over mærket)
+        rows = {e: [r for r in raekker[(tabel, e)] if r['start'] >= int(nu) - dage * 86400] for e in ider if raekker[(tabel, e)]}
+        antal, data = c.execute(sql[b.noegle]['query'].replace("strftime('%s', 'now')", str(int(nu)))).fetchone()
         py = b.beregn(rows)
         import json
         assert len(py) == antal and py == json.loads(data), (b.noegle, runde, len(py), antal, [x for x in zip(py, json.loads(data)) if x[0] != x[1]][:3])
