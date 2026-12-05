@@ -3,6 +3,17 @@
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
 ## 1.1.0 (under arbejde)
+- **Salg fra batteriet – eksperimentel, kun Deye via Solarman, slået fra som standard.** Ny indstilling *Må sælge fra batteriet*
+  (`switch.wattlas_batterisalg`, under *Indstillinger til optimeringen*, avanceret). Slået til må planen (EMHASS og den lette hjerne) sælge
+  fra batteriet, når det betaler sig, og Wattlas sætter i de halve timer inverterens arbejdstilstand til *Export First* med det aktive
+  programs mål og effekt – og bagefter din egen tilstand tilbage. Målt på én rigtig Deye (nat, uden sol): Export First + programmets effekt
+  sælger fra batteriet, og din tilstand stopper det inden for et minut. **Ikke målt:** at Deye selv stopper ved programmets SOC, og hvordan
+  den opfører sig med sol. Sikringerne: alle seks programmer er sikre, før og mens der sælges (de andre 0 W); tilstanden skrives først
+  ud – før noget program – i reguleringen, ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet; salg og stop bekræftes på den
+  målte effekt (ellers ud, reparation og nyt forsøg); straks ud ved salgspris ≤ 0, stoppet solsalg, SOC ved planens mål eller reserven,
+  gamle data, skygge, eksportloftet, import eller fasegrænsen; 5 minutters pause mellem to salg. Mens der sælges, tæller eksporten ikke som
+  soloverskud for varmtvand og elbil-laderen (`switch.wattlas_batterisalg_aktiv`). **Restrisiko:** dør Home Assistant midt i et salg, sælger
+  inverteren videre ned til programmets SOC, til du selv stopper den (se SIKKERHED.md)
 - **Dagligt sparemål ud fra planen:** målet for "Sparet i dag" (Live og Økonomi) er nu planens forventede besparelse for dagen – dagens priser,
   sol og forbrug fra planen kl. 23:50 aftenen før, regnet som besparelsen selv (forbruget uden anlæg minus nettets pris; netstrøm i
   batteriet hen over midnat er ikke med i målet), mindst 1 kr. Ny sensor

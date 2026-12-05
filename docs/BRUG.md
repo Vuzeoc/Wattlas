@@ -76,6 +76,7 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 | **Maks. køb fra elnettet** | højeste import, planen må bruge (kW) | under din sikringsgrænse; kan ikke sættes over `wattlas_maks_netimport_w`. **0 = ingen ekstra grænse** (standard) |
 | **Batterislid** | hvad en afladet kWh koster i slid | batteriets pris / (kapacitet × cykler). Højere = færre små runder |
 | **Ugentlig fuldladning** | lader til 100 % mindst én gang om ugen | lad den være slået til; LiFePO4-celler skal balanceres |
+| **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | kun Deye via Solarman; slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
 | **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med din reserve |
 | **Skygge (vis kun)** | Wattlas planlægger og regulerer som normalt, men skriver intet til inverteren | til et nyt anlæg, en eksperimentel styrekanal eller ved siden af den styring, du bruger i dag. Slå både styringen og skyggen til |
 
@@ -103,8 +104,24 @@ Et plus i *Forskel* betyder, at ændringen koster penge. Det kan være fint, hvi
 ville en plan, der tømmer batteriet, se billigere ud, end den er. Derfor er *Forskel* ikke altid *Hvad-hvis* minus *Nuværende plan*.
 
 **Må sælge fra batteriet:** regner ud, om det ville betale sig at sælge strøm fra batteriet til nettet med dit batteri (eller et
-andet) og de næste timers priser. Det er kun en beregning – Wattlas' styring sælger stadig ikke fra batteriet. Det betaler sig typisk
-kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug, høj salgspris).
+andet) og de næste timers priser. Det er kun en beregning – styringen sælger kun fra batteriet, når du har slået *Må sælge fra
+batteriet* til. Det betaler sig typisk kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug,
+høj salgspris).
+
+### Salg fra batteriet (eksperimentel, kun Deye via Solarman)
+Slår du **Må sælge fra batteriet** til, må planen sælge strøm fra batteriet til nettet, når salgsprisen efter tab og slid er mere værd end
+strømmen senere i huset. I de halve timer, planen sælger, sætter Wattlas inverterens arbejdstilstand (*Work mode*) til **Export First**:
+det aktive tidsprogram får planens mål (mindst din reserve) og effekt, og de fem andre programmer får 0 W. Bagefter sættes din egen
+arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øverst på Styring står *Sælger fra batteriet til elnettet*, og
+`switch.wattlas_batterisalg_aktiv` er tændt, til salget er bekræftet stoppet.
+
+- **Kun når alt passer:** frisk plan og målinger, positiv salgspris, solsalget ikke stoppet, ingen tilsidesættelse, regel, storm, elbil-hold
+  eller fuldladning, batteriet over planens mål og reserven, under eksportloftet og fasegrænsen og ingen import. Ellers stoppes salget straks.
+- **Bekræftet på målt effekt:** sælger batteriet ikke inden for et minut, sættes din tilstand tilbage, du får en reparation, og der prøves
+  igen om tidligst 5 minutter. Stopper salget ikke, sættes alle programmer til 0 W, og du får en reparation.
+- **Ikke soloverskud:** mens der sælges, tæller eksporten ikke som sol for varmtvandet og elbilens solladning.
+- **Restrisiko:** dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC (det er ikke målt, at den stopper dér).
+  Kører Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Se [SIKKERHED.md](SIKKERHED.md).
 
 **Et andet batteri:** skriv en anden størrelse under *Batteri* (0 = intet batteri). Strømmen i batteriet nu og reserven
 regnes i kWh, så et større batteri ikke får gratis strøm. Batteriet vises så i kWh, og *Forskel pr. døgn* er med. Det er

@@ -58,6 +58,13 @@ programmet stående: inverteren lader fra nettet i programmets tidsrum, også de
 fasegrænse. Sæt inverterens egen grænse for køb fra nettet, hvis din model har en, og slå netladningen fra i Deyes app, hvis HA er
 nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 
+**Salg fra batteriet (eksperimentel, kun denne kanal).** Med *Må sælge fra batteriet* slået til skriver Wattlas også
+`select.min_inverter_work_mode`: *Export First* i de halve timer, planen sælger, og ellers din egen tilstand (husket før første skrivning).
+I Export First har det aktive program planens mål og effekt og de andre 0 W; tilstanden skrives altid før programmerne, når der stoppes, og
+programmerne altid før tilstanden, når der startes. Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* og
+`grid_max_export_power` gør ikke, og *Zero Export To CT* stopper det inden for et minut. Ikke målt: at salget stopper ved programmets SOC,
+og opførslen med sol. Deye parallel, Deye ESPHome og SunMate kan ikke sælge fra batteriet (ikke målt).
+
 ## To Deye i parallel – eksperimentel
 
 Til to ens Deye-hybrid-invertere i master/slave med fælles batteri, hver med sin egen Solarman-logger i ha-solarman.

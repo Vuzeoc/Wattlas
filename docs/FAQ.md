@@ -10,7 +10,15 @@ Grunden er økonomien med danske priser: en kWh i batteriet sparer hele købspri
 bruger den, mens et salg kun giver spotprisen minus gebyrer. Dertil går ca. 10 % tabt ind og ud af batteriet, og hver afladet kWh
 slider (`number.wattlas_slid`). Salg fra batteriet kan derfor kun betale sig, når batteriet har mere strøm, end huset bruger, før det
 fyldes igen – fx et stort batteri, et lille forbrug og en meget høj salgspris. *Planens logik* viser dagens tal under *Salg fra batteri*.
-Salg fra batteriet som valgfri indstilling er på listen; det kræver, at hver styrekanal kan få inverteren til at aflade til nettet sikkert.
+Med Deye via Solarman kan du slå salg fra batteriet til (eksperimentelt, se *Salg fra batteriet* i [BRUG.md](BRUG.md)). De andre styrekanaler
+kan ikke endnu: hver kanal skal først være målt på en rigtig inverter.
+
+**Hvad er målt, og hvad er antaget ved salg fra batteriet (Deye)?**
+Målt på én Deye via Solarman (nat, uden sol): arbejdstilstanden skrives og læses tilbage med det samme; i *Export First* sælger batteriet
+med det aktive programs effekt (*Solar sell* og inverterens eksportgrænse gjorde ingen forskel); din egen tilstand stopper salget inden for
+et minut; husets forbrug vises forkert under salget. **Antaget, ikke målt:** at Deye selv stopper ved programmets SOC, om programmets effekt
+er eksporten eller batteriets afladning (Wattlas retter effekten efter den målte eksport, så begge dele virker), og hvad den gør, når solen
+skinner. Derfor er indstillingen eksperimentel og slået fra som standard.
 
 **Der er kommet en ny version, men jeg kan ikke se den?**
 Markedspladsen tjekker Wattlas for nye versioner hvert andet døgn (og ved genstart). Vil du se den med det samme, så tryk
