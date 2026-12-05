@@ -68,8 +68,14 @@ def tilladt(L: Laeser) -> bool:
 
 
 def saelger(hass: HomeAssistant) -> bool:
-    """Wattlas sælger (eller er ikke bekræftet ude): eksporten er ikke soloverskud (inv. 7)."""
-    return hass.states.is_state(AKTIV, "on")
+    """Wattlas sælger (eller er ikke bekræftet ude): flaget – eller, hvis flaget er tabt eller slået fra udefra, inverteren står i Export First,
+    og brugerens egen tilstand er husket (så er Export First Wattlas'). Eksporten er så ikke soloverskud (inv. 7), og der må ikke skrives
+    standardværdier i programmerne, før tilstanden er ude (inv. 1/2)."""
+    if hass.states.is_state(AKTIV, "on"):
+        return True
+    wm = entitet(hass)
+    b = hass.states.get(BRUGERENS)
+    return bool(wm) and hass.states.is_state(wm, EF) and b is not None and b.state not in (*SPAERRET, EF)
 
 
 def _ceil5(x: float) -> int:
@@ -306,7 +312,7 @@ async def styr(hass: HomeAssistant, v: dict) -> bool:
     if not saelger(hass):
         d.pop("genstart", None)  # (solgte ikke før genstarten – eller er ude nu)
     g = grund(L, v)
-    if g is None and saelger(hass) and (d.get("genstart") or L.st(wm) != EF):
+    if g is None and saelger(hass) and (d.get("genstart") or L.st(wm) != EF or L.st(AKTIV) != "on"):
         g = "genstart – ud før noget andet" if d.get("genstart") else "ude af Export First (stop i gang, eller du har selv skiftet)"
     if g is None and not saelger(hass) and L.nu().timestamp() - d.get("stop_t", 0) < OPHOLD_S:
         g = "hvile efter sidste salg"
@@ -359,7 +365,9 @@ async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
         return False
     if inde:
         return True
-    await indstilling.saet(hass, AKTIV, True)  # flaget før skrivningen – og nødstoppets plan gemt med tilstanden først
+    await indstilling.saet(hass, AKTIV, True)  # flaget før skrivningen – gemt på disken nu (ikke om et minut) – og nødstoppets plan med tilstanden først
+    if (lager := hass.data.get(indstilling.LAGER)) is not None:
+        await lager[0].async_save(lager[1])
     await noedstop_plan.gem(hass)
     d.update(ind_t=nu, bekraeftet=False)
     d.pop("ud_t", None)
@@ -385,9 +393,9 @@ def i_plan(hass: HomeAssistant) -> tuple[str, str] | None:
             return g.state.state
         g = indstilling._gemt(hass, e)
         return g.state if g is not None else ""
-    if st(AKTIV) != "on":
-        return None
     b = st(BRUGERENS)
+    if st(AKTIV) != "on" and not (hass.states.is_state(wm, EF) and b not in (*SPAERRET, EF)):  # (som saelger: flaget, eller EF + husket)
+        return None
     return wm, (b if b not in (*SPAERRET, EF) else STANDARD)
 
 

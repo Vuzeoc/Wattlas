@@ -120,6 +120,9 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 - **Bekræftet på målt effekt:** sælger batteriet ikke inden for et minut, sættes din tilstand tilbage, du får en reparation, og der prøves
   igen om tidligst 5 minutter. Stopper salget ikke, sættes alle programmer til 0 W, og du får en reparation.
 - **Ikke soloverskud:** mens der sælges, tæller eksporten ikke som sol for varmtvandet og elbilens solladning.
+- **Din egen Export First:** står inverteren i Export First, før du har brugt salget, rører Wattlas ikke tilstanden (og sælger ikke). Har
+  Wattlas først husket din tilstand, regnes Export First som Wattlas' eget salg og sættes tilbage til den – brug ikke Export First selv
+  sammen med Wattlas' styring (Wattlas' programværdier i Export First sælger batteriet ud).
 - **Restrisiko:** dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC (det er ikke målt, at den stopper dér).
   Kører Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Se [SIKKERHED.md](SIKKERHED.md).
 

@@ -537,7 +537,7 @@ class EnergiAppCard extends HTMLElement {
       }
       return this.card('Hvad-hvis', `<div class="g2i"><div>${row('reserve', 'Reserve', '%', 5, 0)}${row('slut_soc', 'Batteri ved slut', '%', 5, 0)}${row('max_net_kw', 'Maks. fra elnettet', 'kW', 0.5, 1)}${row('slid', 'Batterislid', 'kr.', 0.05, 2)}${row('batteri_kwh', 'Batteri (0 = intet)', 'kWh', 2.5, 1)}
           <div class="set"><div><b>Med fleksibel forbruger</b><span>${esc((this.st('text.wattlas_forbruger1_navn')?.state || '').replace(/^unknown$/, '') || 'Forbruger 1')} · ${nf(v('number.wattlas_forbruger1_effekt'))} W i ${nf(v('number.wattlas_forbruger1_timer'), 1)} t</span></div><button class="sw ${H.forbruger ? 'on' : ''}" data-a="hhfb"><i></i></button></div>
-          <div class="set"><div><b>Må sælge fra batteriet</b><span>kun i beregningen</span></div><button class="sw ${H.batterisalg ? 'on' : ''}" data-a="hhbs"><i></i></button></div>
+          ${this.st('switch.wattlas_batterisalg')?.state === 'on' ? '<div class="set"><div><b>Må sælge fra batteriet</b><span>er slået til i styringen – den nuværende plan må allerede sælge</span></div></div>' : `<div class="set"><div><b>Må sælge fra batteriet</b><span>kun i beregningen</span></div><button class="sw ${H.batterisalg ? 'on' : ''}" data-a="hhbs"><i></i></button></div>`}
           <button class="act" data-a="hhrun" ${koerer ? 'disabled' : ''}>${koerer ? 'Beregner …' : 'Beregn'}</button></div><div>${res}</div></div>`, {icon: 'mdi:flask-outline', right: `<span class="muted">${esc(status)}</span>`});
     }
     forbruger(n = 1) {  // 1-3; nummeret er prioriteten

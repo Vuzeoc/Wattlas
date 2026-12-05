@@ -8,10 +8,11 @@ import asyncio
 import types
 from datetime import datetime, timedelta
 
-from tvillingtest import ny_hass
+from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import batterisalg as BS, bestilling as BE, kontrol as K, mellemled as M, noedstop_plan as NP, reguler as RG
 from custom_components.wattlas import Noedstop, indstilling, varmtvand as VV
 from custom_components.wattlas.strompris import Laeser
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
@@ -156,6 +157,10 @@ async def main():
     # ---- inv. 1 + 2 (ind) + 3: programmerne sikre og læst tilbage FØR tilstanden; brugerens tilstand husket før første skrivning -----------
     hass, V = await ny(net_ekstra=600)  # (huset køber 600 W før salget – det er ikke salgets import)
     V.S(WM, LOAD)
+
+    async def gem_lager(_d):  # (Wattlas' eget lager med indstillingerne: flaget skal være på disken, før Export First skrives)
+        V.log.append(('lager',))
+    hass.data[indstilling.LAGER] = (types.SimpleNamespace(async_save=gem_lager), {})
     await runde(hass, V)
     V.f['net_ekstra'] = 0
     w = skriv(V)
@@ -167,7 +172,7 @@ async def main():
     g = [x for x in V.log if x[0] == 'gem']
     assert g and g[-1][1] == ['select', 'select_option', {'entity_id': WM, 'option': LOAD}] and V.log.index(g[-1]) < V.log.index(('valg', WM, EF)), \
         ('inv. 2: nødstoppets plan gemt med tilstanden først, før Export First', g)
-    assert V.log.index(('kontakt', BS.AKTIV, 'turn_on')) < V.log.index(('valg', WM, EF)), 'flaget før skrivningen'
+    assert V.log.index(('kontakt', BS.AKTIV, 'turn_on')) < V.log.index(('lager',)) < V.log.index(('valg', WM, EF)), 'flaget før skrivningen – og gemt'
     assert V.prog(per) == (30, 3000) and all(V.prog(i)[1] == 0 and V.prog(i)[0] >= 60 for i in range(1, 7) if i != per), [V.prog(i) for i in range(1, 7)]
     assert float(V.st(BS.NET)) < -2000, 'der sælges (målt)'
     await runde(hass, V)
@@ -328,7 +333,33 @@ async def main():
     for _ in range(9):
         await runde(hass, V)
     assert ('valg', WM, EF) not in V.log[n:], 'genstart: hvile før der sælges igen'
-    print('Inv. 2: nedlukning (tilstanden) og genstart (ud først, hvile): OK')
+    # HA lukker ned (kontrol.opret's ved_stop): tilstanden sættes tilbage før genstarten
+    hass, V = await ny()
+    await ind(hass, V)
+    K.opret(hass)
+    n = len(V.log)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    assert skriv(V, n)[:1] == [('valg', WM, CT)], ('nedlukning: kontrol.ved_stop sætter tilstanden tilbage', skriv(V, n))
+    src = (REPO / 'custom_components/wattlas/kerne.py').read_text(encoding='utf-8')
+    assert 'batterisalg.opret(hass)' in src.split('async def async_setup(', 1)[1].split('async def ', 1)[0], 'kernen tilmelder genstart-udgangen'
+    # flaget tabt eller slået fra udefra, mens inverteren står i Export First: tilstand = EF + husket brugertilstand er beviset – ud først
+    for vej in ('regulering', 'selvforbrug', 'stub'):
+        hass, V = await ny()
+        await ind(hass, V)
+        V.S(BS.AKTIV, 'off')
+        n = len(V.log)
+        assert BS.saelger(hass) and BS.i_plan(hass) == (WM, CT), vej
+        if vej == 'regulering':
+            await runde(hass, V)
+        elif vej == 'selvforbrug':
+            await K.kald(hass, 'emhass_selvforbrug')
+        else:
+            assert NP.lav(hass, 'deye_solarman', M.for_opsaetning(hass.data['wattlas_opsaetning']))['inverter'][0][:3] ==                 ['select', 'select_option', {'entity_id': WM, 'option': CT}]
+            continue
+        w = skriv(V, n)
+        assert w[0] == ('valg', WM, CT) and V.st(WM) == CT and not V.brud, (vej, 'flaget væk: tilstanden ud før programmerne', w[:3], V.brud)
+    print('Inv. 2: nedlukning (tilstanden; ved_stop) og genstart (ud først, hvile), flaget væk (EF + husket = vores): OK')
 
     # ---- inv. 2 + 3: stubbens nødstop (død kerne) afspiller tilstanden først; programmer kun når den er ude; tjekket kræver brugerens ------
     hass, V = await ny()
