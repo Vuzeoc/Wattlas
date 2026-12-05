@@ -100,7 +100,10 @@ def grund(L: Laeser, v: dict) -> str | None:
     if noedstop_aktiv(L.hass) or st("switch.wattlas_skygge") != "off" or st("switch.emhass_styring_aktiv") != "on" \
             or st("switch.emhass_har_overtaget") != "on":
         return "Wattlas styrer ikke"
-    if not v.get("drift_ok") or (v.get("selected") or {}).get("mode") != "Frisk":
+    # planen frisk = under 12 min gammel (som "Frisk") – også lige efter et halvtimeskift, hvor den endnu hedder "Reserve", til den næste er
+    # regnet (ellers stoppede hvert salg ved hver halve time og hvilede 5 min; VM 5/12). En ældre reserveplan sælger ikke
+    sel = v.get("selected") or {}
+    if not v.get("drift_ok") or sel.get("mode") not in ("Frisk", "Reserve") or not tal(sel.get("age"), 1e9) < 720:
         return "plan, målinger eller styrekanal ikke friske"
     if v.get("ts") != "ingen" or (v.get("storm") or {}).get("paa") or v.get("elbil") or v.get("fuld_aktiv") or v.get("fuld_hvile"):
         return "tilsidesat (regel, storm, elbil eller fuldladning)"

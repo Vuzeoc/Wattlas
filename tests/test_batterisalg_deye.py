@@ -123,7 +123,7 @@ async def ny(**f):
 
 def v_(V, per=None, p_batt=3000, p_net=-2800, maal=30, **k):
     per = per or RG.periode(V.nu.hour)
-    return {'drift_ok': True, 'selected': {'mode': 'Frisk', 'valid': True, 'row': [0, p_batt, p_net, maal]}, 'periode': per, 'soc': V.f['soc'],
+    return {'drift_ok': True, 'selected': {'mode': 'Frisk', 'valid': True, 'row': [0, p_batt, p_net, maal], 'age': 60}, 'periode': per, 'soc': V.f['soc'],
             'p_batt': p_batt, 'p_net': p_net, 'maal': maal, 'ts': 'ingen', 'ts_soc': 80, 'storm': {'paa': False, 'r': 0, 'lad': False},
             'elbil': False, 'fuld_aktiv': False, 'fuld_hvile': False, 'fuld_kraevet': False, 'netladning': False, 'ladeamp': 0, **k}
 
@@ -277,7 +277,8 @@ async def main():
             ('solsalg stoppet', {'binary_sensor.wattlas_solsalg_stoppet': 'on'}, {}), ('solsalg ukendt', {'binary_sensor.wattlas_solsalg_stoppet': 'unavailable'}, {}),
             ('regel solsalg_stop', {'sensor.wattlas_aktiv_regel': 'solsalg_stop'}, {}), ('skygge', {'switch.wattlas_skygge': 'on'}, {}),
             ('ikke overtaget', {'switch.emhass_har_overtaget': 'off'}, {}), ('indstilling fra', {BS.INDSTILLING: 'off'}, {}),
-            ('SOC ved målet', {}, {'maal': 58}), ('reserve', {'number.wattlas_reserve': 60}, {}), ('plan reserve', {}, {'selected': {'mode': 'Reserve'}}),
+            ('SOC ved målet', {}, {'maal': 58}), ('reserve', {'number.wattlas_reserve': 60}, {}), ('plan reserve', {}, {'selected': {'mode': 'Reserve', 'age': 800}}), ('plan gammel', {}, {'selected': {'age': 720}}),
+            ('ingen plan', {}, {'selected': {'mode': 'Ingen'}}),
             ('måling ukendt', {BS.NET: 'unavailable'}, {}), ('pv ukendt', {BS.PV: 'unknown'}, {}), ('eksportloft', {'number.wattlas_maks_eksport_w': 2000}, {}),
             ('fasegrænse', {'sensor.emhass_m_external_ct_w_l2': 6000}, {}), ('fase ukendt', {'sensor.emhass_m_grid_current_v_l3': 'unknown'}, {}),
             ('tilsidesat', {}, {'ts': 'brug'}), ('storm', {}, {'storm': {'paa': True, 'r': 80, 'lad': False}}), ('elbil', {}, {'elbil': True}),
@@ -300,6 +301,7 @@ async def main():
     hass, V = await ny()
     await ind(hass, V)
     assert BS.grund(Laeser(hass), v_(V, drift_ok=False)) is not None, 'data/styrekanal (reguleringen går ellers selv i selvforbrug)'
+    assert BS.grund(Laeser(hass), {**v_(V), 'selected': {'mode': 'Reserve', 'valid': True, 'age': 330}}) is None, 'halvtimeskiftet: en 5 min gammel plan sælger videre'
     hass.data['wattlas_noedstop'].doed = True
     assert BS.grund(Laeser(hass), v_(V)) == 'Wattlas styrer ikke', 'nødstoppet aktivt'
     print(f'Inv. 5: {len(STOP) + 1} stop-betingelser giver straks ud (tilstanden først): OK')
