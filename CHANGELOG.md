@@ -2,7 +2,7 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 1.1.0 (under arbejde)
+## 1.1.0 – salg fra batteriet (eksperimentel) og dagligt sparemål
 - **Salg fra batteriet – eksperimentel, kun Deye via Solarman, slået fra som standard.** Ny indstilling *Må sælge fra batteriet*
   (`switch.wattlas_batterisalg`, under *Indstillinger til optimeringen*, avanceret). Slået til må planen (EMHASS og den lette hjerne) sælge
   fra batteriet, når det betaler sig, og Wattlas sætter i de halve timer inverterens arbejdstilstand til *Export First* med det aktive
