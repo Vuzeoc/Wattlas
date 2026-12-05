@@ -68,8 +68,8 @@ async def opsaet(plan, kerne, haenger=False, fejler=(), soc_vaek=False, overtage
         hass.states.async_set(e, v)
     if soc_vaek:
         hass.states.async_set('number.inv_p1_soc', 'unavailable')
-    for e, v in tilst:
-        hass.states.async_set(e, v)
+    for e, v, *a in tilst:
+        hass.states.async_set(e, v, *a)
     if husk:  # (integrationens gemte tilstande fra sidste kørsel – fx kanalens hukommelse, når integrationen ikke kører)
         from homeassistant.core import State
         from homeassistant.helpers import restore_state
@@ -155,8 +155,11 @@ async def main():
     hass.data['wattlas_lader'].skygge = True
     assert NP.lader(hass) == [], 'skygge: Wattlas har ikke sendt noget – laderen røres ikke'
     await hass.async_stop(force=True)
-    for w, ventet in (('3000', True), ('0', False), ('unavailable', True)):
-        hass, ns, kald = await opsaet(PLAN | {'overtaget': False, 'lader': LP}, None, overtaget='off', tilst=(('sensor.tx', '42'), ('sensor.lader_w', w)))
+    # (audit 5/12 A1: OCPP melder i kW – 11,04 kW er ikke "under 300"; en omvendt strømtang melder negativt)
+    for w, ventet, enhed in (('3000', True, 'W'), ('0', False, 'W'), ('unavailable', True, 'W'), ('11.04', True, 'kW'), ('0.1', False, 'kW'),
+                             ('-11000', True, 'W'), ('-0.05', False, 'kW')):
+        hass, ns, kald = await opsaet(PLAN | {'overtaget': False, 'lader': LP}, None, overtaget='off',
+                                      tilst=(('sensor.tx', '42'), ('sensor.lader_w', w, {'unit_of_measurement': enhed})))
         assert (('ocpp', 'set_charge_rate', '', 42) in kald) is ventet, (w, kald)
         await hass.async_stop(force=True)
     hass, ns, kald = await opsaet(PLAN | {'overtaget': False}, None, overtaget='off', data={'lader': {'slags': 'ocpp'}})
@@ -190,6 +193,16 @@ async def main():
     from homeassistant.helpers import issue_registry as ir_
     fj = ir_.async_get(hass).async_get_issue('wattlas', 'fjernet')  # audit 4/12 B4: samme kvittering som kernens fjernelse
     assert fj is not None and fj.translation_key == 'fjernet', fj
+    # audit 5/12 D4: … inverteren svarer ikke (står overtaget): "tjek inverteren", ældre filer flyttes, og opdateringens reparationer ryddes
+    hass2, ns2, kald2 = await opsaet(None, None, haenger=True)
+    os.makedirs(os.path.join(hass2.config.config_dir, 'packages', 'wattlas'), exist_ok=True)
+    open(os.path.join(hass2.config.config_dir, 'configuration.yaml'), 'w', encoding='utf-8').write('homeassistant: {}\n')
+    ir_.async_create_issue(hass2, 'wattlas', 'genstart', is_fixable=False, severity=ir_.IssueSeverity.WARNING, translation_key='genstart')
+    await S.async_remove_entry(hass2, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
+    fj2 = ir_.async_get(hass2).async_get_issue('wattlas', 'fjernet')
+    assert fj2 is not None and fj2.translation_key == 'fjernet_tjek' and 'flyttet til' in fj2.translation_placeholders['backup'], fj2
+    assert ir_.async_get(hass2).async_get_issue('wattlas', 'genstart') is None, 'D4: opdateringens reparationer ryddes'
+    await hass2.async_stop(force=True)
     # … og deaktiveret med død kerne, mens Wattlas havde overtaget: "tjek inverteren"
     ns.plan = {**ns.plan, 'overtaget': True}
     await S.async_unload_entry(hass, types.SimpleNamespace(disabled_by='user', data={}))
@@ -748,8 +761,9 @@ async def main():
     # 13) en genindlæsning, der lykkes efter en fejl, nulstiller nødstoppet
     hass, ns, kald = await opsaet(PLAN, Kerne('entry'))
     assert ns.doed
-    hass.data[S._KERNE] = Kerne(); ns._opgivet = True
+    hass.data[S._KERNE] = Kerne(); ns._opgivet = ns._meldt = True
     assert await S.async_setup_entry(hass, None) and not ns.doed and not NP.noedstop_aktiv(hass) and not ns._opgivet
+    assert not ns._meldt, 'D4 5/12: "kører ikke" siges igen, hvis kernen dør igen'
     await hass.async_stop(force=True)
     # 14) vagten tier, mens den gamle YAML-regulering kører (første opstart efter opdatering fra 0.8.0 – den melder ingen runder)
     NU[0] = 1000.0

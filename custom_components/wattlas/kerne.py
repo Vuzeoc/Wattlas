@@ -412,7 +412,7 @@ async def _opdater(hass: HomeAssistant, entry: ConfigEntry, ved_stop: bool = Fal
     """De nye filer på plads (en ældre versions pakker til backup), og versionen gemmes – først efter et vellykket flyt. Passer den nye version
     ikke til denne HA, lægges den gamle tilbage og kører videre; ved nedlukningen gemmes fejlen, så den ses efter genstarten."""
     try:
-        await laeg_paa_plads(hass, installer, entry.data, VERSION)
+        kvit = await laeg_paa_plads(hass, installer, entry.data, VERSION)
     except Exception as e:  # filerne er rullet tilbage; den gamle version kører videre
         _LOGGER.error("Wattlas: opdatering til %s fejlede: %s", VERSION, e)
         # ved opstart ikke gemt: forsøget gentages ved næste genstart og opretter den igen, hvis det stadig fejler
@@ -422,7 +422,7 @@ async def _opdater(hass: HomeAssistant, entry: ConfigEntry, ved_stop: bool = Fal
         return
     hass.config_entries.async_update_entry(entry, data={**entry.data, "version": VERSION})
     ir.async_delete_issue(hass, DOMAIN, "opdatering_fejlede")
-    if not ved_stop:
+    if not ved_stop and (kvit["flyttet"] or kvit["gammel_conf"] is not None):  # (D6 5/12: intet flyttet = den nye kører allerede alene)
         hass.data[GENSTART] = True
         ir.async_create_issue(hass, DOMAIN, "genstart", is_fixable=True, is_persistent=True,
                               severity=ir.IssueSeverity.WARNING, translation_key="genstart")
@@ -524,7 +524,8 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
     # LOFT_S), mens selvforbruget stadig skriver: ellers fjernes entiteterne midt i det (oprydningen kan slukke "har overtaget", før skrivningen
     # er færdig). Også når brugeren selv slog styringen fra lige før ("sluk, og slet så" – audit 3/12 B1); intet overtaget = ingen ventetid
     # (kontrol.koerer: Python-kørslen – eller det gamle YAML-script, mens det findes)
-    while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S)) and tid.monotonic() - t0 < LOFT_S:
+    # (A7 5/12: også – højst LOFT_S – mens salget fra batteriet ikke er bekræftet ude: måleprøven gav ca. 74 s, oprydningen prøver hvert minut)
+    while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S) or batterisalg.saelger(hass))             and tid.monotonic() - t0 < LOFT_S:
         await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
     selvforbrug = not overtaget()
@@ -560,7 +561,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await lader.slip_ved_fjernelse(hass, entry)
     indstilling.fjern(hass)  # først nu: ovenfor læses og skrives de stadig
     backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)
-    for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", vagt.ISSUE):
+    for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", vagt.ISSUE, batterisalg.FREMMED):
         ir.async_delete_issue(hass, DOMAIN, i)
     # (fase 8: der ligger normalt intet i /config – men Wattlas' baggrundsopgaver stopper først helt ved en genstart, så der bedes altid om den)
     _LOGGER.warning("Wattlas er fjernet%s. Genstart Home Assistant.", f" – filer fra en ældre version ligger i {backup}" if backup else "")

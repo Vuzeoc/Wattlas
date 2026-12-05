@@ -70,6 +70,8 @@ async def main():
         async def cm(call):
             kald.append(call.data['option']); S('select.cm', call.data['option'], CM)
         hass.services.async_register('select', 'select_option', cm)
+        slutter = []
+        hass.services.async_register('datetime', 'set_value', lambda c: slutter.append(c.data['datetime'].timestamp()))
         for tilstand, sendt in (('unknown', ['Luxury', 'Normal']), ('unavailable', ['Luxury'])):
             kald.clear(); S(VV.NET, 0); S(VV.FOER, ''); S('sensor.wattlas_prisniveau', 'billig'); S(VV.ENT, 'select.cm'); S(VV.VALG, 'Luxury'); S('select.cm', 'Normal', CM)
             nu[0] += timedelta(hours=4)
@@ -78,6 +80,8 @@ async def main():
             S('select.cm', tilstand, CM); S('sensor.wattlas_prisniveau', 'normal'); nu[0] += timedelta(minutes=31)
             await VV.trin(hass, vent_s=.05)
             assert kald == sendt, (tilstand, kald)
+            if tilstand == 'unknown':  # audit 5/12 A9: sat tilbage fra "unknown" = som en læsbar liste: 10 minutters pause, ikke 3 timer
+                assert slutter[-1] <= nu[0].timestamp() - 10200 + 1, ('A9', nu[0].timestamp() - slutter[-1])
             assert hass.states.get(VV.FOER).state == ('' if tilstand == 'unknown' else 'Normal'), (tilstand, hass.states.get(VV.FOER))
         # … svarer den ikke (står stadig "unknown" efter kaldet), bevares "før" til næste kørsel
         async def doev(call):

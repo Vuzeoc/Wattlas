@@ -58,11 +58,16 @@ async def besked(hass: HomeAssistant, title: Any = "Wattlas", message: Any = "",
             _LOGGER.warning("Wattlas: beskeden kunne ikke sendes til %s: %s", h.state, e or "svarede ikke inden for 60 s")
 
 
+async def seneste(hass: HomeAssistant, titel: Any, tekst: Any) -> None:
+    """Linjen i kortets "Seneste beskeder" (text.emhass_ui_seneste_besked + logbogen) – også for styringens egne beskeder (audit 5/12 C3)."""
+    await indstilling.saet(hass, SENESTE, _s(f"{dt_util.now().strftime('%d/%m %H:%M')} · {titel} · {tekst}"[:255]))
+    await logbog(hass, {"name": "EMHASS", "message": _s(f"{titel}: {tekst}"), "entity_id": indstilling.eid(hass, SENESTE)})
+
+
 async def send_besked(hass: HomeAssistant, titel: Any, tekst: Any, tag: Any) -> None:
     """script.emhass_ui_send_besked: seneste besked, logbog og notifikation – og til telefonen (wattlas.besked), når push er slået til."""
     async with _laas(hass, "send_besked"):
-        await indstilling.saet(hass, SENESTE, _s(f"{dt_util.now().strftime('%d/%m %H:%M')} · {titel} · {tekst}"[:255]))
-        await logbog(hass, {"name": "EMHASS", "message": _s(f"{titel}: {tekst}"), "entity_id": indstilling.eid(hass, SENESTE)})
+        await seneste(hass, titel, tekst)
         await hass.services.async_call("persistent_notification", "create", {"title": _s(titel), "message": _s(tekst), "notification_id": _s(tag)},
                                        blocking=True)
         if (s := hass.states.get("switch.emhass_ui_push")) is None or s.state != "on":

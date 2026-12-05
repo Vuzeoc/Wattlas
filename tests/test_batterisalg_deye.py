@@ -50,7 +50,8 @@ class Verden:
         s_soc, w = self.prog(per)
         saelger = ((f.get('fysisk') or self.st(WM)) == EF or f['lyver']) and not f['doev'] and f['soc'] > s_soc and w > 0
         if saelger:
-            batt, net = (w, -(w - f['hus'])) if f['afladning'] else (w * 1.087, -w * 0.96)  # (b: effekt = afladning / = eksport som målt)
+            batt, net = (w, -(w - f['hus'])) if f['afladning'] else (w * 1.087 + (f['hus'] if f.get('oveni') else 0), -w * 0.96)
+            # (b: effekt = afladning / a: = eksport som målt – oveni (audit 5/12 A2): batteriet dækker også huset, det målte "hus" er stadig ca. 50 W)
         else:
             batt, net = f['hus'], 0  # Zero Export To CT: batteriet dækker huset
         self.S(BS.BATT, round(batt)); self.S(BS.NET, round(net - f['pv'] + f['net_ekstra'])); self.S(BS.PV, f['pv'])
@@ -365,7 +366,7 @@ async def main():
     await hass.async_block_till_done()
     w = skriv(V, n)
     assert w[0] == ('valg', WM, CT) and all(x[0] == 'tal' for x in w[1:]) and V.st(BS.AKTIV) == 'off', ('genstart: ud efter start, tilstanden først', w)
-    V.S(WM, EF); V.S(BS.AKTIV, 'on'); V.fysik()  # … og reguleringen selv: ud før noget andet, også når planen stadig sælger
+    V.S(BS.AKTIV, 'on'); V.S(WM, EF); V.fysik()  # … og reguleringen selv: ud før noget andet, også når planen stadig sælger (flaget først: Wattlas' eget salg)
     BS._d(hass)['genstart'] = True
     n = len(V.log)
     await runde(hass, V)
@@ -620,8 +621,8 @@ async def fable_0512():
         ('brugerens egen Export First (indstillingen fra): tilstanden røres ikke, programmerne sikre, reparation', [V.prog(i) for i in range(1, 7)])
     V.S('switch.wattlas_netladning', 'on')
     await K.kald(hass, 'emhass_selvforbrug')
-    assert K._givet_tilbage(hass) and all(V.prog(i)[1] == 0 for i in range(1, 7)) and not any(x[0] == 'valg' for x in V.log[n:]), \
-        'selvforbruget i brugerens Export First: givet tilbage, ingen standardværdier'
+    assert not K._givet_tilbage(hass) and all(V.prog(i)[1] == 0 for i in range(1, 7)) and not any(x[0] == 'valg' for x in V.log[n:]), \
+        'selvforbruget i brugerens Export First: ingen standardværdier – og (audit 5/12 A3) ikke givet tilbage, mens programmerne står på 0 W'
     assert not any(x[2] >= STD_W for x in skriv(V, n) if x[0] == 'tal'), ('aldrig standardværdierne i Export First (V.brud: brugerens skift fandt dem)', skriv(V, n))
     V.S(WM, CT); await runde(hass, V)
     assert not issue(hass, BS.FREMMED) and all(V.prog(i) == (15, STD_W) for i in range(1, 6)),         ('ude af Export First: reparationen væk, programmerne normale igen', [V.prog(i) for i in range(1, 7)])
@@ -795,6 +796,10 @@ async def fable_0512():
     assert HI.salg({HI.BATT: [{'start': t0, 'mean': 1600}, {'start': t0 + 300, 'mean': 1000}, {'start': t0 + 1800, 'mean': 1600}],
                     HI.NET: [{'start': t0, 'mean': -1400}, {'start': t0 + 300, 'mean': 200}, {'start': t0 + 1800, 'mean': -100}]}) == [t0]
     hass, V = await ny()
+    assert HI.salg_serier(hass, 'emhass_husforbrug_historik') == (HI.NET, HI.BATT) and HI.salg_serier(hass, 'wattlas_husforbrug_lang') == ()
+    hass.data['wattlas_opsaetning'] = {'kanal': 'growatt', 'prefix': P}
+    assert HI.salg_serier(hass, 'emhass_husforbrug_historik') == (), 'B3: en kanal uden arbejdstilstand henter ikke salgets serier'
+    hass.data['wattlas_opsaetning'] = {'kanal': 'deye', 'prefix': P}
     start = V.nu.timestamp() // 1800 * 1800
     lt = dt_util.as_local(dt_util.utc_from_timestamp(start))
     kt = [int((lt - timedelta(days=k)).timestamp()) for k in range(1, 8)]
@@ -802,6 +807,17 @@ async def fable_0512():
     assert BE.hus(Laeser(hass), {'intervaller': 1}, start, None)['liste'] == [1000], 'K7: salgets halvtime tæller ikke'
     V.S('sensor.emhass_husforbrug_historik', 7, {'data': [[t, 50 if i == 0 else 1000] for i, t in enumerate(kt)], 'salg': []})
     assert BE.hus(Laeser(hass), {'intervaller': 1}, start, None)['liste'] == [864], 'uden salg: som før'
+    # audit 5/12 B1: salg i samme halvtime alle 7 døgn – så dag 8–9 før reserven, og aldrig husets måling under et salg (ca. 50 W)
+    kt9 = [int((lt - timedelta(days=k)).timestamp()) for k in range(1, 10)]
+    V.S('sensor.emhass_husforbrug_historik', 9, {'data': [[t, 50 if i < 7 else 1000] for i, t in enumerate(kt9)], 'salg': kt9[:7]})
+    assert BE.hus(Laeser(hass), {'intervaller': 1}, start, None)['liste'] == [1000], 'B1: dag 8–9, når salget tog de 7'
+    V.S('sensor.emhass_husforbrug_historik', 7, {'data': [[t, 50] for t in kt], 'salg': kt})
+    V.S('sensor.emhass_m_load_w_totalpower', 50); V.S(BS.AKTIV, 'on')
+    assert BE.hus(Laeser(hass), {'intervaller': 1}, start, None)['liste'] == [500], 'B1: ingen historik og salg nu: 500 W, ikke målingen'
+    kt2 = [t + 1800 for t in kt]  # (næste halvtime: salg alle 7 døgn, ingen dag 8–9 – den forrige halvtimes prognose)
+    V.S('sensor.emhass_husforbrug_historik', 9, {'data': [[t, 50 if i < 7 else 1000] for i, t in enumerate(kt9)] + [[t, 50] for t in kt2],
+                                                 'salg': kt9[:7] + kt2})
+    assert BE.hus(Laeser(hass), {'intervaller': 2}, start, None)['liste'] == [1000, 1000], 'B1: den forrige halvtimes prognose før reserven'
     # 5/12: en baggrundskørsel, der fejler (EMHASS svarer ikke), logges – ingen "Task exception was never retrieved"
     from custom_components.wattlas.strompris import KOERSLER
 
@@ -817,6 +833,161 @@ async def fable_0512():
     assert len(ydre) == 1 and ydre[0].done() and ydre[0].exception() is None, 'saet_i_gang: fejlen er hentet og logget (ikke "Task exception was never retrieved")'
     print('Fable-review 5/12: S1–S13 og K1–K16 (kanal uden tilstand, afbrudt skrivning, små salg, timeout, flag, glemt tilstand, brugerens '
           'Export First, netladning, afladegrænse, loft, plan, halvtimer, K8-vagterne, beslut, alarmen, tekster, husprognosen): OK')
+    await audit_0512()
+
+
+async def audit_0512():
+    # ---- Fable-audit 5/12 (wattlas-src/audit_05-12/A_styring_batterisalg.md) og Patricks ekstra 2 ---------------------------------------------
+    # A2: Deye læser effekten som eksport (a), og huset bruger mere end planen: batteriet dækker huset OVENI salget. Den målte afladning må
+    #     aldrig blive over planens afladning / afladeeffekten (5000 W) – ned med det samme, op kun med den luft, der er
+    for afl, graense in ((6000, 5000), (4600, 4600)):  # (planens afladning 5000 W binder – og afladeeffekten)
+        hass, V = await ny(oveni=True, hus=500)
+        V.S('number.wattlas_maks_afladeeffekt_w', afl)
+        k = dict(p_batt=5000, p_net=-4000)
+        await ind(hass, V, **k)
+        per = RG.periode(V.nu.hour)
+        assert V.prog(per)[1] == 4000 and float(V.st(BS.BATT)) <= graense + BS.MARGEN_W, (afl, V.prog(per), V.st(BS.BATT))
+        V.f['hus'] = 3500; V.fysik()  # (ovn og varmepumpe: batteriet aflader nu ca. 7,8 kW)
+        hoejst = []
+        for i in range(12):  # 6 min
+            await runde(hass, V, **k)
+            if i:
+                hoejst.append(float(V.st(BS.BATT)))
+        assert V.st(WM) == EF and max(hoejst) <= graense + BS.MARGEN_W and V.prog(per)[1] < 2000, ('A2: afladningen holdt under grænsen', afl, hoejst, V.prog(per))
+        V.f['hus'] = 5000; V.fysik()  # (huset alene er over grænsen: selv MIN_W giver for meget afladning – ud)
+        for _ in range(4):
+            await runde(hass, V, **k)
+        assert V.st(WM) == CT and not V.brud, ('A2: ved MIN_W og stadig over grænsen: ud', afl, V.st(WM), V.prog(per))
+    # … og læser Deye den som afladning (b), ændrer det intet: effekten er afladningen, og den er allerede højst planens
+    hass, V = await ny(afladning=True, hus=500)
+    await ind(hass, V)
+    for _ in range(6):
+        await runde(hass, V)
+    assert V.st(WM) == EF and V.prog(RG.periode(V.nu.hour))[1] == 3000, ('A2 (b): uændret', V.prog(RG.periode(V.nu.hour)))
+    # A5: ind først 2 % over målet (ud ved 1 %): ellers ind og ud hvert minut ved et udsving på 1 %
+    hass, V = await ny(soc=32)
+    assert BS.grund(Laeser(hass), v_(V, maal=30)) == BS.MAAL, 'A5: ind kræver mål + 2'
+    V.f['soc'] = 33; V.fysik()
+    assert BS.grund(Laeser(hass), v_(V, maal=30)) is None, 'A5: 3 % over: ind'
+    # A3: brugerens egen Export First, og styringen slås så fra: "har overtaget" står (programmerne er Wattlas' 0 W), og oprydningen giver dem
+    #     selvforbrugets værdier, når tilstanden er ude – også efter en genstart (reparationen er gemt)
+    for genstart in (False, True):
+        hass, V = await ny()
+        V.S(BS.INDSTILLING, 'off'); V.S(WM, EF); V.fysik()
+        await runde(hass, V, p_batt=0, p_net=300)
+        assert all(V.prog(i)[1] == 0 for i in range(1, 7)) and issue(hass, BS.FREMMED)
+        assert ir.async_get(hass).async_get_issue('wattlas', BS.FREMMED).is_persistent, 'A3: mærket (reparationen) gemmes – overlever en genstart'
+        V.S('switch.emhass_styring_aktiv', 'off')
+        await K.hovedafbryder(hass, False)
+        assert V.st('switch.emhass_har_overtaget') == 'on' and not K._givet_tilbage(hass), 'A3: ikke givet tilbage med programmerne på 0 W'
+        if genstart:
+            hass.data.pop(BS.DATA)
+            assert BS.fremmed_aktiv(hass) and not K._givet_tilbage(hass), 'A3: efter genstart, før noget har set tilstanden: reparationen er mærket'
+        await K.oprydning(hass)
+        assert V.st('switch.emhass_har_overtaget') == 'on' and all(V.prog(i)[1] == 0 for i in range(1, 7)), 'A3: stadig Export First – intet ændret'
+        V.S(WM, CT); V.fysik()
+        V.nu += timedelta(seconds=60)
+        await K.oprydning(hass)
+        assert all(V.prog(i) == (15, STD_W) for i in range(1, 7)) and V.st('switch.emhass_har_overtaget') == 'off' and not issue(hass, BS.FREMMED), \
+            ('A3: ude af Export First – programmerne normale, givet tilbage', genstart, [V.prog(i) for i in range(1, 7)])
+    # … og med styringen til: genstart, mens den står i en anden Export First, og den er ude bagefter – reguleringen giver de andre programmer
+    #    selvforbrugets værdier (mærket er reparationen)
+    hass, V = await ny()
+    V.S(WM, EF); V.fysik()
+    await runde(hass, V, p_batt=0, p_net=300)
+    hass.data.pop(BS.DATA)
+    V.S(WM, CT); V.fysik()
+    await runde(hass, V, p_batt=0, p_net=300)
+    per = RG.periode((V.nu - timedelta(seconds=30)).hour)
+    assert all(V.prog(i) == (15, STD_W) for i in range(1, 7) if i != per) and not issue(hass, BS.FREMMED), \
+        ('A3: efter genstart, reguleringen: de andre programmer normale', [V.prog(i) for i in range(1, 7)])
+    # A6: genstart midt i et salg (nedlukningen satte tilstanden tilbage); Solarman er ikke klar efter start: ingen falsk "kan ikke stoppe salget"
+    hass, V = await ny()
+    titler = []
+
+    async def note(call):
+        titler.append(call.data.get('title'))
+    hass.services.async_register('persistent_notification', 'create', note)
+    await ind(hass, V)
+    await BS.ud(hass, nedlukning=True); V.fysik()
+    hass.data.pop(BS.DATA)
+    opts = dict(hass.states.get(WM).attributes)
+    hass.states.async_set(WM, 'unavailable', {}); V.f['afvis'] = True
+    assert not await BS.ud(hass) and not issue(hass, BS.UD), 'A6: valget ukendt lige efter start – ikke bekræftet endnu, ingen reparation'
+    V.nu += timedelta(seconds=BS.TJEK_UD_S + 10)
+    assert not await BS.ud(hass) and issue(hass, BS.UD), 'A6: ukendt i over TJEK_UD_S – reparation'
+    await hass.async_block_till_done()
+    assert titler == ['Wattlas kan ikke stoppe salget fra batteriet'] and 'kan ikke stoppe salget' in V.st('text.emhass_ui_seneste_besked'),         ('A6 + C3: én besked – også i kortets "Seneste beskeder"', titler, V.st('text.emhass_ui_seneste_besked'))
+    V.f['afvis'] = False; hass.states.async_set(WM, CT, opts); V.fysik()
+    for _ in range(2):
+        await runde(hass, V)
+    assert not issue(hass, BS.UD) and V.st(BS.AKTIV) == 'off', 'A6: Solarman klar – ude og bekræftet'
+    tekster, gl = [], K._besked
+
+    async def fang(h, titel, tekst, tag, url=None):
+        tekster.append(tekst)
+    K._besked = fang
+    BS._besked_ud(hass, sikre=False); BS._besked_ud(hass, sikre=True); await hass.async_block_till_done()
+    K._besked = gl
+    assert '0 W' not in tekster[0] and '0 W' in tekster[1], ('A6: "0 W" kun, når programmerne faktisk er sat', tekster)
+    # A7: fjernelse midt i et salg venter (højst LOFT_S), til salget er bekræftet ude – ikke kun VENT_S
+    from custom_components.wattlas import kerne as KE
+    hass, V = await ny()
+    await ind(hass, V)
+    V.S('switch.emhass_har_overtaget', 'off'); V.S('switch.emhass_styring_aktiv', 'off')
+    KE.VENT_S, KE.LOFT_S = 0, 3
+
+    async def ude_om_lidt():
+        await asyncio.sleep(1.5)
+        V.S(BS.AKTIV, 'off')
+    import time as tid_
+    t0 = tid_.monotonic()
+    ude = hass.async_create_task(ude_om_lidt())
+    await KE._giv_tilbage(hass)
+    await ude
+    assert tid_.monotonic() - t0 >= 1.4, 'A7: ventede på, at salget var bekræftet ude'
+    # D4: kortet viser "Må sælge fra batteriet" kun ud fra kontaktens egenskab arbejdstilstand – den skal pege på inverterens valg
+    from custom_components.wattlas import switch as SW
+    assert SW.Kontakt.extra_state_attributes.fget(types.SimpleNamespace(entity_id=BS.INDSTILLING, hass=hass)) == {'arbejdstilstand': WM}
+    assert SW.Kontakt.extra_state_attributes.fget(types.SimpleNamespace(entity_id='switch.wattlas_skygge', hass=hass)) is None
+    # A8: skygge – en anden styrings Export First: intet skrives, ingen rød reparation om 0 W
+    hass, V = await ny()
+    V.S('switch.wattlas_skygge', 'on'); V.S('switch.emhass_har_overtaget', 'off'); V.S(WM, EF); V.fysik()
+    n = len(V.log)
+    for _ in range(2):
+        await runde(hass, V)
+    assert skriv(V, n) == [] and not issue(hass, BS.FREMMED) and not BS.fremmed_aktiv(hass), ('A8: skygge', skriv(V, n))
+    # Ekstra 2: brugerens egen Export First mens Wattlas styrer – programmerne 0 W med det samme (lytteren), ikke først ved næste regulering
+    hass, V = await ny()
+    BS.opret(hass); await hass.async_block_till_done()
+    assert all(V.prog(i)[1] == STD_W for i in range(1, 7))  # (normal drift: programmerne har selvforbrugets værdier)
+    V.S(WM, EF); V.fysik()
+    await hass.async_block_till_done()
+    assert all(V.prog(i)[1] == 0 for i in range(1, 7)) and issue(hass, BS.FREMMED), \
+        ('ekstra 2: straks 0 W', [V.prog(i) for i in range(1, 7)])
+    # … samtidig med en reguleringsrunde: hvert program skrives højst én gang (samme lås)
+    hass, V = await ny()
+    BS.opret(hass); await hass.async_block_till_done()
+    n = len(V.log)
+    V.S(WM, EF)
+    await asyncio.gather(RG.koer(hass, v_(V, p_batt=0, p_net=300)), hass.async_block_till_done())
+    await hass.async_block_till_done()
+    nul = [e for t, e, x in skriv(V, n) if t == 'tal' and e.endswith('_power') and x == 0]
+    assert sorted(nul) == sorted(set(nul)) and len(nul) == 6 and all(V.prog(i)[1] == 0 for i in range(1, 7)), ('ekstra 2: én skrivning pr. program', nul)
+    # … ikke i skygge (Wattlas har ikke overtaget), ikke med styringen fra, og ikke Wattlas' egen Export First
+    for e, x in (('switch.emhass_har_overtaget', 'off'), ('switch.emhass_styring_aktiv', 'off')):
+        hass, V = await ny()
+        BS.opret(hass); await hass.async_block_till_done()
+        V.S(e, x); n = len(V.log)
+        V.S(WM, EF); await hass.async_block_till_done()
+        assert skriv(V, n) == [] and not issue(hass, BS.FREMMED), (e, x, skriv(V, n))
+    hass, V = await ny()
+    BS.opret(hass); await hass.async_block_till_done()
+    BS._d(hass).pop('stop_t'); BS._d(hass).pop('genstart')  # (ingen hvile efter "genstarten")
+    await ind(hass, V)
+    assert not issue(hass, BS.FREMMED) and V.prog(RG.periode(V.nu.hour))[1] > 0, 'ekstra 2: Wattlas\' egen Export First røres ikke'
+    print('Fable-audit 5/12 A2, A3, A5–A8 og ekstra 2 (afladning målt under salg, 0 W huskes til givet tilbage, hysterese, Solarman ikke klar, '
+          'fjernelse venter, skygge, straks 0 W ved en anden Export First): OK')
 
 
 asyncio.run(main())

@@ -343,10 +343,15 @@ class Styring:
         # … og faserne viser det: én fase bærer mindst 60 % af bilens effekt mere end den laveste. Uden det kunne en trefaset bil, der trækker
         # en tredjedel af det bestilte (fx ved fuldt batteri), ligne en enfaset – og vagten ville så stoppe den, når den tog fuld strøm igen
         ct = [self._v(e) for e in fasevagt.CT]
+        skaev = None not in ct and effekt is not None and max(ct) - min(ct) >= 0.6 * effekt
         en = (antal == 3 and bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W and abs(effekt / MAAL_V - self.sendt) <= logik.AFVIG_A
-              and None not in ct and max(ct) - min(ct) >= 0.6 * effekt)
-        self.en_fase_n = 0 if tilsluttet is False else self.en_fase_n + 1 if en else self.en_fase_n if self.en_fase_n >= 3 else 0
-        rum, over, volt = self._plads(min(egen, egen_l), 1 if en else antal, egen_l)
+              and skaev)
+        # audit 5/12 A4: husets egen skævhed kan ligne en enfaset bil (en trefaset, der trækker en tredjedel). Låsen slippes kun på CT-bevis:
+        # bilen lader (over tomgang), og faserne er ikke skæve nok til, at hele dens strøm ligger på én – det kan en enfaset bil ikke vise
+        # (dens egen strøm holder skævheden). Og pladsen regner først med én fase, når den er set 3 gange i træk (før: hver enkelt måling)
+        slip = effekt is not None and effekt > logik.TOMGANG_W and None not in ct and not skaev
+        self.en_fase_n = 0 if tilsluttet is False or slip else self.en_fase_n + 1 if en else self.en_fase_n if self.en_fase_n >= 3 else 0
+        rum, over, volt = self._plads(min(egen, egen_l), 1 if self.en_fase_n >= 3 else antal, egen_l)
         timer, klar, ny_periode = self._timer()
         ladet = await self._tael(nu, effekt, tilsluttet, ny_periode)
         graense = int(self.d.get("maks_a") or 32)

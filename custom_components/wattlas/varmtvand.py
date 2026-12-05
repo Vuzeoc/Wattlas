@@ -229,7 +229,7 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
         if not await _vent(hass, ent, af, vent_s):  # ikke slukket/sat tilbage: "før" står, så næste kørsel prøver igen
             _LOGGER.debug("Wattlas varmt vand: boosten på %s er ikke stoppet/sat tilbage inden for %s s – prøves igen", ent, vent_s)
             return
-        await slut(dt_util.now().timestamp() - (10200 if valgliste and paa else 0))
+        await slut(dt_util.now().timestamp() - (10200 if valgliste and (paa or st == "unknown") else 0))  # (A9 5/12: også tilbage fra "unknown")
         await saet(FOER, "")
     elif boost and foer != "" and siden_b > 1800 and (dom == "button" or not paa) and not ukendt_tilbage:  # færdig af sig selv: 3 timers pause
         await slut(dt_util.now().timestamp() + (10200 if kontakt else 0))

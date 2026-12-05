@@ -373,6 +373,7 @@ async def main():
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.0.1'})
     entry = await genindlaes(hass, genstart=True)
     assert issue(hass, 'opdatering_fejlede') is None and entry.data['version'] != '0.0.1'
+    assert issue(hass, 'genstart') is None, 'D6 5/12: intet flyttet (ingen pakker) – den nye kører allerede alene, ingen ekstra genstart'
     from custom_components.wattlas import installer as INST
     assert 'sensor.emma_feed_in_power' in INST.entiteter_i_kanal('huawei_emma', entry.data['prefix'], entry.data['ekstra'])
     print('E Huawei med EMMA opdatering: OK')

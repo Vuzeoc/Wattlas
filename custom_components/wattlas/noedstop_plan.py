@@ -130,7 +130,9 @@ def lader(hass) -> list:
         return []
     d = s.d
     eff = d.get("effekt") or ""
-    hvis = f"not is_number(states('{eff}')) or states('{eff}') | float > 300"
+    # som lader._effekt (audit 5/12 A1): enheden læses, når planen afspilles (OCPP melder i kW), og fortegnet tæller ikke (omvendt strømtang)
+    hvis = (f"not is_number(states('{eff}')) or (states('{eff}') | float | abs) * (1000 if state_attr('{eff}', 'unit_of_measurement') == 'kW' "
+            f"else 1) > 300")
     ud: list = []
     if d.get("slags") == "ocpp" and d.get("transaktion") and d.get("devid"):
         tx = d["transaktion"]

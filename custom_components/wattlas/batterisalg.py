@@ -27,7 +27,8 @@ import math
 from datetime import timedelta
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import restore_state
 
@@ -143,7 +144,7 @@ def grund(L: Laeser, v: dict) -> str | None:
     soc, net, pv = tal(st(SOC)), tal(st(NET)), tal(st(PV))
     if soc is None or _eksport_fra_batteri(L) is None:
         return "måling mangler"
-    if not soc > maal_soc(L, v) + 1:
+    if not soc > maal_soc(L, v) + (1 if saelger(L.hass) else 2):  # (A5 5/12: ind først 2 % over – ellers ind/ud hvert minut ved 1 % udsving)
         return MAAL
     pb, pn = tal(v.get("p_batt")), tal(v.get("p_net"))
     # S3 5/12: mindst MIN_W eksport ud over solen (og afladning, nedenfor) – et mindre salg kan ikke bekræftes på målt effekt (hverken ind eller ud)
@@ -152,8 +153,14 @@ def grund(L: Laeser, v: dict) -> str | None:
     maks = tal(st("number.wattlas_maks_eksport_w"))
     if maks is None or not maks > 0 or -net > maks:
         return "eksportloftet"
-    if not min(pb, maks, tal(st("number.wattlas_maks_afladeeffekt_w"), 0)) >= MIN_W:
+    afl = tal(st("number.wattlas_maks_afladeeffekt_w"), 0)
+    if not min(pb, maks, afl) >= MIN_W:
         return f"afladeeffekten er under {MIN_W} W"
+    # A2 5/12: læser Deye effekten som eksport, dækker batteriet huset oveni. Står effekten allerede på MIN_W (effekt() sætter den ned efter den
+    # målte afladning), og aflader batteriet stadig over planens afladning eller afladeeffekten: ud
+    b = tal(st(BATT))
+    if saelger(L.hass) and b is not None and b > min(pb, afl) + MARGEN_W and tal(st(f"number.wattlas_program_{v.get('periode')}_power"), 0) <= MIN_W:
+        return "batteriets afladning er over grænsen"
     if net > MARGEN_W and saelger(L.hass) and _d(L.hass).get("bekraeftet"):  # (før salget kan huset købe – det er ikke salgets import; VM 5/12)
         return "salget giver import"
     g = tal(st("number.wattlas_fase_graense_a"))
@@ -199,17 +206,24 @@ def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float) -
     """Det aktive programs effekt: først planens eksport (K13 5/12 – højst planens afladning, afladeeffekten og eksportloftet), så rettet efter
     den målte eksport mod planens – så den er rigtig, både hvis Deye læser den som eksport og som afladning (b). Hele 100 W, mindst MIN_W;
     højst hvert REGULER_S."""
-    loft = min(tal(v["p_batt"], 0), tal(L.st("number.wattlas_maks_afladeeffekt_w"), 0), tal(L.st("number.wattlas_maks_eksport_w"), 0))
+    afl = min(tal(v["p_batt"], 0), tal(L.st("number.wattlas_maks_afladeeffekt_w"), 0))  # batteriets grænse: planens afladning og afladeeffekten
+    loft = min(afl, tal(L.st("number.wattlas_maks_eksport_w"), 0))
     oensket = min(-tal(v["p_net"], 0), tal(L.st("number.wattlas_maks_eksport_w"), 0))
 
     def hel(x: float) -> int:
         return int(max(MIN_W, math.floor(min(loft, x) / 100) * 100))
     if forrige is None:
         return hel(oensket)
+    # A2 5/12: den MÅLTE afladning holdes under afl, uanset om Deye læser effekten som eksport (huset kommer oveni) eller som afladning –
+    # over grænsen: ned med det samme (ikke først efter REGULER_S); op højst med den luft, batteriet har tilbage
+    b = tal(L.st(BATT))
+    luft = afl - b if b is not None and math.isfinite(b) else 0.0
+    if luft < -MARGEN_W:
+        return hel(forrige + luft)
     maalt = -tal(L.st(NET), 0)
     if nu - eff_t < REGULER_S or abs(oensket - maalt) < MARGEN_W:
         return int(min(forrige, hel(loft)))  # (aldrig over loftet – fx en lavere plan)
-    return hel(forrige + oensket - maalt)
+    return hel(min(forrige + oensket - maalt, forrige + max(0.0, luft)))
 
 
 def _d(hass: HomeAssistant) -> dict:
@@ -226,7 +240,8 @@ def _issue(hass: HomeAssistant, noegle: str, til: bool = True) -> bool:
         ir.async_delete_issue(hass, DOMAIN, noegle)
         return False
     ny = ir.async_get(hass).async_get_issue(DOMAIN, noegle) is None
-    ir.async_create_issue(hass, DOMAIN, noegle, is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.ERROR, translation_key=noegle)
+    ir.async_create_issue(hass, DOMAIN, noegle, is_fixable=False, is_persistent=noegle == FREMMED,  # (FREMMED: mærket for A3 – også efter genstart)
+                          severity=ir.IssueSeverity.ERROR, translation_key=noegle)
     return ny
 
 
@@ -265,6 +280,18 @@ async def _alle_sikre(hass: HomeAssistant) -> None:
 
 
 async def fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
+    """_fremmed under batterisalgets lås (reguleringen, selvforbruget og lytteren på arbejdstilstanden skriver aldrig samtidig)."""
+    async with _laas(hass):
+        return await _fremmed(hass, per)
+
+
+def fremmed_aktiv(hass: HomeAssistant) -> bool:
+    """A3 5/12: Wattlas har sat programmerne til 0 W for en Export First, der ikke er Wattlas' – inverteren er ikke givet tilbage, før de har
+    selvforbrugets værdier igen (_fremmed gør det, når tilstanden er ude). Reparationen er gemt: mærket overlever en genstart."""
+    return (bool(_d(hass).get("fremmed")) or ir.async_get(hass).async_get_issue(DOMAIN, FREMMED) is not None) and entitet(hass) is not None
+
+
+async def _fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
     """Inverteren står i Export First, som ikke er Wattlas' salg (brugerens egen, eller en anden styring): Wattlas skriver hverken tilstanden eller
     sine normale programværdier (15 % / 17 000 W ville sælge batteriet) – programmerne sættes sikre, og der kommer en reparation. Sand = så
     er det sket (gælder også med indstillingen fra). Er den ude af Export First igen, får programmerne selvforbrugets værdier (per: det aktive
@@ -272,10 +299,16 @@ async def fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
     from . import kontrol
     wm = entitet(hass)
     if wm is None or not hass.states.is_state(wm, EF) or saelger(hass):
-        _issue(hass, FREMMED, False)
-        if wm is not None and Laeser(hass).st(wm) not in SPAERRET and _d(hass).pop("fremmed", None):  # (kendt og ude – ikke blot utilgængelig)
-            await _tilbage(hass, per)
+        kendt = wm is not None and Laeser(hass).st(wm) not in SPAERRET  # (kendt og ude – ikke blot utilgængelig: så står mærket)
+        if wm is None or kendt or saelger(hass):
+            var = _d(hass).pop("fremmed", None) or ir.async_get(hass).async_get_issue(DOMAIN, FREMMED) is not None  # (reparationen er gemt)
+            _issue(hass, FREMMED, False)
+            if kendt and var:
+                await _tilbage(hass, per)
         return False
+    if kontrol._skygge(hass):  # A8 5/12: i skygge skriver Wattlas intet – ingen reparation om 0 W, intet mærke
+        _issue(hass, FREMMED, False)
+        return True
     d, nu = _d(hass), Laeser(hass).nu().timestamp()
     d["fremmed"] = True
     if _issue(hass, FREMMED):
@@ -284,7 +317,7 @@ async def fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
         await _alle_sikre(hass)
         L = Laeser(hass)
         sat = all(tal(L.st(f"number.wattlas_program_{i}_power"), 1) == 0 for i in range(1, 7))
-        d["fremmed_igen"] = 0 if sat or kontrol._skygge(hass) else nu + OPHOLD_S  # (i skygge skrives intet – ingen ventetid bagefter)
+        d["fremmed_igen"] = 0 if sat else nu + OPHOLD_S
     return True
 
 
@@ -325,13 +358,13 @@ def _brugerens(hass: HomeAssistant, wm: str) -> str:
     return b if b not in (*SPAERRET, EF) and (not opts or b in opts) else STANDARD
 
 
-def _besked_ud(hass: HomeAssistant) -> None:
-    """S9 5/12: første gang salget ikke kan stoppes – også på telefonen (venter ikke på beskeden)."""
+def _besked_ud(hass: HomeAssistant, sikre: bool) -> None:
+    """S9 5/12: første gang salget ikke kan stoppes – også på telefonen (venter ikke på beskeden). sikre: programmerne sættes til 0 W nu (A6)."""
     from . import kontrol
     hass.async_create_task(kontrol._job(kontrol._besked(
-        hass, "Wattlas kan ikke stoppe salget fra batteriet", "Inverteren står stadig i Export First, eller batteriet sælger stadig. Alle seks "
-        "programmer er sat til 0 W. Sæt selv arbejdstilstanden tilbage i inverterens app. Wattlas prøver igen.", "wattlas_batterisalg"),
-        "beskeden om batterisalget"), "wattlas_batterisalg_besked")
+        hass, "Wattlas kan ikke stoppe salget fra batteriet", "Inverteren står stadig i Export First, eller batteriet sælger stadig. "
+        + ("Alle seks programmer er sat til 0 W. " if sikre else "") + "Sæt selv arbejdstilstanden tilbage i inverterens app. Wattlas prøver igen.",
+        "wattlas_batterisalg"), "beskeden om batterisalget"), "wattlas_batterisalg_besked")
 
 
 async def ud(hass: HomeAssistant, vent_s: float = 0, nedlukning: bool = False, per: int | None = None, udsat_til: float | None = None) -> bool:
@@ -366,12 +399,15 @@ async def _ud(hass: HomeAssistant, vent_s: float = 0, nedlukning: bool = False, 
     # S2 5/12: første gang i en udgang skrives tilstanden, også når HA allerede viser brugerens (en afbrudt skrivning af Export First kan være
     # nået frem, uden at HA ved det)
     elif not await _tilstand(hass, wm, bruger, tving="ud_t" not in d):
+        if Laeser(hass).st(wm) in SPAERRET and nu - d.setdefault("ud_ukendt_t", nu) <= TJEK_UD_S:
+            return False  # A6 5/12: valget er ukendt (fx Solarman ikke klar efter start) – ikke bekræftet endnu, ingen reparation før TJEK_UD_S
         _LOGGER.warning("Wattlas batterisalg: %s viser stadig %r – programmerne sættes sikre", wm, L.st(wm))
         if _issue(hass, UD):
-            _besked_ud(hass)
+            _besked_ud(hass, sikre=not nedlukning)
         if not nedlukning:
             await _alle_sikre(hass)
         return False
+    d.pop("ud_ukendt_t", None)
     if nedlukning:
         return False  # (ude ifølge inverteren – bekræftes på målt effekt efter start; AKTIV står)
     d.setdefault("ud_t", nu)
@@ -397,7 +433,7 @@ async def _ud(hass: HomeAssistant, vent_s: float = 0, nedlukning: bool = False, 
         # accepteret ≠ udført: tilstanden siger ude, men batteriet sælger stadig – nyt forsøg, længere imellem (S10 5/12)
         _LOGGER.warning("Wattlas batterisalg: %s viser %s, men batteriet sælger stadig – nyt forsøg, programmerne sikre", wm, L.st(wm))
         if _issue(hass, UD):
-            _besked_ud(hass)
+            _besked_ud(hass, sikre=True)
         if n == 0:
             d["fejl"] = d.get("fejl", 0) + 1
         d["ud_t"], d["ud_n"] = Laeser(hass).nu().timestamp(), n + 1
@@ -515,7 +551,7 @@ async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
         if nu_tilstand in SPAERRET:
             return False
         if nu_tilstand == EF:
-            return await fremmed(hass)
+            return await _fremmed(hass)  # (låsen holdes allerede)
         await kontrol.kald(hass, "emhass_netopladning_fra")  # S7 5/12: aldrig Export First med netladning til
         if not kontrol._netladning_fra(hass):
             _LOGGER.warning("Wattlas batterisalg: netladningen kunne ikke slås fra – ingen Export First")
@@ -590,3 +626,34 @@ def opret(hass: HomeAssistant) -> None:
             _LOGGER.warning("Wattlas batterisalg: solgte før genstarten – tilstanden sættes tilbage")
             await ud(hass, TJEK_S)
     async_at_started(hass, startet)
+    from . import kontrol
+
+    @callback
+    def valg(d) -> bool:  # (arbejdstilstanden slås op ved hver ændring: navnet kan skifte, når opsætningen ændres)
+        return d.get("entity_id", "").startswith("select.")
+
+    @callback
+    def skiftet(ev: Event) -> None:
+        """Ekstra 2 (5/12): brugerens egen Export First – programmerne 0 W med det samme, ikke først ved næste regulering (op til 30 s med
+        programmernes værdier, fx 17 kW)."""
+        ny = ev.data.get("new_state")
+        if ny is not None and ny.state == EF and ev.data.get("entity_id") == entitet(hass):
+            hass.async_create_task(kontrol._job(_straks(hass), "batterisalget (en anden Export First)"), "wattlas_batterisalg_fremmed")
+    hass.bus.async_listen(EVENT_STATE_CHANGED, skiftet, event_filter=valg)
+
+
+async def _straks(hass: HomeAssistant) -> None:
+    """Samme regler som reguleringens runde: kun når Wattlas styrer og har overtaget (ikke i skygge, ikke imod nødstoppet, ikke fjernet eller
+    deaktiveret, kun mens HA kører – ikke under start og nedlukning) – og efter en runde, der er i gang (den kan skrive det aktive program efter os). _fremmed under låsen."""
+    from . import kontrol
+    from .noedstop_plan import noedstop_aktiv
+
+    def maa() -> bool:
+        return (hass.is_running and not saelger(hass) and not hass.data.get(indstilling.FJERNET) and not hass.data.get(kontrol.DEAKTIVERET)
+                and not noedstop_aktiv(hass) and kontrol._on(hass, kontrol.STYRING) and kontrol._on(hass, kontrol.OVERTAGET)
+                and not kontrol._skygge(hass) and hass.states.is_state(entitet(hass) or "", EF))
+    if not maa():
+        return
+    await kontrol.vent_faerdig(hass, "emhass_reguler", 60)
+    if maa():
+        await fremmed(hass)

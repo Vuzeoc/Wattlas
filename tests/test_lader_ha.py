@@ -802,6 +802,30 @@ async def main():
     fysik['a'] = 16; await trin(10, hus=500)
     assert fysik['til'] and not problem('lader_over_graense'), ('fuld strøm igen: ingen falsk vagt', fysik)
     fysik['adlyd_a'] = True
+    # audit 5/12 A4: … heller ikke, når HUSET er skævt (2,5 kW på L1), mens den trækker en tredjedel: før huskedes den som enfaset (husets
+    #    skævhed lignede bilens), og vagten stoppede den for altid som "over grænsen", da den tog de bestilte 3 × 16 A
+    async def trin3(n=1, **k):
+        def v3(**k):
+            verden(**k)
+            S('sensor.emhass_m_external_ct_w_l1', float(hass.states.get('sensor.emhass_m_external_ct_w_l1').state) + 2500)
+        for _ in range(n):
+            v3(**k); ur[0] += 10
+            await hass.data[M.NOEGLE].trin(); v3()
+        await hass.async_block_till_done()
+    S('number.wattlas_fase_graense_a', 32); S('number.wattlas_sikring_a', 35)  # (fasen har plads til huset og bilen: kun vagten kan stoppe den)
+    await ny(); fysik['f'] = 3; await til('lad_nu'); await trin3(30, hus=500)
+    fysik['adlyd_a'] = False; fysik['a'] = 16 / 3; await trin3(6, hus=500)
+    fysik['a'] = 16; await trin3(20, hus=500)
+    assert hass.data[M.NOEGLE].en_fase_n == 0 and fysik['til'] and not problem('lader_over_graense'), \
+        ('A4: trefaset bil + skævt hus: låsen slippes på CT-bevis, ingen falsk vagt', hass.data[M.NOEGLE].en_fase_n, fysik)
+    fysik['adlyd_a'] = True
+    # … og pladsen regner først med én fase, når den er set 3 gange: L1 bærer huset (3 kW) + bilens 5,3 A – pladsen til de bestilte 16 A pr. fase
+    #    findes ikke (før: "hele bilens strøm på én fase" fra første måling – 20,6 A plads, strømmen blev ikke sat ned)
+    S('number.wattlas_fase_graense_a', 23); S('number.wattlas_sikring_a', 25)
+    await ny(); fysik['f'] = 3; await til('lad_nu'); await trin(10, hus=500)
+    fysik['adlyd_a'] = False; fysik['a'] = 16 / 3; await trin3(2, hus=500)
+    assert hass.data[M.NOEGLE].sendt < 16 and hass.data[M.NOEGLE].en_fase_n < 3, ('A4: pladsen som trefaset til det er set', hass.data[M.NOEGLE].sendt)
+    fysik['adlyd_a'] = True
     # audit 4/12 C5: en halvt opsat kerne (nødstoppet aktivt) – laderens styring skriver ikke imod nødstoppets stop
     await ny(); await til('lad_nu'); n = len(kald)
     hass.data['wattlas_noedstop'] = types.SimpleNamespace(doed=True)

@@ -158,9 +158,11 @@ def _netladning_fra(hass: HomeAssistant) -> bool:
 def _givet_tilbage(hass: HomeAssistant) -> bool:
     """Inverteren er bevisligt givet tilbage ("har overtaget" må slukkes): netladningen er fra, og selvforbruget er færdigt – ikke sprunget
     over, fordi et andet stadig skriver programmerne (single), eller fordi HA lukker ned (fund 21) – og Wattlas sælger ikke fra batteriet
-    (arbejdstilstanden er brugerens igen, bekræftet på målt effekt; 1.1.0)."""
-    from .batterisalg import saelger
-    return _netladning_fra(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping and not saelger(hass)
+    (arbejdstilstanden er brugerens igen, bekræftet på målt effekt; 1.1.0) – og har ikke programmerne på 0 W for en anden Export First (A3 5/12:
+    "har overtaget" står så, og oprydningen giver dem selvforbrugets værdier, når tilstanden er ude – også efter en genstart)."""
+    from .batterisalg import fremmed_aktiv, saelger
+    return (_netladning_fra(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping and not saelger(hass)
+            and not fremmed_aktiv(hass))
 
 
 async def vent(hass: HomeAssistant, entiteter, ok: Callable[[], bool], sek: float) -> bool:
@@ -316,7 +318,11 @@ async def _opstartsfejl(hass: HomeAssistant) -> None:
 
 
 async def _besked(hass: HomeAssistant, titel: str, tekst: str, tag: str, url: str = "/wattlas-styring/app#overvaagning") -> None:
-    from .tjenester import besked
+    from .tjenester import besked, seneste
+    try:  # (audit 5/12 C3: også i kortets "Seneste beskeder" – en fejl dér må aldrig stoppe beskeden eller det, der kaldte)
+        await seneste(hass, titel, tekst)
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.warning("Wattlas: seneste besked kunne ikke skrives: %r", e)
     await besked(hass, titel, tekst, {"tag": tag, "group": "emhass", "url": url})
 
 
