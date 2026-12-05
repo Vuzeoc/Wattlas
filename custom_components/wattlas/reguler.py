@@ -209,6 +209,11 @@ async def koer(hass, vente: dict | None = None) -> str | None:
     for e, x in (("number.emhass_plan_batteri_w", v["p_batt"]), ("number.emhass_plan_net_w", v["p_net"]), ("number.emhass_plan_soc", v["maal"])):
         await indstilling.saet(hass, e, x)
     per, soc, maal, p_batt = v["periode"], v["soc"], v["maal"], v["p_batt"]
+    # 1.1.0 salg fra batteriet (Deye via Solarman): sælger planen nu, styrer batterisalget programmerne; ellers er tilstanden bragt ud og læst
+    # tilbage, før noget program skrives herunder (står den stadig i Export First, er programmerne sat sikre og intet skrives)
+    from . import batterisalg
+    if await batterisalg.styr(hass, v):
+        return None
     if v["netladning"]:
         try:
             await skriv("number.wattlas_netladestroem", int(float(v["ladeamp"])))

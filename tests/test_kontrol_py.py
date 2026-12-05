@@ -47,7 +47,7 @@ def drift_som_yaml():
         d = yaml.safe_load(f.read_text(encoding='utf-8').replace('!secret', '')) or {}
         for dom in ('input_boolean', 'input_number', 'input_text', 'input_datetime', 'input_select'):
             defs |= {f'{dom}.{k}': v or {} for k, v in (d.get(dom) or {}).items()}
-    for h in DRIFT:
+    for h in (h for h in DRIFT if not h.ny):  # (nye driftsflag – 1.1.0 batterisalget – havde ingen YAML)
         assert h.gammel in defs, h.gammel
         assert defs[h.gammel] == _forventet(h), (h.gammel, defs[h.gammel], _forventet(h))
     return len(DRIFT)

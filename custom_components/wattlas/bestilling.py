@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from . import indstilling
+from .batterisalg import tilladt
 from .inddata import heltal
 from .kilder import as_timestamp, rund
 from .plan import kandidat
@@ -181,7 +182,8 @@ def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: flo
             "soc_final": max(min(_n(L, "slut_soc", 30), maks), bund) / 100, "battery_nominal_energy_capacity": int(_n(L, "batteri_kwh", 0) * 1000),
             "battery_charge_power_max": int(charge_limit), "battery_discharge_power_max": int(discharge_limit),
             "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), _n(L, "max_net_kw", 0) * 1000 or 99999))),
-            "number_of_deferrable_loads": 0, "set_use_battery": True, "set_nodischarge_to_grid": True, "continual_publish": False,
+            # salg fra batteriet kun med indstillingen til og en kanal, der kan (1.1.0, batterisalg.py) – ellers som altid låst
+            "number_of_deferrable_loads": 0, "set_use_battery": True, "set_nodischarge_to_grid": not tilladt(L), "continual_publish": False,
             "battery_charge_efficiency": 0.95, "battery_discharge_efficiency": 0.95, "weight_battery_discharge": max(0, min(1, _n(L, "slid", 0.25))),
             "weight_battery_charge": 0}
 

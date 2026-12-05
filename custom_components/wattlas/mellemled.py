@@ -121,6 +121,23 @@ def _byg(data: dict, hvad):
     return _navngiv(ud, [lambda t, p=p, ny=ny: installer._erstat(t, p, ny) for p, ny in erstat.items()])
 
 
+# 1.1.0 salg fra batteriet (eksperimentel): kanalerne, hvor arbejdstilstanden er målt på en rigtig inverter (Deye via Solarman, december 2026) –
+# parallel og ESPHome er ikke målt og kan derfor ikke sælge fra batteriet
+WORK_MODE = {"deye_solarman": "select.min_inverter_work_mode"}
+
+
+def work_mode(data: dict) -> str | None:
+    """Inverterens arbejdstilstand med brugerens navn – eller None: kanalen kan ikke sælge fra batteriet."""
+    try:
+        from . import installer
+    except ImportError:
+        import installer
+    kanal = installer.KANALER.get(data.get("kanal"))
+    if kanal is None or (e := WORK_MODE.get(kanal[0])) is None:
+        return None
+    return installer._erstat(e, kanal[1], data.get("prefix") or kanal[1])
+
+
 def for_opsaetning(data: dict) -> dict | None:
     """Skabelonerne med brugerens navne (opsætningens kanal, prefix og ekstra prefixer) – som installeren skriver dem i kanalfilerne."""
     return _med_navne(data, skabeloner)

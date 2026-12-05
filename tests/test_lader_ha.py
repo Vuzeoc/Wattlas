@@ -413,6 +413,14 @@ async def main():
     await saet('input_number', 'number.wattlas_lader_tilskud_w', value=0); fysik['f'] = 3
     fysik['sol'] = 0
     print('Solladning med tilskud: OK')
+    # 1.1.0 batterisalg (inv. 7): mens Wattlas sælger fra batteriet, er husets måling upålidelig (målt 46–69 W) – intet soloverskud til bilen
+    S('switch.wattlas_batterisalg_aktiv', 'on')
+    await ny(); await til('sol'); st = await trin(40, sol=8000)
+    assert not fysik['til'], ('batterisalg: ingen solladning', st)
+    S('switch.wattlas_batterisalg_aktiv', 'off'); st = await trin(40, sol=8000)
+    assert fysik['til'], ('salget slut: solladning igen', st)
+    await til('fra'); fysik['sol'] = 0
+    print('Solladning under salg fra batteriet: OK')
 
     # knapper, valg, omvendt kontakt, kun 0 A og OCPP
     await ny(til_fra=None, start='button.start', stop='button.stop'); await til('lad_nu'); await trin(2)

@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from . import lader_logik as logik
 from .const import DOMAIN
 from . import indstilling
-from . import fasevagt
+from . import batterisalg, fasevagt
 from .strompris import Laeser
 
 _LOGGER = logging.getLogger(__name__)
@@ -373,6 +373,8 @@ class Styring:
         # Solladning: brugerens tilskud fra net/batteri lægges oven i (0 = kun sol). Ikke i "Klar til tid", hvor solen skal være gratis
         tilskud = min(max(0.0, self._v(TILSKUD, 0.0)), TILSKUD_MAKS_W) if tilstand == "sol" else 0.0
         sol = (self._v("sensor.emhass_solproduktion_samlet", 0.0) - self._v("sensor.emhass_m_load_w_totalpower", 1e9) + egen - batt + tilskud) / (antal_e * volt)
+        if batterisalg.saelger(self.hass):  # 1.1.0: under salg fra batteriet er husets måling upålidelig (målt 46–69 W) – intet soloverskud
+            sol = 0.0
         ind = logik.Ind(nu=nu, tilstand=tilstand, tilsluttet=tilsluttet, maks_a=maks, min_a=mini, plads_a=rum, over_sikring=over,
                         plan=self._plan(), noed=noed, faerdig=faerdig, sol_a=sol, sol_faerdig=rest_sol is not None and rest_sol <= 0.05, vent_op_s=LANGSOM_S if self.d.get("langsom") else logik.VENT_OP_S)
         if effekt is None or not self.hass.states.is_state("binary_sensor.wattlas_konfigureret", "on"):

@@ -85,6 +85,7 @@ jobs:
       - run: python tests/test_ugerapport.py
       - run: python tests/test_sparemaal_solgt.py
       - run: python tests/test_batterisalg.py
+      - run: python tests/test_batterisalg_deye.py
       - run: python tests/test_sonnen_slip.py
       - run: python tests/test_nedlukning.py
       - run: python tests/test_uden_logbog.py

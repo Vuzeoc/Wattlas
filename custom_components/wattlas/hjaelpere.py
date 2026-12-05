@@ -116,6 +116,8 @@ ANDRE: tuple[Hjaelper, ...] = (
     _t("wattlas_workday_entitet", "Wattlas · Workday-sensor"),
     _t("wattlas_besked_handling", "Wattlas · send også beskeder til (notify.mobile_app_… eller script.…)"),
     Hjaelper("time", "wattlas_lader_klar", "Wattlas · elbil-lader klar kl.", "mdi:clock-end"),
+    # 1.1.0: salg fra batteriet i styringen (eksperimentel, kun Deye via Solarman – batterisalg.py); standard fra
+    Hjaelper("switch", "wattlas_batterisalg", "Wattlas · må sælge fra batteriet (eksperimentel)", "mdi:battery-arrow-down-outline", ny=True),
     Hjaelper("select", "wattlas_lader_tilstand", "Wattlas · elbil-lader", "mdi:ev-station", valg=("fra", "stop", "lad_nu", "klar", "sol")),
 )
 
@@ -194,6 +196,9 @@ DRIFT: tuple[Hjaelper, ...] = (
     Hjaelper("datetime", "wattlas_solsalg_stop_til", "Wattlas · solsalg stoppet til"),
     _t("wattlas_systemtest", "Wattlas · systemtest", "mdi:clipboard-check-outline"),
     _t("wattlas_tarif_hentet", "Wattlas · nettariffer hentet", mx=40),
+    # 1.1.0 batterisalg.py: Wattlas kan have sat Export First (slukkes først, når ud er bekræftet på målt effekt) og din egen arbejdstilstand
+    Hjaelper("switch", "wattlas_batterisalg_aktiv", "Wattlas · sælger fra batteriet", "mdi:battery-arrow-down", ny=True),
+    Hjaelper("text", "wattlas_batterisalg_brugerens", "Wattlas · din egen arbejdstilstand (husket)", max=40, ny=True),
 )
 DRIFT_GAMMEL = {h.entity_id: h.gammel for h in DRIFT}  # (nyt → gammelt: Laeser.st læser det gamle, mens de gamle pakker kører – se indstilling.eid)
 

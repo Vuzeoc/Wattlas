@@ -29,7 +29,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.helpers.typing import ConfigType
 
 from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
-from . import kanal_sensorer, kanalstyring, kontrol, mellemled, mellemled_entitet
+from . import batterisalg, kanal_sensorer, kanalstyring, kontrol, mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .strompris import Laeser
 from .config_flow import VERSION, laeg_paa_plads, pris_kilde, priser_fejl
@@ -295,6 +295,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     kontrol.opret(hass)  # kernens styring: hovedafbryder, start, genoptag, selvforbrug, oprydning, skygge-skift (fase 8; før scripts og automationer)
     drift.opret(hass)  # regulering hvert 30. s, genberegning, genoptagelse, solsalg, tilsidesættelsens udløb (fase 6; før automationer)
     noedstop_plan.opret(hass)  # nødstoppets plan hos stubben hvert minut (fase 8; før YAML-nødstoppet)
+    batterisalg.opret(hass)  # 1.1.0: solgte Wattlas fra batteriet før genstarten, sættes tilstanden tilbage efter start, før der sælges igen
     kanalstyring.opret(hass)  # styrekanalerne uden tidsprogrammer i inverteren (fase 7; før kanalens automationer)
     return True
 

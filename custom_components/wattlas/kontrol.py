@@ -157,8 +157,10 @@ def _netladning_fra(hass: HomeAssistant) -> bool:
 
 def _givet_tilbage(hass: HomeAssistant) -> bool:
     """Inverteren er bevisligt givet tilbage ("har overtaget" må slukkes): netladningen er fra, og selvforbruget er færdigt – ikke sprunget
-    over, fordi et andet stadig skriver programmerne (single), eller fordi HA lukker ned (fund 21)."""
-    return _netladning_fra(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping
+    over, fordi et andet stadig skriver programmerne (single), eller fordi HA lukker ned (fund 21) – og Wattlas sælger ikke fra batteriet
+    (arbejdstilstanden er brugerens igen, bekræftet på målt effekt; 1.1.0)."""
+    from .batterisalg import saelger
+    return _netladning_fra(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping and not saelger(hass)
 
 
 async def vent(hass: HomeAssistant, entiteter, ok: Callable[[], bool], sek: float) -> bool:
@@ -235,9 +237,12 @@ async def netopladning_fra(hass: HomeAssistant) -> None:
 
 async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt: Any = None) -> None:
     """emhass_selvforbrug (single): netladningen fra, og alle seks programmer på reserven (og afladegrænsen) – så kører inverteren selv."""
+    from . import batterisalg
     from .noedstop_plan import aflad, min_soc
     if _skygge(hass):
         return
+    if not await batterisalg.ud(hass, batterisalg.TJEK_S):
+        return  # (1.1.0: står inverteren stadig i Export First, må reserven og afladegrænsen ikke i programmerne – de er sat sikre)
     await kald(hass, "emhass_netopladning_fra")
     if not await vent(hass, [NETLADNING, *PROGRAMMER], lambda: _L(hass).st(NETLADNING) == "off"
                       and all(_L(hass).st(p) in ("off", "unavailable", "unknown") for p in PROGRAMMER), VENT_S):
@@ -532,6 +537,12 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
         for t in hoved:
             t.cancel()
         await asyncio.gather(stop(hass, *SCRIPTS), skygge.stop(), ryd.stop(), return_exceptions=True)
+        from . import batterisalg
+        if batterisalg.saelger(hass):  # 1.1.0: salget stoppes før genstarten (tilstanden; programmerne og bekræftelsen efter start)
+            try:
+                await asyncio.wait_for(batterisalg.ud(hass, nedlukning=True), 10)
+            except Exception as e:  # noqa: BLE001 (inverterens integration kan selv være ved at lukke – efter start prøves igen)
+                _LOGGER.warning("Wattlas: salget fra batteriet kunne ikke stoppes før nedlukningen: %s", e)
         if _on(hass, OVERTAGET):  # (audit 4/12 A2/B2) netladningen fra før genstarten – direkte, kørslerne nægter under nedlukningen.
             try:  # bedste forsøg: genoptagelsen slår den alligevel fra efter genstarten, så det koster intet
                 await asyncio.wait_for(netopladning_fra(hass), 10)

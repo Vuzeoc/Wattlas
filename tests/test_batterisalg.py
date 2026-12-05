@@ -1,5 +1,5 @@
 # 1.1.0: "Må sælge fra batteriet" i hvad-hvis – kun beregningen. Hvad-hvis-bestillingen (begge hjerner: EMHASS og den lette) får
-# set_nodischarge_to_grid: False; den rigtige plan beholder True, og styringen sælger ikke fra batteriet. Den lette hjerne sælger fra
+# set_nodischarge_to_grid: False; den rigtige plan kun med indstillingen (1.1.0, test_batterisalg_deye). Den lette hjerne sælger fra
 # batteriet, når det betaler sig, og kun når det er tilladt. Kør: python tests/test_batterisalg.py
 import importlib.util, pathlib, sys, types
 
@@ -31,7 +31,7 @@ for v in (False, "False", None, "off", "x"):
 assert "set_nodischarge_to_grid" not in BE.hh_ekstra(L, HH, 50, 100), "uden valget: som før"
 assert BE.hh_ekstra(L, None, 50, 100) == {}, "den rigtige plan: ingen hvad-hvis-felter (basis beholder set_nodischarge_to_grid: True)"
 src = (REPO / "custom_components/wattlas/bestilling.py").read_text(encoding="utf-8")
-assert src.count('"set_nodischarge_to_grid": True') == 1, "den rigtige plans bestilling sælger aldrig fra batteriet"
+assert src.count('"set_nodischarge_to_grid": not tilladt(L)') == 1 and src.count('"set_nodischarge_to_grid"') == 2,     "den rigtige plan sælger kun fra batteriet med indstillingen og en kanal, der kan (1.1.0 – test_batterisalg_deye)"
 print("Hvad-hvis: salg fra batteriet kun i beregningen, den rigtige plan uændret: OK")
 
 # den lette hjerne: stort, fuldt batteri, lille forbrug og en høj salgspris om aftenen
