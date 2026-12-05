@@ -484,7 +484,9 @@ async def oprydning(hass: HomeAssistant) -> None:
     """emhass_oprydning_efter_genstart (single; ved start og hvert minut): styringen er slået fra, men Wattlas har stadig overtaget (fx en
     genstart midt i et stop) – giv inverteren tilbage."""
     from . import batterisalg
-    if _on(hass, STYRING) or not (_on(hass, OVERTAGET) or batterisalg.saelger(hass)):  # (S2 5/12: også et salg, der ikke er bekræftet ude)
+    # (S2 5/12: også et salg, der ikke er bekræftet ude; A3 5/12: og programmer på 0 W for en anden Export First – også når "har overtaget" er
+    # slukket af andet, fx stubbens nødstop)
+    if _on(hass, STYRING) or not (_on(hass, OVERTAGET) or batterisalg.saelger(hass) or batterisalg.fremmed_aktiv(hass)):
         return
     await kald(hass, "emhass_selvforbrug")
     if _givet_tilbage(hass) and not _on(hass, STYRING):  # (slået til undervejs: flaget tilhører nu starten)

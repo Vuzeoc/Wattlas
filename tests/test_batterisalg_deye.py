@@ -25,7 +25,7 @@ K.VENT_S = BS.VENT_S = 0.05  # (de falske tjenester svarer straks; en døv/afvis
 class Verden:
     def __init__(self, hass):
         self.hass, self.log, self.brud = hass, [], []
-        self.f = dict(per=None, doev=False, afvis=False, lyver=False, afladning=False, hus=1500, pv=0, soc=60, net_ekstra=0)
+        self.f = dict(per=None, doev=False, afvis=False, lyver=False, afladning=False, hus=200, pv=0, soc=60, net_ekstra=0)
         self.nu = datetime(2030, 1, 15, 22, 0, 10, tzinfo=dt_util.get_default_time_zone())
 
     def S(self, e, x, a=None):
@@ -497,6 +497,7 @@ async def main():
     # ---- de rene dele: effekten og målet ----
     hass, V = await ny()
     L = Laeser(hass)
+    V.S(BS.BATT, 0)  # (batteriet står stille før salget: hele grænsen er luft – A2)
     assert BS.maal_soc(L, {'maal': 22}) == 25 and BS.maal_soc(L, {'maal': 5}) == 15, 'målet rundes op og er mindst reserven'
     v = v_(V, p_batt=9000, p_net=-8000)
     assert BS.effekt(L, v, None, 0, 0) == 8000, 'højst afladeeffekten'
@@ -858,6 +859,18 @@ async def audit_0512():
         for _ in range(4):
             await runde(hass, V, **k)
         assert V.st(WM) == CT and not V.brud, ('A2: ved MIN_W og stadig over grænsen: ud', afl, V.st(WM), V.prog(per))
+        for _ in range(20):  # 10 min: huset bruger stadig næsten hele grænsen – ingen ny indgang efter hvilen (før salget måles batteriets luft)
+            await runde(hass, V, **k)
+        assert ('valg', WM, EF) not in V.log[-60:] and V.st(WM) == CT, ('A2: ingen ny indgang uden luft', afl)
+    # … og ind med et hus over planens: salget starter højst med batteriets luft før salget – ingen runde over grænsen
+    hass, V = await ny(oveni=True, hus=2500)
+    V.S('number.wattlas_maks_afladeeffekt_w', 6000)
+    k = dict(p_batt=5000, p_net=-4000)
+    hoejst = []
+    for _ in range(8):
+        await runde(hass, V, **k)
+        hoejst.append(float(V.st(BS.BATT)))
+    assert V.st(WM) == EF and max(hoejst) <= 5000 + BS.MARGEN_W, ('A2: ind med højst luften', hoejst, V.prog(RG.periode(V.nu.hour)))
     # … og læser Deye den som afladning (b), ændrer det intet: effekten er afladningen, og den er allerede højst planens
     hass, V = await ny(afladning=True, hus=500)
     await ind(hass, V)
@@ -890,6 +903,13 @@ async def audit_0512():
         await K.oprydning(hass)
         assert all(V.prog(i) == (15, STD_W) for i in range(1, 7)) and V.st('switch.emhass_har_overtaget') == 'off' and not issue(hass, BS.FREMMED), \
             ('A3: ude af Export First – programmerne normale, givet tilbage', genstart, [V.prog(i) for i in range(1, 7)])
+    # … og "har overtaget" slukket af andet (fx stubbens nødstop), mens mærket står: oprydningen retter alligevel programmerne og fjerner det
+    hass, V = await ny()
+    V.S(WM, EF); V.fysik()
+    await runde(hass, V, p_batt=0, p_net=300)
+    V.S('switch.emhass_styring_aktiv', 'off'); V.S('switch.emhass_har_overtaget', 'off'); V.S(WM, CT); V.fysik()
+    await K.oprydning(hass)
+    assert all(V.prog(i) == (15, STD_W) for i in range(1, 7)) and not issue(hass, BS.FREMMED), ('A3: oprydningen uden overtaget', [V.prog(i) for i in range(1, 7)])
     # … og med styringen til: genstart, mens den står i en anden Export First, og den er ude bagefter – reguleringen giver de andre programmer
     #    selvforbrugets værdier (mærket er reparationen)
     hass, V = await ny()

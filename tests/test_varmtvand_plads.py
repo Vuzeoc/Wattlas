@@ -48,6 +48,15 @@ async def main():
         await koer(minut, w)
     assert kald == [60.0, 50.0, 60.0, 50.0], ('hævet, stoppet straks for plads, først hævet igen efter en halv time', kald)
     assert hass.states.get('water_heater.vv').attributes['temperature'] == 50.0
+    # audit 5/12 D8: nødstoppet aktivt (halvt opsat kerne) – varmtvandet hæves ikke imod det, selv med plads og billig strøm
+    import types
+    hass.data['wattlas_noedstop'] = types.SimpleNamespace(doed=True)
+    n = len(kald)
+    await koer(120, 3000)
+    assert kald[n:] == [], ('ikke imod nødstoppet', kald[n:])
+    del hass.data['wattlas_noedstop']
+    await koer(125, 3000)
+    assert kald[n:] == [60.0], ('uden nødstop: hævet som før', kald[n:])
     dt_util.now = ur
     print('Varmt vand: stop for plads med det samme, hævet igen tidligst efter 30 min: OK')
     await hass.async_stop(force=True)

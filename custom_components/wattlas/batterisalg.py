@@ -159,6 +159,8 @@ def grund(L: Laeser, v: dict) -> str | None:
     # A2 5/12: læser Deye effekten som eksport, dækker batteriet huset oveni. Står effekten allerede på MIN_W (effekt() sætter den ned efter den
     # målte afladning), og aflader batteriet stadig over planens afladning eller afladeeffekten: ud
     b = tal(st(BATT))
+    if not saelger(L.hass) and b is not None and b > min(pb, afl) - MIN_W:  # (huset alene bruger næsten hele grænsen: intet salg på MIN_W)
+        return "batteriets afladning er over grænsen"
     if saelger(L.hass) and b is not None and b > min(pb, afl) + MARGEN_W and tal(st(f"number.wattlas_program_{v.get('periode')}_power"), 0) <= MIN_W:
         return "batteriets afladning er over grænsen"
     if net > MARGEN_W and saelger(L.hass) and _d(L.hass).get("bekraeftet"):  # (før salget kan huset købe – det er ikke salgets import; VM 5/12)
@@ -212,12 +214,13 @@ def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float) -
 
     def hel(x: float) -> int:
         return int(max(MIN_W, math.floor(min(loft, x) / 100) * 100))
-    if forrige is None:
-        return hel(oensket)
     # A2 5/12: den MÅLTE afladning holdes under afl, uanset om Deye læser effekten som eksport (huset kommer oveni) eller som afladning –
-    # over grænsen: ned med det samme (ikke først efter REGULER_S); op højst med den luft, batteriet har tilbage
+    # ind: højst den luft, batteriet har før salget (det dækker huset); over grænsen: ned med det samme (ikke først efter REGULER_S); op højst
+    # med den luft, batteriet har tilbage
     b = tal(L.st(BATT))
     luft = afl - b if b is not None and math.isfinite(b) else 0.0
+    if forrige is None:
+        return hel(oensket if saelger(L.hass) else min(oensket, luft))  # (programskift midt i et salg: målingen har salget med)
     if luft < -MARGEN_W:
         return hel(forrige + luft)
     maalt = -tal(L.st(NET), 0)
