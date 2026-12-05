@@ -543,10 +543,11 @@ async def fable_0512():
     await K.oprydning(hass)
     assert skriv(V, n)[:1] == [('valg', WM, CT)] and V.st(BS.AKTIV) == 'off', ('S2: oprydningen', skriv(V, n))
     # S3: et salg under MIN_W kan ikke bekræftes – det sælges ikke; effekten går ikke under MIN_W
-    hass, V = await ny()
-    for _ in range(3):
-        await runde(hass, V, p_batt=550, p_net=-500)
-    assert ('valg', WM, EF) not in V.log, 'S3: under MIN_W sælges der ikke'
+    for pb, pn in ((550, -2800), (3000, -500)):
+        hass, V = await ny()
+        for _ in range(3):
+            await runde(hass, V, p_batt=pb, p_net=pn)
+        assert ('valg', WM, EF) not in V.log, (pb, pn, 'S3: under MIN_W afladning eller eksport sælges der ikke')
     assert BS.effekt(Laeser(hass), v_(V, p_batt=3000, p_net=-200), None, 0, 0) == BS.MIN_W
     hass, V = await ny(doev=True)
     await runde(hass, V)

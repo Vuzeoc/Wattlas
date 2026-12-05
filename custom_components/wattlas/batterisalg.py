@@ -146,8 +146,8 @@ def grund(L: Laeser, v: dict) -> str | None:
     if not soc > maal_soc(L, v) + 1:
         return MAAL
     pb, pn = tal(v.get("p_batt")), tal(v.get("p_net"))
-    # S3 5/12: mindst MIN_W afladning og eksport ud over solen – et mindre salg kan ikke bekræftes på målt effekt (hverken ind eller ud)
-    if pb is None or pn is None or not (pb >= MIN_W and -pn >= max(0.0, pv) + MIN_W):
+    # S3 5/12: mindst MIN_W eksport ud over solen (og afladning, nedenfor) – et mindre salg kan ikke bekræftes på målt effekt (hverken ind eller ud)
+    if pb is None or pn is None or not -pn >= max(0.0, pv) + MIN_W:
         return "planen sælger ikke (nok) fra batteriet nu"
     maks = tal(st("number.wattlas_maks_eksport_w"))
     if maks is None or not maks > 0 or -net > maks:
@@ -272,7 +272,7 @@ async def fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
     wm = entitet(hass)
     if wm is None or not hass.states.is_state(wm, EF) or saelger(hass):
         _issue(hass, FREMMED, False)
-        if _d(hass).pop("fremmed", None) and wm is not None:
+        if wm is not None and Laeser(hass).st(wm) not in SPAERRET and _d(hass).pop("fremmed", None):  # (kendt og ude – ikke blot utilgængelig)
             await _tilbage(hass, per)
         return False
     _d(hass)["fremmed"] = True
