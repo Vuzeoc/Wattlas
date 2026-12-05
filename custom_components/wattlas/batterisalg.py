@@ -45,7 +45,7 @@ AKTIV = "switch.wattlas_batterisalg_aktiv"            # Wattlas kan have sat Exp
 BRUGERENS = "text.wattlas_batterisalg_brugerens"      # brugerens egen arbejdstilstand (husket før første skrivning, glemt når givet tilbage)
 NET, BATT, PV, SOC = ("sensor.emhass_m_grid_out_total_power", "sensor.emhass_m_battery_output_w_power", "sensor.emhass_solproduktion_samlet",
                       "sensor.emhass_m_battery_soc")
-DATA = f"{DOMAIN}_batterisalg"  # hass.data: {"ind_t", "bekraeftet", "ud_t", "ud_n", "stop_t", "eff_t", "per", "genstart", "fejl", "spaerret_til", "udsat_til", "laas"}
+DATA = f"{DOMAIN}_batterisalg"  # hass.data: ind_t, bekraeftet, ud_t, ud_n, stop_t, eff_t, per, genstart, fejl, spaerret_til, udsat_til, tilbage_igen, fremmed(_igen), laas
 IND, UD, LOFT, FREMMED = "batterisalg_ind", "batterisalg_ud", "batterisalg_loft", "batterisalg_fremmed"  # reparationerne
 TJEK_S = 60       # ind bekræftes på målt effekt inden for så mange sekunder
 TJEK_UD_S = 120   # ud bekræftes inden for så mange sekunder (målt: < 30–60 s – det dobbelte; tilstanden skrives stadig straks)
@@ -269,16 +269,22 @@ async def fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
     sine normale programværdier (15 % / 17 000 W ville sælge batteriet) – programmerne sættes sikre, og der kommer en reparation. Sand = så
     er det sket (gælder også med indstillingen fra). Er den ude af Export First igen, får programmerne selvforbrugets værdier (per: det aktive
     springes over – reguleringen skriver det)."""
+    from . import kontrol
     wm = entitet(hass)
     if wm is None or not hass.states.is_state(wm, EF) or saelger(hass):
         _issue(hass, FREMMED, False)
         if wm is not None and Laeser(hass).st(wm) not in SPAERRET and _d(hass).pop("fremmed", None):  # (kendt og ude – ikke blot utilgængelig)
             await _tilbage(hass, per)
         return False
-    _d(hass)["fremmed"] = True
+    d, nu = _d(hass), Laeser(hass).nu().timestamp()
+    d["fremmed"] = True
     if _issue(hass, FREMMED):
         _LOGGER.warning("Wattlas: %s står i Export First (ikke Wattlas' salg) – Wattlas styrer ikke programmerne, de sættes til 0 W", wm)
-    await _alle_sikre(hass)
+    if nu >= d.get("fremmed_igen", 0):  # (S10: et program, der ikke tager imod 0 W, skrives igen efter OPHOLD_S, ikke hver runde)
+        await _alle_sikre(hass)
+        L = Laeser(hass)
+        sat = all(tal(L.st(f"number.wattlas_program_{i}_power"), 1) == 0 for i in range(1, 7))
+        d["fremmed_igen"] = 0 if sat or kontrol._skygge(hass) else nu + OPHOLD_S  # (i skygge skrives intet – ingen ventetid bagefter)
     return True
 
 
@@ -296,14 +302,20 @@ async def _tilbage(hass: HomeAssistant, per: int | None = None) -> None:
     wm = entitet(hass)
     if wm is None or saelger(hass) or Laeser(hass).st(wm) in (*SPAERRET, EF):
         return
-    _d(hass).pop("udsat_til", None)
+    d, nu = _d(hass), Laeser(hass).nu().timestamp()
+    d.pop("udsat_til", None)
+    if nu < d.get("tilbage_igen", 0):  # (S10: et program, der ikke tager imod, skrives ikke hver runde – nyt forsøg efter OPHOLD_S)
+        return
     try:
         ok = await kontrol.normale(hass, aflad_gemt=(getattr(hass.data.get("wattlas_noedstop"), "plan", None) or {}).get("aflad_w"), undtagen=per)
-    except Exception as e:  # noqa: BLE001 (prøves igen næste runde: brugerens tilstand står stadig)
+    except Exception as e:  # noqa: BLE001 (prøves igen: brugerens tilstand står stadig)
         _LOGGER.warning("Wattlas batterisalg: programmerne kunne ikke sættes tilbage: %r", e)
-        return
+        ok = False
     if ok or kontrol._skygge(hass):  # (i skygge skriver Wattlas ikke programmerne – tilstanden og målingen er beviset)
+        d.pop("tilbage_igen", None)
         await _glem(hass)
+    else:
+        d["tilbage_igen"] = nu + OPHOLD_S
 
 
 def _brugerens(hass: HomeAssistant, wm: str) -> str:

@@ -668,6 +668,20 @@ async def fable_0512():
     assert len(skriv(V)) <= 3 * 30, ('S10: loft over skrivningerne', len(skriv(V)))
     V.S(BS.INDSTILLING, 'off'); await runde(hass, V)
     assert not issue(hass, BS.IND) and not issue(hass, BS.LOFT) and 'fejl' not in BS._d(hass), 'K4: indstillingen fra rydder reparationerne og tællingen'
+    # S10: et program, der ikke tager imod (står på 0 W efter salget / på 17 000 W i brugerens Export First), skrives ikke hver runde
+    hass, V = await ny()
+    await ind(hass, V)
+    V.f['doev_tal'] = {'number.wattlas_program_2_power'}
+    for _ in range(40):  # 20 min uden salg
+        await runde(hass, V, p_batt=0, p_net=500)
+    n2 = sum(1 for x in V.log if x[:2] == ('tal', 'number.wattlas_program_2_power'))
+    assert 2 <= n2 <= 6 and V.st(BS.BRUGERENS) == CT, ('S10: programmerne tilbage – nye forsøg efter 5 min, ikke hver runde', n2)
+    hass, V = await ny(doev_tal={'number.wattlas_program_3_power'})
+    V.S(BS.INDSTILLING, 'off'); V.S(WM, EF)
+    for _ in range(40):
+        await runde(hass, V)
+    n3 = sum(1 for x in V.log if x[:2] == ('tal', 'number.wattlas_program_3_power'))
+    assert 2 <= n3 <= 6 and V.prog(1)[1] == 0, ('S10: brugerens Export First – 0 W igen efter 5 min, ikke hver runde', n3)
     # S11: nødstoppets plan blev ikke gemt med tilstanden først – ingen Export First
     hass, V = await ny()
 
