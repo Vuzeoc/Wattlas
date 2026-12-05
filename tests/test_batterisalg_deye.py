@@ -837,7 +837,7 @@ async def fable_0512():
 
 
 async def audit_0512():
-    # ---- Fable-audit 5/12 (wattlas-src/audit_05-12/A_styring_batterisalg.md) og Patricks ekstra 2 ---------------------------------------------
+    # ---- Fable-audit 5/12 (wattlas-src/audit_05-12/A_styring_batterisalg.md) og ekstra 2 ---------------------------------------------
     # A2: Deye læser effekten som eksport (a), og huset bruger mere end planen: batteriet dækker huset OVENI salget. Den målte afladning må
     #     aldrig blive over planens afladning / afladeeffekten (5000 W) – ned med det samme, op kun med den luft, der er
     for afl, graense in ((6000, 5000), (4600, 4600)):  # (planens afladning 5000 W binder – og afladeeffekten)
@@ -917,7 +917,8 @@ async def audit_0512():
     V.nu += timedelta(seconds=BS.TJEK_UD_S + 10)
     assert not await BS.ud(hass) and issue(hass, BS.UD), 'A6: ukendt i over TJEK_UD_S – reparation'
     await hass.async_block_till_done()
-    assert titler == ['Wattlas kan ikke stoppe salget fra batteriet'] and 'kan ikke stoppe salget' in V.st('text.emhass_ui_seneste_besked'),         ('A6 + C3: én besked – også i kortets "Seneste beskeder"', titler, V.st('text.emhass_ui_seneste_besked'))
+    assert titler == ['Wattlas kan ikke stoppe salget fra batteriet'] and 'kan ikke stoppe salget' in V.st('text.emhass_ui_seneste_besked'), \
+        ('A6 + C3: én besked – også i kortets "Seneste beskeder"', titler, V.st('text.emhass_ui_seneste_besked'))
     V.f['afvis'] = False; hass.states.async_set(WM, CT, opts); V.fysik()
     for _ in range(2):
         await runde(hass, V)
@@ -936,16 +937,20 @@ async def audit_0512():
     await ind(hass, V)
     V.S('switch.emhass_har_overtaget', 'off'); V.S('switch.emhass_styring_aktiv', 'off')
     KE.VENT_S, KE.LOFT_S = 0, 3
+    gl_kanal = KE.kanalstyring.kanal
+    KE.kanalstyring.kanal = lambda h: None  # (Deye: tidsprogrammer, ingen kanal med eget tjek – ellers ventede den alligevel)
 
     async def ude_om_lidt():
         await asyncio.sleep(1.5)
-        V.S(BS.AKTIV, 'off')
+        V.S(WM, CT); V.S(BS.AKTIV, 'off')  # (ude: tilstanden tilbage og flaget slukket)
     import time as tid_
     t0 = tid_.monotonic()
     ude = hass.async_create_task(ude_om_lidt())
     await KE._giv_tilbage(hass)
+    brugt = tid_.monotonic() - t0
     await ude
-    assert tid_.monotonic() - t0 >= 1.4, 'A7: ventede på, at salget var bekræftet ude'
+    KE.kanalstyring.kanal = gl_kanal
+    assert 1.4 <= brugt < 2.9, ('A7: ventede på, at salget var bekræftet ude (og ikke længere)', brugt)
     # D4: kortet viser "Må sælge fra batteriet" kun ud fra kontaktens egenskab arbejdstilstand – den skal pege på inverterens valg
     from custom_components.wattlas import switch as SW
     assert SW.Kontakt.extra_state_attributes.fget(types.SimpleNamespace(entity_id=BS.INDSTILLING, hass=hass)) == {'arbejdstilstand': WM}

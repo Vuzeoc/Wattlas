@@ -80,7 +80,7 @@ async def main():
             gl = hass.states.get(MK.MK)
             L = Laeser(hass, dict(gl.attributes) if gl else None, gl.state if gl else None)
             L.start = platform == 'homeassistant'
-            # (hjerteslaget er en bevidst forskel fra YAML-facit for SunMate og – Patricks OK 5/12 – Deye via ESPHome; prøves nedenfor)
+            # (hjerteslaget er en bevidst forskel fra YAML-facit for SunMate og – valgt bevidst 5/12 – Deye via ESPHome; prøves nedenfor)
             py, py_attr, ok = MK.to_kilder(L, replace(cfg, puls=False))
             assert ok and py == tilstand and py_attr == egenskaber, (kanal, tik, platform, py, tilstand, {k: (py_attr.get(k), egenskaber.get(k)) for k in egenskaber
                                                                                                     if py_attr.get(k) != egenskaber.get(k)})
@@ -93,7 +93,7 @@ async def main():
     # SunMate (issue #5): ESPHome melder kun ved ændring. Flade målinger (CT ~0 W, stabil spænding), der ikke er meldt i 10 min, mens
     # husets og nettets effekt melder: SunMate bruges. Står alle stille (enheden er gået i stå): Ingen. En utilgængelig måling: Ingen.
     # Uden hjerteslaget (YAML'en) blev SunMate afvist ved den første flade måling.
-    # Deye via ESPHome (5/12, Patricks OK): samme regel – én CT stille i 5 min, mens resten melder: ESPHome (før: Ingen, og kilden skiftede)
+    # Deye via ESPHome (5/12, valgt bevidst): samme regel – én CT stille i 5 min, mens resten melder: ESPHome (før: Ingen, og kilden skiftede)
     for kanal, navn, alder in (('sunmate', 'SunMate', lambda k: 600 if 'ct' in k or 'current_v' in k else 5),
                                ('deye_esphome', 'ESPHome', lambda k: 300 if k == 'external_ct_w_l1' else 5)):
         cfg = MK.KANALER[kanal]

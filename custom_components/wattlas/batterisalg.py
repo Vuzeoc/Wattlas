@@ -644,7 +644,8 @@ def opret(hass: HomeAssistant) -> None:
 
 async def _straks(hass: HomeAssistant) -> None:
     """Samme regler som reguleringens runde: kun når Wattlas styrer og har overtaget (ikke i skygge, ikke imod nødstoppet, ikke fjernet eller
-    deaktiveret, kun mens HA kører – ikke under start og nedlukning) – og efter en runde, der er i gang (den kan skrive det aktive program efter os). _fremmed under låsen."""
+    deaktiveret, kun mens HA kører – ikke under start og nedlukning) – og efter en runde, der er i gang (den kan skrive det aktive program
+    efter os). _fremmed under låsen."""
     from . import kontrol
     from .noedstop_plan import noedstop_aktiv
 

@@ -525,7 +525,8 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
     # er færdig). Også når brugeren selv slog styringen fra lige før ("sluk, og slet så" – audit 3/12 B1); intet overtaget = ingen ventetid
     # (kontrol.koerer: Python-kørslen – eller det gamle YAML-script, mens det findes)
     # (A7 5/12: også – højst LOFT_S – mens salget fra batteriet ikke er bekræftet ude: måleprøven gav ca. 74 s, oprydningen prøver hvert minut)
-    while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S) or batterisalg.saelger(hass))             and tid.monotonic() - t0 < LOFT_S:
+    while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S)
+           or batterisalg.saelger(hass)) and tid.monotonic() - t0 < LOFT_S:
         await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
     selvforbrug = not overtaget()

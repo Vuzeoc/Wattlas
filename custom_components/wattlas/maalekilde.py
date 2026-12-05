@@ -101,7 +101,7 @@ def _parallel(L: Laeser, k: str, si: str, N) -> Any:
 
 KANALER = {
     "deye_solarman": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state"),
-    # (5/12, Patricks OK: HA's ESPHome-integration skriver en uændret måling kun med force_update – en flad CT/spænding blev > 90 s gammel, og
+    # (5/12, valgt bevidst: HA's ESPHome-integration skriver en uændret måling kun med force_update – en flad CT/spænding blev > 90 s gammel, og
     # målekilden skiftede ESPHome ↔ Ingen. Samme hjerteslag som SunMate; docs anbefaler force_update på de hurtige målinger)
     "deye_esphome": ToKilder("ESPHome", "solarman", lambda k: "sensor.min_inverter_" + ESPHOME[k], "sensor.min_inverter_running_status", _esphome,
                              puls=True),
