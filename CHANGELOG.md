@@ -11,13 +11,17 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   program med 0 W ikke sælger, at dine andre tilstande også stopper det, og hvordan den opfører sig med sol. Sikringerne: alle seks programmer er sikre, før og mens der sælges (de andre 0 W); tilstanden skrives først
   ud – før noget program – i reguleringen, ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet; salg og stop bekræftes på den
   målte effekt (ellers ud, reparation og nyt forsøg); straks ud ved salgspris ≤ 0, stoppet solsalg, SOC ved planens mål eller reserven,
-  gamle data, skygge, eksportloftet, import eller fasegrænsen; 5 minutters pause mellem to salg. Efter Fable-review 5/12: mindst 600 W
+  gamle data, skygge, eksportloftet, import eller fasegrænsen; 5 minutters pause mellem to salg. Derudover: mindst 600 W
   salg (så stoppet kan måles), netladningen fra før salget, et mislykket forsøg giver pause til næste halvtime og tre i træk resten af
   programperioden, stoppet bekræftes inden for 2 min (nye forsøg efter 5 og hvert 15. min), din tilstand glemmes, når salget er givet
-  tilbage, og en Export First, der ikke er Wattlas' salg, får aldrig Wattlas' programværdier (alle 0 W + reparation – også i nødstoppet).
+  tilbage, og en Export First, der ikke er Wattlas' salg, får aldrig Wattlas' programværdier (alle 0 W + reparation – også i nødstoppet);
+  står inverteren i en sådan Export First, får alle seks programmer 0 W inden for få sekunder (mens Wattlas styrer), og inverteren regnes
+  først som givet tilbage, når programmerne har deres normale værdier igen (også efter en genstart). Batteriets MÅLTE afladning holdes
+  under planens afladning og afladeeffekten, også hvis Deye læser effekten som eksport (så kommer huset oveni) – ellers ud.
   Husprognosen springer salgets halve timer over (husets måling viste ca. 50 W). *Planens logik* viser salget fra batteriet. Mens der sælges, tæller eksporten ikke som
   soloverskud for varmtvand og elbil-laderen (`switch.wattlas_batterisalg_aktiv`). **Restrisiko:** dør Home Assistant midt i et salg, sælger
-  inverteren videre ned til programmets SOC, til du selv stopper den (se SIKKERHED.md)
+  inverteren videre, til du selv stopper den – efter alt at dømme ned til programmets SOC, men det er ikke målt; i værste fald til
+  inverterens egen bundgrænse (Deye: *Battery → Low Batt*). Sæt Low Batt, før du slår salget til (se SIKKERHED.md)
 - **Dagligt sparemål ud fra planen:** målet for "Sparet i dag" (Live og Økonomi) er nu planens forventede besparelse for dagen – dagens priser,
   sol og forbrug fra planen kl. 23:50 aftenen før, regnet som besparelsen selv (forbruget uden anlæg minus nettets pris; netstrøm i
   batteriet hen over midnat er ikke med i målet), mindst 1 kr. Ny sensor
@@ -27,7 +31,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   besparelserne står en række for salget – i dag, ugen, måneden, året, i alt, gennemsnitlig salgspris og egetforbrug af sol (kr. og kWh) –
   og grafen *Salg de sidste 30 dage* viser kWh og kr. pr. dag. Kroner tælles fra opdateringen – ikke bagud; kWh findes fra dagsloggen
 - **Hvad-hvis: "Må sælge fra batteriet"** – regn ud, om salg fra batteriet ville betale sig i dit hus (med dit batteri, eller et andet),
-  med både EMHASS og Wattlas' lette hjerne (med EMHASS er det kun prøvet mod en falsk EMHASS, ikke en rigtig). Det er kun en beregning: styringen sælger stadig ikke fra batteriet. Den lette hjerne kunne
+  med både EMHASS og Wattlas' lette hjerne (hvad-hvis med EMHASS er kun prøvet mod en falsk EMHASS; planen med salg er kørt mod en rigtig
+  EMHASS 0.19). Styringen sælger kun fra batteriet, når *Må sælge fra batteriet* er slået til (se øverst). Den lette hjerne kunne
   sælge resten af et afladningstrin, også når det ikke betalte sig – nu sælger den kun bevidst, og strøm, der er tilbage, når planen
   slutter, regnes som værd den billigste købspris i planen efter tab og slid (ellers blev batteriet solgt ned til enhver positiv pris;
   ét meget billigt trin gør værdien lav). Hvad-hvis regner også den resterende strøm med, når planerne sammenlignes (gælder også
@@ -40,7 +45,22 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Varmt vand ved soloverskud:** to nye valg – *kun med fuldt batteri* og *i mindst N minutter* uafbrudt overskud (standard: som før) –
   og et boost-valg med blød bindestreg (fx myUplink) virker nu. En valgliste, der melder "unknown" (myUplink efter et udfald), sættes
   tilbage alligevel (før blev fx "Luxury" hængende) – også af nødstoppet. Efter et stop for plads hæves der først igen efter en halv time
-- **Overvågning viser de seneste beskeder** (logbogens sidste 7 dage, op til 15, nyeste først), så du kan se, hvad der skete og hvornår
+- **Overvågning viser de seneste beskeder** (logbogens sidste 7 dage, op til 15, nyeste først), så du kan se, hvad der skete og hvornår –
+  også styringens egne beskeder ("kan ikke stoppe salget", "Wattlas er stoppet"), og uden logbog den seneste
+- **Planens logik** ligger nu på Wattlas lige efter Live; Wattlas Styring har Styring · Elbil · Regler · Overvågning · Teknik. Elbil-fanen
+  vises kun på Styring
+- **Kortene:** slut-SOC i Planens logik følger igen indstillingen (var altid 30 %), salg fra batteriet vises kun som salg med styringens
+  regel (mindst 600 W ud over solen) og med egen farve, *Batteri → elnet* på Live, Styring siger "ikke givet tilbage endnu", når det er
+  tilfældet, og Solprognosens "Næste dage" springer ikke i går over efter midnat. Den lette hjerne planlægger ikke salg under 600 W
+- **Deye via ESPHome:** målekilden godtager ESPHome, så længe den nyeste af de hurtige målinger er højst 90 s gammel (som SunMate) – en
+  flad CT eller spænding, som ESPHome ikke melder igen, skiftede før kilden mellem ESPHome og Ingen. Anbefalet: `force_update: true` på
+  net-, last-, CT- og spændingsmålingerne (se STYREKANALER.md)
+- **Rettet efter en gennemgang af 1.1.0:** nødstoppet stopper også en elbil-lader, hvis effekt meldes i kW (OCPP) eller med omvendt
+  fortegn; en trefaset bil, der et øjeblik trækker en tredjedel, mens huset er skævt belastet, huskes ikke som enfaset (før stoppede
+  vagten den for altid); husprognosen bruger ikke husets måling under et salg; Deyes produktion i alt er utilgængelig under opstart, til
+  GEN-tælleren er klar (før kunne Historik få hele levetiden som én dags produktion); et tællerspring over 1000 kWh på én time tælles
+  ikke; varmt vand tilbage fra "unknown" giver 10 minutters pause (ikke 3 timer); **install.sh** virker igen (afviste alle 1.x-udgaver);
+  ingen ekstra genstart ved opdatering, når intet skulle flyttes
 - **Rettet efter en gennemgang af hele koden (4/12):**
   - **Sikkerhed:** en planlagt genstart af Home Assistant slår netladningen fra først, når Wattlas styrer (før lod inverteren lade videre
     uden regulering under genstarten). Sonnen: styringen slået fra lige efter en netladnings-start sender nu altid din egen driftstilstand.

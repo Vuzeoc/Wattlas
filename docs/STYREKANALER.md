@@ -36,6 +36,11 @@ Tidsprogrammerne skifter kl. 01, 05, 09, 13, 17 og 21 (program 1 = 01–05 … p
 | `sensor.wattlas_i_dag_produktion` / `_koebt` / `_solgt` / `_forbrug` / `_ladet` / `_afladet` | dagstællere (kWh, `total_increasing`) |
 | `sensor.wattlas_total_produktion` / `_koebt` / `_solgt` / `_forbrug` | totaler (kWh) |
 
+Brug totalerne (`sensor.wattlas_total_*`) i HA's energipanel. Hos Deye med GEN-port er `sensor.wattlas_i_dag_produktion` summen af to
+dagstællere, der ikke nulstilles samtidig ved midnat, så dens egen statistik tæller lidt dobbelt hver nat (kortets *Historik* bruger
+totalen). Skifter du styrekanal eller inverter, kan totalerne springe (en anden tæller): Wattlas' *Historik* klipper timer over
+1000 kWh væk, men HA's energipanel viser springet.
+
 **Målinger** (integrationens egne sensorer – ingen YAML): `sensor.emhass_m_*` for last, net, batteri (W, SOC, V, °C), inverter-status og
 temperatur, eksterne CT pr. fase (W) og netspænding pr. fase (V), plus `sensor.emhass_maalekilde` (`Deye`, `Solarman`,
 `SunMate`, `Huawei`, `Growatt`, `ESPHome`, `Sonnen`, `SolaX`, `Sofar`, `Solis` eller `SPF`). Hvert sæt kontrolleres for alder (højst 90 s), før det bruges.
@@ -63,9 +68,11 @@ nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 I Export First har det aktive program planens mål og effekt og de andre 0 W; tilstanden skrives altid før programmerne, når der stoppes, og
 programmerne altid før tilstanden, når der startes. Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* fra stoppede
 det ikke, `grid_max_export_power` på 20 kW var ikke bindende ved 1,5–3 kW (lavere ikke prøvet), og *Zero Export To CT* stoppede det inden for
-et minut. Ikke målt: at salget stopper ved programmets SOC, at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*
+et minut. Ikke målt: at salget stopper ved programmets SOC (dør Home Assistant, er værste fald inverterens egen *Battery → Low Batt* – sæt den, før
+du slår salg fra batteriet til), at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*
 stopper det, og opførslen med sol. Står inverteren i Export First uden Wattlas' salg (din egen eller en anden styrings), skriver Wattlas
-hverken tilstanden eller sine normale programværdier: alle seks programmer får 0 W, og du får en reparation. Deye parallel, Deye ESPHome og
+hverken tilstanden eller sine normale programværdier: alle seks programmer får 0 W inden for få sekunder (mens Wattlas styrer og har
+overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel, Deye ESPHome og
 SunMate kan ikke sælge fra batteriet (ikke målt) – der betyder `switch.wattlas_batterisalg_aktiv` intet.
 
 ## To Deye i parallel – eksperimentel
@@ -82,6 +89,8 @@ Opsætningen spørger først efter masterens *PV power* (den, CT'erne/elmåleren
   masterens CT'er (hele huset); husforbrug = net + sol + batteri. Køb/salg-tællere fra masteren.
 - **Status:** kun *Normal*, når begge er det – en slave i fejl stopper styringen. Forbindelsen kræver begge.
 - Grænserne (maks. ladestrøm, netladestrøm) er summen af begge inverteres – sæt opsætningens tal for hele anlægget.
+- *Ladet/afladet i dag* er summen af to dagstællere: nulstiller de to invertere ikke samtidig ved midnat, tæller *Historik* den, der
+  nulstiller sidst, med to gange for den dag (regnet, ikke målt på rigtigt udstyr). Sol, køb og salg bruger totalerne og rammes ikke.
 - Ikke kørt på et rigtigt parallelanlæg endnu – kør et døgn i skygge først, og hold øje med den første nat med styring: at begge invertere får de samme programmer, og at
   købet holder sig under fasegrænsen.
 
@@ -99,6 +108,11 @@ SG04LP3 nævnes). Samme registre og samme styring som Deye-kanalen – bare uden
 - Husforbrug = *Load totalpower* + *Out-of-grid–total power* (belastningsudgangen + forbruget på nettets side – som Solarmans *Load Power*).
 - Dagstællere for forbrug og batteri findes ikke i konfigurationen – Wattlas laver dem ud fra totalerne.
 - Inverterforbindelsen vurderes ud fra, hvornår *Running Status* sidst blev læst.
+- **Livstegn:** ESPHome melder kun en måling til HA, når den ændrer sig – en flad måling (fx en CT på 0 W eller en stabil spænding)
+  meldes ikke igen. Derfor godtager Wattlas ESPHome som målekilde, så længe den nyeste af de hurtige målinger er højst 90 s gammel:
+  en enkelt måling må gerne stå stille. Står alle stille i over 90 s (ESP'en er gået i stå), eller er én utilgængelig, bliver
+  målekilden *Ingen*, og Wattlas går til selvforbrug. Anbefalet: sæt `force_update: true` på *Total Grid Power*, *Load totalpower*,
+  *External CT L1–L3* og *Grid Voltage L1–L3* i ESPHome-konfigurationen, så HA får hver måling, også når den er uændret.
 - Kræver hardware (ESP32 + RS485-modul). Testet med HA's konfigurationstjek – **ikke** på en rigtig inverter.
 
 ## SunMate – ikke testet

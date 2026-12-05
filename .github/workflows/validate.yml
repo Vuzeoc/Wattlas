@@ -30,6 +30,7 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 60  # (en test, der hænger, holdt ellers jobbet i 6 timer – audit 5/12 D9)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,87 +40,10 @@ jobs:
           python-version: "3.14"
       # fast version ved ændringer, nyeste i det natlige tjek
       - run: pip install homeassistant${{ github.event_name != 'schedule' && '==2026.11.3' || '' }}
-      - run: python tests/test_installer.py
-      - run: python tests/test_flow.py
-      - run: python tests/test_fjernelse.py
-      - run: python tests/test_sikkerhed.py
-      - run: python tests/test_skygge.py
-      - run: python tests/test_kanalstyring.py
-      - run: python tests/test_forbruger.py
-      - run: python tests/test_forbrugere.py
-      - run: python tests/test_strompris.py
-      - run: python tests/test_indstillinger.py
-      - run: python tests/test_okonomi.py
-      - run: python tests/test_overblik.py
-      - run: python tests/test_beskeder.py
-      - run: python tests/test_stub.py
-      - run: python tests/test_reserve_gulv.py
-      - run: python tests/test_noedstop_stub.py
-      - run: python tests/test_noedstop_plan.py
-      - run: python tests/test_varmtvand_py.py
-      - run: python tests/test_mellemled.py
-      - run: python tests/test_mellemled_py.py
-      - run: python tests/test_kanalstyring_py.py
-      - run: python tests/test_sonnen_py.py
-      - run: python tests/test_kanal_ordrer.py
-      - run: python tests/test_kontrol_py.py
-      - run: python tests/test_kanal_sensorer.py
-      - run: python tests/test_taellere.py
-      - run: python tests/test_kilder_sensorer.py
-      - run: python tests/test_inddata.py
-      - run: python tests/test_plan.py
-      - run: python tests/test_fasevagt.py
-      - run: python tests/test_elmaaler.py
-      - run: python tests/test_regler.py
-      - run: python tests/test_prognoser.py
-      - run: python tests/test_planarkiv.py
-      - run: python tests/test_historik.py
-      - run: python tests/test_bestilling.py
-      - run: python tests/test_opstart.py
-      - run: python tests/test_planlaeg.py
-      - run: python tests/test_forbrugere_py.py
-      - run: python tests/test_fravaer.py
-      - run: python tests/test_statusbeskeder.py
-      - run: python tests/test_bogfoering.py
-      - run: python tests/test_forbindelse.py
-      - run: python tests/test_ugerapport.py
-      - run: python tests/test_sparemaal_solgt.py
-      - run: python tests/test_batterisalg.py
-      - run: python tests/test_batterisalg_deye.py
-      - run: python tests/test_sonnen_slip.py
-      - run: python tests/test_nedlukning.py
-      - run: python tests/test_uden_logbog.py
-      - run: python tests/test_kort_historik.py
-      - run: python tests/test_varmtvand_plads.py
-      - run: python tests/test_reguler_reserve.py
-      - run: python tests/test_varmtvand_sol.py
-      - run: python tests/test_tarif_paamindelse.py
-      - run: python tests/test_fuldladning.py
-      - run: python tests/test_diagnose_log.py
-      - run: python tests/test_forbrugere_periode.py
-      - run: python tests/test_reguler.py
-      - run: python tests/test_reguler_forloeb.py
-      - run: python tests/test_tjenester.py
-      - run: python tests/test_tjenester_diagnose.py
-      - run: python tests/test_tjenester_styring.py
-      - run: python tests/test_historik_dage.py
-      - run: python tests/test_drift.py
-      - run: python tests/test_maalinger.py
-      - run: python tests/test_maalekilde.py
-      - run: python tests/test_styrekanal.py
-      - run: python tests/test_egenskaber.py
-      - run: python tests/test_fuzz_kanal.py
-      - run: python tests/test_egenskaber_lader.py
-      - run: python tests/test_egenskaber_vagter.py
-      - run: python tests/test_fuzz_reguler.py
-      - run: python tests/test_fuzz_forbruger.py
-      - run: python tests/test_tariffer.py
-      - run: python tests/test_elbil.py
-      - run: python tests/test_lader.py
-      - run: python tests/test_lader_ha.py
-      - run: python tests/test_lader_flow.py
-      - run: python tests/test_kilder.py
-      - run: python tests/test_ferie_storm.py
-      - run: python tests/test_070.py
-      - run: python tests/test_lethjerne.py
-      - run: python tests/test_vindue.py
+      # alle tests – også dem, der fejler efter den første (en blinkende test skjuler ikke resten), og en ny test kan ikke glemmes her
+      - name: Alle tests
+        shell: bash
+        run: |
+          fejl=0
+          for t in tests/test_*.py; do echo "::group::$t"; python "$t" || { echo "::error::$t fejlede"; fejl=1; }; echo "::endgroup::"; done
+          exit $fejl

@@ -92,7 +92,7 @@ og fleksibel forbruger.
 |---|---|
 | ![Regler](docs/billeder/regler.png) | ![Overvågning](docs/billeder/overvaagning.png) |
 
-**Planens logik:** hvad EMHASS har planlagt, hvorfor, og 7 automatiske tjek.
+**Planens logik** (på Wattlas, lige efter Live): hvad EMHASS har planlagt, hvorfor, og 7 automatiske tjek.
 
 ![Planens logik](docs/billeder/plan.png)
 

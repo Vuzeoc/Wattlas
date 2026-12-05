@@ -26,10 +26,13 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
   Ukendte eller gamle tal, negativ pris, eksportloftet, import og fasegrænsen stopper salget straks. Der sælges kun mindst 600 W (ellers
   kan stoppet ikke skelnes på målingen), netladningen er altid slået fra først, og efter tre mislykkede forsøg i træk sælges der ikke
   resten af programperioden. Står inverteren i Export First, som ikke er Wattlas' salg, skriver Wattlas aldrig sine normale
-  programværdier – alle seks får 0 W ved næste regulering, højst ca. 30 s efter (også i nødstoppet).
+  programværdier – alle seks får 0 W inden for få sekunder, når den skifter til Export First (mens Wattlas styrer og har overtaget
+  inverteren; i skygge skrives intet), og i nødstoppet.
 
 **Restrisiko ved salg fra batteriet:** dør Home Assistant helt midt i et salg, kan ingen sætte arbejdstilstanden tilbage. Deye sælger så
-videre med programmets effekt – efter alt at dømme ned til programmets SOC (planens mål, mindst din reserve), men **det er ikke målt**. De
+videre med programmets effekt – efter alt at dømme ned til programmets SOC (planens mål, mindst din reserve), men **det er ikke målt**.
+I værste fald fortsætter den ned til inverterens egen bundgrænse (Deye: *Battery → Low Batt*) – **sæt Low Batt til det laveste, du kan
+acceptere, før du slår salg fra batteriet til**. De
 andre programmer har 0 W, så et programskift stopper efter alt at dømme salget – **heller ikke det er målt** (og ved fuldt batteri lukker
 0 W for solen, til Wattlas kører igen). Kører
 Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Slå kun salg fra batteriet til, hvis du

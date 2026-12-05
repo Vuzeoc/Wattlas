@@ -27,7 +27,7 @@
     w(f) { const cw = this.clientWidth || 1100; return Math.max(320, f === 'half' && cw >= 900 ? (cw - 40) / 2 - 40 : cw - 64); }
 
     params() { const v = (id, d) => { const x = parseFloat(this._hass.states[id]?.state); return isNaN(x) ? d : x; };
-      P.minSoc = Math.max(5, v('number.wattlas_reserve', 15));  // samme bund som planen (bestilling: max(5, reserve)) – audit 4/12 E3 P.slutSoc = Math.max(P.minSoc, v('number.wattlas_slut_soc', 30));
+      P.minSoc = Math.max(5, v('number.wattlas_reserve', 15)); P.slutSoc = Math.max(P.minSoc, v('number.wattlas_slut_soc', 30));  // samme bund som planen (bestilling: max(5, reserve)) – audit 4/12 E3
       P.slid = v('number.wattlas_slid', 0.25); P.cap = v('number.wattlas_batteri_kwh', 0);
       P.maxNet = Math.min(v('number.wattlas_maks_netimport_w', 0) / 1000, (v('number.wattlas_max_net_kw', 0) || 999)) * 1000; }
     slots() {
@@ -44,8 +44,9 @@
       const now = Date.now();
       return [...m.values()].filter(s => s.t + 1800e3 > now && s.b !== undefined).sort((a, b) => a.t - b.t).map(s => {
         const b = s.b || 0, g = s.g || 0;
-        // batteriet sælger (1.1.0): afladning, der går ud på nettet ud over solens overskud
-        s.bs = b > 150 ? Math.max(0, Math.min(b, -g - Math.max(0, (s.pv || 0) - (s.l || 0)))) : 0;
+        // batteriet sælger (1.1.0): afladning, der går ud på nettet ud over solens overskud – kun med styringens regel (batterisalg.grund: mindst
+        // 600 W afladning og eksport ud over solen), ellers sker salget ikke (audit 5/12 B6/C7)
+        s.bs = b >= 600 && -g >= Math.max(0, s.pv || 0) + 600 ? Math.max(0, Math.min(b, -g - Math.max(0, (s.pv || 0) - (s.l || 0)))) : 0;
         s.akt = b < -150 ? (g > 150 && g > (s.l || 0) + 150 ? 'netlad' : 'sollad') : s.bs > 150 ? 'bsalg' : b > 150 ? 'aflad' : 'hvile';
         if (g < -150) s.salg = true;
         return s; });
@@ -85,20 +86,21 @@
       // batteriets pris pr. kWh leveret: senest netladede strøm (eller 0 hvis sol) / tab + slid
       const netLad = seg.filter(x => x.akt === 'netlad');
       const ladePris = x => avg(x.s.map(s => s.buy));
+      const brugt = y => y.akt === 'aflad' || y.akt === 'bsalg', vaerd = y => avg(y.s.map(s => y.akt === 'bsalg' ? s.sell : s.buy));  // (salg: salgsprisen – audit 5/12 C6)
       const forklar = (x, i) => {
         const p = avg(x.s.map(s => s.buy)), e = x.s.reduce((a, s) => a + kwh(Math.abs(s.b || 0)), 0);
-        const senere = seg.slice(i + 1).filter(y => y.akt === 'aflad'), tidl = seg.slice(0, i).filter(y => y.akt === 'netlad');
+        const senere = seg.slice(i + 1).filter(brugt), tidl = seg.slice(0, i).filter(y => y.akt === 'netlad');
         if (x.akt === 'netlad') {
-          const brug = senere[0], bp = brug ? avg(brug.s.map(s => s.buy)) : null, kost = p / RT + P.slid;
+          const brug = senere[0], bp = brug ? vaerd(brug) : null, kost = p / RT + P.slid;
           return `Køber ${nf(e, 1)} kWh til gns. <b>${kr(p)}</b>. Efter tab ind og ud (×${nf(1 / RT, 2)}) og slid (${kr(P.slid)}) koster strømmen <b>${kr(kost)}</b> pr. kWh, når den bruges.` +
-            (bp !== null ? ` Den bruges ${dag(brug.s[0].t)} kl. ${hm(brug.s[0].t)}–${hm(brug.s[brug.s.length - 1].t + 1800e3)}, hvor strømmen koster gns. <b>${kr(bp)}</b> → <b style="color:${bp - kost > 0 ? C.ok : C.err}">${bp - kost > 0 ? 'gevinst' : 'tab'} ${kr(Math.abs(bp - kost))} pr. kWh</b>.`
+            (bp !== null ? ` Den ${brug.akt === 'bsalg' ? 'sælges' : 'bruges'} ${dag(brug.s[0].t)} kl. ${hm(brug.s[0].t)}–${hm(brug.s[brug.s.length - 1].t + 1800e3)}, hvor strømmen ${brug.akt === 'bsalg' ? 'sælges til' : 'koster'} gns. <b>${kr(bp)}</b> → <b style="color:${bp - kost > 0 ? C.ok : C.err}">${bp - kost > 0 ? 'gevinst' : 'tab'} ${kr(Math.abs(bp - kost))} pr. kWh</b>.`
               : ` Strømmen gemmes til efter planens horisont (eller til slut-SOC på ${P.slutSoc} %).`);
         }
         if (x.akt === 'sollad') return `Overskudssol (${nf(e, 1)} kWh) gemmes i batteriet i stedet for at sælges til gns. ${kr(avg(x.s.map(s => s.sell)))}. Den er mere værd senere, hvor strømmen koster ${kr(Math.max(...S.map(s => s.buy || 0)))} på det dyreste.`;
         if (x.akt === 'bsalg') {
           const sp = avg(x.s.map(s => s.sell)), k = x.s.reduce((a, s) => a + kwh(s.bs), 0);
           return `Sælger ${nf(k, 1)} kWh fra batteriet til elnettet til gns. <b>${kr(sp)}</b> – efter afladningens tab og slid <b>${kr(sp * P.eff - P.slid)}</b> pr. kWh. ` +
-            `Det betaler sig, fordi batteriet kan fyldes igen billigere (sol eller billig netstrøm), før strømmen skal bruges i huset. Wattlas sætter inverteren i Export First imens.`;
+            `Det betaler sig, fordi batteriet kan fyldes igen billigere (sol eller billig netstrøm), før strømmen skal bruges i huset. Wattlas sætter inverteren i Export First imens (kun salg på mindst 600 W ud over solen – mindre kan ikke måles sikkert).`;
         }
         if (x.akt === 'aflad') {
           const kilde = tidl.length ? ladePris(tidl[tidl.length - 1]) / RT + P.slid : null;
@@ -118,7 +120,7 @@
       tjek.push([socSlut >= P.slutSoc - 0.5, `Planen slutter med mindst ${P.slutSoc} % i batteriet`, `slutter på ${nf(socSlut)} % kl. ${hm(t1)}`]);
       const maxG = Math.max(...S.map(s => s.g || 0));
       tjek.push([maxG <= P.maxNet + 50, `Køb fra elnettet holder sig under ${nf(P.maxNet / 1000, 0)} kW (sikringerne)`, `højeste: ${nf(maxG / 1000, 1)} kW`]);
-      const betaler = netLad.map(x => { const i = seg.indexOf(x), brug = seg.slice(i + 1).find(y => y.akt === 'aflad'); return brug ? avg(brug.s.map(s => s.buy)) - (ladePris(x) / RT + P.slid) : null; }).filter(v => v !== null);
+      const betaler = netLad.map(x => { const i = seg.indexOf(x), brug = seg.slice(i + 1).find(brugt); return brug ? vaerd(brug) - (ladePris(x) / RT + P.slid) : null; }).filter(v => v !== null);
       tjek.push([betaler.every(v => v > 0), 'Hver netopladning tjener sig hjem efter tab og slid', betaler.length ? `gevinst ${betaler.map(v => kr(v)).join(', ')} pr. kWh` : 'ingen netopladning med senere forbrug i planen']);
       // billigste timer valgt: ladetimer vs. de billigste timer før første afladning
       let billig = true, billigTxt = 'ingen netopladning';
@@ -154,7 +156,7 @@
         <tr><td>Batteri</td><td>${nf(P.cap, 2)} kWh · må ikke under ${P.minSoc} % · skal slutte på mindst ${P.slutSoc} %</td></tr>
         <tr><td>Tab</td><td>${nf(P.eff * 100)} % ind og ${nf(P.eff * 100)} % ud → ${nf(RT * 100, 1)} % kommer tilbage</td></tr>
         <tr><td>Maks. effekt</td><td>lade ${nf(this.n('sensor.emhass_ui_plan_ladegraense_w') / 1000, 1)} kW · aflade ${nf(this.n('sensor.emhass_ui_afladegraense_w') / 1000, 1)} kW · fra nettet ${nf(P.maxNet / 1000, 0)} kW</td></tr>
-        <tr><td>Salg fra batteri</td><td>${this._hass.states['switch.wattlas_batterisalg']?.state === 'on' ? `Ja (eksperimentel, kun Deye via Solarman) – planen sælger ${nf(sum(s => kwh(s.bs)), 1)} kWh fra batteriet i perioden, når salgsprisen efter tab og slid betaler sig.` : (() => { const e = P.eff, hus = buys.map(b => b * e - P.slid), sl = Math.max(...S.map(s => s.sell || 0)) * e - P.slid; return `Nej – kun overskudssol sælges. Efter afladningens tab og slid er en kWh fra batteriet værd ${nf(Math.min(...hus), 2)}–${nf(Math.max(...hus), 2)} kr. i huset og højst ${nf(sl, 2)} kr. solgt. ${sl > Math.min(...hus) ? 'I timer med høj salgspris kan salg betale sig, når batteriet har mere, end huset bruger, før det fyldes igen – prøv Hvad-hvis.' : 'Strømmen er mest værd i huset.'}`; })()}</td></tr>
+        <tr><td>Salg fra batteri</td><td>${this._hass.states['switch.wattlas_batterisalg']?.state === 'on' && (this.a(this.a('switch.wattlas_batterisalg', 'arbejdstilstand'), 'options') || []).includes('Export First') ? `Ja (eksperimentel, kun Deye via Solarman) – planen sælger ${nf(sum(s => kwh(s.bs)), 1)} kWh fra batteriet i perioden, når salgsprisen efter tab og slid betaler sig.` : (() => { const e = P.eff, hus = buys.map(b => b * e - P.slid), sl = Math.max(...S.map(s => s.sell || 0)) * e - P.slid; return `Nej – kun overskudssol sælges. Efter afladningens tab og slid er en kWh fra batteriet værd ${nf(Math.min(...hus), 2)}–${nf(Math.max(...hus), 2)} kr. i huset og højst ${nf(sl, 2)} kr. solgt. ${sl > Math.min(...hus) ? 'I timer med høj salgspris kan salg betale sig, når batteriet har mere, end huset bruger, før det fyldes igen – prøv Hvad-hvis.' : 'Strømmen er mest værd i huset.'}`; })()}</td></tr>
         <tr><td>Solprognose</td><td>Solprognose (Wattlas-indstilling) – ${nf(pvK, 1)} kWh i perioden</td></tr>
         <tr><td>Husprognose</td><td>Sidste 8 døgn halvtime for halvtime, justeret for udetemperatur – ${nf(lK, 1)} kWh</td></tr>
         <tr><td>Priser</td><td>Spotpris + nettarif (lav/høj/spids) + elafgift + moms (køb) · spot − gebyrer (salg)</td></tr>
@@ -165,7 +167,7 @@
       const tabel = `<button class="lnk" data-a="tabel">${this._open ? 'Skjul' : 'Vis'} alle ${S.length} halvtimer ›</button>${this._open ? `<div class="scroll"><table class="tbl"><thead><tr><th>Tid</th><th>Køb kr.</th><th>Salg kr.</th><th>Sol kW</th><th>Hus kW</th><th>Batteri ind kW</th><th>Net kW</th><th>SOC</th><th>Handling</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
       const card = (t, i, inner, x = '') => `<section class="card ${x}"><h3><ha-icon icon="${i}"></ha-icon>${t}</h3>${inner}</section>`;
       return top + kpis +
-        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ['Lader fra sol', C.sol], ['Batteri forsyner', C.bat], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
+        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ['Lader fra sol', C.sol], ['Batteri forsyner', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
         card('Energi pr. halvtime', 'mdi:chart-timeline-variant', effekt + this.legend([['Sol', C.sol], ['Fra elnettet', C.net], ['Fra batteriet', C.bat], ['Ind i batteriet', '#7c3aed'], ['Solgt', C.salg], ['Husforbrug', C.hus]])) +
         `<div class="g2">${card('Hvorfor gør planen sådan?', 'mdi:head-question-outline', `<ul class="seg">${segHtml}</ul>`)}
         <div class="stack">${card('Tjek – er planen fornuftig?', 'mdi:clipboard-check-outline', `<ul class="chk">${tjek.map(([ok, t, d]) => `<li><ha-icon icon="${ok ? 'mdi:check-circle' : 'mdi:alert-circle'}" style="color:${ok ? C.ok : C.warn}"></ha-icon><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>`)}
@@ -180,7 +182,7 @@
       const H = 280, L = 46, R = 44, T = 14, B = 30, n = S.length, bw = (W - L - R) / n;
       const mx = Math.ceil(Math.max(...S.map(s => s.buy || 0)) * 2) / 2 || 1;
       const y = v => T + (H - T - B) * (1 - v / mx), ys = v => T + (H - T - B) * (1 - v / 100);
-      const f = {netlad: C.net, sollad: C.sol, aflad: C.bat, hvile: C.mut};
+      const f = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
       let g = '';
       for (let k = 0; k <= 4; k++) { const v = mx * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${nf(v, 1)}</text><text x="${W - R + 6}" y="${y(v) + 4}" class="ax">${nf(k * 25)}%</text>`; }
       g += `<line x1="${L}" x2="${W - R}" y1="${ys(P.minSoc)}" y2="${ys(P.minSoc)}" stroke="${C.err}" stroke-dasharray="3 4" stroke-width="1"/>`;

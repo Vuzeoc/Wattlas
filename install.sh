@@ -59,7 +59,7 @@ else
   tar -xzf "$ARKIV" -C "$TMP" || fejl "Kunne ikke pakke arkivet ud."
   SRC=$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -n 1)
 fi
-[ -f "$SRC/custom_components/wattlas/manifest.json" ] && [ -f "$SRC/custom_components/wattlas/payload/packages/wattlas/emhass_forbindelse.yaml" ] \
+[ -f "$SRC/custom_components/wattlas/manifest.json" ] && [ -f "$SRC/custom_components/wattlas/payload/www/energi-app-card.js" ] \
   || fejl "$SRC ligner ikke en Wattlas-udgave."
 
 # --- læg integrationen på plads (kun kode; dine indstillinger og Wattlas' filer i /config røres ikke her)
@@ -78,5 +78,5 @@ Wattlas-integrationen ($NY) ligger i $MAAL.
 Næste trin:
   1. Genstart Home Assistant (Indstillinger → System → Genstart).
   2. Første gang: Indstillinger → Enheder og tjenester → Tilføj integration → Wattlas.
-     Ved opdatering: Wattlas lægger selv de nye filer på plads og beder om én genstart mere under Reparationer.
+     Ved opdatering: genstarten i punkt 1 er nok – så kører den nye udgave.
 EOF

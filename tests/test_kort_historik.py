@@ -46,3 +46,94 @@ with tempfile.TemporaryDirectory() as d:
 assert p.returncode == 0, p.stderr[-2000:]
 assert p.stdout.strip().splitlines()[-1] == '[24,24,24,8]', ('fredag hel, lørdag og søndag med, mandag 8 timer', p.stdout)
 print('Kortets historik efter et døgn uden hentning (fredag → mandag): OK')
+
+# Audit 5/12 C1–C9 + fanerne: de byggede kort med en lidt større falsk browser (plan-host, confirm, logbog der fejler)
+DOM2 = r"""
+export const reg = new Map();
+class FakeEl { constructor() { this.children = []; } appendChild(c) { this.children.push(c); } }
+class Shadow { constructor() { this._h = ''; this._host = null; } set innerHTML(v) { this._h = v; this._host = v.includes('class="plan-host"') ? new FakeEl() : null; }
+  get innerHTML() { return this._h; } addEventListener() {}
+  querySelector(s) { return s === '.plan-host' ? this._host : s === '.app' ? {clientWidth: 1200} : null; } }
+globalThis.HTMLElement = class { constructor() { this.style = {}; } attachShadow() { return this.shadowRoot = new Shadow(); } get clientWidth() { return 1200; }
+  get offsetHeight() { return 100; } dispatchEvent() {} };
+globalThis.customElements = {get: n => reg.get(n), define(n, c) { reg.set(n, c); }, whenDefined: async () => {}};
+globalThis.window = globalThis; globalThis.scrollTo = () => {};
+globalThis.document = {scrollingElement: {scrollTop: 0, scrollHeight: 0, clientHeight: 0}, createElement: t => new (reg.get(t))()};
+globalThis.requestAnimationFrame = f => setTimeout(f, 0); globalThis.getComputedStyle = () => ({overflowY: 'visible'});
+globalThis.location = {hash: ''}; globalThis.history = {replaceState() {}}; globalThis.confirm = () => true; console.info = () => {};
+export const hass = (states, ekstra = {}) => ({states: Object.fromEntries(Object.entries(states).map(([k, v]) => [k, typeof v === 'object' && v !== null && 'state' in v
+    ? {entity_id: k, attributes: {}, last_changed: new Date().toISOString(), ...v} : {entity_id: k, state: String(v), attributes: {}, last_changed: new Date().toISOString()}])),
+  config: {time_zone: 'Europe/Copenhagen'}, callWS: async m => { if (m.type === 'logbook/get_events') throw new Error('ingen logbog'); return m.type === 'call_service' ? {response: {dage: []}} : {}; },
+  callService: async () => {}, ...ekstra});
+"""
+PROEVE2 = r"""
+import {reg, hass} from './dom.mjs';
+await import('./plan.mjs'); await import('./kort.mjs');
+const vent = ms => new Promise(r => setTimeout(r, ms)), ud = {};
+const tekst = h => h.replace(/<style>.*?<\/style>/s, '').replace(/<svg.*?<\/svg>/gs, '[svg]').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+// ---- Planens logik
+const Plan = reg.get('emhass-plan-card');
+const plan = (slots, ekstra = {}) => { const t0 = Math.floor(Date.now() / 1800e3) * 1800e3, iso = i => new Date(t0 + i * 1800e3).toISOString();
+  const l = (k, n) => slots.map((s, i) => ({date: iso(i), [n]: String(s[k])}));
+  const h = hass({'sensor.p_batt_forecast': {state: '0', attributes: {battery_scheduled_power: l('b', 'p_batt_forecast')}},
+    'sensor.p_load_forecast': {state: '0', attributes: {forecasts: l('l', 'p_load_forecast')}}, 'sensor.p_pv_forecast': {state: '0', attributes: {forecasts: l('pv', 'p_pv_forecast')}},
+    'sensor.p_grid_forecast': {state: '0', attributes: {forecasts: l('g', 'p_grid_forecast')}}, 'sensor.soc_batt_forecast': {state: '0', attributes: {battery_scheduled_soc: l('soc', 'soc_batt_forecast')}},
+    'sensor.unit_load_cost': {state: '0', attributes: {unit_load_cost_forecasts: l('buy', 'unit_load_cost')}}, 'sensor.unit_prod_price': {state: '0', attributes: {unit_prod_price_forecasts: l('sell', 'unit_prod_price')}},
+    'sensor.emhass_planvalg': {state: 'Frisk', attributes: {generated: Date.now() / 1000 - 60, age_minutes: 1}}, 'sensor.optim_status': 'Optimal',
+    'number.wattlas_reserve': 15, 'number.wattlas_slut_soc': 30, 'number.wattlas_slid': 0.25, 'number.wattlas_batteri_kwh': 30, 'number.wattlas_maks_netimport_w': 11000, ...ekstra});
+  const k = new Plan(); k.setConfig({}); k.hass = h; return k.shadowRoot.innerHTML; };
+const hvile = [...Array(8)].map((_, i) => ({b: i < 4 ? 1000 : 0, g: 200, pv: 0, l: 1200, soc: 16 - i, buy: 2, sell: 0.5}));  // slutter på 9 %
+ud.c1 = tekst(plan(hvile, {'number.wattlas_reserve': 5, 'number.wattlas_slut_soc': 8})).match(/(\d)\/(\d) tjek bestået/)?.slice(1).join('/');
+ud.c1b = tekst(plan(hvile, {'number.wattlas_reserve': 5, 'number.wattlas_slut_soc': 50})).includes('mindst 50 %');
+const salg = [...Array(4)].map((_, i) => ({b: -4000, g: 5000, pv: 0, l: 1000, soc: 30 + 10 * i, buy: 0.5, sell: 0.4}))
+  .concat([...Array(4)].map((_, i) => ({b: 4000, g: -3000, pv: 0, l: 1000, soc: 70 - 10 * i, buy: 3, sell: 3})));
+const ef = {'switch.wattlas_batterisalg': {state: 'on', attributes: {arbejdstilstand: 'select.inv_work_mode'}}, 'select.inv_work_mode': {state: 'Zero Export To CT', attributes: {options: ['Export First', 'Zero Export To CT']}}};
+const hs = plan(salg, ef);
+ud.c6 = [hs.includes('fill="undefined"'), hs.includes('Batteriet sælger</span>'), /Den sælges[^<]*kl\./.test(hs), tekst(hs).includes('Hver netopladning tjener sig hjem efter tab og slid gevinst')];
+ud.c7ja = tekst(hs).includes('Salg fra batteri Ja');
+ud.c7nej = tekst(plan(salg, {'switch.wattlas_batterisalg': 'on'})).includes('Salg fra batteri Nej');  // kontakten tændt, kanalen kan ikke
+const lille = [...Array(8)].map((_, i) => ({b: 500, g: -400, pv: 0, l: 100, soc: 60 - i, buy: 3, sell: 3}));  // under styringens 600 W
+ud.b6 = plan(lille, ef).includes('Batteriet sælger</b>');
+// ---- app-kortet
+const App = reg.get('energi-app-card');
+const kort = async (st, tab, tabs) => { globalThis.location.hash = '#' + tab; const k = new App(); k.setConfig({tabs}); k.hass = hass(st); await vent(30); k._last = 0; k._render(); return k.shadowRoot.innerHTML; };
+const E = ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'], S = ['styring', 'regler', 'overvaagning', 'teknik'];
+const g = {'binary_sensor.wattlas_konfigureret': 'on', 'binary_sensor.wattlas_forbindelse': 'on', 'switch.wattlas_avanceret': 'on', 'date.solcelle_start_dato': '2030-01-01',
+  'number.wattlas_batteri_kwh': 30, 'number.wattlas_reserve': 15, 'sensor.wattlas_lader': {state: 'ok', attributes: {tid: new Date().toISOString()}}};
+const fane = h => [...(h.match(/<nav>.*?<\/nav>/s) || [''])[0].matchAll(/data-v="(\w+)"/g)].map(m => m[1]);
+ud.faneE = fane(await kort(g, 'live', E)); ud.faneS = fane(await kort(g, 'styring', S));
+const sty = await kort({...g, 'switch.emhass_styring_aktiv': 'off', 'switch.emhass_har_overtaget': 'on'}, 'styring', S);
+ud.link = /href="\/wattlas-energi#plan"/.test(sty); ud.c5 = tekst(sty).includes('ikke givet tilbage endnu');
+ud.c5ok = tekst(await kort({...g, 'switch.emhass_styring_aktiv': 'off', 'switch.emhass_har_overtaget': 'off'}, 'styring', S)).includes('kører selvforbrug');
+ud.c4 = tekst(await kort({...g, 'text.emhass_ui_seneste_besked': '05/12 03:10 · Wattlas kan ikke stoppe salget · prøver igen'}, 'overvaagning', S)).includes('Wattlas kan ikke stoppe salget');
+const m = {'sensor.emhass_solproduktion_samlet': 0, 'sensor.emhass_m_load_w_totalpower': 50, 'sensor.emhass_m_grid_out_total_power': -2918, 'sensor.emhass_m_battery_output_w_power': 3106,
+  'sensor.emhass_m_battery_soc': 62, 'switch.wattlas_batterisalg_aktiv': 'on', ...ef};
+ud.c8 = /Batteri → elnet/.test(await kort({...g, ...m}, 'live', E));
+ud.c8note = tekst(await kort({...g, ...m, 'sensor.energi_dagslog': {state: 'x', attributes: {dage: []}}}, 'okonomi', E)).includes('batteriets salg');
+// ---- Solprognose: historikken slutter i går (kl. 00–01) – de to sidste hele dage, ikke i forgårs + dagen før
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, dag = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+const rk = (d, pv) => ({d, pv, b: 1, s: 1, ch: 1, dis: 1, bl: 0, bs: 0, bh: 1});
+globalThis.location.hash = '#sol'; const k9 = new App(); k9.setConfig({tabs: E}); k9.hass = hass({...g, 'text.wattlas_solprognose_entitet': 'sensor.sol_power_now', 'sensor.sol_power_now': {state: '0', attributes: {forecast: []}}},
+  {callWS: async x => x.type === 'call_service' ? {response: {dage: [rk(dag(-3), 5), rk(dag(-2), 6), rk(dag(-1), 7)]}} : {}}); await vent(50); k9._last = 0; k9._render();
+const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice(8))}/${Number(dag(-1).slice(5, 7))}`), n9.includes(`${Number(dag(-3).slice(8))}/${Number(dag(-3).slice(5, 7))}`)];
+console.log(JSON.stringify(ud)); process.exit(0);
+"""
+import os  # noqa: E402
+KORT = pathlib.Path(os.environ.get('WATTLAS_KORT') or REPO / 'custom_components/wattlas/payload/www')  # (WATTLAS_KORT: fx dist/ lige efter byg_kort)
+with tempfile.TemporaryDirectory() as d:
+    d = pathlib.Path(d)
+    (d / 'dom.mjs').write_text(DOM2, encoding='utf-8')
+    (d / 'proeve.mjs').write_text(PROEVE2, encoding='utf-8')
+    shutil.copy(KORT / 'energi-app-card.js', d / 'kort.mjs')
+    shutil.copy(KORT / 'emhass-plan-card.js', d / 'plan.mjs')
+    p = subprocess.run([node, str(d / 'proeve.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=60)
+assert p.returncode == 0, p.stderr[-2000:]
+import json  # noqa: E402
+ud = json.loads(p.stdout.strip().splitlines()[-1])
+assert ud['c1'] == '7/7' and ud['c1b'], ('C1: slut-SOC fra indstillingen, ikke altid 30 %', ud)
+assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og netladning, der sælges senere', ud['c6'])
+assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
+assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] and ud['faneS'] == ['styring', 'lader', 'regler', 'overvaagning', 'teknik'], ('fanerne', ud)
+assert ud['link'] and ud['c5'] and ud['c5ok'], ('Planens logik-linket og "ikke givet tilbage" på Styring', ud)
+assert ud['c4'] and ud['c8'] and ud['c8note'] and ud['c9'] == [True, False], ('C4/C8/C9', ud)
+print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')

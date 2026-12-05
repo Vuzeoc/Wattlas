@@ -130,7 +130,7 @@ startsaldo_dato: 2025-12-31 # til og med denne dag
 
 | Nøgle | |
 |---|---|
-| `tabs` | hvilke faner, fx `[live, okonomi, historik, elpris, sol]` eller `[styring, regler, plan, overvaagning, teknik]` |
+| `tabs` | hvilke faner, fx `[live, plan, okonomi, historik, elpris, sol]` eller `[styring, regler, overvaagning, teknik]` (Elbil kommer selv efter Styring, når en lader er valgt) |
 | `link` | knap til det andet dashboard: `{navn: Styring, url: /wattlas-styring/app}` |
 | `undertitel` | teksten under logoet |
 | `pv_anlaeg` | op til to anlæg i energiflowet: `[{navn: Tag, entitet: sensor.min_inverter_pv_power}]` |

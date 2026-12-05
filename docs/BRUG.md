@@ -7,8 +7,8 @@ Rækkefølgen, Wattlas følger: **manuel tilsidesættelse → første aktive reg
 faser, spænding, batteriets strømme og reserve) gælder altid, uanset hvad du vælger.
 
 **Indhold:** [De første dage](#de-første-dage) · [Hverdagen](#hverdagen) · [Styring](#wattlas-styring--styring) ·
-[Regler](#wattlas-styring--regler) · [Planens logik](#wattlas-styring--planens-logik) ·
-[Overvågning](#wattlas-styring--overvågning) · [Teknik](#wattlas-styring--teknik) · [Appen](#wattlas-appen) ·
+[Regler](#wattlas-styring--regler) · [Overvågning](#wattlas-styring--overvågning) · [Teknik](#wattlas-styring--teknik) ·
+[Appen](#wattlas-appen) · [Planens logik](#wattlas--planens-logik) ·
 [Når noget går galt](#når-noget-går-galt) · [Én eller flere invertere](#én-eller-flere-invertere) · [Elbil-lader](ELBIL.md)
 
 ## De første dage
@@ -44,7 +44,7 @@ Normalt skal du ingenting. Det, folk typisk bruger:
 
 ### Øverst: hvad sker der nu
 Den store linje fortæller, hvad batteriet gør lige nu (lader fra sol eller net, forsyner huset eller hviler), og om planen
-er frisk. *Planens logik ›* forklarer hvorfor.
+er frisk. *Planens logik ›* (på Wattlas, lige efter Live) forklarer hvorfor.
 
 **Hvorfor køber huset strøm, når batteriet ikke er tomt?** Det er bevidst. Rækker batteriet ikke til alle de dyre timer,
 lader planen det kun dække en del af huset (afladningen holdes under en grænse i watt), og resten købes fra nettet, mens
@@ -125,9 +125,12 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 - **Din egen Export First:** Wattlas husker din tilstand, fra et salg begynder, til det bevisligt er givet tilbage (din tilstand læst
   tilbage, salget målt stoppet og programmerne normale) – kun i det vindue regnes Export First som Wattlas' eget salg. Ellers er Export
   First din egen (eller en anden styrings): Wattlas rører ikke tilstanden – heller ikke i skygge eller med indstillingen fra – men skriver
-  heller ikke sine normale programværdier (de ville sælge batteriet ud): ved næste regulering (højst ca. 30 s – indtil da sælger
-  inverteren med de værdier, programmerne har) får alle seks programmer 0 W, og du får reparationen *Inverteren står i Export First*. Brug derfor ikke Export First selv sammen med Wattlas' styring.
-- **Restrisiko:** dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC (det er ikke målt, at den stopper dér).
+  heller ikke sine normale programværdier (de ville sælge batteriet ud): når den skifter til Export First, får alle seks programmer 0 W
+  inden for få sekunder (mens Wattlas styrer og har overtaget inverteren; i skygge skrives intet), og du får reparationen *Inverteren står i
+  Export First*. Indtil da sælger inverteren med de værdier, programmerne har. Brug derfor ikke Export First selv sammen med Wattlas' styring.
+- **Restrisiko:** dør Home Assistant midt i et salg, kan ingen sætte tilstanden tilbage, og inverteren sælger videre. Efter alt at dømme
+  stopper den ved programmets SOC, men det er **ikke målt** – i værste fald fortsætter den ned til inverterens egen bundgrænse
+  (Deye: *Battery → Low Batt*). **Sæt Low Batt i inverteren til det laveste, du kan acceptere, før du slår salg fra batteriet til.**
   Kører Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Se [SIKKERHED.md](SIKKERHED.md).
 
 **Et andet batteri:** skriv en anden størrelse under *Batteri* (0 = intet batteri). Strømmen i batteriet nu og reserven
@@ -259,22 +262,12 @@ så helligdage tæller med.
 Reglerne ændrer kun det, styringen udfører. EMHASS kender dem ikke, så *Planens logik* kan vise noget andet i de tidsrum.
 Brug hellere **Indstillinger til optimeringen**, hvis det, du vil, kan siges som et tal. Så regner planen med det.
 
-## Wattlas Styring → Planens logik
-Viser, hvad EMHASS har planlagt for de næste 24–48 timer, og hvorfor:
-
-- nøgletal for perioden: forventet regning, køb, sol, batteri og prisspænd
-- **Pris og batteriniveau**: én søjle pr. halve time, farvet efter hvad batteriet gør
-- **Energi pr. halvtime**: sol, net, batteri og salg
-- **Hvorfor gør planen sådan?**: hver periode forklaret med priser og regnestykke
-- **Tjek – er planen fornuftig?**: 7 automatiske tjek, fx at reserven holdes, at netopladning ligger i de billigste
-  timer, og at solstrøm først sælges, når batteriet er fuldt
-
-Står et tjek gult, så læs forklaringen under det. Det er ikke nødvendigvis en fejl, men et sted at kigge.
-
 ## Wattlas Styring → Overvågning
 - **Advarsler**: alt grønt = alt i orden. En gul linje fortæller, hvad der er galt (fx manglende plan, gamle målinger,
   høj netbelastning, batteritemperatur).
 - **Forbindelser og plan**: målekilde, styrekanal, planens alder og EMHASS-status.
+- **Seneste beskeder**: Wattlas' beskeder de sidste 7 dage (fra logbogen; uden logbog kun den seneste), fx at styringen er stoppet, at
+  EMHASS ikke kan genoptage, eller at salget fra batteriet ikke kan stoppes.
 - **Beskeder til telefonen**: slå push og "normalt igen"-beskeder til eller fra. *Send testbesked* tjekker, at
   beskederne når frem (tjenesten `wattlas.besked`).
 - **Beregn ny plan nu**: hvis du har ændret noget og ikke vil vente 5 minutter.
@@ -292,10 +285,23 @@ Rå tal fra inverteren: strenge (PV) med spænding og strøm, udgang, net og hus
 temperatur og sundhed, inverterens egne indstillinger og de 6 tidsprogrammer, som Wattlas skriver løbende.
 Kun til aflæsning. Inverterens indstillinger ændres i inverteren eller Solarman, ikke her.
 
+## Wattlas → Planens logik
+Fanen ligger på Wattlas lige efter Live (før 1.1.0: på Wattlas Styring). Viser, hvad EMHASS har planlagt for de næste 24–48 timer, og hvorfor:
+
+- nøgletal for perioden: forventet regning, køb, sol, batteri og prisspænd
+- **Pris og batteriniveau**: én søjle pr. halve time, farvet efter hvad batteriet gør
+- **Energi pr. halvtime**: sol, net, batteri og salg
+- **Hvorfor gør planen sådan?**: hver periode forklaret med priser og regnestykke
+- **Tjek – er planen fornuftig?**: 7 automatiske tjek, fx at reserven holdes, at netopladning ligger i de billigste
+  timer, og at solstrøm først sælges, når batteriet er fuldt
+
+Står et tjek gult, så læs forklaringen under det. Det er ikke nødvendigvis en fejl, men et sted at kigge.
+
 ## Wattlas (appen)
 | Fane | Indhold |
 |---|---|
-| **Live** | energiflowet lige nu, hvad strømmen koster, sparet i dag, *Fremad* (hvor længe batteriet rækker og den billigste time) og dagen time for time |
+| **Live** | energiflowet lige nu (også *Batteri → elnet*, når batteriet sælger), hvad strømmen koster, sparet i dag, *Fremad* (hvor længe batteriet rækker og den billigste time) og dagen time for time |
+| **Planens logik** | planen for de næste 24–48 timer og hvorfor (se ovenfor) |
 | **Økonomi** | sparet pr. dag, uge, måned og år, målet (dagens plan; ellers et fast mål), tilbagebetalingstid, en række for salget (i dag, uge, måned, år, i alt, gns. salgspris, egetforbrug af sol), salget de sidste 30 dage og resultater pr. dag |
 | **Historik** | produktion, forbrug, salg, køb og batteri pr. måned, 30 dage eller år |
 | **Elpris** | købs- og salgspris time for time i dag og i morgen, inkl. tariffer |

@@ -17,8 +17,10 @@ kan ikke endnu: hver kanal skal først være målt på en rigtig inverter.
 Målt på én Deye via Solarman (nat, uden sol): arbejdstilstanden skrives og læses tilbage med det samme; i *Export First* sælger batteriet
 med det aktive programs effekt (at slå *Solar sell* fra stoppede det ikke, og en eksportgrænse på 20 kW var ikke bindende ved 1,5–3 kW –
 en lavere grænse er ikke prøvet); *Zero Export To CT* stoppede salget inden for et minut; husets måling viste ca. 50 W under salget.
-**Antaget, ikke målt:** at Deye selv stopper ved programmets SOC; om programmets effekt er eksporten eller batteriets afladning (Wattlas
-starter på planens eksport og retter effekten efter den målte, så begge dele virker); at et program med 0 W ikke sælger i Export First (det
+**Antaget, ikke målt:** at Deye selv stopper ved programmets SOC, hvis Home Assistant dør midt i et salg (ellers er bunden inverterens
+egen *Battery → Low Batt* – sæt den, før du slår salget til); om programmets effekt er eksporten eller batteriets afladning (Wattlas
+starter på planens eksport, retter effekten efter den målte og sætter den ned, hvis batteriets målte afladning går over planens
+afladning eller din afladegrænse – så begge dele virker); at et program med 0 W ikke sælger i Export First (det
 gør et programskift midt i et salg sikkert); at dine andre arbejdstilstande end *Zero Export To CT* også stopper salget; om det er husets
 eller nettets måling, der er forkert under salget (tallene passer sammen – Wattlas' husprognose springer salgets halve timer over, men
 forbrugstællerne og *Sparet i dag* bruger husets måling, som den er); og hvad den gør, når solen skinner. Derfor er indstillingen

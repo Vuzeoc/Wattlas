@@ -2,6 +2,7 @@
 # tjekker opsætningen og rydder op efter en ældre version (pakker og YAML-dashboards flyttes til backup, packages-linjen fjernes kun, hvis
 # Wattlas selv lagde den og mappen er tom). Kør: python tests/test_installer.py   (kræver kun PyYAML)
 import pathlib, shutil, sys, tempfile, time
+sys.dont_write_bytecode = True  # (ingen __pycache__ i repoet – scan_udgivelse ville læse brugernavnet i den indlejrede sti; audit 5/12 D10)
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / 'custom_components' / 'wattlas'))
 import installer as I  # kun denne fil – uden at indlæse Home Assistant
 sys.path.pop(0)  # (ellers skygger pakkens select.py/datetime.py for standardbiblioteket – på Linux henter subprocess 'select')
@@ -182,7 +183,7 @@ pdisk = ny('default_config:\n')
 kode = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('wattlas_installer_paa_disk', sys.argv[1]); m = importlib.util.module_from_spec(s); "
         "s.loader.exec_module(m); inv = {'navn': 'SMA', 'ac': True, 'effekt': 'sensor.sma_power', 'relae': '', 'prefix': 'sma'}; m.installer(sys.argv[2], 'deye', 'mit_deye', inv, 'd1')\n"
         "try:\n    m.installer(sys.argv[2], 'deye_esphome', 'sun12k', inv, 'd2'); print('ikke afvist')\nexcept m.InstallFejl:\n    print('afvist')")
-r = subprocess.run([sys.executable, '-I', '-c', kode, str(pathlib.Path(I.__file__).resolve()), str(pdisk)], capture_output=True, text=True)
+r = subprocess.run([sys.executable, '-I', '-B', '-c', kode, str(pathlib.Path(I.__file__).resolve()), str(pdisk)], capture_output=True, text=True)
 assert r.returncode == 0 and r.stdout.strip() == 'afvist', (r.stdout, r.stderr[-800:])
 shutil.rmtree(pdisk, ignore_errors=True)
 print('Opdatering fra en kørende ældre version: ryddes op efter genstarten: OK')
@@ -197,3 +198,25 @@ print('installer: alle tjek OK')
 for k, med in (('deye', True), ('deye_parallel', True), ('sonnen', True), ('huawei', False), ('growatt', False), ('sunmate', False), ('spf', False)):
     assert ('teknik' in I.kort_config({'kanal': k, 'prefix': 'x'})['wattlas-styring']['tabs']) is med, k
 print('Teknik-fanen kun for Deye og Sonnen: OK')
+# audit 5/12 ekstra 4: Planens logik ligger på Wattlas (Energi) lige efter Live; Styring har den ikke mere
+k = I.kort_config({'kanal': 'deye', 'prefix': 'x'})
+assert k['wattlas-energi']['tabs'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'], k['wattlas-energi']['tabs']
+assert k['wattlas-styring']['tabs'] == ['styring', 'regler', 'overvaagning', 'teknik'], k['wattlas-styring']['tabs']
+print('Fanerne: Planens logik på Wattlas efter Live: OK')
+# audit 5/12 D1: install.sh (vejen uden Markedspladsen) installerer fra en udgave af repoet
+if shutil.which('sh'):
+    rod = pathlib.Path(__file__).resolve().parent.parent
+    for kilde in (rod, None):
+        cfg = ny('default_config:\n')
+        if kilde is None:  # en udgave uden payload: afvises
+            kilde = pathlib.Path(tempfile.mkdtemp()); shutil.copytree(rod / 'custom_components', kilde / 'custom_components', ignore=shutil.ignore_patterns('payload', '__pycache__'))
+        r = subprocess.run(['sh', str(rod / 'install.sh'), '--kilde', str(kilde).replace(chr(92), '/'), '--config', str(cfg).replace(chr(92), '/')], capture_output=True, text=True)
+        if kilde == rod:
+            assert r.returncode == 0 and (cfg / 'custom_components/wattlas/payload/www/energi-app-card.js').exists() and 'punkt 1 er nok' in r.stdout, (r.stdout, r.stderr)
+        else:
+            assert r.returncode != 0 and 'ligner ikke en Wattlas-udgave' in r.stderr, (r.stdout, r.stderr)
+            shutil.rmtree(kilde, ignore_errors=True)
+        shutil.rmtree(cfg, ignore_errors=True)
+    print('install.sh installerer fra repoet og afviser en udgave uden kort: OK')
+else:
+    print('install.sh: sh mangler – sprunget over')

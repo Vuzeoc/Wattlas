@@ -298,7 +298,7 @@
     },
     "batterisalg_fremmed": {
       "title": "Inverteren står i Export First – Wattlas styrer ikke programmerne",
-      "description": "Arbejdstilstanden er sat til Export First af andet end Wattlas (i inverterens app eller af en anden styring). I Export First ville Wattlas' normale værdier i tidsprogrammerne sælge batteriet ud, så Wattlas sætter alle seks programmer til 0 W og ellers ikke styrer dem. Sæt arbejdstilstanden tilbage (fx Zero Export To CT), hvis Wattlas skal styre igen – vil du sælge fra batteriet, så slå *Må sælge fra batteriet* til i stedet. Meddelelsen forsvinder, når inverteren ikke står i Export First."
+      "description": "Arbejdstilstanden er sat til Export First af andet end Wattlas (i inverterens app eller af en anden styring). I Export First ville Wattlas' normale værdier i tidsprogrammerne sælge batteriet ud, så Wattlas sætter alle seks programmer til 0 W og ellers ikke styrer dem. Sæt arbejdstilstanden tilbage (fx Zero Export To CT), hvis Wattlas skal styre igen – vil du sælge fra batteriet, så slå *Må sælge fra batteriet* til i stedet. Indtil da er inverteren ikke givet tilbage: slår du styringen fra eller fjerner Wattlas, giver Wattlas programmerne deres normale værdier, så snart arbejdstilstanden er sat tilbage. Meddelelsen forsvinder, når inverteren ikke står i Export First."
     },
     "lader_stopper_ikke": {
       "title": "Elbil-laderen stopper ikke",

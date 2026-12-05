@@ -11,7 +11,7 @@ integrationernes kode, ikke prøvet på hver lader.
 4. **Prøv laderen.** Sæt stikket i bilen, og lad Wattlas starte, justere og stoppe. Det tager 2–5 minutter. Prøven ser også, at husets forbrug
    stiger og falder med laderen – det viser, at laderen sidder bag Wattlas' måler. **Uden en gennemført prøve lader Wattlas ikke bilen.** Bliv i nærheden: virker stop ikke,
    så tag stikket ud.
-5. Åbn appen: der er kommet en fane, **Elbil**. Den vises kun, når en lader er valgt.
+5. Åbn **Wattlas Styring**: der er kommet en fane, **Elbil** (lige efter Styring). Den vises kun, når en lader er valgt.
 
 Er laderen ikke på listen, så vælg *Min lader er ikke på listen* og peg på den. Du skal bruge dens effekt og **én** af disse: en kontakt, to knapper (start og
 stop) eller et tal for strømmen.

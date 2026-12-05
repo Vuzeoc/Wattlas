@@ -133,7 +133,7 @@ Skriv din telefon i *Send også beskeder til* (Wattlas Styring → Overvågning)
 
 ## 6. Første start
 
-1. Tryk *Beregn ny plan nu* (Wattlas Styring → Overvågning – tjenesten `wattlas.planlaeg`) én gang. Tjek **Planens logik**:
+1. Tryk *Beregn ny plan nu* (Wattlas Styring → Overvågning – tjenesten `wattlas.planlaeg`) én gang. Tjek **Planens logik** (på Wattlas, lige efter Live):
    er tallene rimelige? Består de 7 tjek?
 2. Slå `switch.emhass_styring_aktiv` (**Wattlas styrer**) til **mens du er hjemme og kan se inverteren**.
 3. Følg **Overvågning** den første dag. Slå styringen fra, hvis noget ser forkert ud. Wattlas går så tilbage til selvforbrug.

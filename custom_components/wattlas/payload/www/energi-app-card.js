@@ -281,7 +281,7 @@ class EnergiAppCard extends HTMLElement {
         this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: x}); this._last = 0; return; }
       else if (a === 'tog') { const s = this.st(v); if (!s) return;
         if (v === 'switch.wattlas_skygge' && !confirm(s.state === 'on' ? 'Slå skygge fra? Wattlas begynder at styre inverteren.' : 'Slå skygge til? Wattlas giver inverteren tilbage (selvforbrug) og viser derefter kun, hvad den ville gøre.')) return;
-        if (v === 'switch.wattlas_batterisalg' && s.state !== 'on' && !confirm('Slå salg fra batteriet til? Det er eksperimentelt og kun prøvet på én Deye via Solarman. Wattlas sætter inverteren i Export First, når planen sælger, og tilbage bagefter. Dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC, til du selv stopper den.')) return;
+        if (v === 'switch.wattlas_batterisalg' && s.state !== 'on' && !confirm('Slå salg fra batteriet til? Det er eksperimentelt og kun prøvet på én Deye via Solarman. Wattlas sætter inverteren i Export First, når planen sælger, og tilbage bagefter. Dør Home Assistant midt i et salg, sælger inverteren videre, til du selv stopper den – efter alt at dømme ned til programmets SOC, men det er ikke målt: i værste fald til inverterens egen bundgrænse (Battery → Low Batt). Sæt Low Batt i inverteren, før du slår det til.')) return;
         if (v === 'switch.emhass_styring_aktiv' && !confirm(s.state === 'on' ? 'Stop Wattlas-styringen? Batteriet går i selvforbrug med din reserve.' : 'Start Wattlas-styringen? EMHASS overtager inverterens tidsprogrammer.')) return;
         this._hass.callService(v.split('.')[0], 'toggle', {entity_id: v}); this._last = 0; return; }
       this._last = 0; this._html = null; this._render();
@@ -296,10 +296,10 @@ class EnergiAppCard extends HTMLElement {
       const ALLE = {live: ['mdi:flash', 'Live'], styring: ['mdi:tune-variant', 'Styring'], lader: ['mdi:ev-station', 'Elbil'], regler: ['mdi:calendar-clock', 'Regler'], plan: ['mdi:head-question-outline', 'Planens logik'],
         overvaagning: ['mdi:shield-check-outline', 'Overvågning'], teknik: ['mdi:sine-wave', 'Teknik'], okonomi: ['mdi:piggy-bank', 'Økonomi'], historik: ['mdi:chart-areaspline', 'Historik'],
         elpris: ['mdi:currency-usd', 'Elpris'], sol: ['mdi:weather-sunny', 'Solprognose']};
-      const valgte = (this._cfg?.tabs || ['live', 'okonomi', 'historik', 'elpris', 'sol']).filter(k => ALLE[k]);
+      const valgte = (this._cfg?.tabs || ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol']).filter(k => ALLE[k]);
       // elbilen vises kun, når en lader er valgt i opsætningen (styringen melder sig hvert minut)
       const lt = this.a('sensor.wattlas_lader', 'tid');
-      if (lt && Date.now() - new Date(lt) < 6e5 && !valgte.includes('lader')) valgte.splice(1, 0, 'lader');
+      if (lt && Date.now() - new Date(lt) < 6e5 && valgte.includes('styring') && !valgte.includes('lader')) valgte.splice(valgte.indexOf('styring') + 1, 0, 'lader');
       if (!this.avanceret() && !(this.a('sensor.wattlas_regler', 'regler') || []).some(r => r.aktiv) && valgte.includes('regler')) valgte.splice(valgte.indexOf('regler'), 1);
       if (!valgte.includes(this._tab)) this._tab = valgte[0];
       const tabs = valgte.map(k => [k, ...ALLE[k]]);
@@ -385,7 +385,8 @@ class EnergiAppCard extends HTMLElement {
         ['M330,118 C240,120 180,150 146,236', solNet, C.sol, 'Sol → elnet', 163, 201],
         ['M146,250 L494,250', netHus, C.net, 'Elnet → hus', 400, 240],
         ['M150,290 Q190,372 288,398', netBat, C.net, 'Elnet → batteri', 190, 370],
-        ['M372,398 Q470,372 512,296', batHus, C.bat, 'Batteri → hus', 488, 331]];
+        ['M372,398 Q470,372 512,296', batHus, C.bat, 'Batteri → hus', 488, 331],
+        ['M288,398 Q190,372 150,290', Math.min(afl - batHus, Math.max(0, udW - solNet)), C.bat, 'Batteri → elnet', 190, 370]];  // (salg fra batteriet – audit 5/12 C8)
       if (ev) F.push(['M560,332 L560,372', evW, C.ev, 'Hus → elbil', 610, 350]);
       let flows = '', labels = '';
       F.forEach(([d, w, c, n, lx, ly], k) => {
@@ -629,7 +630,8 @@ class EnergiAppCard extends HTMLElement {
       if (this._bkK !== sb) {  // ny besked: hent efter 10 s – databasen gemmer først logbogen inden for 5 s (recorderens commit_interval)
         const ny = this._bkK !== undefined; this._bkK = sb;
         setTimeout(() => this._logbog('_bk', [SB, 'input_text.emhass_ui_seneste_besked'], e => (e.state || '').includes(' · '), 15), ny ? 10000 : 0); }
-      const bk = (this._bk || []).map(e => { const [, titel, ...r] = e.state.split(' · '), d = new Date(e.when * 1000), godt = titel.startsWith('Normal igen');
+      // uden logbog (eller uden recorder for entiteten): i det mindste den seneste besked fra entiteten selv (audit 5/12 C4)
+      const bk = (this._bk?.length ? this._bk : (sb || '').includes(' · ') ? [{state: sb, when: new Date(s(SB).last_changed) / 1000}] : []).map(e => { const [, titel, ...r] = e.state.split(' · '), d = new Date(e.when * 1000), godt = titel.startsWith('Normal igen');
         return `<li><span>${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</span><div><b style="color:${godt ? C.ok : C.warn}">${esc(titel)}</b><br><small>${esc(r.join(' · ').split('\n')[0])}</small></div></li>`; }).join('')
         || '<li><span></span>Ingen beskeder de sidste 7 dage</li>';
       const ALARM = [['planfejl', 'Mangler aktuel plan'], ['datafejl', 'Mangler friske målinger'], ['styrekanalfejl', 'Styrekanal til inverteren'], ['inverterfejl', 'Inverterstatus'],
@@ -826,7 +828,8 @@ class EnergiAppCard extends HTMLElement {
       const on = this.st('switch.emhass_styring_aktiv')?.state === 'on', mode = this.st('sensor.emhass_planvalg')?.state;
       const skygge = this.st('switch.wattlas_skygge')?.state === 'on', ville = this.st('sensor.wattlas_skygge')?.state;
       const pb = this.n('number.emhass_plan_batteri_w') || 0, pn = this.n('number.emhass_plan_net_w') || 0, ps = this.n('number.emhass_plan_soc');
-      const handling = !on ? 'Styringen er slukket – inverteren kører selvforbrug' : this.st('switch.wattlas_batterisalg_aktiv')?.state === 'on' ? `Sælger fra batteriet til elnettet (Export First) mod ${nf(ps)} %` : pb < -150 ? (pn > 150 ? 'Lader batteriet fra elnettet' : 'Lader batteriet fra solen') + ` mod ${nf(ps)} %` : pb > 150 ? `Batteriet forsyner huset (${nf(pb / 1000, 1)} kW)` : 'Batteriet hviler';
+      const handling = !on ? (this.st('switch.emhass_har_overtaget')?.state === 'on' || this.st('switch.wattlas_batterisalg_aktiv')?.state === 'on'
+        ? 'Styringen er slukket – inverteren er ikke givet tilbage endnu (se Overvågning)' : 'Styringen er slukket – inverteren kører selvforbrug') : this.st('switch.wattlas_batterisalg_aktiv')?.state === 'on' ? `Sælger fra batteriet til elnettet (Export First) mod ${nf(ps)} %` : pb < -150 ? (pn > 150 ? 'Lader batteriet fra elnettet' : 'Lader batteriet fra solen') + ` mod ${nf(ps)} %` : pb > 150 ? `Batteriet forsyner huset (${nf(pb / 1000, 1)} kW)` : 'Batteriet hviler';
       const ov = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv')?.state === 'on', aktivMode = ov ? this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv').attributes.tilstand : 'ingen';
       const salgStop = this.st('binary_sensor.wattlas_solsalg_stoppet')?.state === 'on';
       const knap = (k, ic, c, t, d) => `<div class="ovc ${aktivMode === k ? 'on' : ''}" style="--c:${c}"><div class="ovh"><ha-icon icon="${ic}"></ha-icon><b>${t}</b></div><p>${d}</p>
@@ -839,7 +842,7 @@ class EnergiAppCard extends HTMLElement {
           ${on && skygge ? `<span><ha-icon icon="mdi:ghost-outline" style="--mdc-icon-size:16px"></ha-icon> ${esc(ville || '–')}</span><br>` : ''}
           <span>Plan: ${esc(mode || '–')} · EMHASS genberegner hvert 5. min · regulerer hvert 30. sek.</span></div>
           <div class="hbtn"><button class="lnk" data-a="tog" data-v="switch.wattlas_skygge" title="Skygge: Wattlas viser, hvad den ville gøre, men styrer ikke inverteren"><ha-icon icon="mdi:ghost${skygge ? '' : '-off-outline'}" style="--mdc-icon-size:16px"></ha-icon> Skygge ${skygge ? 'til' : 'fra'}</button>
-          <a class="lnk" href="#plan" data-a="tab" data-v="plan">Planens logik ›</a></div></div>
+          ${(this._cfg?.tabs || []).includes('plan') ? '<button class="lnk" data-a="tab" data-v="plan">Planens logik ›</button>' : '<a class="lnk" href="/wattlas-energi#plan">Planens logik ›</a>'}</div></div>
         ${ov ? this.ovBanner() : ''}${this.bilBanner()}${this.ferieBanner()}
         ${this.card('Elpris i dag og i morgen', this.prisStribe(), {icon: 'mdi:currency-usd', right: `<button class="lnk" data-a="tab" data-v="elpris">Elpris ›</button>`})}
         ${this.card('Manuel tilsidesættelse', `<p class="note" style="margin:0 0 12px">Tilsidesætter planen i en periode og udløber altid af sig selv. Sikkerhedsgrænserne (sikring, faser, spænding, reserve) gælder stadig.</p>
@@ -860,7 +863,7 @@ class EnergiAppCard extends HTMLElement {
             ${num('number.wattlas_max_net_kw', 'Maks. køb fra elnettet', 'kW', 0.5, 'Sikringsgrænse for opladning (A = pr. fase ved 230 V). 0 = kun importloftet fra opsætningen')}
             ${this.avanceret() ? num('number.wattlas_slid', 'Batterislid', 'kr./kWh', 0.01, 'Pris pr. afladet kWh – højere = færre små runder') : ''}
             ${tog('switch.emhass_fuld_opladning', 'Ugentlig fuldladning', 'Lad til 100 % mindst én gang om ugen (cellebalancering)')}
-            ${this.st('switch.wattlas_batterisalg') && this.bsKan() && (this.avanceret() || this.st('switch.wattlas_batterisalg').state === 'on') ? tog('switch.wattlas_batterisalg', 'Må sælge fra batteriet (eksperimentel)', 'Kun Deye via Solarman. Planen må sælge strøm fra batteriet, når salgsprisen efter tab og slid betaler sig – Wattlas sætter så inverteren i Export First og tilbage bagefter. Dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC') : ''}
+            ${this.st('switch.wattlas_batterisalg') && this.bsKan() && (this.avanceret() || this.st('switch.wattlas_batterisalg').state === 'on') ? tog('switch.wattlas_batterisalg', 'Må sælge fra batteriet (eksperimentel)', 'Kun Deye via Solarman. Planen må sælge strøm fra batteriet, når salgsprisen efter tab og slid betaler sig – Wattlas sætter så inverteren i Export First og tilbage bagefter. Dør Home Assistant midt i et salg, sælger inverteren videre – efter alt at dømme ned til programmets SOC, men det er ikke målt; i værste fald til inverterens egen Low Batt-grænse. Sæt Low Batt først') : ''}
             ${(this.st('text.wattlas_elbil_entitet')?.state || '').startsWith('sensor.') && !(Date.now() - new Date(this.a('sensor.wattlas_lader', 'tid') || 0) < 6e5) && this.st('switch.wattlas_elbil_hold') ? tog('switch.wattlas_elbil_hold', 'Elbil: kun fra elnettet', 'Husbatteriet aflader ikke, mens bilen lader – bilen får strøm fra nettet og solen, og huset køber fra nettet imens, også i dyre timer. Batteriet må stadig lades') : ''}
             ${tog('switch.emhass_styring_aktiv', 'Wattlas styrer batteriet', 'Slå fra = inverteren kører selvforbrug med din reserve')}
             ${tog('switch.wattlas_skygge', 'Skygge (vis kun)', 'Wattlas planlægger og viser, hvad den ville gøre, men skriver intet til inverteren – til nye anlæg eller ved siden af din nuværende styring')}
@@ -942,7 +945,7 @@ class EnergiAppCard extends HTMLElement {
       const v30 = (k, nu0) => d30.map(d => { const x = ymd(d) === idag ? nu0 : DLm[ymd(d)]?.[k]; return typeof x === 'number' ? x : null; });
       h += this.card(`Salg de sidste ${nD} dage`, bars({labels: d30.map(d => String(d.getDate())), series: [{name: 'kWh solgt', color: C.sol, values: v30('ud', sKwh)},
           {name: 'kr. solgt', color: C.ok, values: v30('salg', sKr)}], W: this.w('main'), height: 220, every: 2})
-        + this.legend([['kWh', C.sol], ['kr.', C.ok]]) + `<p class="note">Kun overskudssol sælges. Kroner tælles fra ${sFra ? pdFmt(pd(sFra)) : 'opdateringen til 1.1.0'}; kWh fra dagsloggen.</p>`, {icon: 'mdi:transmission-tower-export'});
+        + this.legend([['kWh', C.sol], ['kr.', C.ok]]) + `<p class="note">${this.st('switch.wattlas_batterisalg')?.state === 'on' && this.bsKan() ? 'Solgt er overskudssol og batteriets salg (Egetforbrug af sol regner batteriets salg med som solgt sol).' : 'Kun overskudssol sælges.'} Kroner tælles fra ${sFra ? pdFmt(pd(sFra)) : 'opdateringen til 1.1.0'}; kWh fra dagsloggen.</p>`, {icon: 'mdi:transmission-tower-export'});
       // Resultater pr. dag + årsstatus
       const mk = this._maaned || idag.slice(0, 7), [yy, mm] = mk.split('-').map(Number);
       const dimd = new Date(yy, mm, 0).getDate(), rows = [];
@@ -1088,7 +1091,7 @@ class EnergiAppCard extends HTMLElement {
       const rest = this.n(this.prog('energy_today_remaining')) ?? fcI.filter(p => p[0] > nuT).reduce((a, p) => a + p[1] * 0.25, 0), afv = fcSaaLangt > 0.2 ? (pvD - fcSaaLangt) / fcSaaLangt * 100 : null;
       const ch = lines({series: [{pts: fcI, color: '#a78bfa', dash: '7 5', fill: 0.10, w: 2.5}, {pts: akt, color: C.sol, fill: 0.35, w: 3}], xmin: 4, xmax: 20, vlines: [{x: nuT, label: 'nu', color: '#e2e8f0'}],
         xticks: [4, 6, 8, 10, 12, 14, 16, 18, 20].map(x => [x, String(x).padStart(2, '0') + ':00']), unit: 'kW', fmt: v => nf(v, 1), W: this.w('main')});
-      const D = this._dage || [], hist = D.slice(-3, -1);
+      const D = this._dage || [], hist = D.filter(r => r.d < idag).slice(-2);  // (de sidste to hele dage – også før dagens række findes, kl. 00–01; audit 5/12 C9)
       const days = hist.map(r => ({d: r.d, v: r.pv, fakt: true})).concat(Object.entries(perDag).filter(([d]) => d >= idag).map(([d, v]) => ({d, v: d === idag ? pvD + rest : v})));
       const mxv = Math.max(...days.map(x => x.v), 1);
       const nd = `<div class="hbars">${days.map(x => `<div class="hb"><span>${x.d === idag ? 'I dag' : UGEDAG[pd(x.d).getDay()] + '. ' + Number(x.d.slice(8)) + '/' + Number(x.d.slice(5, 7))}</span>${x.d === idag  // i dag: produceret indtil nu (faktisk) + prognosen for resten af dagen
