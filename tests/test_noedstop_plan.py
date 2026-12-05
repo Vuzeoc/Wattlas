@@ -13,6 +13,15 @@ L = type('L', (yaml.SafeLoader,), {}); L.add_multi_constructor('!', lambda l, s,
 SCRIPTS = yaml.load((REPO / 'tests/tvilling/fase8/emhass_forbindelse.yaml').read_text(encoding='utf-8'), L)['script']
 
 
+def _kort_vent(x):  # audit 5/12 D9: scriptenes 15 s ventetid (netladningen kan ikke bekræftes slukket) gav ca. 20 min ren ventetid – her 0,2 s
+    if isinstance(x, dict):
+        return {k: (0.2 if k == 'timeout' and str(v) in ('15', '00:00:15') else _kort_vent(v)) for k, v in x.items()}
+    return [_kort_vent(v) for v in x] if isinstance(x, list) else x
+
+
+SCRIPTS = _kort_vent(SCRIPTS)
+
+
 async def kanal(navn, runder):
     d = yaml.load((REPO / f'tests/tvilling/kanaler_skriv/{navn}.yaml').read_text(encoding='utf-8'), L)
     blokke = [b for b in d['template'] if set(b) <= {'switch', 'number'}]

@@ -27,7 +27,26 @@ async def opret(hass):
     # … og startspærren (binary_sensor.wattlas_konfigureret, kontrol.py) ligeså; den prøves mod skabelonen i test_kontrol_py.py
     sensor.SENSORER = tuple(b for b in sensor.SENSORER if b not in noedstop.SENSORER and b not in maalinger.SENSORER and b not in maalekilde.SENSORER
                             and b not in styrekanal.SENSORER and b not in kontrol.SENSORER)
-    await indstilling.opret(hass, {})
+    # audit 5/12 D5: kernens ure (regulering kl. :00/:30, genoptagelse kl. :20, genberegning, forbrugerne, driftsbeskederne, diagnose-loggen,
+    # nødstoppets plan) tilmeldes kun, når testen beder om det (hass.data['<modul>_live']) – ellers afhang forløbet af startsekundet
+    # (test_skygge: 44 s eller 230 s) og fyldte udskriften med fejl fra tjenester, testens HA ikke har. Kun under opsætningen: en test, der
+    # selv kalder fx drift.opret, får den rigtige
+    from custom_components.wattlas import diagnose, drift, forbrugere, noedstop_plan, statusbeskeder
+    gemt = []
+    for mod, navne in ((drift, ('opret',)), (forbrugere, ('opret', 'opret_perioder')), (statusbeskeder, ('opret', 'opret_forbindelse')),
+                       (diagnose, ('opret_log',)), (noedstop_plan, ('opret',))):
+        if not hass.data.get(mod.__name__.rsplit('.', 1)[1] + '_live'):
+            for n in navne:
+                gemt.append((mod, n, getattr(mod, n)))
+                setattr(mod, n, lambda *a, **k: (lambda: None))
+    if not hass.services.has_service('system_log', 'write'):
+        hass.services.async_register('system_log', 'write', lambda call: None)
+    try:
+        await indstilling.opret(hass, {})
+        await hass.async_block_till_done()
+    finally:
+        for mod, n, f in gemt:
+            setattr(mod, n, f)
     for n in kontrol.SCRIPTS:  # kernens kørsler (fase 8: før scripts) – deres on/off læses som scriptenes; hovedafbryderen m.m.: kontrol.opret
         kontrol.koersel(hass, n)
     await hass.async_block_till_done()
