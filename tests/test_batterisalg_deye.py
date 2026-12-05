@@ -258,7 +258,7 @@ async def main():
     await K.kald(hass, 'emhass_selvforbrug')
     assert all(V.prog(i)[1] == 0 for i in range(1, 7)) and not K._givet_tilbage(hass) and not V.brud, 'selvforbruget skriver ikke reserven/afladegrænsen'
     assert V.st('switch.wattlas_netladning') == 'off', 'S7: selvforbruget slår netladningen fra, også når salget ikke kan stoppes'
-    V.f['kast_tal'] = {'number.wattlas_program_1_power'}; V.S('number.wattlas_program_2_power', 500)
+    V.f['kast_tal'] = {'number.wattlas_program_1_power'}; V.S('number.wattlas_program_1_power', 500); V.S('number.wattlas_program_2_power', 500)
     await runde(hass, V, p_batt=0, p_net=500)
     assert V.prog(2)[1] == 0, 'S4/S8: en fejl i én skrivning stopper ikke "alle sikre"'
     V.f['kast_tal'] = set()
@@ -325,7 +325,8 @@ async def main():
             ('tilsidesat', {}, {'ts': 'brug'}), ('storm', {}, {'storm': {'paa': True, 'r': 80, 'lad': False}}), ('elbil', {}, {'elbil': True}),
             ('fuldladning', {}, {'fuld_aktiv': True}), ('styrekanal/data', {}, {'drift_ok': False}), ('import', {}, {}),
             ('fase nan', {'sensor.emhass_m_external_ct_w_l2': 'nan'}, {}), ('spænding nan', {'sensor.emhass_m_grid_current_v_l1': 'nan'}, {}),
-            ('fasegrænse 0', {'number.wattlas_fase_graense_a': 0}, {}), ('eksportloft 0', {'number.wattlas_maks_eksport_w': 0}, {}),
+            ('fasegrænse 0', {'number.wattlas_fase_graense_a': 0, **{f'sensor.emhass_m_external_ct_w_l{i}': -900 for i in (1, 2, 3)}}, {}),
+            ('fasegrænse ukendt', {'number.wattlas_fase_graense_a': 'unknown'}, {}), ('eksportloft 0', {'number.wattlas_maks_eksport_w': 0}, {}),
             ('afladeeffekt under MIN_W', {'number.wattlas_maks_afladeeffekt_w': 500}, {}), ('fuld hvile', {}, {'fuld_hvile': True}),
             ('styring fra', {'switch.emhass_styring_aktiv': 'off'}, {}), ('1 % over målet', {BS.SOC: 61}, {'maal': 60})]
     for navn, st, vk in STOP:
@@ -578,6 +579,14 @@ async def fable_0512():
         for _ in range(3):
             await runde(hass, V)
         assert ('valg', WM, EF) not in V.log and issue(hass, BS.IND) and all(V.prog(i) == (15, STD_W) for i in range(1, 6)), (doev, 'S5')
+    hass, V = await ny(doev_tal={BS.AKTIV})  # … også når nødstoppets plan står med tilstanden først fra et tidligere salg (gem gemmer intet nyt)
+    hass.data['wattlas_noedstop'].plan = {'inverter': [['select', 'select_option', {'entity_id': WM, 'option': CT}]]}
+
+    async def gem_intet(plan):
+        pass
+    hass.data['wattlas_noedstop'].gem = gem_intet
+    await runde(hass, V)
+    assert ('valg', WM, EF) not in V.log, 'S5: flaget læses tilbage – ikke kun planen'
     for vej in ('regulering', 'oprydning'):
         hass, V = await ny()
         await ind(hass, V)
