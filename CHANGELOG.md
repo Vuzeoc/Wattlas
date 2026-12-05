@@ -2,6 +2,18 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.1 – salg fra batteriet også på Deye via ESPHome (eksperimentel)
+- **Salg fra batteriet på Deye via ESPHome (klatremis/esphome-for-deye) – eksperimentel, slået fra som standard.** Samme styring og
+  samme sikringer som på Deye via Solarman (1.1.0), men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
+  *Selling first* i de halve timer, planen sælger, ellers din egen tilstand (*Zero export to CT* / *Zero export to load*). Det er det samme
+  Deye-register (142) som Solarmans *Work mode*, som er målt på en rigtig Deye – men **ESPHome-skrivevejen er ikke prøvet på en rigtig
+  inverter**, kun i test og i en simuleret ESPHome-Deye. Hvert salg og hvert stop bekræftes på den målte effekt; viser målingen intet salg,
+  sættes tilstanden tilbage, og der kommer en reparation. ESPHome viser først et nyt valg, når registrene læses næste gang (klatremis: hvert
+  15. sekund), så Wattlas venter op til 45 s på tilbagelæsningen. Nødstoppet (Home Assistant kører, Wattlas er død) bruger ESPHome's egne
+  målinger (*Battery output power*, *Total Grid Power*). Sæt *Low Batt* i inverteren, før du slår det til – og meld gerne tilbage, hvordan
+  det går. Indstillingen vises kun, når valget findes med *Selling first*. Deye via Solarman er uændret
+- Tekster i appen, planens logik og reparationerne nævner nu salgstilstanden for begge kanaler (Export First / Selling first)
+
 ## 1.1.0 – salg fra batteriet (eksperimentel) og dagligt sparemål
 - **Salg fra batteriet – eksperimentel, kun Deye via Solarman, slået fra som standard.** Ny indstilling *Må sælge fra batteriet*
   (`switch.wattlas_batterisalg`, under *Indstillinger til optimeringen*, avanceret). Slået til må planen (EMHASS og den lette hjerne) sælge

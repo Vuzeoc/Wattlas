@@ -286,19 +286,19 @@
     },
     "batterisalg_ind": {
       "title": "Salget fra batteriet kom ikke i gang",
-      "description": "Wattlas satte inverteren i Export First, men målingen viste intet salg (eller programmerne, Wattlas' flag eller nødstoppets plan kunne ikke sættes først). Tilstanden er sat tilbage, og de andre programmer har fået selvforbrugets værdier igen. Wattlas prøver igen i næste halvtime. Tjek i inverterens app, at arbejdstilstanden og tidsprogrammerne er, som de skal. Meddelelsen forsvinder, når et salg lykkes, eller når du slår *Må sælge fra batteriet* fra."
+      "description": "Wattlas satte inverteren i salgstilstanden (Export First – på ESPHome Selling first), men målingen viste intet salg (eller programmerne, Wattlas' flag eller nødstoppets plan kunne ikke sættes først). Tilstanden er sat tilbage, og de andre programmer har fået selvforbrugets værdier igen. Wattlas prøver igen i næste halvtime. Tjek i inverterens app, at arbejdstilstanden og tidsprogrammerne er, som de skal. Meddelelsen forsvinder, når et salg lykkes, eller når du slår *Må sælge fra batteriet* fra."
     },
     "batterisalg_ud": {
       "title": "Wattlas kan ikke stoppe salget fra batteriet",
-      "description": "Inverteren står stadig i Export First (den tog ikke imod din egen arbejdstilstand), eller batteriet sælger stadig ifølge målingen. Alle seks tidsprogrammer er sat til 0 W, så salget burde stå stille, men **sæt selv arbejdstilstanden tilbage i inverterens app** (fx Zero Export To CT). Wattlas prøver igen efter 2, 5 og derefter hvert 15. minut. Meddelelsen forsvinder, når stoppet er målt."
+      "description": "Inverteren står stadig i salgstilstanden (Export First/Selling first – den tog ikke imod din egen arbejdstilstand), eller batteriet sælger stadig ifølge målingen. Alle seks tidsprogrammer er sat til 0 W, så salget burde stå stille, men **sæt selv arbejdstilstanden tilbage i inverterens app** (fx Zero Export To CT). Wattlas prøver igen efter 2, 5 og derefter hvert 15. minut. Meddelelsen forsvinder, når stoppet er målt."
     },
     "batterisalg_loft": {
       "title": "Salget fra batteriet er sat på pause",
       "description": "Tre forsøg i træk på at sælge fra batteriet gav ikke et målt salg. Wattlas sælger ikke fra batteriet resten af den aktuelle programperiode (højst 4 timer) for at skåne inverteren. Tjek inverterens tidsprogrammer og ur i dens app. Slå *Må sælge fra batteriet* fra og til for at prøve igen med det samme."
     },
     "batterisalg_fremmed": {
-      "title": "Inverteren står i Export First – Wattlas styrer ikke programmerne",
-      "description": "Arbejdstilstanden er sat til Export First af andet end Wattlas (i inverterens app eller af en anden styring). I Export First ville Wattlas' normale værdier i tidsprogrammerne sælge batteriet ud, så Wattlas sætter alle seks programmer til 0 W og ellers ikke styrer dem. Sæt arbejdstilstanden tilbage (fx Zero Export To CT), hvis Wattlas skal styre igen – vil du sælge fra batteriet, så slå *Må sælge fra batteriet* til i stedet. Indtil da er inverteren ikke givet tilbage: slår du styringen fra eller fjerner Wattlas, giver Wattlas programmerne deres normale værdier, så snart arbejdstilstanden er sat tilbage. Meddelelsen forsvinder, når inverteren ikke står i Export First."
+      "title": "Inverteren står i Export First/Selling first – Wattlas styrer ikke programmerne",
+      "description": "Arbejdstilstanden er sat til salgstilstanden (Export First – på ESPHome Selling first) af andet end Wattlas (i inverterens app eller af en anden styring). I salgstilstanden ville Wattlas' normale værdier i tidsprogrammerne sælge batteriet ud, så Wattlas sætter alle seks programmer til 0 W og ellers ikke styrer dem. Sæt arbejdstilstanden tilbage (fx Zero Export To CT), hvis Wattlas skal styre igen – vil du sælge fra batteriet, så slå *Må sælge fra batteriet* til i stedet. Indtil da er inverteren ikke givet tilbage: slår du styringen fra eller fjerner Wattlas, giver Wattlas programmerne deres normale værdier, så snart arbejdstilstanden er sat tilbage. Meddelelsen forsvinder, når inverteren ikke står i salgstilstanden."
     },
     "lader_stopper_ikke": {
       "title": "Elbil-laderen stopper ikke",

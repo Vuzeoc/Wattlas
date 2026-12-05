@@ -20,8 +20,8 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
   har ikke**: de fortsætter med det sidste program (se [STYREKANALER.md](STYREKANALER.md)).
 - **Få skrivninger:** der skrives kun, når en værdi faktisk ændres (afrundet), for at skåne inverterens hukommelse.
 - **Tilsidesættelser udløber** altid (højst 24 timer).
-- **Salg fra batteriet** (eksperimentel, kun Deye via Solarman, slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
-  inverteren står i *Export First* (det aktive med planens mål og effekt, de andre 0 W). Arbejdstilstanden sættes tilbage *før* noget
+- **Salg fra batteriet** (eksperimentel, kun Deye via Solarman eller ESPHome, slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
+  inverteren står i *Export First* (på ESPHome *Selling first*; det aktive med planens mål og effekt, de andre 0 W). Arbejdstilstanden sættes tilbage *før* noget
   program skrives – også ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet – og salg og stop bekræftes på den målte effekt.
   Ukendte eller gamle tal, negativ pris, eksportloftet, import og fasegrænsen stopper salget straks. Der sælges kun mindst 600 W (ellers
   kan stoppet ikke skelnes på målingen), netladningen er altid slået fra først, og efter tre mislykkede forsøg i træk sælges der ikke
@@ -36,7 +36,9 @@ acceptere, før du slår salg fra batteriet til**. De
 andre programmer har 0 W, så et programskift stopper efter alt at dømme salget – **heller ikke det er målt** (og ved fuldt batteri lukker
 0 W for solen, til Wattlas kører igen). Kører
 Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Slå kun salg fra batteriet til, hvis du
-accepterer det, og tjek arbejdstilstanden i inverterens app, hvis Home Assistant har været nede.
+accepterer det, og tjek arbejdstilstanden i inverterens app, hvis Home Assistant har været nede. På Deye via ESPHome (1.1.1) gælder det
+samme, og derudover er ESPHome-skrivevejen **ikke prøvet på en rigtig inverter**: hvert salg bekræftes på den målte eksport, ellers
+sættes din tilstand tilbage, og du får en reparation. Nødstoppet læser ESPHome's egne målinger (*Battery output power*, *Total Grid Power*).
 
 ## Hvad du selv skal sørge for
 

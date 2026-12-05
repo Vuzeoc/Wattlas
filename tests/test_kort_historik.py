@@ -92,6 +92,11 @@ const hs = plan(salg, ef);
 ud.c6 = [hs.includes('fill="undefined"'), hs.includes('Batteriet sælger</span>'), /Den sælges[^<]*kl\./.test(hs), tekst(hs).includes('Hver netopladning tjener sig hjem efter tab og slid gevinst')];
 ud.c7ja = tekst(hs).includes('Salg fra batteri Ja');
 ud.c7nej = tekst(plan(salg, {'switch.wattlas_batterisalg': 'on'})).includes('Salg fra batteri Nej');  // kontakten tændt, kanalen kan ikke
+// 1.1.1 Deye via ESPHome: salgsvalget er "Selling first" (kontaktens egenskab salgsvalg) – uden egenskaben gælder "Export First"
+const esp = {'switch.wattlas_batterisalg': {state: 'on', attributes: {arbejdstilstand: 'select.inv_limit_control_mode', salgsvalg: 'Selling first'}},
+  'select.inv_limit_control_mode': {state: 'Zero export to CT', attributes: {options: ['Selling first', 'Zero export to load', 'Zero export to CT']}}};
+ud.c7esp = [tekst(plan(salg, esp)).includes('Salg fra batteri Ja'),
+  tekst(plan(salg, {...esp, 'switch.wattlas_batterisalg': {state: 'on', attributes: {arbejdstilstand: 'select.inv_limit_control_mode'}}})).includes('Salg fra batteri Nej')];
 const lille = [...Array(8)].map((_, i) => ({b: 500, g: -400, pv: 0, l: 100, soc: 60 - i, buy: 3, sell: 3}));  // under styringens 600 W
 ud.b6 = plan(lille, ef).includes('Batteriet sælger</b>');
 // ---- app-kortet
@@ -109,6 +114,10 @@ ud.c4 = tekst(await kort({...g, 'text.emhass_ui_seneste_besked': '05/12 03:10 ·
 const m = {'sensor.emhass_solproduktion_samlet': 0, 'sensor.emhass_m_load_w_totalpower': 50, 'sensor.emhass_m_grid_out_total_power': -2918, 'sensor.emhass_m_battery_output_w_power': 3106,
   'sensor.emhass_m_battery_soc': 62, 'switch.wattlas_batterisalg_aktiv': 'on', ...ef};
 ud.c8 = /Batteri → elnet/.test(await kort({...g, ...m}, 'live', E));
+const tog = async x => tekst(await kort({...g, ...x}, 'styring', S));
+ud.k10 = [(await tog(ef)).includes('Må sælge fra batteriet (eksperimentel)'), (await tog(esp)).includes('Må sælge fra batteriet (eksperimentel)'),
+  (await tog({...esp, 'switch.wattlas_batterisalg': {state: 'on', attributes: {arbejdstilstand: 'select.inv_limit_control_mode'}}})).includes('Må sælge fra batteriet (eksperimentel)')];
+ud.k10live = tekst(await kort({...g, ...m, ...esp, 'switch.emhass_styring_aktiv': 'on'}, 'styring', S)).includes('(Selling first)');
 ud.c8note = tekst(await kort({...g, ...m, 'sensor.energi_dagslog': {state: 'x', attributes: {dage: []}}}, 'okonomi', E)).includes('batteriets salg');
 // ---- Solprognose: historikken slutter i går (kl. 00–01) – de to sidste hele dage, ikke i forgårs + dagen før
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, dag = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
@@ -133,6 +142,7 @@ ud = json.loads(p.stdout.strip().splitlines()[-1])
 assert ud['c1'] == '7/7' and ud['c1b'], ('C1: slut-SOC fra indstillingen, ikke altid 30 %', ud)
 assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og netladning, der sælges senere', ud['c6'])
 assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
+assert ud['c7esp'] == [True, True] and ud['k10'] == [True, True, False] and ud['k10live'], ('1.1.1: ESPHome – kanalens salgsvalg (Selling first)', ud)
 assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] and ud['faneS'] == ['styring', 'lader', 'regler', 'overvaagning', 'teknik'], ('fanerne', ud)
 assert ud['link'] and ud['c5'] and ud['c5ok'], ('Planens logik-linket og "ikke givet tilbage" på Styring', ud)
 assert ud['c4'] and ud['c8'] and ud['c8note'] and ud['c9'] == [True, False], ('C4/C8/C9', ud)

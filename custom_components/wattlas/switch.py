@@ -20,9 +20,10 @@ class Kontakt(Indstilling, SwitchEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        if self.entity_id == "switch.wattlas_batterisalg":  # 1.1.0: kortet viser indstillingen kun, når arbejdstilstanden har "Export First" (K10 5/12)
-            from .batterisalg import entitet
-            return {"arbejdstilstand": entitet(self.hass)}
+        if self.entity_id == "switch.wattlas_batterisalg":  # 1.1.0: kortet viser indstillingen kun, når arbejdstilstanden har salgsvalget (K10 5/12)
+            from .batterisalg import navne
+            a = navne(self.hass)  # (1.1.1: salgsvalget er kanalens – "Export First" på Solarman, "Selling first" på ESPHome)
+            return {"arbejdstilstand": a.entitet if a else None, "salgsvalg": a.salg if a else None}
         return None
 
     async def async_added_to_hass(self) -> None:

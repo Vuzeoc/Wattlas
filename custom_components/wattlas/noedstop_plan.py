@@ -61,24 +61,23 @@ def _kald(hass, handlinger: list, value=None, hvis: str | None = None) -> list:
 
 
 def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool = False, maks_w: float | None = None,
-         salg: tuple[str, str] | None = None, wm: str | None = None) -> tuple[list, str, str]:
+         salg: tuple[str, str] | None = None, at: mellemled.Arbejdstilstand | None = None) -> tuple[list, str, str]:
     """Netladning fra (et led, der ikke står "fra" – også et utilgængeligt) og alle seks programmer på reserven og afladegrænsen.
     Tjekket: netladningen fra, og (de første minutter) at programmernes tal er landet i inverteren – ellers prøves der igen.
-    wm (1.1.0, Deye via Solarman: arbejdstilstanden): reserven og afladegrænsen skrives aldrig, mens den står i "Export First" (de solgte fra
-    batteriet) – så får alle seks effekt 0 i stedet (også brugerens egen Export First og en død kerne uden gemt plan; S13 5/12).
+    at (1.1.0 Deye via Solarman, 1.1.1 ESPHome: arbejdstilstanden, mellemled.WORK_MODE): reserven og afladegrænsen skrives aldrig, mens den
+    står i salgsvalget ("Export First"/"Selling first" – de solgte fra batteriet) – så får alle seks effekt 0 i stedet (også brugerens egen
+    Export First og en død kerne uden gemt plan; S13 5/12).
     salg (batterisalg.i_plan): (arbejdstilstand, brugerens) – tilstanden sættes tilbage FØRST, og programmerne skrives kun, når den læses
-    tilbage som andet end "Export First", OG batteriet målt ikke sælger mere (Solarmans egne tal – virker uden kernen); tjekket kræver
+    tilbage som andet end salgsvalget, OG batteriet målt ikke sælger mere (kanalens egne tal – virker uden kernen); tjekket kræver
     brugerens tilstand."""
     kald, ude, ef = [], "", ""
-    wm = salg[0] if salg else wm
-    if wm:
-        ef = f"is_state('{wm}', 'Export First')"
+    if at:
+        ef = f"is_state('{at.entitet}', {at.salg!r})"
         ude = f"not {ef}"
-    if salg:
-        bruger = salg[1]
-        p = wm.removeprefix("select.").removesuffix("work_mode")  # (Solarmans sensorer med samme navn som arbejdstilstanden: kanaldata.SOLARMAN)
+    if salg and at:
+        wm, bruger = salg
         kald = [["select", "select_option", {"entity_id": wm, "option": bruger}, f"{{{{ not is_state('{wm}', {bruger!r}) }}}}"]]
-        ude = (f"has_value('{wm}') and {ude} and [states('sensor.{p}battery_power') | float(0), -(states('sensor.{p}grid_power') | float(0))]"
+        ude = (f"has_value('{wm}') and {ude} and [states('{at.batt}') | float(0), -(states('{at.net}') | float(0))]"
                f" | min <= 300")  # (batterisalg.MARGEN_W)
     kald += [k for u in NETLADNING
              for k in _kald(hass, proxier[u]["turn_off"], hvis=f"{{{{ not ({_indre(proxier[u]['availability'])}) or ({_indre(proxier[u]['state'])}) }}}}")]
@@ -197,7 +196,7 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     blind = ""
     if kanal in DEYE and proxier and behov <= set(proxier):
         from . import batterisalg
-        inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.entitet(hass))
+        inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.navne(hass))
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
         inv = [["wattlas", "selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]  # (fase 8: kontrol.py)
         tjek = mild = TJEK_MELLEMLED
@@ -255,6 +254,6 @@ def opret(hass: HomeAssistant) -> None:
     async_at_started(hass, g)
     # varmtvandets værdier står i planen: straks, når det hæves/en boost startes (ikke først om et minut)
     # … og "har overtaget": stubben går efter planens, når resten er død – ellers op til et minut gammel efter en overtagelse (audit 3/12 A6)
-    # … og batterisalget (1.1.0): tilstanden skal i planen, så snart Wattlas kan have sat Export First (gemmes også før skrivningen)
+    # … og batterisalget (1.1.0): tilstanden skal i planen, så snart Wattlas kan have sat salgsvalget (gemmes også før skrivningen)
     async_track_state_change_event(hass, [*indstilling.med_gamle([OVERTAGET]), "switch.wattlas_batterisalg_aktiv", "text.wattlas_batterisalg_brugerens", VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
                                           "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost"], g)

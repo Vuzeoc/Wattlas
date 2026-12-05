@@ -76,7 +76,7 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 | **Maks. køb fra elnettet** | højeste import, planen må bruge (kW) | under din sikringsgrænse; kan ikke sættes over `wattlas_maks_netimport_w`. **0 = ingen ekstra grænse** (standard) |
 | **Batterislid** | hvad en afladet kWh koster i slid | batteriets pris / (kapacitet × cykler). Højere = færre små runder |
 | **Ugentlig fuldladning** | lader til 100 % mindst én gang om ugen | lad den være slået til; LiFePO4-celler skal balanceres |
-| **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | kun Deye via Solarman; slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
+| **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | kun Deye via Solarman eller ESPHome (på ESPHome *Selling first*); slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
 | **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med din reserve |
 | **Skygge (vis kun)** | Wattlas planlægger og regulerer som normalt, men skriver intet til inverteren | til et nyt anlæg, en eksperimentel styrekanal eller ved siden af den styring, du bruger i dag. Slå både styringen og skyggen til |
 
@@ -108,7 +108,7 @@ andet) og de næste timers priser. Det er kun en beregning – styringen sælger
 batteriet* til. Det betaler sig typisk kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug,
 høj salgspris).
 
-### Salg fra batteriet (eksperimentel, kun Deye via Solarman)
+### Salg fra batteriet (eksperimentel, kun Deye via Solarman eller ESPHome)
 Slår du **Må sælge fra batteriet** til, må planen sælge strøm fra batteriet til nettet, når salgsprisen efter tab og slid er mere værd end
 strømmen senere i huset. I de halve timer, planen sælger, sætter Wattlas inverterens arbejdstilstand (*Work mode*) til **Export First**:
 det aktive tidsprogram får planens mål (mindst din reserve) og effekt, og de fem andre programmer får 0 W. Bagefter sættes din egen
@@ -132,6 +132,12 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
   stopper den ved programmets SOC, men det er **ikke målt** – i værste fald fortsætter den ned til inverterens egen bundgrænse
   (Deye: *Battery → Low Batt*). **Sæt Low Batt i inverteren til det laveste, du kan acceptere, før du slår salg fra batteriet til.**
   Kører Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Se [SIKKERHED.md](SIKKERHED.md).
+- **Deye via ESPHome (klatremis, 1.1.1):** det samme, men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
+  **Selling first** i stedet for Export First, og din egen tilstand er typisk *Zero export to CT*. Det er det samme Deye-register (142) som
+  Solarmans *Work mode*, men **ESPHome-vejen er ikke prøvet på en rigtig inverter** – kun i test og i en simuleret ESPHome-Deye. ESPHome viser
+  først et nyt valg, når registrene læses igen (klatremis: hvert 15. sekund), så Wattlas venter op til 45 s på det. Hvert salg og stop
+  bekræftes på den målte effekt, ellers sættes din tilstand tilbage, og du får en reparation. Indstillingen vises kun, når valget findes med
+  *Selling first*. Sæt *Low Batt* først, følg det de første dage, og meld gerne tilbage.
 
 **Et andet batteri:** skriv en anden størrelse under *Batteri* (0 = intet batteri). Strømmen i batteriet nu og reserven
 regnes i kWh, så et større batteri ikke får gratis strøm. Batteriet vises så i kWh, og *Forskel pr. døgn* er med. Det er

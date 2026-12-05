@@ -63,7 +63,7 @@ programmet stående: inverteren lader fra nettet i programmets tidsrum, også de
 fasegrænse. Sæt inverterens egen grænse for køb fra nettet, hvis din model har en, og slå netladningen fra i Deyes app, hvis HA er
 nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 
-**Salg fra batteriet (eksperimentel, kun denne kanal).** Med *Må sælge fra batteriet* slået til skriver Wattlas også
+**Salg fra batteriet (eksperimentel, denne kanal og Deye via ESPHome).** Med *Må sælge fra batteriet* slået til skriver Wattlas også
 `select.min_inverter_work_mode`: *Export First* i de halve timer, planen sælger, og ellers din egen tilstand (husket før første skrivning).
 I Export First har det aktive program planens mål og effekt og de andre 0 W; tilstanden skrives altid før programmerne, når der stoppes, og
 programmerne altid før tilstanden, når der startes. Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* fra stoppede
@@ -72,8 +72,8 @@ et minut. Ikke målt: at salget stopper ved programmets SOC (dør Home Assistant
 du slår salg fra batteriet til), at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*
 stopper det, og opførslen med sol. Står inverteren i Export First uden Wattlas' salg (din egen eller en anden styrings), skriver Wattlas
 hverken tilstanden eller sine normale programværdier: alle seks programmer får 0 W inden for få sekunder (mens Wattlas styrer og har
-overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel, Deye ESPHome og
-SunMate kan ikke sælge fra batteriet (ikke målt) – der betyder `switch.wattlas_batterisalg_aktiv` intet.
+overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel og SunMate kan ikke sælge fra batteriet
+(ikke målt) – der betyder `switch.wattlas_batterisalg_aktiv` intet. Deye via ESPHome: se nedenfor.
 
 ## To Deye i parallel – eksperimentel
 
@@ -114,6 +114,15 @@ SG04LP3 nævnes). Samme registre og samme styring som Deye-kanalen – bare uden
   målekilden *Ingen*, og Wattlas går til selvforbrug. Anbefalet: sæt `force_update: true` på *Total Grid Power*, *Load totalpower*,
   *External CT L1–L3* og *Grid Voltage L1–L3* i ESPHome-konfigurationen, så HA får hver måling, også når den er uændret.
 - Kræver hardware (ESP32 + RS485-modul). Testet med HA's konfigurationstjek – **ikke** på en rigtig inverter.
+- **Salg fra batteriet (1.1.1, eksperimentel, slået fra som standard):** som på Deye via Solarman (se dér), men gennem klatremis' valg
+  *Limit control mode* = `select.<prefix>_limit_control_mode` (register 142, det samme som Solarmans *Work mode*): *Selling first* i de
+  halve timer, planen sælger, ellers din egen tilstand (*Zero export to CT* eller *Zero export to load*, husket før første skrivning; kendes
+  den ikke, bruges *Zero export to CT*). Indstillingen vises kun, når valget findes og har *Selling first*. Valget er ikke optimistisk i
+  klatremis: HA viser først det nye valg efter næste aflæsning (`update_interval: 15sec`), så Wattlas venter op til 45 s på
+  tilbagelæsningen – og ser også først din egen *Selling first* efter næste aflæsning (så får programmerne 0 W). Tidsprogrammernes tal (*Time point n capacity/power*) vises derimod straks af ESPHome – det er ESPHome's egen visning,
+  ikke en aflæsning – så salget bekræftes på den målte eksport (*Total Grid Power*, *Battery output power*), som på Solarman. Nødstoppet
+  (HA kører, Wattlas er død) sætter tilstanden tilbage og bruger de samme to målinger. **Ikke prøvet på en rigtig inverter** – kun i test og
+  en simuleret ESPHome-Deye. Sæt *Low Batt*, og meld tilbage.
 
 ## SunMate – ikke testet
 

@@ -8,6 +8,8 @@ Kun de kanaler, hvis mellemled skriver direkte til inverterens egne entiteter (D
 """
 from __future__ import annotations
 
+from typing import NamedTuple
+
 PROGRAMMER = range(1, 7)
 # kanalens mappe → (pladsholder, netladning pr. program: ("valg", navn) | ("kontakt", navn), netladning, solsalg, netladestrøm, SOC, effekt,
 #                   slave-pladsholder (parallel: tilgængelig kun med begge; effekt og strøm deles), tallene tilgængelige som tal (SunMate), maks.-standard)
@@ -121,21 +123,36 @@ def _byg(data: dict, hvad):
     return _navngiv(ud, [lambda t, p=p, ny=ny: installer._erstat(t, p, ny) for p, ny in erstat.items()])
 
 
-# 1.1.0 salg fra batteriet (eksperimentel): kanalerne, hvor arbejdstilstanden er målt på en rigtig inverter (Deye via Solarman, december 2026) –
-# parallel og ESPHome er ikke målt og kan derfor ikke sælge fra batteriet
-WORK_MODE = {"deye_solarman": "select.min_inverter_work_mode"}
+class Arbejdstilstand(NamedTuple):
+    """Salg fra batteriet: inverterens arbejdstilstand (select) og kanalens navne for den."""
+    entitet: str   # valget (select)
+    salg: str      # valget, der sælger fra batteriet
+    standard: str  # brugerens tilstand, når den ikke kendes
+    batt: str      # batteriets effekt (+ = afladning) og nettets (+ = køb) – kanalens egne sensorer: stubbens tjek virker uden kernen
+    net: str
+    vent_s: float  # tilbagelæsningen af valget højst (ESPHome viser først valget efter næste aflæsning)
 
 
-def work_mode(data: dict) -> str | None:
-    """Inverterens arbejdstilstand med brugerens navn – eller None: kanalen kan ikke sælge fra batteriet."""
+# 1.1.0 salg fra batteriet (eksperimentel): arbejdstilstanden er målt på en rigtig Deye via Solarman (december 2026). 1.1.1: Deye via ESPHome
+# (klatremis) – samme Deye-register (142), men ESPHome-skrivevejen er IKKE målt; klatremis læser registrene hvert 15. s, og valget vises først
+# efter næste aflæsning (det er ikke optimistisk). Parallel og SunMate kan ikke sælge fra batteriet
+WORK_MODE = {"deye_solarman": Arbejdstilstand("select.min_inverter_work_mode", "Export First", "Zero Export To CT",
+                                              "sensor.min_inverter_battery_power", "sensor.min_inverter_grid_power", 15),
+             "deye_esphome": Arbejdstilstand("select.min_inverter_limit_control_mode", "Selling first", "Zero export to CT",
+                                             "sensor.min_inverter_battery_output_power", "sensor.min_inverter_total_grid_power", 45)}
+
+
+def work_mode(data: dict) -> Arbejdstilstand | None:
+    """Inverterens arbejdstilstand med brugerens navne – eller None: kanalen kan ikke sælge fra batteriet."""
     try:
         from . import installer
     except ImportError:
         import installer
     kanal = installer.KANALER.get(data.get("kanal"))
-    if kanal is None or (e := WORK_MODE.get(kanal[0])) is None:
+    if kanal is None or (a := WORK_MODE.get(kanal[0])) is None:
         return None
-    return installer._erstat(e, kanal[1], data.get("prefix") or kanal[1])
+    p = data.get("prefix") or kanal[1]
+    return a._replace(**{k: installer._erstat(getattr(a, k), kanal[1], p) for k in ("entitet", "batt", "net")})
 
 
 def for_opsaetning(data: dict) -> dict | None:
