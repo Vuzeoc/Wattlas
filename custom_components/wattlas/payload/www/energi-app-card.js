@@ -289,6 +289,8 @@ class EnergiAppCard extends HTMLElement {
     }
 
     avanceret() { const s = this.st('switch.wattlas_avanceret'); return !s || s.state === 'on'; }
+    // salg fra batteriet: kun når inverterens arbejdstilstand har "Export First" (1.1.0, kun Deye via Solarman – Fable-review 5/12 K10)
+    bsKan() { const a = this.st('switch.wattlas_batterisalg')?.attributes?.arbejdstilstand; return !!a && (this.st(a)?.attributes?.options || []).includes('Export First'); }
     _render() {
       if (!this._hass) return;
       const ALLE = {live: ['mdi:flash', 'Live'], styring: ['mdi:tune-variant', 'Styring'], lader: ['mdi:ev-station', 'Elbil'], regler: ['mdi:calendar-clock', 'Regler'], plan: ['mdi:head-question-outline', 'Planens logik'],
@@ -537,7 +539,7 @@ class EnergiAppCard extends HTMLElement {
       }
       return this.card('Hvad-hvis', `<div class="g2i"><div>${row('reserve', 'Reserve', '%', 5, 0)}${row('slut_soc', 'Batteri ved slut', '%', 5, 0)}${row('max_net_kw', 'Maks. fra elnettet', 'kW', 0.5, 1)}${row('slid', 'Batterislid', 'kr.', 0.05, 2)}${row('batteri_kwh', 'Batteri (0 = intet)', 'kWh', 2.5, 1)}
           <div class="set"><div><b>Med fleksibel forbruger</b><span>${esc((this.st('text.wattlas_forbruger1_navn')?.state || '').replace(/^unknown$/, '') || 'Forbruger 1')} · ${nf(v('number.wattlas_forbruger1_effekt'))} W i ${nf(v('number.wattlas_forbruger1_timer'), 1)} t</span></div><button class="sw ${H.forbruger ? 'on' : ''}" data-a="hhfb"><i></i></button></div>
-          ${this.st('switch.wattlas_batterisalg')?.state === 'on' ? '<div class="set"><div><b>Må sælge fra batteriet</b><span>er slået til i styringen – den nuværende plan må allerede sælge</span></div></div>' : `<div class="set"><div><b>Må sælge fra batteriet</b><span>kun i beregningen</span></div><button class="sw ${H.batterisalg ? 'on' : ''}" data-a="hhbs"><i></i></button></div>`}
+          ${this.st('switch.wattlas_batterisalg')?.state === 'on' && this.bsKan() ? '<div class="set"><div><b>Må sælge fra batteriet</b><span>er slået til i styringen – den nuværende plan må allerede sælge</span></div></div>' : `<div class="set"><div><b>Må sælge fra batteriet</b><span>kun i beregningen</span></div><button class="sw ${H.batterisalg ? 'on' : ''}" data-a="hhbs"><i></i></button></div>`}
           <button class="act" data-a="hhrun" ${koerer ? 'disabled' : ''}>${koerer ? 'Beregner …' : 'Beregn'}</button></div><div>${res}</div></div>`, {icon: 'mdi:flask-outline', right: `<span class="muted">${esc(status)}</span>`});
     }
     forbruger(n = 1) {  // 1-3; nummeret er prioriteten
@@ -858,7 +860,7 @@ class EnergiAppCard extends HTMLElement {
             ${num('number.wattlas_max_net_kw', 'Maks. køb fra elnettet', 'kW', 0.5, 'Sikringsgrænse for opladning (A = pr. fase ved 230 V). 0 = kun importloftet fra opsætningen')}
             ${this.avanceret() ? num('number.wattlas_slid', 'Batterislid', 'kr./kWh', 0.01, 'Pris pr. afladet kWh – højere = færre små runder') : ''}
             ${tog('switch.emhass_fuld_opladning', 'Ugentlig fuldladning', 'Lad til 100 % mindst én gang om ugen (cellebalancering)')}
-            ${this.st('switch.wattlas_batterisalg') && (this.avanceret() || this.st('switch.wattlas_batterisalg').state === 'on') ? tog('switch.wattlas_batterisalg', 'Må sælge fra batteriet (eksperimentel)', 'Kun Deye via Solarman. Planen må sælge strøm fra batteriet, når salgsprisen efter tab og slid betaler sig – Wattlas sætter så inverteren i Export First og tilbage bagefter. Dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC') : ''}
+            ${this.st('switch.wattlas_batterisalg') && this.bsKan() && (this.avanceret() || this.st('switch.wattlas_batterisalg').state === 'on') ? tog('switch.wattlas_batterisalg', 'Må sælge fra batteriet (eksperimentel)', 'Kun Deye via Solarman. Planen må sælge strøm fra batteriet, når salgsprisen efter tab og slid betaler sig – Wattlas sætter så inverteren i Export First og tilbage bagefter. Dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC') : ''}
             ${(this.st('text.wattlas_elbil_entitet')?.state || '').startsWith('sensor.') && !(Date.now() - new Date(this.a('sensor.wattlas_lader', 'tid') || 0) < 6e5) && this.st('switch.wattlas_elbil_hold') ? tog('switch.wattlas_elbil_hold', 'Elbil: kun fra elnettet', 'Husbatteriet aflader ikke, mens bilen lader – bilen får strøm fra nettet og solen, og huset køber fra nettet imens, også i dyre timer. Batteriet må stadig lades') : ''}
             ${tog('switch.emhass_styring_aktiv', 'Wattlas styrer batteriet', 'Slå fra = inverteren kører selvforbrug med din reserve')}
             ${tog('switch.wattlas_skygge', 'Skygge (vis kun)', 'Wattlas planlægger og viser, hvad den ville gøre, men skriver intet til inverteren – til nye anlæg eller ved siden af din nuværende styring')}

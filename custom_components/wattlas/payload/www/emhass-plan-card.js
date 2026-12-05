@@ -44,7 +44,9 @@
       const now = Date.now();
       return [...m.values()].filter(s => s.t + 1800e3 > now && s.b !== undefined).sort((a, b) => a.t - b.t).map(s => {
         const b = s.b || 0, g = s.g || 0;
-        s.akt = b < -150 ? (g > 150 && g > (s.l || 0) + 150 ? 'netlad' : 'sollad') : b > 150 ? 'aflad' : 'hvile';
+        // batteriet sælger (1.1.0): afladning, der går ud på nettet ud over solens overskud
+        s.bs = b > 150 ? Math.max(0, Math.min(b, -g - Math.max(0, (s.pv || 0) - (s.l || 0)))) : 0;
+        s.akt = b < -150 ? (g > 150 && g > (s.l || 0) + 150 ? 'netlad' : 'sollad') : s.bs > 150 ? 'bsalg' : b > 150 ? 'aflad' : 'hvile';
         if (g < -150) s.salg = true;
         return s; });
     }
@@ -77,9 +79,9 @@
 
       // ---- segmenter (sammenhængende halvtimer med samme handling)
       const seg = []; S.forEach(s => { const l = seg[seg.length - 1]; if (l && l.akt === s.akt) l.s.push(s); else seg.push({akt: s.akt, s: [s]}); });
-      const navn = {netlad: 'Lader fra elnettet', sollad: 'Lader fra solen', aflad: 'Batteriet forsyner huset', hvile: 'Batteriet hviler'};
-      const ikon = {netlad: 'mdi:transmission-tower-import', sollad: 'mdi:solar-power-variant', aflad: 'mdi:home-lightning-bolt', hvile: 'mdi:pause-circle-outline'};
-      const farve = {netlad: C.net, sollad: C.sol, aflad: C.bat, hvile: C.mut};
+      const navn = {netlad: 'Lader fra elnettet', sollad: 'Lader fra solen', aflad: 'Batteriet forsyner huset', bsalg: 'Batteriet sælger', hvile: 'Batteriet hviler'};
+      const ikon = {netlad: 'mdi:transmission-tower-import', sollad: 'mdi:solar-power-variant', aflad: 'mdi:home-lightning-bolt', bsalg: 'mdi:battery-arrow-down-outline', hvile: 'mdi:pause-circle-outline'};
+      const farve = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
       // batteriets pris pr. kWh leveret: senest netladede strøm (eller 0 hvis sol) / tab + slid
       const netLad = seg.filter(x => x.akt === 'netlad');
       const ladePris = x => avg(x.s.map(s => s.buy));
@@ -93,6 +95,11 @@
               : ` Strømmen gemmes til efter planens horisont (eller til slut-SOC på ${P.slutSoc} %).`);
         }
         if (x.akt === 'sollad') return `Overskudssol (${nf(e, 1)} kWh) gemmes i batteriet i stedet for at sælges til gns. ${kr(avg(x.s.map(s => s.sell)))}. Den er mere værd senere, hvor strømmen koster ${kr(Math.max(...S.map(s => s.buy || 0)))} på det dyreste.`;
+        if (x.akt === 'bsalg') {
+          const sp = avg(x.s.map(s => s.sell)), k = x.s.reduce((a, s) => a + kwh(s.bs), 0);
+          return `Sælger ${nf(k, 1)} kWh fra batteriet til elnettet til gns. <b>${kr(sp)}</b> – efter afladningens tab og slid <b>${kr(sp * P.eff - P.slid)}</b> pr. kWh. ` +
+            `Det betaler sig, fordi batteriet kan fyldes igen billigere (sol eller billig netstrøm), før strømmen skal bruges i huset. Wattlas sætter inverteren i Export First imens.`;
+        }
         if (x.akt === 'aflad') {
           const kilde = tidl.length ? ladePris(tidl[tidl.length - 1]) / RT + P.slid : null;
           return `Strømmen koster gns. <b>${kr(p)}</b> fra elnettet. Batteriet leverer ${nf(e, 1)} kWh i stedet` +
@@ -124,7 +131,7 @@
         billigTxt = `${n} ladehalvtime${n === 1 ? '' : 'r'} koster op til ${kr(dyrest)} – de ${n} billigste halvtime${n === 1 ? '' : 'r'} før næste forbrug koster op til ${kr(graense)}` + (billig && dyrest > graense + 0.005 ? ' (inden for 10 øre/5 % – fx pga. grænsen for køb fra nettet)' : '');
       }
       tjek.push([billig, 'Netopladningen ligger i de billigste timer', billigTxt]);
-      const solSalg = S.filter(s => s.salg && (s.soc || 0) < 97 && s.akt !== 'sollad');
+      const solSalg = S.filter(s => s.salg && (s.soc || 0) < 97 && s.akt !== 'sollad' && s.akt !== 'bsalg');  // (planlagt salg fra batteriet er ikke solsalg)
       tjek.push([solSalg.length === 0, 'Solstrøm sælges først, når batteriet er fuldt', solSalg.length ? `${solSalg.length} halvtimer sælger, mens batteriet ikke lader` : 'intet salg før batteriet er fuldt']);
       tjek.push([(alder ?? 99) < 12 && status === 'Optimal', 'Planen er frisk og matematisk optimal', `${esc(status || '?')} · ${nf(alder, 0)} min gammel · ${esc(mode || '')}`]);
       const okN = tjek.filter(x => x[0]).length;
@@ -147,7 +154,7 @@
         <tr><td>Batteri</td><td>${nf(P.cap, 2)} kWh · må ikke under ${P.minSoc} % · skal slutte på mindst ${P.slutSoc} %</td></tr>
         <tr><td>Tab</td><td>${nf(P.eff * 100)} % ind og ${nf(P.eff * 100)} % ud → ${nf(RT * 100, 1)} % kommer tilbage</td></tr>
         <tr><td>Maks. effekt</td><td>lade ${nf(this.n('sensor.emhass_ui_plan_ladegraense_w') / 1000, 1)} kW · aflade ${nf(this.n('sensor.emhass_ui_afladegraense_w') / 1000, 1)} kW · fra nettet ${nf(P.maxNet / 1000, 0)} kW</td></tr>
-        <tr><td>Salg fra batteri</td><td>${(() => { const e = P.eff, hus = buys.map(b => b * e - P.slid), sl = Math.max(...S.map(s => s.sell || 0)) * e - P.slid; return `Nej – kun overskudssol sælges. Efter afladningens tab og slid er en kWh fra batteriet værd ${nf(Math.min(...hus), 2)}–${nf(Math.max(...hus), 2)} kr. i huset og højst ${nf(sl, 2)} kr. solgt. ${sl > Math.min(...hus) ? 'I timer med høj salgspris kan salg betale sig, når batteriet har mere, end huset bruger, før det fyldes igen – prøv Hvad-hvis.' : 'Strømmen er mest værd i huset.'}`; })()}</td></tr>
+        <tr><td>Salg fra batteri</td><td>${this._hass.states['switch.wattlas_batterisalg']?.state === 'on' ? `Ja (eksperimentel, kun Deye via Solarman) – planen sælger ${nf(sum(s => kwh(s.bs)), 1)} kWh fra batteriet i perioden, når salgsprisen efter tab og slid betaler sig.` : (() => { const e = P.eff, hus = buys.map(b => b * e - P.slid), sl = Math.max(...S.map(s => s.sell || 0)) * e - P.slid; return `Nej – kun overskudssol sælges. Efter afladningens tab og slid er en kWh fra batteriet værd ${nf(Math.min(...hus), 2)}–${nf(Math.max(...hus), 2)} kr. i huset og højst ${nf(sl, 2)} kr. solgt. ${sl > Math.min(...hus) ? 'I timer med høj salgspris kan salg betale sig, når batteriet har mere, end huset bruger, før det fyldes igen – prøv Hvad-hvis.' : 'Strømmen er mest værd i huset.'}`; })()}</td></tr>
         <tr><td>Solprognose</td><td>Solprognose (Wattlas-indstilling) – ${nf(pvK, 1)} kWh i perioden</td></tr>
         <tr><td>Husprognose</td><td>Sidste 8 døgn halvtime for halvtime, justeret for udetemperatur – ${nf(lK, 1)} kWh</td></tr>
         <tr><td>Priser</td><td>Spotpris + nettarif (lav/høj/spids) + elafgift + moms (køb) · spot − gebyrer (salg)</td></tr>
