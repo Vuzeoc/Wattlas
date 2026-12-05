@@ -202,6 +202,22 @@ async def main():
     nye = {x.entity_id for x in SEN._nye(hass)}
     assert {'sensor.min_spf_soc', 'sensor.min_spf_lader'} <= nye and 'sensor.min_spf_output' not in nye, ('SPF: Wattlas’ målinger får navnet', nye)
     print('SPF: de gamle MQTT-registreringer (med MQTT’s opsætning) flyttes til Wattlas (fund 9): OK')
+    # audit 5/12 B2: Deyes produktion i alt = PV + GEN (valgfri). Under opstart har GEN-tælleren endnu ingen tilstand, men står i registret:
+    # så er summen utilgængelig – ikke kun PV-delen (et fald over 10 % = nulstilling: statistikken talte hele tælleren igen)
+    f = KS._solarman(False)['wattlas_total_produktion'][0]
+    N = lambda e: e  # noqa: E731
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    hass.states.async_set('sensor.min_inverter_total_production', '4400')
+    assert f(Laeser(hass, None, None), N)[2] and f(Laeser(hass, None, None), N)[0] == 4400, 'ingen GEN-tæller: kun PV'
+    gen = reg.async_get_or_create('sensor', 'solarman', 'gen_total', suggested_object_id='min_inverter_microinverter_energy')
+    assert gen.entity_id == 'sensor.min_inverter_microinverter_energy'
+    assert not f(Laeser(hass, None, None), N)[2], 'B2: GEN registreret uden tilstand (opstart): utilgængelig'
+    hass.states.async_set(gen.entity_id, '613')
+    assert f(Laeser(hass, None, None), N)[:3:2] == (5013, True), 'GEN klar: summen'
+    hass.states.async_remove(gen.entity_id); reg.async_update_entity(gen.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    assert f(Laeser(hass, None, None), N)[:3:2] == (4400, True), 'deaktiveret GEN tæller som 0'
+    print('Audit 5/12 B2: en registreret GEN-tæller uden tilstand gør summen utilgængelig: OK')
     await hass.async_stop(force=True)
     print(f'Kanalernes egne sensorer i Python = skabelonerne ({len(PREFIX)} kanaler, {i_alt} sammenligninger, eget prefix): OK')
 

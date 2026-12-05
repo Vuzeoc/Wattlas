@@ -120,8 +120,10 @@ def hus(L: Laeser, prognose_: dict, start_ts: float, vejr: dict | None) -> dict:
         ts = int(float(start_ts) + i * 1800)
         lt = dt_util.as_local(dt_util.utc_from_timestamp(ts))
         a, t, u = [], [], []
+        sprunget = False  # (en dag med salg fra batteriet i denne halvtime er sprunget over – B1)
         for k in range(1, 10):
             kt = int((lt - timedelta(days=k)).timestamp())
+            sprunget = sprunget or str(kt) in salg
             if (key := str(kt)) in Ld and key not in salg:  # (som ferien: husets måling under salg fra batteriet er upålidelig)
                 if k < 8:
                     a.append(Ld[key])
@@ -137,7 +139,8 @@ def hus(L: Laeser, prognose_: dict, start_ts: float, vejr: dict | None) -> dict:
                 kt = int((lt - timedelta(days=k)).timestamp())
                 if (key := str((kt // 3600) * 3600)) in LLd and not uf <= kt < ut:
                     u.append(LLd[key])
-        v = u[:7] if nylig and len(u) >= 3 else a
+        # (B1 5/12: mangler der dage, fordi batteriet solgte i halvtimen (fx hver aften en uge i træk), så også dag 8–9, før reserven)
+        v = u[:7] if nylig and len(u) >= 3 else a if len(a) >= 3 or not sprunget else u
         fer = vaek or ff <= ts < ft_
         if len(v) >= 3:
             base = sum(v) / len(v)
@@ -149,12 +152,15 @@ def hus(L: Laeser, prognose_: dict, start_ts: float, vejr: dict | None) -> dict:
             juster += adj
             ferie += fer
             liste.append(max(150, rund((min(a + u) if fer else base) + adj, 0)))
-        else:  # for lidt historik: det nuværende forbrug (uden elbil og forbrugere), ellers 500 W
+        else:  # for lidt historik: den forrige halvtimes prognose, ellers det nuværende forbrug (uden elbil og forbrugere), ellers 500 W
             fejl += 1
             nu = L.st("sensor.emhass_m_load_w_totalpower")
             nu = max(0, float(nu) - tal(L.st("sensor.wattlas_elbil_effekt"), 0) - tal(L.st("sensor.wattlas_forbrugere_effekt"), 0)) if er_tal(nu) else nu
+            if L.st("switch.wattlas_batterisalg_aktiv") == "on":  # (B1 5/12: husets måling under salg fra batteriet er upålidelig – ca. 50 W)
+                nu = "unknown"
             ferie += fer
-            liste.append(rund(max(150, min(a + u) if fer and a + u else (sum(v) / len(v)) if v else (float(nu) if er_tal(nu) else 500)), 0))
+            liste.append(rund(max(150, min(a + u) if fer and a + u else (sum(v) / len(v)) if v else liste[-1] if sprunget and liste
+                                  else (float(nu) if er_tal(nu) else 500)), 0))
     return {"ok": len(liste) == heltal(prognose_["intervaller"], 0), "liste": liste, "fejl": fejl, "kwh": rund(sum(liste) / 2000, 1),
             "kulde_kwh": rund(juster / 2000, 1), "vejr_timer": len(Fd), "ferie": ferie}
 

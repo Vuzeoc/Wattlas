@@ -80,7 +80,8 @@ async def main():
             gl = hass.states.get(MK.MK)
             L = Laeser(hass, dict(gl.attributes) if gl else None, gl.state if gl else None)
             L.start = platform == 'homeassistant'
-            py, py_attr, ok = MK.to_kilder(L, replace(cfg, puls=False))  # (SunMates hjerteslag er en bevidst forskel – prøves nedenfor)
+            # (hjerteslaget er en bevidst forskel fra YAML-facit for SunMate og – Patricks OK 5/12 – Deye via ESPHome; prøves nedenfor)
+            py, py_attr, ok = MK.to_kilder(L, replace(cfg, puls=False))
             assert ok and py == tilstand and py_attr == egenskaber, (kanal, tik, platform, py, tilstand, {k: (py_attr.get(k), egenskaber.get(k)) for k in egenskaber
                                                                                                     if py_attr.get(k) != egenskaber.get(k)})
             hass.states.async_set(MK.MK, tilstand, egenskaber)
@@ -92,27 +93,30 @@ async def main():
     # SunMate (issue #5): ESPHome melder kun ved ændring. Flade målinger (CT ~0 W, stabil spænding), der ikke er meldt i 10 min, mens
     # husets og nettets effekt melder: SunMate bruges. Står alle stille (enheden er gået i stå): Ingen. En utilgængelig måling: Ingen.
     # Uden hjerteslaget (YAML'en) blev SunMate afvist ved den første flade måling.
-    cfg = MK.KANALER['sunmate']
-    MA._mappe = lambda h: 'sunmate'
-    for e in list(hass.states.async_entity_ids()):
-        hass.states.async_remove(e)
-    t = nu[0].timestamp()
-    for k in MK.MAPPING:
-        x = {'battery_soc': '55', 'battery_voltage': '52.1', 'inverter_status': 'Normal'}.get(k, '0' if 'ct' in k else '230' if 'current_v' in k else '1234')
-        hass.states.async_set(cfg.sensor(k), x, {}, timestamp=t - (600 if 'ct' in k or 'current_v' in k else 5))
-    hass.states.async_set(cfg.status, 'Normal', {}, timestamp=t - 3600)
+    # Deye via ESPHome (5/12, Patricks OK): samme regel – én CT stille i 5 min, mens resten melder: ESPHome (før: Ingen, og kilden skiftede)
+    for kanal, navn, alder in (('sunmate', 'SunMate', lambda k: 600 if 'ct' in k or 'current_v' in k else 5),
+                               ('deye_esphome', 'ESPHome', lambda k: 300 if k == 'external_ct_w_l1' else 5)):
+        cfg = MK.KANALER[kanal]
+        MA._mappe = lambda h, k=kanal: k
+        for e in list(hass.states.async_entity_ids()):
+            hass.states.async_remove(e)
+        t = nu[0].timestamp()
+        for k in MK.MAPPING:
+            x = {'battery_soc': '55', 'battery_voltage': '52.1', 'inverter_status': 'Normal'}.get(k, '0' if 'ct' in k else '230' if 'current_v' in k else '1234')
+            hass.states.async_set(cfg.sensor(k), x, {}, timestamp=t - alder(k))
+        hass.states.async_set(cfg.status, 'Normal', {}, timestamp=t - 3600)
 
-    def kilde(c):
-        return MK.to_kilder(Laeser(hass, None, None), c)
-    assert kilde(cfg)[0] == 'SunMate' and kilde(replace(cfg, puls=False))[0] == 'Ingen', (kilde(cfg)[0], kilde(cfg)[1]['sunmate_heartbeat'])
-    for k in MK.MAPPING:  # alle stille i 95 s
-        hass.states.async_set(cfg.sensor(k), hass.states.get(cfg.sensor(k)).state, {}, timestamp=t - 95)
-    assert kilde(cfg)[0] == 'Ingen', 'SunMate: alle målinger stille > 90 s'
-    hass.states.async_set(cfg.sensor('load_w_totalpower'), '1300', {}, timestamp=t - 2)
-    assert kilde(cfg)[0] == 'SunMate'
-    hass.states.async_set(cfg.sensor('external_ct_w_l2'), 'unavailable', {}, timestamp=t - 2)
-    assert kilde(cfg)[0] == 'Ingen', 'SunMate: en utilgængelig måling'
-    print('SunMate: hjerteslaget i stedet for hver målings alder (issue #5): OK')
+        def kilde(c):
+            return MK.to_kilder(Laeser(hass, None, None), c)
+        assert kilde(cfg)[0] == navn and kilde(replace(cfg, puls=False))[0] == 'Ingen', (kanal, kilde(cfg)[0], kilde(cfg)[1]['solarman_heartbeat' if kanal != 'sunmate' else 'sunmate_heartbeat'])
+        for k in MK.MAPPING:  # alle stille i 95 s
+            hass.states.async_set(cfg.sensor(k), hass.states.get(cfg.sensor(k)).state, {}, timestamp=t - 95)
+        assert kilde(cfg)[0] == 'Ingen', (kanal, 'alle målinger stille > 90 s')
+        hass.states.async_set(cfg.sensor('load_w_totalpower'), '1300', {}, timestamp=t - 2)
+        assert kilde(cfg)[0] == navn, kanal
+        hass.states.async_set(cfg.sensor('external_ct_w_l2'), 'unavailable', {}, timestamp=t - 2)
+        assert kilde(cfg)[0] == 'Ingen', (kanal, 'en utilgængelig måling')
+    print('SunMate og Deye via ESPHome: hjerteslaget i stedet for hver målings alder (issue #5, 5/12): OK')
     # Huawei og Huawei med EMMA: én kilde, fortegn vendt, den ældste meldetid, regnestykke-tjek med 2 min respit
     import re
     for kanal in ('huawei', 'huawei_emma'):

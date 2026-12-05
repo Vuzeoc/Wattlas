@@ -60,6 +60,13 @@ def salg(rows: dict) -> list[int]:
                    and (n := net.get(t := _start(r))) is not None and min(r["mean"], -n) > 300})
 
 
+def salg_serier(hass, noegle: str) -> tuple:
+    """B3 5/12: net og batteri hentes kun til husprognosen og kun på en kanal med arbejdstilstand (den eneste, der kan sælge fra batteriet) –
+    de andre læser ikke de to ekstra serier, og et sky/sol-skift med fuldt batteri tæller ikke som salg dér."""
+    from .batterisalg import entitet
+    return (NET, BATT) if noegle == "emhass_husforbrug_historik" and entitet(hass) is not None else ()
+
+
 def husforbrug_lang(rows: dict) -> list:
     return [[int(t), _rund(m)] for t, m in _netto(rows)]
 
@@ -94,7 +101,7 @@ class HistorikSensor(SensorEntity):
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.statistics import statistics_during_period
         dage, periode, ider = _HENT[self._b.noegle]
-        ekstra = (NET, BATT) if self._b.noegle == "emhass_husforbrug_historik" else ()
+        ekstra = salg_serier(self.hass, self._b.noegle)
         rows = await get_instance(self.hass).async_add_executor_job(
             statistics_during_period, self.hass, dt_util.utcnow() - timedelta(days=dage), None, {*ider, *ekstra}, periode, None, {"mean"})
         data = self._b.beregn(rows)
@@ -137,7 +144,9 @@ def dage(rows: dict, start: str) -> list[dict]:
             t, s = _start(r), r.get("sum")
             h = timer.setdefault(t, {})
             if e in _FELT and s is not None and sidst is not None:
-                h[_FELT[e]] = max(0, s - sidst)
+                # shortcut (B5 5/12): over 1000 kWh på én time er et tællerspring (kanalskift, ny inverter) – intet hus når det, heller ikke når
+                # HA henter flere døgns produktion ind på én gang efter et udfald. Hæv loftet, hvis Wattlas en dag styrer meget større anlæg
+                h[_FELT[e]] = max(0, s - sidst) if s - sidst <= 1000 else 0
             sidst = s
     ud: dict[str, dict[str, list[float]]] = {}
     for t in sorted(timer):

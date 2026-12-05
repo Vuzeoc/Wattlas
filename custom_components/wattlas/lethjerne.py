@@ -12,6 +12,7 @@ import math
 
 GITTER = 80        # SOC-trin: flere = mere præcist og langsommere (tiden vokser ca. med kvadratet)
 MAKS_TRIN = 400    # loftet, når trinnet gøres mindre for at følge en lav effekt
+SALG_MIN_W = 600   # mindste salg fra batteriet, styringen udfører (= batterisalg.MIN_W; her uden HA-importer)
 INF = float("inf")
 
 
@@ -189,7 +190,9 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         behov = max(0.0, netto[i]) * h / eta_d
         # salg tilladt: resten af et trin over husets behov sælges kun, når salget betaler sig (salgspris efter tab og slid over strømmens værdi
         # senere) – ellers er det gitterets rest, ikke et bevidst salg
-        if e_wh < 0 and (ingen_eksport_fra_batteri or (-e_wh - behov < G - 1e-9 and (salg[i] - slid) * eta_d / 1000 <= rest_kr_wh)):
+        # (B6 5/12: et salg under styringens mindste – batterisalg.MIN_W, 600 W – sker ikke; det er heller ikke et salg i planen)
+        if e_wh < 0 and (ingen_eksport_fra_batteri or (-e_wh - behov < G - 1e-9 and (salg[i] - slid) * eta_d / 1000 <= rest_kr_wh)
+                         or (-e_wh - behov) * eta_d / h < SALG_MIN_W):
             e_wh = max(e_wh, -behov)
 
         e_wh = min(max(e_wh, min(0.0, smin * kap - e)), max(0.0, smax * kap - e))

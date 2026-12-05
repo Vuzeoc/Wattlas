@@ -65,8 +65,14 @@ fuld = LH.optimer(bestil(set_nodischarge_to_grid=False, prod_price_forecast=[2.0
 assert ud(fuld) < 0.01, ("salgspris under strømmens værdi i morgen: intet salg", ud(fuld))
 # Fable-review 4/12:
 # 1) rigtigt salg under ét gittertrin (stort batteri, lille inverter) må ikke klippes væk som "gitterets rest"
-lille = LH.optimer(bestil(set_nodischarge_to_grid=False, battery_discharge_power_max=1000, battery_charge_power_max=1000), 0)
-assert ud(lille) > 0.5, ("1 kW-inverter: salget i de dyre timer er stadig med", ud(lille))
+#    (1,3 kW: 387 Wh ud over huset pr. halvtime er under gittertrinnet på 750 Wh – og 735 W på nettet, over styringens mindste salg)
+lille = LH.optimer(bestil(set_nodischarge_to_grid=False, battery_discharge_power_max=1300, battery_charge_power_max=1300), 0)
+assert ud(lille) > 0.5, ("1,3 kW-inverter: salget i de dyre timer er stadig med", ud(lille))
+# audit 5/12 B6: et salg under styringens mindste (batterisalg.MIN_W, 600 W) planlægges ikke – det sker aldrig (1 kW: ca. 450 W ud)
+from custom_components.wattlas import batterisalg as BS  # noqa: E402
+assert LH.SALG_MIN_W == BS.MIN_W, "den lette hjerne og styringen har samme mindste salg"
+mini = LH.optimer(bestil(set_nodischarge_to_grid=False, battery_discharge_power_max=1000, battery_charge_power_max=1000), 0)
+assert ud(mini) < 0.01, ("B6: salg under 600 W klippes som gitterets rest", ud(mini), mini["p_grid"])
 # 2) slutværdien er efter slid: planen hamstrer ikke batteriet (køber ikke mere end den låste plan, når salg ikke betaler sig)
 ind = lambda p: sum(max(0, g) for g in p["p_grid"]) / 2000  # noqa: E731
 kw = dict(prod_price_forecast=[0.5] * N, weight_battery_discharge=0.25)

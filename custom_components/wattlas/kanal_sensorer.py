@@ -33,11 +33,18 @@ def _er_tal(L, e: str) -> bool:
     return er_tal(L.st(e))
 
 
+def _mangler(hass, e: str) -> bool:
+    """En valgfri entitet mangler helt: ingen tilstand, og ikke aktiv i registret (B2 5/12: under opstart har en registreret entitet endnu
+    ingen tilstand – så er summen utilgængelig, ikke uden den; ellers faldt en livstidstæller, og statistikken talte hele tælleren igen)."""
+    from homeassistant.helpers import entity_registry as er
+    return hass.states.get(e) is None and ((x := er.async_get(hass).async_get(e)) is None or x.disabled_by is not None)
+
+
 def _sum(krav: tuple, valgfri: tuple = (), rund: int | None = None, som_tal: bool = False):
     """has_value (SunMate: is_number) på kravene, en valgfri må mangle helt (ikke være utilgængelig); summen af `| float(0)` i rækkefølge."""
     def beregn(L, N):
         k, o = [N(e) for e in krav], [N(e) for e in valgfri]
-        ok = all(_er_tal(L, e) if som_tal else _har(L, e) for e in k) and all(L.hass.states.get(e) is None or _har(L, e) for e in o)
+        ok = all(_er_tal(L, e) if som_tal else _har(L, e) for e in k) and all(_mangler(L.hass, e) or _har(L, e) for e in o)
         v = reduce(add, [_tal(L.st(e)) for e in k + o])  # (som skabelonens a + b: også −0,0 bevares)
         return (round(float(v), rund) if rund is not None else v), {}, ok  # (HA's round regner i float)
     return beregn, krav + valgfri

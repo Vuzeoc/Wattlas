@@ -68,3 +68,10 @@ assert H.PRODUKTION == 'sensor.wattlas_total_produktion'
 mangler = [m for m in KS.SPEC if 'wattlas_total_produktion' not in KS.SPEC[m] and 'wattlas_total_produktion' not in KS.TAELLERE.get(m, {})]
 assert not mangler, ('kanaler uden wattlas_total_produktion', mangler)
 print('Produktionen fra wattlas_total_produktion, som alle kanaler har: OK')
+
+# audit 5/12 B5: et spring i en livstidstæller (kanalskift, ny inverter) over 1000 kWh på én time er ikke produktion – flere døgns produktion
+# efter et udfald (fx 300 kWh) tæller stadig
+t1 = datetime(2030, 1, 10, 12, tzinfo=timezone.utc).timestamp()
+r = {H.PRODUKTION: [{'start': t1, 'sum': 1200.0}, {'start': t1 + 3600, 'sum': 8000.0}, {'start': t1 + 7200, 'sum': 8300.0}, {'start': t1 + 10800, 'sum': 8303.0}]}
+assert [x['pv'] for x in H.dage(r, '2030-01-10')] == [303.0], H.dage(r, '2030-01-10')
+print('Audit 5/12 B5: tællerspring over 1000 kWh/time tælles ikke: OK')

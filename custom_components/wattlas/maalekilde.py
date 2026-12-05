@@ -70,7 +70,7 @@ class ToKilder:
     status: str
     vaerdi: Callable[[Laeser, str, str, Callable[[str], str]], Any] = field(default=lambda L, k, si, N: L.st(si))
     ekstra_ok: Callable[[Laeser, Callable[[str], str]], bool] = field(default=lambda L, N: True)
-    # reservekilden melder kun ved ændring (ESPHome i SunMate Pulse, issue #5): en flad måling (CT ~0 W, stabil spænding) meldes aldrig igen.
+    # reservekilden melder kun ved ændring (ESPHome i SunMate Pulse, issue #5; Deye via ESPHome uden force_update): en flad måling (CT ~0 W, stabil spænding) meldes aldrig igen.
     # Så gælder kun hjerteslaget (den nyeste melding af de hurtige målinger ≤ 90 s): stopper enheden, står de alle stille; mister den
     # forbindelsen, er de utilgængelige. En enkelt måling, der fryser, mens de andre melder, ses ikke – som SPF's "nyeste ændring"
     puls: bool = False
@@ -101,7 +101,10 @@ def _parallel(L: Laeser, k: str, si: str, N) -> Any:
 
 KANALER = {
     "deye_solarman": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state"),
-    "deye_esphome": ToKilder("ESPHome", "solarman", lambda k: "sensor.min_inverter_" + ESPHOME[k], "sensor.min_inverter_running_status", _esphome),
+    # (5/12, Patricks OK: HA's ESPHome-integration skriver en uændret måling kun med force_update – en flad CT/spænding blev > 90 s gammel, og
+    # målekilden skiftede ESPHome ↔ Ingen. Samme hjerteslag som SunMate; docs anbefaler force_update på de hurtige målinger)
+    "deye_esphome": ToKilder("ESPHome", "solarman", lambda k: "sensor.min_inverter_" + ESPHOME[k], "sensor.min_inverter_running_status", _esphome,
+                             puls=True),
     "deye_parallel": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state", _parallel,
                               lambda L, N: _har(L, N("sensor.min_slave_device_state")) and er_tal(L.st(N("sensor.min_slave_battery_power")))),
     "sunmate": ToKilder("SunMate", "sunmate", lambda k: "sensor.min_sunmate_" + k, "sensor.min_sunmate_inverter_status", puls=True),
