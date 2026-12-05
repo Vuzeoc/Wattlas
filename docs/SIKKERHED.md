@@ -26,7 +26,7 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
   Ukendte eller gamle tal, negativ pris, eksportloftet, import og fasegrænsen stopper salget straks. Der sælges kun mindst 600 W (ellers
   kan stoppet ikke skelnes på målingen), netladningen er altid slået fra først, og efter tre mislykkede forsøg i træk sælges der ikke
   resten af programperioden. Står inverteren i Export First, som ikke er Wattlas' salg, skriver Wattlas aldrig sine normale
-  programværdier – alle seks får 0 W (også i nødstoppet).
+  programværdier – alle seks får 0 W ved næste regulering, højst ca. 30 s efter (også i nødstoppet).
 
 **Restrisiko ved salg fra batteriet:** dør Home Assistant helt midt i et salg, kan ingen sætte arbejdstilstanden tilbage. Deye sælger så
 videre med programmets effekt – efter alt at dømme ned til programmets SOC (planens mål, mindst din reserve), men **det er ikke målt**. De

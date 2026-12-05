@@ -125,8 +125,8 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 - **Din egen Export First:** Wattlas husker din tilstand, fra et salg begynder, til det bevisligt er givet tilbage (din tilstand læst
   tilbage, salget målt stoppet og programmerne normale) – kun i det vindue regnes Export First som Wattlas' eget salg. Ellers er Export
   First din egen (eller en anden styrings): Wattlas rører ikke tilstanden – heller ikke i skygge eller med indstillingen fra – men skriver
-  heller ikke sine normale programværdier (de ville sælge batteriet ud): alle seks programmer får 0 W, og du får reparationen *Inverteren
-  står i Export First*. Brug derfor ikke Export First selv sammen med Wattlas' styring.
+  heller ikke sine normale programværdier (de ville sælge batteriet ud): ved næste regulering (højst ca. 30 s – indtil da sælger
+  inverteren med de værdier, programmerne har) får alle seks programmer 0 W, og du får reparationen *Inverteren står i Export First*. Brug derfor ikke Export First selv sammen med Wattlas' styring.
 - **Restrisiko:** dør Home Assistant midt i et salg, sælger inverteren videre ned til programmets SOC (det er ikke målt, at den stopper dér).
   Kører Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Se [SIKKERHED.md](SIKKERHED.md).
 
