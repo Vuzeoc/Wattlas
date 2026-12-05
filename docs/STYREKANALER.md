@@ -61,9 +61,12 @@ nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 **Salg fra batteriet (eksperimentel, kun denne kanal).** Med *Må sælge fra batteriet* slået til skriver Wattlas også
 `select.min_inverter_work_mode`: *Export First* i de halve timer, planen sælger, og ellers din egen tilstand (husket før første skrivning).
 I Export First har det aktive program planens mål og effekt og de andre 0 W; tilstanden skrives altid før programmerne, når der stoppes, og
-programmerne altid før tilstanden, når der startes. Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* og
-`grid_max_export_power` gør ikke, og *Zero Export To CT* stopper det inden for et minut. Ikke målt: at salget stopper ved programmets SOC,
-og opførslen med sol. Deye parallel, Deye ESPHome og SunMate kan ikke sælge fra batteriet (ikke målt).
+programmerne altid før tilstanden, når der startes. Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* fra stoppede
+det ikke, `grid_max_export_power` på 20 kW var ikke bindende ved 1,5–3 kW (lavere ikke prøvet), og *Zero Export To CT* stoppede det inden for
+et minut. Ikke målt: at salget stopper ved programmets SOC, at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*
+stopper det, og opførslen med sol. Står inverteren i Export First uden Wattlas' salg (din egen eller en anden styrings), skriver Wattlas
+hverken tilstanden eller sine normale programværdier: alle seks programmer får 0 W, og du får en reparation. Deye parallel, Deye ESPHome og
+SunMate kan ikke sælge fra batteriet (ikke målt) – der betyder `switch.wattlas_batterisalg_aktiv` intet.
 
 ## To Deye i parallel – eksperimentel
 

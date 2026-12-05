@@ -7,11 +7,15 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   (`switch.wattlas_batterisalg`, under *Indstillinger til optimeringen*, avanceret). Slået til må planen (EMHASS og den lette hjerne) sælge
   fra batteriet, når det betaler sig, og Wattlas sætter i de halve timer inverterens arbejdstilstand til *Export First* med det aktive
   programs mål og effekt – og bagefter din egen tilstand tilbage. Målt på én rigtig Deye (nat, uden sol): Export First + programmets effekt
-  sælger fra batteriet, og din tilstand stopper det inden for et minut. **Ikke målt:** at Deye selv stopper ved programmets SOC, og hvordan
-  den opfører sig med sol. Sikringerne: alle seks programmer er sikre, før og mens der sælges (de andre 0 W); tilstanden skrives først
+  sælger fra batteriet, og *Zero Export To CT* stoppede det inden for et minut. **Ikke målt:** at Deye selv stopper ved programmets SOC, at et
+  program med 0 W ikke sælger, at dine andre tilstande også stopper det, og hvordan den opfører sig med sol. Sikringerne: alle seks programmer er sikre, før og mens der sælges (de andre 0 W); tilstanden skrives først
   ud – før noget program – i reguleringen, ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet; salg og stop bekræftes på den
   målte effekt (ellers ud, reparation og nyt forsøg); straks ud ved salgspris ≤ 0, stoppet solsalg, SOC ved planens mål eller reserven,
-  gamle data, skygge, eksportloftet, import eller fasegrænsen; 5 minutters pause mellem to salg. Mens der sælges, tæller eksporten ikke som
+  gamle data, skygge, eksportloftet, import eller fasegrænsen; 5 minutters pause mellem to salg. Efter Fable-review 5/12: mindst 600 W
+  salg (så stoppet kan måles), netladningen fra før salget, et mislykket forsøg giver pause til næste halvtime og tre i træk resten af
+  programperioden, stoppet bekræftes inden for 2 min (nye forsøg efter 5 og hvert 15. min), din tilstand glemmes, når salget er givet
+  tilbage, og en Export First, der ikke er Wattlas' salg, får aldrig Wattlas' programværdier (alle 0 W + reparation – også i nødstoppet).
+  Husprognosen springer salgets halve timer over (husets måling viste ca. 50 W). *Planens logik* viser salget fra batteriet. Mens der sælges, tæller eksporten ikke som
   soloverskud for varmtvand og elbil-laderen (`switch.wattlas_batterisalg_aktiv`). **Restrisiko:** dør Home Assistant midt i et salg, sælger
   inverteren videre ned til programmets SOC, til du selv stopper den (se SIKKERHED.md)
 - **Dagligt sparemål ud fra planen:** målet for "Sparet i dag" (Live og Økonomi) er nu planens forventede besparelse for dagen – dagens priser,
