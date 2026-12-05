@@ -284,6 +284,22 @@
       "title": "Andre automationer styrer også inverteren",
       "description": "Disse automationer eller scripts rører de samme indstillinger som Wattlas:\n\n{liste}\n\nTo styringer skriver oven i hinanden, så batteriet hverken gør det ene eller det andet. Slå dem fra, mens Wattlas styrer – eller slå Wattlas' styring fra. Meddelelsen forsvinder af sig selv inden for en time."
     },
+    "batterisalg_ind": {
+      "title": "Salget fra batteriet kom ikke i gang",
+      "description": "Wattlas satte inverteren i Export First, men målingen viste intet salg (eller programmerne, Wattlas' flag eller nødstoppets plan kunne ikke sættes først). Tilstanden er sat tilbage, og de andre programmer har fået selvforbrugets værdier igen. Wattlas prøver igen i næste halvtime. Tjek i inverterens app, at arbejdstilstanden og tidsprogrammerne er, som de skal. Meddelelsen forsvinder, når et salg lykkes, eller når du slår *Må sælge fra batteriet* fra."
+    },
+    "batterisalg_ud": {
+      "title": "Wattlas kan ikke stoppe salget fra batteriet",
+      "description": "Inverteren står stadig i Export First (den tog ikke imod din egen arbejdstilstand), eller batteriet sælger stadig ifølge målingen. Alle seks tidsprogrammer er sat til 0 W, så salget burde stå stille, men **sæt selv arbejdstilstanden tilbage i inverterens app** (fx Zero Export To CT). Wattlas prøver igen efter 2, 5 og derefter hvert 15. minut. Meddelelsen forsvinder, når stoppet er målt."
+    },
+    "batterisalg_loft": {
+      "title": "Salget fra batteriet er sat på pause",
+      "description": "Tre forsøg i træk på at sælge fra batteriet gav ikke et målt salg. Wattlas sælger ikke fra batteriet resten af den aktuelle programperiode (højst 4 timer) for at skåne inverteren. Tjek inverterens tidsprogrammer og ur i dens app. Slå *Må sælge fra batteriet* fra og til for at prøve igen med det samme."
+    },
+    "batterisalg_fremmed": {
+      "title": "Inverteren står i Export First – Wattlas styrer ikke programmerne",
+      "description": "Arbejdstilstanden er sat til Export First af andet end Wattlas (i inverterens app eller af en anden styring). I Export First ville Wattlas' normale værdier i tidsprogrammerne sælge batteriet ud, så Wattlas sætter alle seks programmer til 0 W og ellers ikke styrer dem. Sæt arbejdstilstanden tilbage (fx Zero Export To CT), hvis Wattlas skal styre igen – vil du sælge fra batteriet, så slå *Må sælge fra batteriet* til i stedet. Meddelelsen forsvinder, når inverteren ikke står i Export First."
+    },
     "lader_stopper_ikke": {
       "title": "Elbil-laderen stopper ikke",
       "description": "Wattlas har bedt laderen stoppe flere gange, men bilen lader stadig. Stop den i laderens app, eller tag stikket ud. Wattlas bliver ved med at prøve."
@@ -398,7 +414,7 @@
         },
         "batterisalg": {
           "name": "Salg fra batteriet",
-          "description": "Lad planen sælge fra batteriet til nettet (kun i beregningen – styringen sælger ikke fra batteriet)."
+          "description": "Lad beregningen sælge fra batteriet til nettet (kun hvad-hvis – styringen sælger kun fra batteriet med indstillingen Må sælge fra batteriet)."
         },
         "batteri_kwh": {
           "name": "Batteri",

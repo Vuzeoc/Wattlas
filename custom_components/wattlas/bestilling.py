@@ -101,6 +101,7 @@ def hus(L: Laeser, prognose_: dict, start_ts: float, vejr: dict | None) -> dict:
     uden for den og ellers langtidsstatistikken. Mangler historik, bruges det nuværende forbrug (eller 500 W). Som variablen `hus`."""
     kulde = tal(L.st("number.wattlas_kulde_w_pr_grad"), 0)
     Ld = _raekker(L.attr("sensor.emhass_husforbrug_historik", "data"))
+    salg = {str(heltal(x, 0)) for x in L.attr("sensor.emhass_husforbrug_historik", "salg") or []}  # (1.1.0: halvtimer med salg fra batteriet – K7)
     Td = _raekker(L.attr("sensor.emhass_udetemperatur_historik", "data"))
     vejr_id = L.st("text.wattlas_vejr_entitet")
     fc = vejr[vejr_id]["forecast"] if isinstance(vejr, Mapping) and isinstance(vejr.get(vejr_id), Mapping) else []
@@ -121,7 +122,7 @@ def hus(L: Laeser, prognose_: dict, start_ts: float, vejr: dict | None) -> dict:
         a, t, u = [], [], []
         for k in range(1, 10):
             kt = int((lt - timedelta(days=k)).timestamp())
-            if (key := str(kt)) in Ld:
+            if (key := str(kt)) in Ld and key not in salg:  # (som ferien: husets måling under salg fra batteriet er upålidelig)
                 if k < 8:
                     a.append(Ld[key])
                 if not uf <= kt < ut:

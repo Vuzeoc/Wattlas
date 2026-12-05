@@ -49,6 +49,17 @@ def husforbrug(rows: dict) -> list:
     return [[s, _rund(sum(v) / len(v))] for s, v in sorted(halve.items())]
 
 
+NET, BATT = "sensor.emhass_m_grid_out_total_power", "sensor.emhass_m_battery_output_w_power"
+
+
+def salg(rows: dict) -> list[int]:
+    """1.1.0 (K7 5/12): halvtimerne, hvor batteriet solgte til nettet (en 5-minutters middelværdi med både afladning og eksport over 300 W –
+    det sker ikke i selvforbrug). Husets måling viste ca. 50 W under salget, så husprognosen springer dem over (bestilling.hus)."""
+    net = {_start(r): r.get("mean") for r in rows.get(NET, [])}
+    return sorted({int(t / 1800) * 1800 for r in rows.get(BATT, []) if r.get("mean") is not None
+                   and (n := net.get(t := _start(r))) is not None and min(r["mean"], -n) > 300})
+
+
 def husforbrug_lang(rows: dict) -> list:
     return [[int(t), _rund(m)] for t, m in _netto(rows)]
 
@@ -61,7 +72,7 @@ class HistorikSensor(SensorEntity):
     """Hentes ved start og hvert 5. minut kl. xx:x0:05 – lige før genberegningen (xx:x0:10, drift.py) og recorderens 5-minutters statistik
     (xx:x0:10), så planen ser de samme rækker som før hvert 30. s (SQL-sensoren). Uden recorder (fx i tests) røres intet."""
     _attr_should_poll = False
-    _unrecorded_attributes = frozenset({"data"})
+    _unrecorded_attributes = frozenset({"data", "salg"})
 
     def __init__(self, b: Beskrivelse) -> None:
         self._b = b
@@ -83,10 +94,11 @@ class HistorikSensor(SensorEntity):
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.statistics import statistics_during_period
         dage, periode, ider = _HENT[self._b.noegle]
+        ekstra = (NET, BATT) if self._b.noegle == "emhass_husforbrug_historik" else ()
         rows = await get_instance(self.hass).async_add_executor_job(
-            statistics_during_period, self.hass, dt_util.utcnow() - timedelta(days=dage), None, set(ider), periode, None, {"mean"})
+            statistics_during_period, self.hass, dt_util.utcnow() - timedelta(days=dage), None, {*ider, *ekstra}, periode, None, {"mean"})
         data = self._b.beregn(rows)
-        self._attr_native_value, self._attr_extra_state_attributes = len(data), {"data": data}
+        self._attr_native_value, self._attr_extra_state_attributes = len(data), {"data": data, **({"salg": salg(rows)} if ekstra else {})}
 
 
 _HENT = {"emhass_husforbrug_historik": (10, "5minute", (LAST, ELBIL, FORBRUGERE)), "emhass_udetemperatur_historik": (10, "hour", (UDE,)),

@@ -235,18 +235,11 @@ async def netopladning_fra(hass: HomeAssistant) -> None:
             await _coe(hass.services.async_call("switch", "turn_off", {"entity_id": [e]}, blocking=True))
 
 
-async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt: Any = None) -> None:
-    """emhass_selvforbrug (single): netladningen fra, og alle seks programmer på reserven (og afladegrænsen) – så kører inverteren selv."""
-    from . import batterisalg
+async def normale(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt: Any = None, undtagen: int | None = None) -> bool:
+    """Selvforbrugets værdier i programmerne: reserven og afladegrænsen (eller den huskede – nødstoppets plan). Sand = de står (læst tilbage).
+    Ét sted for selvforbruget og batterisalgets "ude" (K16 5/12). En fejl stopper ikke rækken; den første sendes videre bagefter.
+    undtagen: et program, der ikke skrives (det aktive, som reguleringen skriver lige bagefter)."""
     from .noedstop_plan import aflad, min_soc
-    if _skygge(hass):
-        return
-    if not await batterisalg.ud(hass, batterisalg.TJEK_S):
-        return  # (1.1.0: står inverteren stadig i Export First, må reserven og afladegrænsen ikke i programmerne – de er sat sikre)
-    await kald(hass, "emhass_netopladning_fra")
-    if not await vent(hass, [NETLADNING, *PROGRAMMER], lambda: _L(hass).st(NETLADNING) == "off"
-                      and all(_L(hass).st(p) in ("off", "unavailable", "unknown") for p in PROGRAMMER), VENT_S):
-        return  # (continue_on_timeout: false)
     L = _L(hass)
     reserve = tal(L.st("number.wattlas_reserve"), tal(15 if reserve_gemt is None else reserve_gemt, 15))
     storm = L.st("binary_sensor.wattlas_storm") == "on" and L.st(STYRING) == "on"
@@ -254,10 +247,41 @@ async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt:
     x = (tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) or tal(L.st("sensor.emhass_ui_plan_afladegraense_w"), 0)
          or tal(0 if aflad_gemt is None else aflad_gemt, 0))
     aflad_w = aflad(x)
-    for i in range(1, 7):
-        await kald(hass, "emhass_skriv_tal", entitet=f"number.wattlas_program_{i}_soc", vaerdi=soc)
-        if aflad_w > 0:
-            await kald(hass, "emhass_skriv_tal", entitet=f"number.wattlas_program_{i}_power", vaerdi=aflad_w)
+    fejl: Exception | None = None
+    for i in (i for i in range(1, 7) if i != undtagen):
+        for e, v in ((f"number.wattlas_program_{i}_soc", soc), (f"number.wattlas_program_{i}_power", aflad_w)):
+            if v > 0 or e.endswith("_soc"):  # (0 W skrives aldrig: Deye lukker så for solen ved fuldt batteri)
+                try:
+                    await kald(hass, "emhass_skriv_tal", entitet=e, vaerdi=v)
+                except Exception as f:  # noqa: BLE001
+                    fejl = fejl or f
+    if fejl is not None:
+        raise fejl
+    L = _L(hass)
+    return all(tal(L.st(f"number.wattlas_program_{i}_soc"), -1) == soc and (tal(L.st(f"number.wattlas_program_{i}_power"), 0) == aflad_w
+               if aflad_w > 0 else tal(L.st(f"number.wattlas_program_{i}_power"), 0) > 0) for i in range(1, 7) if i != undtagen)
+
+
+async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt: Any = None) -> None:
+    """emhass_selvforbrug (single): netladningen fra, og alle seks programmer på reserven (og afladegrænsen) – så kører inverteren selv.
+    1.1.0: Wattlas' eget salg fra batteriet stoppes først – også i skygge (det eneste, der så skrives); står inverteren i brugerens egen
+    Export First, skrives programmerne sikre (0 W), ikke reserven og afladegrænsen."""
+    from . import batterisalg
+    skygge = _skygge(hass)
+    if skygge and not batterisalg.saelger(hass):
+        return
+    await kald(hass, "emhass_netopladning_fra")  # (S7 5/12: altid sikkert, og før salget stoppes)
+    if not await batterisalg.ud(hass, batterisalg.TJEK_S):
+        return  # (står inverteren stadig i Export First, må reserven og afladegrænsen ikke i programmerne – de er sat sikre)
+    if skygge:
+        return
+    if not await vent(hass, [NETLADNING, *PROGRAMMER], lambda: _L(hass).st(NETLADNING) == "off"
+                      and all(_L(hass).st(p) in ("off", "unavailable", "unknown") for p in PROGRAMMER), VENT_S):
+        return  # (continue_on_timeout: false)
+    if await batterisalg.fremmed(hass):
+        return
+    if await normale(hass, reserve_gemt, aflad_gemt):
+        await batterisalg._glem(hass)
     L = _L(hass)
     if L.st("switch.wattlas_solsalg") == "off" and L.st(STYRING) == "off":
         await _coe(hass.services.async_call("switch", "turn_on", {"entity_id": ["switch.wattlas_solsalg"]}, blocking=True))
@@ -397,8 +421,8 @@ def saet_i_gang(hass: HomeAssistant, navn: str) -> None:
         hass.async_create_task(hass.services.async_call("script", "turn_on", {"entity_id": f"script.{navn}"}, blocking=False))
         return
     j = koersel(hass, navn)
-    if not j.koerer:
-        hass.async_create_task(j(), f"wattlas_{navn}_start")
+    if not j.koerer:  # (en fejl i kørslen logges – ellers "Task exception was never retrieved", fx når EMHASS ikke svarer; 5/12)
+        hass.async_create_task(_job(j(), navn), f"wattlas_{navn}_start")
 
 
 async def stop(hass: HomeAssistant, *navne: str) -> None:
@@ -453,7 +477,8 @@ async def hovedafbryder(hass: HomeAssistant, til: bool) -> None:
 async def oprydning(hass: HomeAssistant) -> None:
     """emhass_oprydning_efter_genstart (single; ved start og hvert minut): styringen er slået fra, men Wattlas har stadig overtaget (fx en
     genstart midt i et stop) – giv inverteren tilbage."""
-    if _on(hass, STYRING) or not _on(hass, OVERTAGET):
+    from . import batterisalg
+    if _on(hass, STYRING) or not (_on(hass, OVERTAGET) or batterisalg.saelger(hass)):  # (S2 5/12: også et salg, der ikke er bekræftet ude)
         return
     await kald(hass, "emhass_selvforbrug")
     if _givet_tilbage(hass) and not _on(hass, STYRING):  # (slået til undervejs: flaget tilhører nu starten)
@@ -538,11 +563,10 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
             t.cancel()
         await asyncio.gather(stop(hass, *SCRIPTS), skygge.stop(), ryd.stop(), return_exceptions=True)
         from . import batterisalg
-        if batterisalg.saelger(hass):  # 1.1.0: salget stoppes før genstarten (tilstanden; programmerne og bekræftelsen efter start)
-            try:
-                await asyncio.wait_for(batterisalg.ud(hass, nedlukning=True), 10)
-            except Exception as e:  # noqa: BLE001 (inverterens integration kan selv være ved at lukke – efter start prøves igen)
-                _LOGGER.warning("Wattlas: salget fra batteriet kunne ikke stoppes før nedlukningen: %s", e)
+        try:  # 1.1.0: salget stoppes før genstarten (tilstanden; programmerne og bekræftelsen efter start)
+            await asyncio.wait_for(batterisalg.ud(hass, nedlukning=True), 10)
+        except Exception as e:  # noqa: BLE001 (inverterens integration kan selv være ved at lukke – efter start prøves igen)
+            _LOGGER.warning("Wattlas: salget fra batteriet kunne ikke stoppes før nedlukningen: %s", e)
         if _on(hass, OVERTAGET):  # (audit 4/12 A2/B2) netladningen fra før genstarten – direkte, kørslerne nægter under nedlukningen.
             try:  # bedste forsøg: genoptagelsen slår den alligevel fra efter genstarten, så det koster intet
                 await asyncio.wait_for(netopladning_fra(hass), 10)
@@ -560,3 +584,5 @@ async def _job(aw: Awaitable, navn: str, foer: list | None = None) -> None:
         await aw
     except HomeAssistantError as e:
         _LOGGER.warning("Wattlas: %s fejlede: %s", navn, e)
+    except Exception:  # noqa: BLE001 (en opgave, ingen venter på: fejlen logges med spor i stedet for at gå tabt)
+        _LOGGER.exception("Wattlas: %s fejlede", navn)

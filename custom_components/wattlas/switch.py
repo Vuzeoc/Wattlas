@@ -18,6 +18,13 @@ async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
 class Kontakt(Indstilling, SwitchEntity):
     _attr_is_on = False
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_id == "switch.wattlas_batterisalg":  # 1.1.0: kortet viser indstillingen kun, når arbejdstilstanden har "Export First" (K10 5/12)
+            from .batterisalg import entitet
+            return {"arbejdstilstand": entitet(self.hass)}
+        return None
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         # som input_boolean: en startværdi (`initial`) gælder ved hver start, ellers den gemte

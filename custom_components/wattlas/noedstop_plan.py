@@ -61,16 +61,25 @@ def _kald(hass, handlinger: list, value=None, hvis: str | None = None) -> list:
 
 
 def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool = False, maks_w: float | None = None,
-         salg: tuple[str, str] | None = None) -> tuple[list, str, str]:
+         salg: tuple[str, str] | None = None, wm: str | None = None) -> tuple[list, str, str]:
     """Netladning fra (et led, der ikke står "fra" – også et utilgængeligt) og alle seks programmer på reserven og afladegrænsen.
     Tjekket: netladningen fra, og (de første minutter) at programmernes tal er landet i inverteren – ellers prøves der igen.
-    salg (1.1.0, batterisalg.i_plan): (arbejdstilstand, brugerens) – tilstanden sættes tilbage FØRST, og programmerne skrives kun, når den
-    læses tilbage som andet end "Export First" (ellers solgte reserven og afladegrænsen fra batteriet); tjekket kræver brugerens tilstand."""
-    kald, ude = [], ""
+    wm (1.1.0, Deye via Solarman: arbejdstilstanden): reserven og afladegrænsen skrives aldrig, mens den står i "Export First" (de solgte fra
+    batteriet) – så får alle seks effekt 0 i stedet (også brugerens egen Export First og en død kerne uden gemt plan; S13 5/12).
+    salg (batterisalg.i_plan): (arbejdstilstand, brugerens) – tilstanden sættes tilbage FØRST, og programmerne skrives kun, når den læses
+    tilbage som andet end "Export First", OG batteriet målt ikke sælger mere (Solarmans egne tal – virker uden kernen); tjekket kræver
+    brugerens tilstand."""
+    kald, ude, ef = [], "", ""
+    wm = salg[0] if salg else wm
+    if wm:
+        ef = f"is_state('{wm}', 'Export First')"
+        ude = f"not {ef}"
     if salg:
-        wm, bruger = salg
+        bruger = salg[1]
+        p = wm.removeprefix("select.").removesuffix("work_mode")  # (Solarmans sensorer med samme navn som arbejdstilstanden: kanaldata.SOLARMAN)
         kald = [["select", "select_option", {"entity_id": wm, "option": bruger}, f"{{{{ not is_state('{wm}', {bruger!r}) }}}}"]]
-        ude = f"has_value('{wm}') and not is_state('{wm}', 'Export First')"
+        ude = (f"has_value('{wm}') and {ude} and [states('sensor.{p}battery_power') | float(0), -(states('sensor.{p}grid_power') | float(0))]"
+               f" | min <= 300")  # (batterisalg.MARGEN_W)
     kald += [k for u in NETLADNING
              for k in _kald(hass, proxier[u]["turn_off"], hvis=f"{{{{ not ({_indre(proxier[u]['availability'])}) or ({_indre(proxier[u]['state'])}) }}}}")]
     soc, w = min_soc(reserve, storm), aflad(aflad_w)
@@ -91,6 +100,10 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
     led = [f"({_indre(hoved['availability'])}) and not ({_indre(hoved['state'])})"]
     led += [f"(not ({_indre(proxier[u]['availability'])}) or not ({_indre(proxier[u]['state'])}))" for u in NETLADNING[1:]]
     tal_ = [(k[2]["entity_id"], float(k[2]["value"])) for k in kald if k[1] == "set_value"]
+    if ef:  # i Export First: effekt 0 i alle seks (inv. 1) – kun mens den står dér, og kun hvor det ikke allerede står (ikke med i tjekket)
+        for i in range(1, 7):
+            p_ = proxier[f"wattlas_program_{i}_power"]
+            kald += _kald(hass, p_["set_value"], 0, hvis=f"{{{{ {ef} and ({_indre(p_['state'])}) | float(-1) != 0 }}}}")
     if salg:  # (også i det milde tjek: et utilgængeligt valg er ikke bevis for, at salget er stoppet)
         led = [f"is_state('{salg[0]}', {salg[1]!r})"] + led
     streng = " and ".join(led + [f"states('{e}') | float(-1) == {v}" for e, v in tal_])
@@ -182,7 +195,7 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     blind = ""
     if kanal in DEYE and proxier and behov <= set(proxier):
         from . import batterisalg
-        inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass))
+        inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.entitet(hass))
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
         inv = [["wattlas", "selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]  # (fase 8: kontrol.py)
         tjek = mild = TJEK_MELLEMLED

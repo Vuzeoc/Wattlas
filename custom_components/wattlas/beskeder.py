@@ -95,7 +95,8 @@ def indstillingsfejl(L: Laeser) -> Resultat:
     soc = tal(L.st(SOC), -1)
     kap = min(100, max(5, math.floor(tal(L.st(PLAN_SOC), 15) / 5) * 5))
     forventet = cap if (b > 150 and g is not None and abs(g) <= 50) or kap >= 100 or soc <= kap else min(cap, max(0, math.floor(b / 100) * 100))
-    v = _koerer(L) and b > 150 and abs(tal(L.st(f"number.wattlas_program_{periode(L.nu().hour)}_power"), -99999) - forventet) > 100
+    # (1.1.0: under salg fra batteriet retter salget selv effekten efter den målte eksport – den afviger med vilje fra planens afladning; K3 5/12)
+    v = _koerer(L) and L.st("switch.wattlas_batterisalg_aktiv") != "on" and b > 150 and abs(tal(L.st(f"number.wattlas_program_{periode(L.nu().hour)}_power"), -99999) - forventet) > 100
     return v, _forklaring("Effektgrænsen afviger fra den forventede regulering i mindst to minutter. Ved afladning og cirka nul netmål bruges loftet "
                           "beregnet ud fra aflæst strømgrænse, højst wattlas_maks_afladestroem_a, og aktuel spænding, ellers planlagt effekt begrænset "
                           "af samme loft. SOC-mål og mindst 15 % reserve gælder."), True
@@ -163,7 +164,7 @@ SENSORER = (
                 **_B, til_s=120, fra_s=60),
     Beskrivelse("emhass_ui_lav_soc", "EMHASS batteri under reserve", None, lav_soc, (STYRING, SOC, RESERVE), **_B, til_s=120, fra_s=60),
     Beskrivelse("emhass_ui_indstillingsfejl", "EMHASS periode følger ikke planen", None, indstillingsfejl,
-                _KOER + (PLAN_B, PLAN_NET, PLAN_SOC, "sensor.emhass_ui_afladegraense_w", SOC) + _PROG, **_B, til_s=120, fra_s=60, minut=True),
+                _KOER + (PLAN_B, PLAN_NET, PLAN_SOC, "sensor.emhass_ui_afladegraense_w", SOC, "switch.wattlas_batterisalg_aktiv") + _PROG, **_B, til_s=120, fra_s=60, minut=True),
     Beskrivelse("emhass_ui_lader_ikke", "EMHASS netopladning uden ladeeffekt", None, lader_ikke,
                 _KOER + ("switch.wattlas_netladning", SKYGGE, PLAN_B, SOC, "sensor.emhass_ui_periode_soc", BATT)
                 + tuple(f"switch.emhass_netladning_p{i}" for i in range(1, 7)), **_B, til_s=180, fra_s=60, minut=True),
