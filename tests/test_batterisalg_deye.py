@@ -307,7 +307,7 @@ async def main():
     assert V.st(BS.BRUGERENS) == '' and all(V.prog(i) == (15, STD_W) for i in range(1, 6)), 'S6: givet tilbage (programmerne normale) – den huskede glemt'
     hass, V = await ny()  # solen sender ud, når salget er slut: ud er bekræftet (eksporten er solens, ikke batteriets)
     await ind(hass, V)
-    V.f['pv'] = 3000; V.fysik()
+    V.f['pv'] = 3000; V.f['hus'] = 1500; V.fysik()  # (batteriet dækker huset, mens solen sender ud: kun solens eksport ud over afladningen)
     await runde(hass, V, p_batt=0, p_net=-3000)
     assert V.st(WM) == CT and V.st(BS.AKTIV) == 'off' and float(V.st(BS.NET)) <= -2500, 'inv. 4: ud bekræftet trods solens eksport'
     V.S(BS.BRUGERENS, EF)
@@ -503,6 +503,7 @@ async def main():
     assert BS.effekt(L, v, None, 0, 0) == 8000, 'højst afladeeffekten'
     V.S('number.wattlas_maks_eksport_w', 4000)
     assert BS.effekt(L, v, None, 0, 0) == 4000 and BS.effekt(L, v, 6000, 0, 10) == 4000, 'højst eksportloftet – også en tidligere højere'
+    V.S(BS.NET, -1000); assert BS.effekt(L, v, 3000, 0, 100) == 4000, 'reguleret op: aldrig over eksportloftet'
     V.S(BS.NET, -3000); assert BS.effekt(L, v_(V, p_batt=3000, p_net=-2000), 3000, 0, 100) == 2000, 'for meget ud: ned'
     assert BS.effekt(L, v_(V, p_batt=3000, p_net=-2000), 3000, 50, 100) == 3000, 'højst hvert minut'
     print('Effekt og mål: OK')
