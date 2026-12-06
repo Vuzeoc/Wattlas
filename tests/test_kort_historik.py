@@ -136,6 +136,11 @@ const rk = (d, pv) => ({d, pv, b: 1, s: 1, ch: 1, dis: 1, bl: 0, bs: 0, bh: 1});
 globalThis.location.hash = '#sol'; const k9 = new App(); k9.setConfig({tabs: E}); k9.hass = hass({...g, 'text.wattlas_solprognose_entitet': 'sensor.sol_power_now', 'sensor.sol_power_now': {state: '0', attributes: {forecast: []}}},
   {callWS: async x => x.type === 'call_service' ? {response: {dage: [rk(dag(-3), 5), rk(dag(-2), 6), rk(dag(-1), 7)]}} : {}}); await vent(50); k9._last = 0; k9._render();
 const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice(8))}/${Number(dag(-1).slice(5, 7))}`), n9.includes(`${Number(dag(-3).slice(8))}/${Number(dag(-3).slice(5, 7))}`)];
+// review 1.1.2 fund 5: efter tjenestens svar (op til ca. 15 s) slippes et felt ikke – brugeren kan være i gang med at skrive i et andet
+{ let svar; const sluppet = [], felt = n => ({tagName: 'INPUT', blur() { sluppet.push(n); }});
+  const k5 = new App(); k5.setConfig({tabs: S}); k5.hass = hass(g, {callService: () => new Promise(r => { svar = r; })}); await vent(10);
+  k5.shadowRoot.activeElement = felt('klik'); const p = k5._tilsidesaet('brug'); k5.shadowRoot.activeElement = felt('skriver'); svar(); await p;
+  ud.f5 = [sluppet, k5._frisk > Date.now()]; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
 import os  # noqa: E402
@@ -159,4 +164,5 @@ assert ud['c7esp'] == [True, True] and ud['k10'] == [True, True, False] and ud['
 assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] and ud['faneS'] == ['styring', 'lader', 'regler', 'overvaagning', 'teknik'], ('fanerne', ud)
 assert ud['link'] and ud['c5'] and ud['c5ok'], ('Planens logik-linket og "ikke givet tilbage" på Styring', ud)
 assert ud['c4'] and ud['c8'] and ud['c8note'] and ud['c9'] == [True, False], ('C4/C8/C9', ud)
+assert ud['f5'] == [['klik'], True], ('review 1.1.2 fund 5: kun feltet ved klikket slippes, ikke et felt efter tjenestens svar', ud['f5'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')

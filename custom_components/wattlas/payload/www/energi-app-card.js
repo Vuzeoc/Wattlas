@@ -834,7 +834,8 @@ class EnergiAppCard extends HTMLElement {
         saelg: `Sælg strøm fra batteriet til elnettet ned til ${ssoc} % de næste ${minutter} min? Der sælges kun, når salgsprisen er positiv, med højst afladegrænsen – og alle Wattlas' grænser gælder stadig.`}[v];
       if (tekst && !confirm(tekst)) return;
       this._handling();  // (tjenesten svarer først efter reguleringen, et par sekunder – tilstanden skifter før)
-      try { await this._hass.callService('wattlas', 'tilsidesaet', {tilstand: v, minutter, soc: v === 'saelg' ? ssoc : this._tsoc}); this._log = null; this._handling(); }
+      // efter svaret (op til ca. 15 s) kun vinduet igen – intet felt slippes: brugeren kan være i gang med at skrive i et andet (review 1.1.2 fund 5)
+      try { await this._hass.callService('wattlas', 'tilsidesaet', {tilstand: v, minutter, soc: v === 'saelg' ? ssoc : this._tsoc}); this._log = null; this._frisk = Date.now() + 5000; this._last = 0; }
       catch (e) { alert('Kunne ikke sætte tilsidesættelse: ' + (e.message || e)); }
     }
     async _logbog(felt, ids, vaelg, n) {  // logbogens seneste 7 dage, nyeste først (uden logbog: tom liste)
