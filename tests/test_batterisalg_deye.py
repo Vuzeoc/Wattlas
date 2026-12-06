@@ -1212,6 +1212,8 @@ async def saelg_112():
     V.S('binary_sensor.wattlas_storm', 'on', storm)
     v = b(hass)
     assert v['storm']['paa'] and v['ts'] in ('lad', 'gem'), ('manuel sælg (indstilling fra) + storm: stormen gælder', v['storm'], v['ts'])
+    V.S('binary_sensor.wattlas_storm', 'off', {}); V.S('sensor.wattlas_aktiv_regel', 'lad', {'soc': 90})
+    assert (b(hass)['ts'], b(hass)['ts_soc']) == ('lad', 90), ('manuel sælg (indstilling fra): reglen med sit eget mål', b(hass)['ts'], b(hass)['ts_soc'])
     # valgt 6/12 (svingningen ved målet): en manuel sælg, der KUN ikke gælder, fordi batteriet er under målet/reserven, tilsidesætter
     # stadig og holder batteriet (som "gem", uden netladning) – reglerne og stormvarslet gælder ikke (stormbeskeden går), til den udløber.
     # Før: under målet ladede stormen fra nettet, ved målet slap den igen – batteriet lå ved målet, og netladningen gik til og fra
