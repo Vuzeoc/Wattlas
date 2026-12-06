@@ -11,8 +11,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   ved eksportloftet, fasegrænsen eller import, og hvert salg bekræftes på den målte eksport. Fuldladning og elbilens
   *kun fra elnettet* går forud, stormvarslet går forud for en regel (en manuel tilsidesættelse går som altid forud for stormvarslet), og står batteriet under målet, holder en manuel *Sælg batteriet* det (intet salg, ingen opladning fra nettet), til den udløber.
   Kan der ikke sælges (fx negativ salgspris), forsyner batteriet huset ned til målet, som når planen sælger. Kan en manuel *Sælg batteriet*
-  slet ikke gælde (fx *Må sælge fra batteriet* slået fra), sætter den hverken reglerne eller stormvarslet ud af kraft, og en *Sælg
-  batteriet*-regel under sit mål springes over, så den næste regel gælder
+  slet ikke gælde (fx *Må sælge fra batteriet* slået fra), sætter den hverken reglerne eller stormvarslet ud af kraft. Står batteriet
+  under en *Sælg batteriet*-regels mål, gælder den næste regel i samme tidsrum; findes der ingen, holder reglen batteriet (intet salg,
+  ingen opladning fra nettet), til dens tidsrum slutter – som den manuelle. Stormvarslet går stadig forud for reglen
 - **Besked, når en manuel tilsidesættelse går forud for et stormvarsel.** Kommer der stormvarsel, mens en manuel tilsidesættelse gælder,
   får du én besked (*Seneste beskeder* og telefonen, hvis beskeder er slået til), så du selv kan stoppe den og lade batteriet fylde
 - **Salget fra batteriet stopper også ved eksport over fasegrænsen** (før kun ved import på en fase – fx en enfaset inverter, der sælger
@@ -29,6 +30,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   normale værdier, mens inverteren stod i 0. Deye via Solarman og ESPHome var ikke berørt
 - **Stormvarslet i appen** siger nu, at din manuelle tilsidesættelse går forud, i stedet for at love et fuldt batteri
 - **Engangsregel uden "fra":** appen advarer nu om, at reglen aldrig gælder
+- **Engangsreglens tider er husets tid** (som feriens), også når du åbner appen fra en anden tidszone – før var det enhedens klokkeslæt
 - Dokumentationen: på SunMate gælder vagten mod en 0, du selv sætter, kun mens *Må sælge fra batteriet* er slået til (SIKKERHED,
   STYREKANALER); BRUG nævner, at batteriet forsyner huset ned til målet, når der ikke kan sælges
 
