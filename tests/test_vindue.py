@@ -235,6 +235,26 @@ async def nedgrader(hass, cfg, entry, stopper=False):
         assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering').translation_key == 'nedgradering'  # (0.8.0: fjern før genstarten)
         await K._nedgradering(hass, '1.0.0'); await hass.async_block_till_done()  # audit 4/12 B7: en 1.x-tilbagerulning skal blot genstartes
         assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering').translation_key == 'nedgradering_1x'
+        # 1.1.2 (live 6/12): gemt reparation + linje i "Seneste beskeder", der står over en genstart, til brugeren selv slår styringen til
+        reg, SB = ir.async_get(hass), 'text.emhass_ui_seneste_besked'
+        i = reg.async_get_issue('wattlas', K.STYRING_FRA)
+        assert i is not None and i.active and i.is_persistent and st(hass, STYRING) == 'off', i
+        assert 'ældre version' in st(hass, SB), st(hass, SB)
+        await reg._store.async_save(reg._data_to_save())  # genstart: registeret gemmes og læses igen
+        ny = ir.IssueRegistry(hass)
+        await ny.async_load()
+        assert ny.async_get_issue('wattlas', K.STYRING_FRA).active and not ny.async_get_issue('wattlas', 'nedgradering').active, 'kun den gemte står efter genstarten'
+        hass.states.async_set(SB, 'x')
+        await K._styring_fra(hass)  # efter starten, styringen stadig fra: linjen står igen
+        assert 'ældre version' in st(hass, SB) and reg.async_get_issue('wattlas', K.STYRING_FRA) is not None, st(hass, SB)
+        await til(hass, STYRING)  # brugeren slår selv styringen til: væk
+        await hass.async_block_till_done()
+        assert st(hass, STYRING) == 'on' and reg.async_get_issue('wattlas', K.STYRING_FRA) is None, 'styringen slået til: reparationen væk'
+        ir.async_create_issue(hass, 'wattlas', K.STYRING_FRA, is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
+                              translation_key=K.STYRING_FRA)
+        await K._styring_fra(hass)  # efter starten med styringen til (slået til i den ældre version): væk
+        assert reg.async_get_issue('wattlas', K.STYRING_FRA) is None
+        print('nedgradering: gemt reparation + seneste besked over genstart, væk når styringen slås til: OK')
     print(f'nedgradering{" lige før genstarten" if stopper else ""}: ingen pakker, inverteren givet tilbage, reparation: OK')
 
 

@@ -541,6 +541,9 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
                             "eller fjern Wattlas før genstarten", hass.data[NEDGRADERET])
             hass.async_create_task(_job(indstilling.saet(hass, STYRING, False), "hovedafbryderen"), "wattlas_nedgraderet")
             return
+        if ny.state == "on":  # 1.1.2: brugeren har selv slået styringen til igen – beskeden om nedgraderingen er besvaret
+            from homeassistant.helpers import issue_registry as ir
+            ir.async_delete_issue(hass, "wattlas", "styring_fra_nedgradering")
         afbrudte = list(hoved)
         for t in afbrudte:  # mode: restart – den nye venter, til de afbrudte er stoppet (deres kørsler med)
             t.cancel()

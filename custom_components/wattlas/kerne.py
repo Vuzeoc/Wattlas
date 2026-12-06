@@ -38,6 +38,10 @@ from .const import DOMAIN, FLYT_VED_STOP, GAMLE, GENSTART, GYLDIG, STANDARD, TEK
 
 _LOGGER = logging.getLogger(__name__)
 STYRING = "switch.emhass_styring_aktiv"
+# 1.1.2: styringen slået fra efter en nedgradering – gemt reparation + linje i "Seneste beskeder", til brugeren selv slår styringen til (live 6/12:
+# efter opdatering og genstart stod styringen bare slukket, uden forklaring)
+STYRING_FRA = "styring_fra_nedgradering"
+STYRING_FRA_BESKED = ("Wattlas styrer ikke batteriet", "Wattlas slog styringen fra, fordi en ældre version blev installeret. Slå *Wattlas styrer batteriet* til igen, når du har den nyeste version.")
 FULD = "switch.emhass_fuld_opladning"
 VARMTVAND = "switch.wattlas_varmtvand"
 VENT_S = 60  # så længe ventes der ved fjernelse på, at inverteren er sat til selvforbrug
@@ -133,6 +137,18 @@ async def _forbered_opdatering(hass: HomeAssistant, entry: ConfigEntry, ro_s: fl
                           severity=ir.IssueSeverity.WARNING, translation_key="genstart")
 
 
+async def _styring_fra(hass: HomeAssistant) -> None:
+    """1.1.2, efter start: står reparationen om nedgraderingen (gemt) og styringen til, er den slået til igen (fx i den ældre version) – står
+    styringen fra, kommer linjen i "Seneste beskeder" igen."""
+    if (i := ir.async_get(hass).async_get_issue(DOMAIN, STYRING_FRA)) is None or not i.active:
+        return
+    if Laeser(hass).st(STYRING) == "on":
+        ir.async_delete_issue(hass, DOMAIN, STYRING_FRA)
+    elif not hass.data.get(kontrol.NEDGRADERET):
+        from .tjenester import seneste
+        await seneste(hass, *STYRING_FRA_BESKED)
+
+
 async def _nedgradering(hass: HomeAssistant, version: str) -> None:
     """Der er hentet en ældre version: dens filer lægges ikke på plads, og inverteren gives tilbage nu – efter genstarten kører den ældre kode,
     som lægger sine pakker på plads med nye hjælpere og hverken kender Wattlas' overtagelse eller kan stoppe en netladning (fund 11)."""
@@ -142,6 +158,11 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
                           # 1.x har ingen pakker: en tilbagerulning skal blot genstartes, og styringen slås til igen (audit 4/12 B7 – tilbageleveringen bliver)
                           translation_key="nedgradering_1x" if installer._version(version) >= installer._version("1.0.0") else "nedgradering",
                           translation_placeholders={"version": version, "koerende": VERSION})
+    ir.async_create_issue(hass, DOMAIN, STYRING_FRA, is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
+                          translation_key=STYRING_FRA)
+    if not hass.is_stopping:  # (under nedlukningen når beskeden ikke frem – linjen skrives igen efter starten, så længe reparationen står)
+        hass.async_create_task(kontrol._job(kontrol._besked(hass, *STYRING_FRA_BESKED, "wattlas_styring_fra"), "beskeden om nedgraderingen"),
+                               "wattlas_styring_fra")
     if hass.is_stopping:  # (genstartet før tjekket nåede det: kernens kørsler starter ikke under nedlukningen – nødstoppets plan kalder inverteren direkte)
         if (ns := hass.data.get(noedstop_plan.NS)) is not None and ns._overtaget():
             await ns._afspil("forbrugere", "varmtvand", "inverter", "slip")
@@ -386,6 +407,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(async_at_started(hass, overfoer))
 
+    entry.async_on_unload(async_at_started(hass, _styring_fra))
+
     async def tjek(_nu) -> None:
         await _forbered_opdatering(hass, entry)
     entry.async_on_unload(async_track_time_interval(hass, tjek, timedelta(seconds=TJEK_S)))
@@ -562,7 +585,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await lader.slip_ved_fjernelse(hass, entry)
     indstilling.fjern(hass)  # først nu: ovenfor læses og skrives de stadig
     backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)
-    for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", vagt.ISSUE, batterisalg.FREMMED):
+    for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", vagt.ISSUE, batterisalg.FREMMED, STYRING_FRA):
         ir.async_delete_issue(hass, DOMAIN, i)
     # (fase 8: der ligger normalt intet i /config – men Wattlas' baggrundsopgaver stopper først helt ved en genstart, så der bedes altid om den)
     _LOGGER.warning("Wattlas er fjernet%s. Genstart Home Assistant.", f" – filer fra en ældre version ligger i {backup}" if backup else "")

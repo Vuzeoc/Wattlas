@@ -381,7 +381,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         backup = await hass.async_add_executor_job(inst.afinstaller, hass.config.config_dir)
     except Exception:  # noqa: BLE001 (fjernelsen gennemføres alligevel)
         _LOGGER.exception("Wattlas: filer fra en ældre version kunne ikke flyttes")
-    for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", "anden_styring"):  # (som kerne.async_remove_entry)
+    for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", "anden_styring",
+              "styring_fra_nedgradering"):  # (som kerne.async_remove_entry)
         ir.async_delete_issue(hass, DOMAIN, i)
     tilbage = ns is None or not ns._overtaget()
     ir.async_create_issue(hass, DOMAIN, "fjernet", is_fixable=True, is_persistent=False, severity=ir.IssueSeverity.WARNING if tilbage else ir.IssueSeverity.ERROR,
