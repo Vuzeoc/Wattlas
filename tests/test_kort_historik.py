@@ -194,7 +194,8 @@ const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice
     kbh.husTid(Date.UTC(2030, 2, 31, 1, 30)), kbh.fraHusTid('2030-03-31T03:30') === Date.UTC(2030, 2, 31, 1, 30) / 1000, kbh.fraHusTid('pjat')]; }
 // Fable-review 6/12: en engangsregel uden "fra" (feltet ryddet) gælder aldrig – kortet siger det
 { const r0 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: 0, slut: nuS + 7200, soc: 80, navn: 'E'})}, 'regler', S);
-  ud.r0 = [r0.includes('reglen gælder ellers aldrig'), r1.includes('reglen gælder ellers aldrig')]; }
+  const r3 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: nuS + 7200, slut: nuS + 3600, soc: 80, navn: 'E'})}, 'regler', S);  // (review 1.1.1 F3: "til" før "fra")
+  ud.r0 = [r0.includes('reglen gælder ellers aldrig'), r1.includes('reglen gælder ellers aldrig'), r3.includes('reglen gælder ellers aldrig')]; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
 import os  # noqa: E402
@@ -225,5 +226,5 @@ assert ud['frisk'] == [True, False], ('1.1.2: kontaktens egen opdatering vises i
 assert ud['storm'] == [True, False, True, False, True], ('stormbanneret under en manuel tilsidesættelse', ud['storm'])
 assert ud['eng'] == ['engang', True, False, ['Engangsregel']], ('review 1.1.1 F1: dage engang, og en udløbet gemmes ikke', ud['eng'])
 assert ud['hustid'] == [True, True, 0, True, '2030-03-31T03:30', True, 0], ('beslutning E: engangsreglens tider i husets tidszone', ud['hustid'])
-assert ud['r0'] == [True, False], ('engangsregel uden fra: advarsel', ud['r0'])
+assert ud['r0'] == [True, False, True], ('engangsregel uden fra eller med til før fra: advarsel', ud['r0'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')
