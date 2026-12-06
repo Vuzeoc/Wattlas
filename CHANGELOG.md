@@ -19,7 +19,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Besked, der bliver stående, når styringen er slået fra efter en nedgradering.** Installerer Markedspladsen en ældre version, slår
   Wattlas styringen fra (som før). Nu står der også en gemt reparation og en linje i *Seneste beskeder*, også efter opdatering og
   genstart, til du selv slår *Wattlas styrer batteriet* til igen. Går du derefter tilbage til 1.1.1 eller ældre, kender den version ikke
-  reparationen: den kan stå uden tekst og forsvinder ikke af sig selv – vælg *Ignorer* under *Reparationer*
+  reparationen: den kan stå uden tekst og forsvinder først, når 1.1.2 eller nyere kører med styringen slået til
 - **Kontakterne i appen skifter med det samme.** Appen tegner højst hvert 5. sekund; den første opdatering efter et klik var tit en anden
   entitets, så kontaktens egen ændring blev sprunget over, og knappen så ud som før i op til ca. 10 sekunder. Nu vises hver opdatering i
   5 sekunder efter et klik (kontakter, +/−, laderens valg), og et felt, der havde fokus, slippes

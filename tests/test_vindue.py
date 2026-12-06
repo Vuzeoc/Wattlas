@@ -225,6 +225,7 @@ async def nedgrader(hass, cfg, entry, stopper=False):
     assert not netlader(hass), ('inverteren givet tilbage', st(hass, f'switch.{P}_battery_grid_charging'))
     assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering') is not None
     assert st(hass, STYRING) == 'off', 'styringen slået fra (hentes denne version igen, styrer den ikke af sig selv)'
+    assert ir.async_get(hass).async_get_issue('wattlas', K.STYRING_FRA) is not None, 'styringen stod til: den gemte reparation (også lige før genstarten)'
     if not stopper:
         assert st(hass, OVERTAGET) == 'off', st(hass, OVERTAGET)
         await til(hass, STYRING)  # audit 4/12 B3: slås styringen til igen, sættes den tilbage på "fra" (den ældre version kan ikke overtage)

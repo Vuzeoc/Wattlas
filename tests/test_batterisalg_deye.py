@@ -1222,6 +1222,14 @@ async def saelg_112():
     V.S('binary_sensor.wattlas_storm', 'on', storm)
     v = b(hass)
     assert v['storm']['paa'] and v['ts'] in ('lad', 'gem'), ('manuel sælg under målet + storm: stormen gælder', v['storm'], v['ts'])
+    # fastlåst grænse (en beslutning, ikke rettet): stormen lader op til målet, så gælder den manuelle sælg igen og slår stormen fra – batteriet ligger ved
+    # tilsidesættelsens mål (50 %), ikke stormens 80 %, så længe tilsidesættelsen gælder (og beskeden er gået)
+    V.S('number.wattlas_maks_netladeeffekt_w', 6000); V.S('number.wattlas_batteri_kwh', 20)
+    V.S('binary_sensor.wattlas_storm', 'on', {'fra': (V.nu + timedelta(hours=1)).isoformat()})  # (inden for stormens ladevindue)
+    for soc, ts_, paa in ((49, 'lad', True), (50, 'saelg', False)):
+        V.f['soc'] = soc; V.fysik()
+        v = b(hass)
+        assert (v['ts'], v['storm']['paa'], v['storm_tilsidesat']) == (ts_, paa, not paa), ('storm + manuel sælg ved målet', soc, v['ts'], v['storm'])
     # review 1.1.2 fund 6: alle veje ud af et bekræftet salg – én hændelse, én runde: tilstanden tilbage og flaget af. Tilsidesættelsens
     # binary_sensor regnes som integrationens egen (inddata.tilsidesaettelse), så udløbet er rigtigt
     from custom_components.wattlas import inddata as ID
