@@ -189,7 +189,7 @@ DRIFT: tuple[Hjaelper, ...] = (
     *_fb(1), *_fb(2), *_fb(3),
     _n("wattlas_lader_ladet", "Wattlas · elbil-lader ladet", 0, 500, 0.01, "kWh", "mdi:counter"),
     Hjaelper("number", "wattlas_lader_reserve", "Wattlas · elbil-lader venter på plads", None, 0, 100000, 1, "box", "W", initial=0.0),
-    Hjaelper("select", "wattlas_tilsidesaettelse", "Wattlas · tilsidesættelse", "mdi:hand-back-right", valg=("ingen", "lad", "ingen_netladning", "gem", "brug")),
+    Hjaelper("select", "wattlas_tilsidesaettelse", "Wattlas · tilsidesættelse", "mdi:hand-back-right", valg=("ingen", "lad", "ingen_netladning", "gem", "brug", "saelg")),
     _n("wattlas_tilsidesaet_soc", "Wattlas · lad til", 20, 100, 5, "%", "mdi:battery-arrow-up", "slider"),
     _t("wattlas_hvadhvis_status", "Wattlas · hvad-hvis status", mx=60),
     Hjaelper("datetime", "wattlas_tilsidesaet_til", "Wattlas · tilsidesættelse udløber"),

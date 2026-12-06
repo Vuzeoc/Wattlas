@@ -130,6 +130,17 @@ async def main():
         assert all(aktiv([r], dt)[0] == 'ingen' for dt in (0, 4 * 3600, 2 * 86400, 30 * 86400)), ('ugyldig engangsregel = aldrig', daarlig)
     r = {k: v for k, v in en.items() if k != 'slut'}
     assert all(aktiv([r], dt)[0] == 'ingen' for dt in (0, 4 * 3600, 30 * 86400)), 'uden slut = aldrig'
+    # 1.1.2 "sælg batteriet": gælder kun med *Må sælge fra batteriet* til og en kanal, der kan – ellers som slået fra (den næste regel gælder)
+    from custom_components.wattlas import batterisalg as BSALG
+    saelg, tilladt = {**en, 'type': 'saelg', 'soc': 40}, BSALG.tilladt
+    try:
+        BSALG.tilladt = lambda L: True
+        assert aktiv([saelg, gentag], 4 * 3600) == ('saelg', 40), 'sælg batteriet: tilladt'
+        BSALG.tilladt = lambda L: False
+        assert aktiv([saelg, gentag], 4 * 3600)[0] == 'gem' and aktiv([saelg], 4 * 3600)[0] == 'ingen', 'ikke tilladt: som slået fra'
+    finally:
+        BSALG.tilladt = tilladt
+    print('Regel "sælg batteriet": kun med indstillingen og en kanal, der kan: OK')
     dt_util.now = ur
     import time as _t
     udl, kom = {**en, 'start': _t.time() - 7200, 'slut': _t.time() - 60}, {**en, 'start': _t.time() + 3600, 'slut': _t.time() + 7200}

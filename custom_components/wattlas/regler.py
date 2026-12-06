@@ -11,10 +11,16 @@ from .inddata import heltal
 from .strompris import Beskrivelse, Laeser, Resultat, som_skabelon, tal
 
 REGLER, ARBEJDSDAG = "sensor.wattlas_regler", "binary_sensor.wattlas_arbejdsdag"
-TYPER = ("lad", "ingen_netladning", "gem", "brug", "solsalg_stop")
+TYPER = ("lad", "ingen_netladning", "gem", "brug", "solsalg_stop", "saelg")
 FERIE_EID = "binary_sensor.wattlas_ferie"
 FRA, TIL, FERIE, INGEN, SIDEN = ("datetime.wattlas_ferie_fra", "datetime.wattlas_ferie_til", "switch.wattlas_ferie", "switch.wattlas_ingen_hjemme",
                                  "datetime.wattlas_alle_vaek_siden")
+
+
+def _saelg(L: Laeser) -> bool:
+    """1.1.2: en "sælg batteriet"-regel gælder kun med *Må sælge fra batteriet* til og en kanal, der kan – ellers som slået fra (den næste gælder)."""
+    from .batterisalg import tilladt
+    return tilladt(L)
 
 
 def _regel(L: Laeser) -> tuple[str, int, str]:
@@ -22,7 +28,7 @@ def _regel(L: Laeser) -> tuple[str, int, str]:
     hhmm = nu.strftime("%H:%M")
     t, soc, navn = "ingen", 80, ""
     for r in L.attr(REGLER, "regler") or []:
-        if t == "ingen" and isinstance(r, Mapping) and r.get("aktiv") and r.get("type") in TYPER:
+        if t == "ingen" and isinstance(r, Mapping) and r.get("aktiv") and r.get("type") in TYPER and (r["type"] != "saelg" or _saelg(L)):
             if "start" in r or "slut" in r:  # 1.1.1 engangsregel: kun fra start til slut (epoch s) – ugyldig/mangler = aldrig (ikke "altid")
                 start, slut = tal(r.get("start"), 0), tal(r.get("slut"), 0)
                 dag_ok = tid_ok = 0 < start < slut < float("inf") and start <= nu.timestamp() < slut

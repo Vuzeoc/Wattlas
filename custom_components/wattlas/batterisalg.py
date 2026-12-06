@@ -170,7 +170,7 @@ def grund(L: Laeser, v: dict) -> str | None:
     sel = v.get("selected") or {}
     if not v.get("drift_ok") or sel.get("mode") not in ("Frisk", "Reserve") or not tal(sel.get("age"), 1e9) < 720:
         return "plan, målinger eller styrekanal ikke friske"
-    if v.get("ts") != "ingen" or (v.get("storm") or {}).get("paa") or v.get("elbil") or v.get("fuld_aktiv") or v.get("fuld_hvile"):
+    if v.get("ts") not in ("ingen", "saelg") or (v.get("storm") or {}).get("paa") or v.get("elbil") or v.get("fuld_aktiv") or v.get("fuld_hvile"):
         return "tilsidesat (regel, storm, elbil eller fuldladning)"
     pris = tal(st("sensor.emhass_ui_salgspris"))
     if pris is None or not pris > 0:

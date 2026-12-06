@@ -82,8 +82,12 @@ def beslut(L: Laeser) -> dict | None:
     # tilsidesættelse > tidsregel > planen
     tilsid = st("binary_sensor.wattlas_tilsidesaettelse_aktiv") == "on"
     regel = st("sensor.wattlas_aktiv_regel")
-    ts = _v(st("select.wattlas_tilsidesaettelse") if tilsid else regel if regel in ("lad", "ingen_netladning", "gem", "brug") else "ingen")
+    ts = _v(st("select.wattlas_tilsidesaettelse") if tilsid else regel if regel in ("lad", "ingen_netladning", "gem", "brug", "saelg") else "ingen")
     ts_soc = _v(tal(st("number.wattlas_tilsidesaet_soc"), 80) if tilsid else max(20, min(100, tal(L.attr("sensor.wattlas_aktiv_regel", "soc"), 80))))
+    if ts == "saelg":  # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til og en kanal, der kan, ikke under fuldladningen og ikke under
+        from . import batterisalg  # målet (ellers holdt programmets SOC batteriet over det nuværende) – ellers planen
+        if not batterisalg.tilladt(L) or fa or fh or not soc >= max(ts_soc, tal(st("number.wattlas_reserve"), 100)):
+            ts = "ingen"
     # stormvarsel
     sv = L.hass.states.get("binary_sensor.wattlas_storm")
     net_nede = all(tal(st(f"sensor.emhass_m_grid_current_v_l{i}"), 230) < 100 for i in (1, 2, 3))
@@ -99,7 +103,7 @@ def beslut(L: Laeser) -> dict | None:
     else:
         storm = {"paa": False, "r": 0, "lad": False}
     v["storm"] = storm = _v(storm)
-    ts = _v("lad" if storm["lad"] else "gem" if storm["paa"] and soc <= storm["r"] and ts in ("ingen", "brug") else "ingen" if storm["paa"] and ts == "brug" else ts)
+    ts = _v("lad" if storm["lad"] else "gem" if storm["paa"] and soc <= storm["r"] and ts in ("ingen", "brug", "saelg") else "ingen" if storm["paa"] and ts in ("brug", "saelg") else ts)
     ts_soc = _v(storm["r"] if storm["lad"] else ts_soc)
     if ts == "lad":
         nb = p_batt if soc >= ts_soc else -netlad_w
@@ -109,11 +113,18 @@ def beslut(L: Laeser) -> dict | None:
         nb = min(tal(p_batt, 0), 0)
     elif ts == "brug":
         nb = min(tal(st("number.wattlas_maks_afladeeffekt_w"), 0) - 500, tal(st("sensor.emhass_ui_afladegraense_w"), 0)) if soc > 20 else 0
+    elif ts == "saelg":  # planen "sælger" med afladegrænsen (ukendt = 0 = intet salg); batterisalg.grund afgør, om der faktisk sælges
+        nb = min(tal(st("number.wattlas_maks_afladeeffekt_w"), 0), tal(st("sensor.emhass_ui_afladegraense_w"), 0))
+        nb = max(0, nb) if math.isfinite(nb) else 0
     else:
         nb = p_batt
+    if ts == "saelg":  # eksport = batteriets afladning + solen, højst eksportloftet (ukendt = 0 = intet salg)
+        ud = min(nb + max(0, tal(st("sensor.emhass_solproduktion_samlet"), 0)), tal(st("number.wattlas_maks_eksport_w"), 0))
+        p_net = -max(0, ud) if math.isfinite(ud) else 0
     p_net = _v(netlad_w if ts == "lad" and soc < ts_soc else p_net)
     maal = _v((ts_soc if soc < ts_soc else maal) if ts == "lad" else min(100, max(tal(maal, 15), _ceil5(soc))) if ts == "gem"
-              else max(5, tal(st("number.wattlas_reserve"), 15)) if ts == "brug" else maal)
+              else max(5, tal(st("number.wattlas_reserve"), 15)) if ts == "brug"
+              else max(ts_soc, tal(st("number.wattlas_reserve"), 100)) if ts == "saelg" else maal)  # (ned til det valgte mål, aldrig under reserven)
     p_batt = _v(nb)
     v["ts"], v["ts_soc"] = ts, ts_soc
     # elbilen lader: ingen afladning

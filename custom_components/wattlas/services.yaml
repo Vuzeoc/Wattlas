@@ -58,7 +58,7 @@ tilsidesaet:
       required: true
       selector:
         select:
-          options: [ingen, lad, ingen_netladning, gem, brug, solsalg_stop, solsalg_auto]
+          options: [ingen, lad, ingen_netladning, gem, brug, solsalg_stop, solsalg_auto, saelg]
     minutter:
       default: 120
       selector:

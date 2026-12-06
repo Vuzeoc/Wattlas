@@ -49,7 +49,10 @@ def drift_som_yaml():
             defs |= {f'{dom}.{k}': v or {} for k, v in (d.get(dom) or {}).items()}
     for h in (h for h in DRIFT if not h.ny):  # (nye driftsflag – 1.1.0 batterisalget – havde ingen YAML)
         assert h.gammel in defs, h.gammel
-        assert defs[h.gammel] == _forventet(h), (h.gammel, defs[h.gammel], _forventet(h))
+        forv = _forventet(h)
+        if h.gammel == 'input_select.wattlas_tilsidesaettelse':  # 1.1.2: "saelg" er nyt (fandtes ikke i YAML'en)
+            forv['options'] = [o for o in forv['options'] if o != 'saelg']
+        assert defs[h.gammel] == forv, (h.gammel, defs[h.gammel], forv)
     return len(DRIFT)
 
 

@@ -1091,5 +1091,115 @@ async def audit_0512():
           'fjernelse venter, skygge, straks 0 W ved en anden Export First): OK')
 
 
+async def saelg_112():
+    """1.1.2 "Sælg batteriet" som tilsidesættelse og regel: reguler.beslut gør, at planen "sælger" med afladegrænsen ned til det valgte mål
+    (≥ reserven) – kun med indstillingen til og en kanal, der kan, ikke under storm eller fuldladning; batterisalg.grund og alle dens vagter gælder."""
+    async def verden(regel=False, soc_maal=50, **st):
+        hass, V = await ny()
+        slot = V.nu.timestamp() // 1800 * 1800
+        for e, x in (('number.wattlas_maks_ladeeffekt_w', 8000), ('number.wattlas_maks_netimport_w', 11000), ('binary_sensor.emhass_ui_data_frisk', 'on'),
+                     ('binary_sensor.emhass_styrekanal_ok', 'on'), ('datetime.emhass_plan_tid', (V.nu - timedelta(minutes=1)).isoformat()),
+                     ('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'off' if regel else 'on'), ('select.wattlas_tilsidesaettelse', 'saelg'),
+                     ('number.wattlas_tilsidesaet_soc', soc_maal), ('binary_sensor.wattlas_elbil_hold', 'off'), ('switch.emhass_fuld_opladning', 'off'),
+                     ('sensor.emhass_ui_afladegraense_w', 6000)):
+            V.S(e, x)
+        if regel:
+            V.S('sensor.wattlas_aktiv_regel', 'saelg', {'soc': soc_maal})
+        V.S('sensor.emhass_gemt_plan', (V.nu - timedelta(minutes=1)).isoformat(), {'schema': 1, 'rows': [[slot, -2000, 2500, 90]]})  # (planen selv: lad fra nettet)
+        for e, x in st.items():
+            V.S(e, x)
+        return hass, V
+
+    def b(hass):
+        return RG.beslut(Laeser(hass))
+
+    async def rund(hass, V):
+        V.S('datetime.emhass_plan_tid', (V.nu - timedelta(minutes=1)).isoformat())
+        V.S('sensor.emhass_gemt_plan', (V.nu - timedelta(minutes=1)).isoformat(), {'schema': 1, 'rows': [[V.nu.timestamp() // 1800 * 1800, -2000, 2500, 90]]})
+        await runde(hass, V, v=b(hass))
+    # tilsidesættelsen: sælger med afladegrænsen (min(maks. afladeeffekt, afladegrænse)) ned til det valgte mål – og stopper dér
+    hass, V = await verden()
+    v = b(hass)
+    assert (v['ts'], v['p_batt'], v['p_net'], v['maal'], v['netladning']) == ('saelg', 6000, -6000, 50, False), v
+    await rund(hass, V)
+    per = RG.periode(V.nu.hour)
+    assert V.st(WM) == EF and V.prog(per)[0] == 50 and V.prog(per)[1] > 0 and not V.brud, ('sælg batteriet: salget starter', V.st(WM), V.prog(per))
+    await rund(hass, V)
+    assert BS._d(hass).get('bekraeftet'), 'bekræftet på målt eksport'
+    V.f['soc'] = 52; V.fysik()
+    await rund(hass, V)
+    assert V.st(WM) == EF, 'over målet: sælger videre'
+    V.f['soc'] = 51; V.fysik()
+    await rund(hass, V)
+    assert V.st(WM) == CT and V.st(BS.AKTIV) == 'off' and not V.brud, ('stopper ved det valgte mål', V.st(WM))
+    # aldrig under reserven; ukendt reserve = intet salg (mål 100)
+    hass, V = await verden(soc_maal=20, **{'number.wattlas_reserve': 30})
+    v = b(hass)
+    assert v['maal'] == 30, ('reserven er bunden', v['maal'])
+    await rund(hass, V)
+    assert V.st(WM) == EF and V.prog(RG.periode(V.nu.hour))[0] == 30, V.prog(RG.periode(V.nu.hour))
+    hass, V = await verden(**{'number.wattlas_reserve': 'unknown'})
+    assert b(hass)['ts'] == 'ingen' and b(hass)['p_batt'] == -2000, 'reserven ukendt: planen'
+    await rund(hass, V)
+    assert ('valg', WM, EF) not in V.log, 'reserven ukendt: intet salg'
+    # under målet (eller reserven): planen – ikke et program-SOC over det nuværende, der holdt batteriet hele perioden
+    for soc_maal, st in ((70, {}), (50, {'number.wattlas_reserve': 65})):
+        hass, V = await verden(soc_maal=soc_maal, **st)
+        v = b(hass)
+        assert (v['ts'], v['p_batt'], v['maal']) == ('ingen', -2000, 90), (soc_maal, st, v['ts'], v['p_batt'], v['maal'])
+    hass, V = await verden(soc_maal=60)
+    assert b(hass)['ts'] == 'saelg', 'ved målet: tilsidesættelsen gælder stadig (holder batteriet dér)'
+    # gælder ikke: indstillingen fra, kanalen kan ikke, fuldladningen hviler, stormvarsel (regel) – så planens egne tal
+    for navn, st, regel in (('indstilling fra', {BS.INDSTILLING: 'off'}, False), ('indstilling fra (regel)', {BS.INDSTILLING: 'off'}, True),
+                            ('kanalen kan ikke', {}, False), ('fuld hvile', {'switch.emhass_fuld_opladning': 'on', 'binary_sensor.emhass_batteri_fuldt': 'on',
+                            'date.emhass_sidst_fuld': (V.nu - timedelta(days=8)).date().isoformat(), 'sensor.emhass_ui_koebspris': 2}, False),
+                            ('storm (regel)', {}, True)):
+        hass, V = await verden(regel=regel, **st)
+        if navn == 'kanalen kan ikke':
+            V.S(WM, CT, UDEN_EF)
+        if navn.startswith('storm'):  # (batteriet over stormens 80 %: stormen lader ikke – reglen gælder alligevel ikke)
+            V.f['soc'] = 90; V.fysik()
+            V.S('binary_sensor.wattlas_storm', 'on', {'fra': (V.nu + timedelta(hours=30)).isoformat()})
+        v = b(hass)
+        assert v['ts'] != 'saelg' and v['p_batt'] <= 0, (navn, v['ts'], v['p_batt'])
+        await rund(hass, V)
+        assert ('valg', WM, EF) not in V.log and V.st(WM) != EF, (navn, 'intet salg')
+    # gælder, men en vagt i batterisalget stopper det: salgspris ≤ 0, elbilen lader, afladegrænse ukendt
+    for navn, st in (('salgspris 0', {'sensor.emhass_ui_salgspris': 0}), ('salgspris negativ', {'sensor.emhass_ui_salgspris': -0.3}),
+                     ('elbil', {'binary_sensor.wattlas_elbil_hold': 'on'}), ('afladegrænse ukendt', {'sensor.emhass_ui_afladegraense_w': 'unknown'}),
+                     ('eksportloft ukendt', {'number.wattlas_maks_eksport_w': 'unavailable'})):
+        hass, V = await verden(**st)
+        for _ in range(3):
+            await rund(hass, V)
+        assert ('valg', WM, EF) not in V.log and not V.brud, (navn, 'intet salg', skriv(V)[:4])
+    hass, V = await verden(**{'sensor.emhass_ui_afladegraense_w': 'unknown'})
+    assert (b(hass)['p_batt'], b(hass)['p_net']) == (0, 0), 'ukendt afladegrænse = 0'
+    hass, V = await verden(**{'number.wattlas_maks_eksport_w': 'unavailable'})
+    assert b(hass)['p_net'] == 0, 'ukendt eksportloft = 0'
+    hass, V = await verden(**{'number.wattlas_maks_eksport_w': 3000})
+    assert b(hass)['p_net'] == -3000, 'højst eksportloftet'
+    # tjenesten (kortets knap): tilstanden og målet sættes, med udløb
+    from custom_components.wattlas import tjenester as TJ
+
+    async def tid(call):
+        V.S(call.data['entity_id'][0], call.data['datetime'].isoformat())
+    hass.services.async_register('datetime', 'set_value', tid)
+    await TJ.tilsidesaet(hass, 'saelg', 60, 33)
+    assert (V.st('select.wattlas_tilsidesaettelse'), float(V.st('number.wattlas_tilsidesaet_soc'))) == ('saelg', 35.0), 'tjenesten: sælg ned til 35 %'
+    # reglen: samme vej, mål fra reglen
+    hass, V = await verden(regel=True, soc_maal=40)
+    v = b(hass)
+    assert (v['ts'], v['maal']) == ('saelg', 40), (v['ts'], v['maal'])
+    await rund(hass, V)
+    assert V.st(WM) == EF and V.prog(RG.periode(V.nu.hour))[0] == 40, 'regel: salget starter'
+    # under salget: salgsprisen falder til 0 → straks ud
+    V.S('sensor.emhass_ui_salgspris', 0)
+    await rund(hass, V)
+    assert V.st(WM) == CT, 'salgspris 0 under salget: ud'
+    print('1.1.2 Sælg batteriet (tilsidesættelse og regel): starter, stopper ved målet, reserven er bunden, kun med indstillingen og en kanal, '
+          'der kan, ikke ved storm/fuldladning/elbil/pris ≤ 0/ukendte tal: OK')
+
+
 asyncio.run(main())
+asyncio.run(saelg_112())
 print(f'Batterisalg {KANAL} ({EF}/{CT}): alt OK')

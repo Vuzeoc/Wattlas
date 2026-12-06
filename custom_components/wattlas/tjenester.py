@@ -80,7 +80,7 @@ async def send_besked(hass: HomeAssistant, titel: Any, tekst: Any, tag: Any) -> 
 HV_STATUS, HELIOS, HV_VENT_S = "text.wattlas_hvadhvis_status", "script.emhass_test_helios", 120  # (venter højst 2 min på planen)
 TS, TS_TIL, TS_SOC = "select.wattlas_tilsidesaettelse", "datetime.wattlas_tilsidesaet_til", "number.wattlas_tilsidesaet_soc"
 SOLSALG_TIL = "datetime.wattlas_solsalg_stop_til"
-TILSTANDE = ("ingen", "lad", "ingen_netladning", "gem", "brug", "solsalg_stop", "solsalg_auto")
+TILSTANDE = ("ingen", "lad", "ingen_netladning", "gem", "brug", "solsalg_stop", "solsalg_auto", "saelg")
 SYSTEMTEST, BATT = "text.wattlas_systemtest", "sensor.emhass_m_battery_output_w_power"  # (batteri positiv = afladning)
 AFBRUDT = "afbrudt (fx af en genstart) – tilsidesættelsen udløber af sig selv"
 STOPPET = "afbrudt af en fejl – tilsidesættelsen er stoppet igen"
@@ -153,6 +153,7 @@ async def tilsidesaet(hass: HomeAssistant, tilstand: str, minutter: Any = 120, s
                 await indstilling.saet(hass, TS, tilstand)
         tekst = {"ingen": "tilsidesættelse stoppet – følger planen igen", "lad": f"lad fra elnettet til {soc} %", "ingen_netladning": "ingen netopladning",
                  "gem": "gem batteriet (ingen afladning)", "brug": "brug batteriet til huset", "solsalg_stop": "solsalg stoppet",
+                 "saelg": f"sælg fra batteriet ned til {max(20, min(100, int(round(_int(soc, 80) / 5)) * 5))} %",
                  "solsalg_auto": "solsalg automatisk igen"}[tilstand]
         if tilstand not in ("ingen", "solsalg_auto"):
             tekst += f" til {dt_util.as_local(dt_util.parse_datetime(til)):%d/%m %H:%M}"

@@ -84,7 +84,7 @@ async def koer(vej, seed):
         hvad = v('tilsidesaet', 'tilsidesaet', 'hvadhvis', 'systemtest')
         if hvad == 'tilsidesaet':
             for _ in range(v(1, 1, 3)):  # (queued: i rækkefølge)
-                d = {'tilstand': v(*TJ.TILSTANDE)}
+                d = {'tilstand': v(*(t for t in TJ.TILSTANDE if t != 'saelg'))}  # (1.1.2 "saelg" fandtes ikke i scriptet – test_batterisalg_deye)
                 if rnd.random() < .8:
                     d['minutter'] = v(120, 5, 15, 30.7, '45', 'x', None, 2000, 1440, '90.9')
                 if rnd.random() < .8:
