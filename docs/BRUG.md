@@ -62,7 +62,7 @@ og tryk så **Start** på en af knapperne. Tryk **Stop** for at afbryde. En tils
 | **Gem batteriet** | batteriet aflader ikke; huset bruger nettet | du vil gemme strømmen til senere, fx en dyr aften |
 | **Brug batteriet** | batteriet forsyner huset ned til reserven | strømmen er dyr nu, og planen vil vente |
 | **Stop solsalg** | overskudssol sælges ikke | salgsprisen er lav, eller du vil holde eksporten nede. *Automatisk igen* slår det fra |
-| **Sælg batteriet** (1.1.2, eksperimentel) | sælger fra batteriet ned til 50 %, 30 % eller reserven – kun ved positiv salgspris, med højst afladegrænsen | salgsprisen er høj nu. Vises kun med *Må sælge fra batteriet* slået til og en inverter, der kan |
+| **Sælg batteriet** (1.1.2, eksperimentel) | sælger fra batteriet ned til 50 %, 30 % eller reserven (dog aldrig under 20 %) – kun ved positiv salgspris, med højst afladegrænsen. Kan der ikke sælges (fx salgspris ≤ 0), forsyner batteriet huset ned til målet, og planens netopladning springes over imens; står batteriet under målet, holdes det | salgsprisen er høj nu. Vises kun med *Må sælge fra batteriet* slået til og en inverter, der kan |
 
 *Seneste tilsidesættelser* viser de sidste 7 dage.
 

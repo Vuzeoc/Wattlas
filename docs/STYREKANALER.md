@@ -142,7 +142,8 @@ i de halve timer, planen sælger, ellers dit eget tal (1 = Zero export to load, 
 ikke, bruges 2). **Tallene er antaget, ikke målt.** Det er et andet tal end *inverter control mode* (= 2, kravet ovenfor), som Wattlas ikke
 rører. HA viser tallet som "0.0"/"2.0"; Wattlas sammenligner det som tal. Ligesom på ESPHome antages det, at det nye tal først vises efter
 næste aflæsning, så Wattlas venter op til 45 s på tilbagelæsningen. Hvert salg bekræftes på den målte eksport (*grid out total power*,
-*battery output w power*), ellers sættes dit tal tilbage, og du får en reparation; en 0, du selv sætter, giver programmerne 0 W. Nødstoppet
+*battery output w power*), ellers sættes dit tal tilbage, og du får en reparation; en 0, du selv sætter, mens *Må sælge fra batteriet* er slået til, giver programmerne
+0 W (med indstillingen fra reagerer Wattlas ikke på tallet – at 0 er salg, er kun antaget). Nødstoppet
 (HA kører, Wattlas er død) sætter tallet tilbage, før programmerne skrives, og bruger de samme to målinger. Indstillingen vises kun, når
 tallet findes, og 0 ligger mellem dets min og max. **max sell power** (`number.<prefix>_max_sell_power`) skrives ikke (den ligger i
 inverterens flash): står den lavt, begrænser den salget, og står den på 0, sælges der intet – så afvises salget på målingen. Ikke prøvet på

@@ -24,6 +24,13 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Kontakterne i appen skifter med det samme.** Appen tegner højst hvert 5. sekund; den første opdatering efter et klik var tit en anden
   entitets, så kontaktens egen ændring blev sprunget over, og knappen så ud som før i op til ca. 10 sekunder. Nu vises hver opdatering i
   5 sekunder efter et klik (kontakter, +/−, laderens valg), og et felt, der havde fokus, slippes
+- **Nødstoppet på SunMate med salg fra batteriet.** Kan resten af Wattlas ikke indlæses, og skal nødstoppet regne sin plan forfra, sætter
+  det nu også tallet (*workmode*) tilbage først: indstillingen og Wattlas' eget salg læses fra det gemte. Før kunne programmerne få de
+  normale værdier, mens inverteren stod i 0. Deye via Solarman og ESPHome var ikke berørt
+- **Stormvarslet i appen** siger nu, at din manuelle tilsidesættelse går forud, i stedet for at love et fuldt batteri
+- **Engangsregel uden "fra":** appen advarer nu om, at reglen aldrig gælder
+- Dokumentationen: på SunMate gælder vagten mod en 0, du selv sætter, kun mens *Må sælge fra batteriet* er slået til (SIKKERHED,
+  STYREKANALER); BRUG nævner, at batteriet forsyner huset ned til målet, når der ikke kan sælges
 
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant

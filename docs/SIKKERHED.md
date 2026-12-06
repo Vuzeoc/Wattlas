@@ -41,7 +41,9 @@ samme, og derudover er ESPHome-skrivevejen **ikke prøvet på en rigtig inverter
 sættes din tilstand tilbage, og du får en reparation. Nødstoppet læser ESPHome's egne målinger (*Battery output power*, *Total Grid Power*).
 På SunMate (1.1.1) er arbejdstilstanden et tal, og **tallene er antaget** (0 = Selling first, 2 = Zero export to CT – ikke målt): de samme
 vagter gælder (tilbagelæsning, bekræftelse på målt eksport, straks ud, nødstoppet sætter tallet tilbage først, en 0 sat af andre =
-programmerne 0 W). SunMates *max sell power* skrives ikke af Wattlas – står den på 0, sælges der intet, og salget bliver afvist på målingen.
+programmerne 0 W). Den sidste vagt gælder på SunMate **kun, mens *Må sælge fra batteriet* er slået til** (eller Wattlas selv sælger): med
+indstillingen fra reagerer Wattlas ikke på tallet, fordi det kun er antaget, at 0 er salg – sætter du selv 0, står programmerne med Wattlas'
+normale værdier. SunMates *max sell power* skrives ikke af Wattlas – står den på 0, sælges der intet, og salget bliver afvist på målingen.
 
 ## Hvad du selv skal sørge for
 
