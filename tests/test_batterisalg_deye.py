@@ -840,6 +840,7 @@ async def fable_0512():
     hass, V = await ny()  # 1.1.1 kanalskift: den anden kanals tilstand (Solarman "Zero Export To CT" / ESPHome "Zero export to CT") → denne kanals standard
     await ind(hass, V)
     V.S(BS.BRUGERENS, ANDEN_CT)
+    assert BS.i_plan(hass) == (WM, CT), ('review 1.1.1 F4: også stubbens plan får kanalens standard, ikke den anden kanals valg', BS.i_plan(hass))
     await runde(hass, V, p_batt=0, p_net=500)
     assert V.st(WM) == CT and BS.i_plan(hass) is None and ('valg', WM, ANDEN_CT) not in V.log, 'kanalskift: aldrig den anden kanals valg'
     hass, V = await ny()  # eksporten tæller højst med batteriets afladning (fx en mikroinverter, solmålingen ikke ser)
@@ -1201,6 +1202,13 @@ async def saelg_112():
     assert b(hass)['p_net'] == 0, 'ukendt eksportloft = 0'
     hass, V = await verden(**{'number.wattlas_maks_eksport_w': 3000})
     assert b(hass)['p_net'] == -3000, 'højst eksportloftet'
+    # Fable-review 6/12 fund 5 (klemmerne havde ingen test): en negativ eller uendelig grænse giver aldrig negativ afladning eller "eksport" den
+    # forkerte vej – 0 = intet salg
+    for st, ventet in (({'sensor.emhass_ui_afladegraense_w': -500}, (0, 0)), ({'number.wattlas_maks_eksport_w': -100}, (6000, 0)),
+                       ({'sensor.emhass_ui_afladegraense_w': 'inf', 'number.wattlas_maks_afladeeffekt_w': 'inf'}, (0, 0)),
+                       ({'sensor.emhass_solproduktion_samlet': 'inf', 'number.wattlas_maks_eksport_w': 'inf'}, (6000, 0))):
+        hass, V = await verden(**st)
+        assert (b(hass)['ts'], b(hass)['p_batt'], b(hass)['p_net']) == ('saelg', *ventet), ('sælg: klemt til 0', st, b(hass)['p_batt'], b(hass)['p_net'])
     # tjenesten (kortets knap): tilstanden og målet sættes, med udløb
     from custom_components.wattlas import tjenester as TJ
 
@@ -1209,6 +1217,8 @@ async def saelg_112():
     hass.services.async_register('datetime', 'set_value', tid)
     await TJ.tilsidesaet(hass, 'saelg', 60, 33)
     assert (V.st('select.wattlas_tilsidesaettelse'), float(V.st('number.wattlas_tilsidesaet_soc'))) == ('saelg', 35.0), 'tjenesten: sælg ned til 35 %'
+    from custom_components.wattlas import hjaelpere as HJ  # (uden "saelg" i listen/valget afviser HA kortets knap – før kun set i VM'en)
+    assert 'saelg' in TJ.TILSTANDE and 'saelg' in next(h for h in HJ.DRIFT if h.noegle == 'wattlas_tilsidesaettelse').valg, 'tjenesten og valget tager imod saelg'
     # reglen: samme vej, mål fra reglen
     hass, V = await verden(regel=True, soc_maal=40)
     v = b(hass)

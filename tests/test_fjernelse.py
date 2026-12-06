@@ -156,9 +156,13 @@ def issue(hass):
 
 
 async def fjern(hass, entry):
+    # (1.1.2: den gemte reparation "styringen slået fra efter en nedgradering" ryddes med fjernelsen – ellers stod den for evigt, uden tekst)
+    ir.async_create_issue(hass, 'wattlas', 'styring_fra_nedgradering', is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
+                          translation_key='styring_fra_nedgradering')
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert not hass.config_entries.async_entries('wattlas')
+    assert ir.async_get(hass).async_get_issue('wattlas', 'styring_fra_nedgradering') is None, 'fjernelsen rydder den gemte reparation om nedgraderingen'
     assert 'wattlas_opsaetning' not in hass.data, 'kopien af opsætningen ryddes med fjernelsen (ellers styrer kanalen videre)'
 
 

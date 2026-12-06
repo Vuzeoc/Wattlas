@@ -248,6 +248,11 @@ async def nedgrader(hass, cfg, entry, stopper=False):
         hass.states.async_set(SB, 'x')
         await K._styring_fra(hass)  # efter starten, styringen stadig fra: linjen står igen
         assert 'ældre version' in st(hass, SB) and reg.async_get_issue('wattlas', K.STYRING_FRA) is not None, st(hass, SB)
+        # Fable-review 6/12 fund 5: ingen ny linje, mens den ældre version stadig ligger hentet (beskeden er lige givet) – reparationen står
+        hass.states.async_set(SB, 'x'); hass.data['wattlas_nedgraderet'] = '0.8.0'
+        await K._styring_fra(hass)
+        assert st(hass, SB) == 'x' and reg.async_get_issue('wattlas', K.STYRING_FRA) is not None, ('ældre version stadig hentet: ingen ny linje', st(hass, SB))
+        hass.data.pop('wattlas_nedgraderet')
         await til(hass, STYRING)  # brugeren slår selv styringen til: væk
         await hass.async_block_till_done()
         assert st(hass, STYRING) == 'on' and reg.async_get_issue('wattlas', K.STYRING_FRA) is None, 'styringen slået til: reparationen væk'

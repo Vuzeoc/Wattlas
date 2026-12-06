@@ -198,10 +198,13 @@ async def main():
     os.makedirs(os.path.join(hass2.config.config_dir, 'packages', 'wattlas'), exist_ok=True)
     open(os.path.join(hass2.config.config_dir, 'configuration.yaml'), 'w', encoding='utf-8').write('homeassistant: {}\n')
     ir_.async_create_issue(hass2, 'wattlas', 'genstart', is_fixable=False, severity=ir_.IssueSeverity.WARNING, translation_key='genstart')
+    ir_.async_create_issue(hass2, 'wattlas', 'styring_fra_nedgradering', is_fixable=False, is_persistent=True, severity=ir_.IssueSeverity.WARNING,
+                           translation_key='styring_fra_nedgradering')  # (1.1.2: den gemte reparation ryddes også af stubben)
     await S.async_remove_entry(hass2, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
     fj2 = ir_.async_get(hass2).async_get_issue('wattlas', 'fjernet')
     assert fj2 is not None and fj2.translation_key == 'fjernet_tjek' and 'flyttet til' in fj2.translation_placeholders['backup'], fj2
     assert ir_.async_get(hass2).async_get_issue('wattlas', 'genstart') is None, 'D4: opdateringens reparationer ryddes'
+    assert ir_.async_get(hass2).async_get_issue('wattlas', 'styring_fra_nedgradering') is None, 'stubbens fjernelse rydder reparationen om nedgraderingen'
     await hass2.async_stop(force=True)
     # … og deaktiveret med død kerne, mens Wattlas havde overtaget: "tjek inverteren"
     ns.plan = {**ns.plan, 'overtaget': True}
