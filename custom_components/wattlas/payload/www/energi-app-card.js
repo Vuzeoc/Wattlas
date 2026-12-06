@@ -304,6 +304,9 @@ class EnergiAppCard extends HTMLElement {
     // 1.1.2 "Sælg batteriet" (tilsidesættelse og regel) gælder kun med Må sælge fra batteriet til og en inverter, der kan
     bsOk() { return this.st('switch.wattlas_batterisalg')?.state === 'on' && this.bsKan(); }
     bsHvorfor() { return this.st('switch.wattlas_batterisalg')?.state !== 'on' ? '"Må sælge fra batteriet" er slået fra (Styring)' : 'inverteren kan ikke sælge fra batteriet'; }
+    bsBund() { const r = this.bsReserve(); return (this.n('number.wattlas_reserve') ?? 100) >= 20 ? `reserven (${r} %)` : `${r} % (Wattlas' laveste)`; }  // (målets bund som tekst: reserven er ikke 20 %, når den er lavere)
+    // en manuel tilsidesættelse, der gælder, går forud for stormvarslet (en Sælg batteriet, der ikke kan gælde, gør ikke – reguler.beslut)
+    ovGaelder() { const s = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv'); return s?.state === 'on' && !(s.attributes?.tilstand === 'saelg' && !this.bsOk()); }
     bsReserve() { const r = this.n('number.wattlas_reserve'); return Math.max(20, Math.min(100, Math.ceil((r ?? 100) / 5) * 5)); }  // (målet er mindst 20 % og aldrig under reserven)
     _render() {
       if (!this._hass) return;
@@ -627,11 +630,11 @@ class EnergiAppCard extends HTMLElement {
           <button class="sw ${r.aktiv ? 'on' : ''}" data-a="rtog" data-v="${i}"><i></i></button>
           <input class="inp nm" data-r="${i}|navn" value="${esc(r.navn || '')}">
           ${sel(i, 'type', TYPER, r.type)}${'start' in r || 'slut' in r
-            ? `<span class="muted">fra</span><input class="inp" type="datetime-local" data-r="${i}|start" value="${dtl(r.start)}"><span class="muted">til</span><input class="inp" type="datetime-local" data-r="${i}|slut" value="${dtl(r.slut)}">${r.slut * 1000 <= Date.now() ? '<span class="muted">Udløbet – gælder ikke mere</span>' : !(r.start < r.slut) ? '<span class="muted" style="color:var(--warn,#f59e0b)">"Til" skal ligge efter "fra" – reglen gælder ellers aldrig</span>' : ''}`
+            ? `<span class="muted">fra</span><input class="inp" type="datetime-local" data-r="${i}|start" value="${dtl(r.start)}"><span class="muted">til</span><input class="inp" type="datetime-local" data-r="${i}|slut" value="${dtl(r.slut)}">${r.slut * 1000 <= Date.now() ? '<span class="muted">Udløbet – gælder ikke mere</span>' : !(r.start > 0 && r.start < r.slut) ? '<span class="muted" style="color:var(--warn,#f59e0b)">"Til" skal ligge efter "fra" – reglen gælder ellers aldrig</span>' : ''}`
             : `${sel(i, 'dage', DAGE, r.dage)}
           <span class="muted">fra</span><input class="inp tm" type="time" data-r="${i}|fra" value="${esc(r.fra)}"><span class="muted">til</span><input class="inp tm" type="time" data-r="${i}|til" value="${esc(r.til)}">`}
           ${r.type === 'lad' || r.type === 'saelg' ? `<input class="inp tm" type="number" min="20" max="100" step="5" data-r="${i}|soc" value="${esc(r.soc || 80)}"><span class="muted">%</span>` : ''}
-          ${r.type === 'saelg' ? `<span class="muted">${this.bsOk() ? `aldrig under reserven (${this.bsReserve()} %) · kun ved positiv salgspris` : `<span style="color:var(--warn,#f59e0b)">Gælder ikke: ${esc(this.bsHvorfor())}</span>`}</span>` : ''}
+          ${r.type === 'saelg' ? `<span class="muted">${this.bsOk() ? `aldrig under ${this.bsBund()} · kun ved positiv salgspris` : `<span style="color:var(--warn,#f59e0b)">Gælder ikke: ${esc(this.bsHvorfor())}</span>`}</span>` : ''}
           <button class="lnk del" data-a="rdel" data-v="${i}">Slet</button></div>`).join('') || '<p class="note">Ingen regler endnu.</p>';
       const nu = aktiv && aktiv.state !== 'ingen' ? `<div class="ovb" style="border-color:${C.cyan};background:rgba(34,211,238,.1)"><ha-icon icon="mdi:calendar-check" style="color:${C.cyan}"></ha-icon><div><b>Regel aktiv nu: ${esc(aktiv.attributes.navn || aktiv.state)}</b><span>${ov ? 'En manuel tilsidesættelse har forrang lige nu.' : 'Styringen følger reglen i dette tidsrum i stedet for planen.'}</span></div></div>` : '';
       return nu + this.card('Regler', `<p class="note" style="margin:0 0 12px">Faste regler for bestemte tidsrum, fx "hverdage 16–21: gem batteriet" – eller en engangsregel fra en dato og tid til en anden (fx "lad fra elnettet i dag 18–20"), som udløber af sig selv og fjernes, næste gang reglerne gemmes. Rækkefølge: manuel tilsidesættelse → første aktive regel → planen.
@@ -804,7 +807,7 @@ class EnergiAppCard extends HTMLElement {
         const f = Object.fromEntries(new Intl.DateTimeFormat('da-DK', {timeZone: this._hass?.config?.time_zone, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(d).map(x => [x.type, x.value]));
         return `${f.day}/${f.month} kl. ${f.hour}:${f.minute}`; };
       let h = '';
-      if (st?.state === 'on') h += `<div class="ovb"><ha-icon icon="mdi:weather-windy"></ha-icon><div><b>${this.st('switch.emhass_har_overtaget')?.state === 'on' ? 'Stormvarsel: batteriet fyldes og holdes over 80 %' : 'Stormvarsel – Wattlas styrer ikke batteriet lige nu'}</b><span>${esc(st.attributes.tekst || '')}${st.attributes.til ? ' · til ' + kl(st.attributes.til) : ''}</span></div></div>`;
+      if (st?.state === 'on') h += `<div class="ovb"><ha-icon icon="mdi:weather-windy"></ha-icon><div><b>${this.st('switch.emhass_har_overtaget')?.state !== 'on' ? 'Stormvarsel – Wattlas styrer ikke batteriet lige nu' : this.ovGaelder() ? 'Stormvarsel – din manuelle tilsidesættelse går forud (stop den, hvis batteriet skal fyldes)' : 'Stormvarsel: batteriet fyldes og holdes over 80 %'}</b><span>${esc(st.attributes.tekst || '')}${st.attributes.til ? ' · til ' + kl(st.attributes.til) : ''}</span></div></div>`;
       if (fe?.state === 'on') h += `<div class="ovb" style="border-color:${C.cyan};background:rgba(34,211,238,.1)"><ha-icon icon="mdi:palm-tree" style="color:${C.cyan}"></ha-icon><div><b>${fe.attributes.ingen_hjemme ? 'Ingen hjemme' : 'Ferie'}: planen regner kun med husets standby-forbrug</b><span>${fe.attributes.til_ts && !fe.attributes.ingen_hjemme ? 'Normalt forbrug igen fra ' + kl(fe.attributes.til_ts * 1000) + ' – så batteriet er klar, når I kommer hjem' : 'Normalt igen, så snart den første kommer hjem'}</span></div></div>`;
       return h;
     }
@@ -871,7 +874,7 @@ class EnergiAppCard extends HTMLElement {
         ${this.card('Manuel tilsidesættelse', `<p class="note" style="margin:0 0 12px">Tilsidesætter planen i en periode og udløber altid af sig selv. Sikkerhedsgrænserne (sikring, faser, spænding, reserve) gælder stadig.</p>
           <div class="toolbar"><span class="muted">Varighed</span>${this.seg('dur', [['30', '30 min'], ['60', '1 time'], ['120', '2 timer'], ['240', '4 timer'], ['midnat', 'Til midnat']], this._dur)}
           <span class="muted">Lad til</span>${this.seg('tsoc', [['60', '60 %'], ['80', '80 %'], ['100', '100 %']], String(this._tsoc))}
-          ${this.bsOk() ? `<span class="muted">Sælg ned til</span>${this.seg('ssoc', [...[['50', '50 %'], ['30', '30 %']].filter(([x]) => Number(x) > this.bsReserve()), [String(this.bsReserve()), `Reserven (${this.bsReserve()} %)`]], String(Math.max(this._ssoc, this.bsReserve())))}` : ''}</div>
+          ${this.bsOk() ? `<span class="muted">Sælg ned til</span>${this.seg('ssoc', [...[['50', '50 %'], ['30', '30 %']].filter(([x]) => Number(x) > this.bsReserve()), [String(this.bsReserve()), this.bsBund().replace(/^r/, 'R')]], String(Math.max(this._ssoc, this.bsReserve())))}` : ''}</div>
           <div class="ovg">
             ${knap('lad', 'mdi:transmission-tower-import', C.net, 'Lad nu', `Køb strøm og lad batteriet til ${this._tsoc} % – fx før en storm eller et varslet strømsvigt.`)}
             ${knap('ingen_netladning', 'mdi:cancel', C.warn, 'Ingen netopladning', 'Batteriet må kun lades af solen. Planens netopladning springes over.')}

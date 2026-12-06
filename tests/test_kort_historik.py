@@ -141,6 +141,48 @@ const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice
   const k5 = new App(); k5.setConfig({tabs: S}); k5.hass = hass(g, {callService: () => new Promise(r => { svar = r; })}); await vent(10);
   k5.shadowRoot.activeElement = felt('klik'); const p = k5._tilsidesaet('brug'); k5.shadowRoot.activeElement = felt('skriver'); svar(); await p;
   ud.f5 = [sluppet, k5._frisk > Date.now()]; }
+// Fable-review 6/12 (1.1.2): "Sælg batteriet" i appen – knappen og målet kun med indstillingen til og en inverter, der kan; målet aldrig under
+// reserven (også i kaldet); en regel af typen vises med, hvorfor den ikke gælder
+{ const til = {...ef, 'number.wattlas_reserve': 35}, fra = {...til, 'switch.wattlas_batterisalg': {state: 'off', attributes: {arbejdstilstand: 'select.inv_work_mode'}}};
+  const s1 = await kort({...g, ...til}, 'styring', S), s0 = await kort({...g, ...fra}, 'styring', S);
+  globalThis.location.hash = '#styring'; const kald = [], k = new App(); k.setConfig({tabs: S});
+  k.hass = hass({...g, ...til}, {callService: async (d, t, x) => { kald.push([d, t, x]); }}); await vent(10);
+  await k._tilsidesaet('saelg');
+  const rs = r => ({'sensor.wattlas_regler': {state: '1', attributes: {regler: [r]}}}), sr = {aktiv: true, type: 'saelg', dage: 'alle', fra: '17:00', til: '20:00', soc: 40, navn: 'S'};
+  ud.s112 = [s1.includes('data-a="ts" data-v="saelg"'), s0.includes('data-a="ts" data-v="saelg"'), tekst(s1).includes('Reserven (35 %)'), s1.includes('data-a="ssoc" data-v="30"'),
+    s1.includes('data-a="ssoc" data-v="50"'), kald.filter(x => x[1] === 'tilsidesaet').map(x => [x[2].tilstand, x[2].soc]),
+    tekst(await kort({...g, ...til, ...rs(sr)}, 'regler', S)).includes('aldrig under reserven (35 %)'), tekst(await kort({...g, ...fra, ...rs(sr)}, 'regler', S)).includes('Gælder ikke')]; }
+// Fable-review 6/12: med en reserve under 20 % er bunden Wattlas' egne 20 % – den kaldes ikke "Reserven (20 %)"
+{ const s15 = tekst(await kort({...g, ...ef}, 'styring', S)), r15 = tekst(await kort({...g, ...ef, 'sensor.wattlas_regler': {state: '1', attributes: {regler: [{aktiv: true, type: 'saelg', dage: 'alle', fra: '17:00', til: '20:00', soc: 40, navn: 'S'}]}}}, 'regler', S));
+  ud.bund = [s15.includes("20 % (Wattlas' laveste)"), s15.includes('Reserven ('), r15.includes("aldrig under 20 % (Wattlas' laveste)"), r15.includes('reserven (')]; }
+// 1.1.2: efter et klik på en kontakt vises hver opdatering i 5 s – også den anden (kontaktens egen kom tit efter en anden entitets og blev sprunget over)
+{ const sw = on => ({...g, ...ef, 'switch.wattlas_batterisalg': {state: on ? 'on' : 'off', attributes: {arbejdstilstand: 'select.inv_work_mode'}}});
+  const har = k => /class="sw on" data-a="tog" data-v="switch.wattlas_batterisalg"/.test(k.shadowRoot.innerHTML);
+  globalThis.location.hash = '#styring'; const k = new App(); k.setConfig({tabs: S}); k.hass = hass(sw(true)); await vent(10); k._last = 0; k._render();
+  const foer = har(k);
+  k._klik({target: {closest: () => ({dataset: {a: 'tog', v: 'switch.wattlas_batterisalg'}})}});
+  k.hass = hass({...sw(true), 'sensor.emhass_m_battery_soc': 61});  // (en anden entitet først)
+  k.hass = hass(sw(false));                                         // (kontaktens egen ændring, inden for 5 s)
+  ud.frisk = [foer, har(k)]; }
+// Fable-review 6/12: stormbanneret lover ikke fuldt batteri, mens en manuel tilsidesættelse gælder (den går forud – 1.1.2 giver én besked)
+{ const storm = {'binary_sensor.wattlas_storm': {state: 'on', attributes: {tekst: 'Storm'}}, 'switch.emhass_har_overtaget': 'on', 'switch.emhass_styring_aktiv': 'on'};
+  const ovr = t => ({'binary_sensor.wattlas_tilsidesaettelse_aktiv': {state: 'on', attributes: {tilstand: t, til: new Date(Date.now() + 36e5).toISOString(), lad_til: 50}}});
+  const fuld = 'batteriet fyldes og holdes over 80 %', b = async x => tekst(await kort({...g, ...storm, ...x}, 'styring', S));
+  ud.storm = [(await b({})).includes(fuld), (await b(ovr('gem'))).includes(fuld), (await b(ovr('gem'))).includes('din manuelle tilsidesættelse går forud'),
+    (await b({...ef, ...ovr('saelg')})).includes(fuld), (await b({...ovr('saelg')})).includes(fuld)]; }
+// review 1.1.1 F1 (havde ingen test): engangsreglen gemmes med dage: 'engang' (en ældre version læser den så som "aldrig", ikke "altid"),
+// og en udløbet sendes ikke med, når reglerne gemmes
+{ globalThis.location.hash = '#regler'; const ws = [], k = new App(); k.setConfig({tabs: S});
+  k.hass = hass({...g, ...rg({aktiv: true, type: 'lad', start: nuS - 7200, slut: nuS - 60, soc: 80, navn: 'Udløbet'})},
+    {callWS: async m => { ws.push(m); return m.type === 'call_service' ? {response: {dage: []}} : {}; }}); await vent(10);
+  k._klik({target: {closest: () => ({dataset: {a: 'rny1'}})}});
+  const ny1 = {...k._reglerUdkast()[0]};
+  k._klik({target: {closest: () => ({dataset: {a: 'rgem'}})}}); await vent(10);
+  const gemt = ws.find(m => m.event_type === 'wattlas_regler_gem')?.event_data.regler || [];
+  ud.eng = [ny1.dage, ny1.start > nuS && ny1.slut === ny1.start + 7200, ny1.aktiv, gemt.map(r => r.navn)]; }
+// Fable-review 6/12: en engangsregel uden "fra" (feltet ryddet) gælder aldrig – kortet siger det
+{ const r0 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: 0, slut: nuS + 7200, soc: 80, navn: 'E'})}, 'regler', S);
+  ud.r0 = [r0.includes('reglen gælder ellers aldrig'), r1.includes('reglen gælder ellers aldrig')]; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
 import os  # noqa: E402
@@ -165,4 +207,10 @@ assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] a
 assert ud['link'] and ud['c5'] and ud['c5ok'], ('Planens logik-linket og "ikke givet tilbage" på Styring', ud)
 assert ud['c4'] and ud['c8'] and ud['c8note'] and ud['c9'] == [True, False], ('C4/C8/C9', ud)
 assert ud['f5'] == [['klik'], True], ('review 1.1.2 fund 5: kun feltet ved klikket slippes, ikke et felt efter tjenestens svar', ud['f5'])
+assert ud['s112'] == [True, False, True, False, True, [['saelg', 35]], True, True], ('1.1.2: Sælg batteriet kun med indstillingen, målet aldrig under reserven', ud['s112'])
+assert ud['bund'] == [True, False, True, False], ('reserven under 20 %: bunden hedder ikke reserven', ud['bund'])
+assert ud['frisk'] == [True, False], ('1.1.2: kontaktens egen opdatering vises inden for 5 s efter klikket', ud['frisk'])
+assert ud['storm'] == [True, False, True, False, True], ('stormbanneret under en manuel tilsidesættelse', ud['storm'])
+assert ud['eng'] == ['engang', True, False, ['Engangsregel']], ('review 1.1.1 F1: dage engang, og en udløbet gemmes ikke', ud['eng'])
+assert ud['r0'] == [True, False], ('engangsregel uden fra: advarsel', ud['r0'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')
