@@ -66,7 +66,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
     måles som altid
   - **Deye i parallel og SonnenBatterie: én skæv måling slår ikke målingerne fra i et kvarter.** Et negativt husforbrug (omvendt
     strømtang) afviser stadig målingerne efter 2 minutter og holder dem ude i 15, men de 2 minutter starter først ved den anden negative
-    måling i træk (ca. 10 sekunder senere end før). De øvrige kanaler er uændrede
+    måling i træk (ca. 10 sekunder senere end før; negative målinger, der aldrig kommer to i træk, afviser altså ikke længere målingerne).
+    De øvrige kanaler er uændrede
 
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant

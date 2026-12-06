@@ -92,6 +92,7 @@ Opsætningen spørger først efter masterens *PV power* (den, CT'erne/elmåleren
 - **Omvendt strømtang:** viser husforbruget under −200 W, afvises målingerne efter 2 minutter og holdes ude, til der har været 15 minutter
   uden en negativ måling. Fordi master og slave læses hver for sig, kan en enkelt måling blive skæv – derfor starter de 2 minutter her
   først ved den anden negative måling i træk (1.1.2; ca. 10 sekunder langsommere end på de andre Deye-kanaler, hvor én måling starter dem).
+  Det betyder også, at negative målinger, der kommer hver anden gang (aldrig to i træk), ikke afviser målingerne.
 - Grænserne (maks. ladestrøm, netladestrøm) er summen af begge inverteres – sæt opsætningens tal for hele anlægget.
 - *Ladet/afladet i dag* er summen af to dagstællere: nulstiller de to invertere ikke samtidig ved midnat, tæller *Historik* den, der
   nulstiller sidst, med to gange for den dag (regnet, ikke målt på rigtigt udstyr). Sol, køb og salg bruger totalerne og rammes ikke.
@@ -382,7 +383,8 @@ Får batteriet en ny adresse eller et nyt token, rettes det under *Konfigurer �
   batteriet altid selvforbrug.
 - **Solsalg kan ikke styres** (fw 1.40.5 har ingen feed-in-nøgle). Kontakten skifter, men batteriet påvirkes ikke.
 - **Omvendt måler:** viser husforbruget under −200 W i to målinger i træk, afvises målingerne 2 minutter senere og holdes ude, til der har
-  været 15 minutter uden en negativ måling (1.1.2: én enkelt skæv måling starter ikke uret).
+  været 15 minutter uden en negativ måling (1.1.2: én enkelt skæv måling starter ikke uret – heller ikke negative målinger, der kun kommer
+  hver anden gang).
 - **Fasegrænse:** batteriet måler kun husets forbrug pr. fase, ikke nettet, og Sonnen eco er enfaset (kernens fasebudget regner
   med en trefaset inverter). Kanalen sætter derfor netladestrømmens maks. til det, den værste fase har plads til:
   (fasegrænse × V − husets forbrug på fasen) × 0,95 / batterispændingen – uden fradrag for sol. Forsigtigt, men aldrig for meget.
