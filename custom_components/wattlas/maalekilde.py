@@ -99,14 +99,23 @@ def _parallel(L: Laeser, k: str, si: str, N) -> Any:
     return v
 
 
+def _slave_ok(L: Laeser, N) -> bool:
+    return _har(L, N("sensor.min_slave_device_state")) and er_tal(L.st(N("sensor.min_slave_battery_power")))
+
+
+def _slave_frisk(L: Laeser, N) -> bool:
+    """Deye parallel: slavens batterieffekt lægges til masterens – den skal også være meldt inden for 90 s (audit 6/12: en slave, hvis
+    Solarman hænger, stod ellers med sit sidste tal, og reguleringen troede, batteriet allerede ladede så meget mere fra nettet)."""
+    return _slave_ok(L, N) and 0 <= L.nu().timestamp() - _rapport(L, N("sensor.min_slave_battery_power")) <= 90
+
+
 KANALER = {
     "deye_solarman": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state"),
     # (5/12, valgt bevidst: HA's ESPHome-integration skriver en uændret måling kun med force_update – en flad CT/spænding blev > 90 s gammel, og
     # målekilden skiftede ESPHome ↔ Ingen. Samme hjerteslag som SunMate; docs anbefaler force_update på de hurtige målinger)
     "deye_esphome": ToKilder("ESPHome", "solarman", lambda k: "sensor.min_inverter_" + ESPHOME[k], "sensor.min_inverter_running_status", _esphome,
                              puls=True),
-    "deye_parallel": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state", _parallel,
-                              lambda L, N: _har(L, N("sensor.min_slave_device_state")) and er_tal(L.st(N("sensor.min_slave_battery_power")))),
+    "deye_parallel": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state", _parallel, _slave_frisk),
     "sunmate": ToKilder("SunMate", "sunmate", lambda k: "sensor.min_sunmate_" + k, "sensor.min_sunmate_inverter_status", puls=True),
 }
 

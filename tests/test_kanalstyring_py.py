@@ -343,7 +343,13 @@ async def kanal(mappe, runder):
             if mappe == 'sonnen' and u == 'wattlas_netladning' and tj == 'turn_on' and tilst.get(K.STATUS) is not None                     and attr.get(K.STATUS, {}).get('OperatingMode') == 1 and ('sonnen', 'mode', None, 1) in res['_y'][1]:
                 res['_y'] = (res['_y'][0], [x for x in res['_y'][1] if x != ('sonnen', 'mode', None, 1)], *res['_y'][2:])
                 n['sonnen_allerede_til'] = n.get('sonnen_allerede_til', 0) + 1
-            if not (res['foer'] == ('unavailable',) and any(tilst.get(K(hass).N(x)) is None for x in K.KILDER)):
+            # bevidst forskel (audit 6/12 fund 2): Sonnens "netladning til" afvises, før Wattlas har overtaget batteriet (flaget fra) – YAML'en
+            # satte manual mode og setpointet uden flaget (nødstoppets slip var så tom, og manual mode blev husket som din egen)
+            if (mappe == 'sonnen' and u == 'wattlas_netladning' and tj == 'turn_on' and res['foer'] != ('unavailable',)
+                    and yhuk.get(KS.Kanal.h(K, 'fjern_styret')) != 'on'):
+                assert res[''][0] == 'afvist' and res[''][1] == [], (runde, res)
+                n['sonnen_uden_flag'] = n.get('sonnen_uden_flag', 0) + 1
+            elif not (res['foer'] == ('unavailable',) and any(tilst.get(K(hass).N(x)) is None for x in K.KILDER)):
                 assert res['_y'] == res[''], (mappe, runde, u, tj, extra, res['_yfoer'], res['foer'], res, faelles)
             n['handling'] += res[''][0] == 'ok'
             # strømgrænserne

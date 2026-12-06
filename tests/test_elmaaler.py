@@ -57,6 +57,15 @@ for daarlig in (('12', {'unit_of_measurement': 'mA'}), ('12', {}), ('unavailable
 d = L(GR | {'text.wattlas_elmaaler_l1': 'sensor.findes_ikke'})
 assert FV.maaler_a(d) is None and FV.maaler_fejl(d)[0] is True
 assert FV.maaler_fejl(m())[0] is False and FV.maaler_fejl(m(('3', A)))[0] is False
+# audit 6/12 fund 3: én ubrugelig fase slår ikke værnet fra på de andre (før: hele måleren "ubrugelig" = intet værn) – og fejlen meldes stadig
+for daarlig in (('unavailable', A), ('x', A), ('12', {}), ('12', {'unit_of_measurement': 'mA'})):
+    mm = m(('30', A), daarlig, ('26', A))
+    assert FV.maaler_a(mm) == {1: 30.0, 3: 26.0} and FV.maaler_fejl(mm)[0] is True, daarlig
+    assert FV.maaler_overbelaster(mm)[0] is True and FV.maaler_advarsel(mm)[0] is True and 'fase 1' in FV.maaler_advarsel(mm)[1]['forklaring'], daarlig
+    mm = m(('3', A), daarlig)  # de brugbare faser er under grænsen: intet stop, men stadig fejl
+    assert FV.maaler_overbelaster(mm)[0] is False and FV.maaler_fejl(mm)[0] is True, daarlig
+d = L(GR | {'text.wattlas_elmaaler_l1': 'sensor.findes_ikke', 'text.wattlas_elmaaler_l2': 'sensor.maaler_l2', 'sensor.maaler_l2': ('30', A)})
+assert FV.maaler_a(d) == {2: 30.0} and FV.maaler_overbelaster(d)[0] is True and FV.maaler_fejl(d)[0] is True
 # en fase, der ikke har meldt i 3 min (fx en måler, der kun melder ved ændring): advarsel – men dens sidste tal bruges stadig, så værnet holder
 assert FV.maaler_fejl(m(('3', A, 179)))[0] is False and FV.maaler_fejl(m(('3', A), ('0', A, 181)))[0] is True
 assert FV.maaler_a(m(('30', A), ('0', A, 900))) == {1: 30.0, 2: 0.0} and FV.maaler_overbelaster(m(('30', A), ('0', A, 900)))[0] is True

@@ -71,12 +71,16 @@ def _valgt(L: Laeser):
 
 def maaler_a(L: Laeser) -> dict[int, float] | None:
     """Strøm pr. valgt fase i A uden fortegn (sikringen belastes i begge retninger – et forkert fortegn kan ikke give mere plads).
-    W/kW ÷ fasens spænding (230 V, hvis den mangler). {} = ingen måler valgt; None = valgt, men ikke brugbar (mangler, ikke et tal, ukendt enhed)."""
+    W/kW ÷ fasens spænding (230 V, hvis den mangler). {} = ingen måler valgt; None = valgt, men ingen fase er brugbar (mangler, ikke et tal,
+    ukendt enhed). En enkelt ubrugelig fase springes over (audit 6/12): de andre vogtes stadig – før slog én manglende fase hele værnet
+    fra – og maaler_fejl melder den. Færre faser kan kun give mindre plads, aldrig mere."""
     ud: dict[int, float] = {}
+    valgt = 0
     for i, e in _valgt(L):
+        valgt += 1
         s = L.hass.states.get(e)
         if s is None or not er_tal(s.state):
-            return None
+            continue
         enhed, x = s.attributes.get("unit_of_measurement"), abs(float(s.state))
         v = tal(L.st(V[i - 1]), 0)
         v = v if 180 <= v <= 260 else 230
@@ -84,14 +88,13 @@ def maaler_a(L: Laeser) -> dict[int, float] | None:
             ud[i] = x
         elif enhed in ("W", "kW"):
             ud[i] = x * (1000 if enhed == "kW" else 1) / v
-        else:
-            return None
-    return ud
+    return ud if ud or not valgt else None
 
 
 def maaler_fejl(L: Laeser) -> Resultat:
     gammel = any((s := L.hass.states.get(e)) is not None and (L.nu() - s.last_reported).total_seconds() > MAALER_ALDER_S for _, e in _valgt(L))
-    return maaler_a(L) is None or gammel, {"forklaring": "Elmåleren til faseværnet melder ikke (eller med en enhed, Wattlas ikke kender). Wattlas "
+    m = maaler_a(L)
+    return m is None or len(m) < sum(1 for _ in _valgt(L)) or gammel, {"forklaring": "Elmåleren til faseværnet melder ikke (eller med en enhed, Wattlas ikke kender). Wattlas "
                                                          "bruger så sin egen beregning af faserne. Kontrollér måleren under Konfigurer → Elnet og sikringer."}, True
 
 

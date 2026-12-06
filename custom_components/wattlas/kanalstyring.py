@@ -780,7 +780,13 @@ class Spf(Kanal):
         return _har(self.L, self.N(self.LADER))
 
     async def stop_nu(self) -> None:
-        """(styringen stopper laderen med det samme – også når målingerne mangler – ikke også her: hver skrivning slider på inverteren)"""
+        """(styringen stopper laderen med det samme – også når målingerne mangler – ikke også her: hver skrivning slider på inverteren).
+        Undtagen når Home Assistant lukker ned (audit 6/12): da kører styringen ikke, og SPF har ingen nedtælling – laderen slås fra her,
+        én skrivning; tilstanden er så "gem", og styringen tager over igen efter starten."""
+        if self.hass.is_stopping and self.til("styret") and self.st(self.h("tilstand_nu")) == "lad":
+            await self.tjeneste("mqtt", "publish", {"topic": "solar_assistant/inverter_1/charger_source_priority/set", "payload": "Solar only"})
+            await self.saet_tal("skrivninger", tal(self.st(self.h("skrivninger")), 0) + 1)
+            await self.kald("text", "set_value", self.h("tilstand_nu"), {"value": "gem"}, inverter=False)
 
     def tilg_solsalg(self) -> bool:
         return True
@@ -876,6 +882,10 @@ class Spf(Kanal):
         # tages en ordre ikke imod, gentages den i 5 minutter og derefter hvert 10. minut
         sendes = self._sidst("oensket") < 300 or self.L.nu().minute % 10 == 0
         for emne, ny, nu_ in ordrer:
+            # (audit 6/12: Solar Assistant kan tabe strøm-ordren stille – laderen tændes først i den kørsel, hvor inverteren selv melder den
+            # bedte strøm eller en lavere; ellers startede ladningen på inverterens egen, højere strøm)
+            if tilstand == "lad" and emne == "charger_source_priority" and nu_stroem > stroem:
+                continue
             if ny != nu_ and (sendes or (tilstand == "lad" and emne == "max_grid_charge_current")):
                 await self.tjeneste("mqtt", "publish", {"topic": f"solar_assistant/inverter_1/{emne}/set", "payload": ny})
                 await self.saet_tal("skrivninger", tal(self.st(self.h("skrivninger")), 0) + 1)
@@ -964,13 +974,19 @@ class Sonnen(Kanal):
 
     async def saet_netladning(self, til: bool) -> None:
         if til:
+            # (audit 6/12: flaget før den første skrivning – uden det er nødstoppets "slip" tom, og Sonnen har ingen nedtælling; fejlede
+            # overtagelsens kald, blev manual mode desuden husket som din egen. Reguleringen slår fra og prøver igen næste runde)
+            if not self.til("fjern_styret"):
+                raise HomeAssistantError("Sonnen: Wattlas har ikke overtaget batteriet endnu – netladningen startes ikke")
             if self.driftstilstand() != 1:  # (kun ved ændring – batteriets egen driftstilstand: genstartet det, sendes den igen; audit A4)
                 await self.mode(1)
             await self.lad(self._watt(tal(self.st(self.h("netladestroem")), 0)))
             return
-        await self.lad(0)
-        await self.aflad(0)
-        await self.mode(2)
+        try:
+            await self.lad(0)
+            await self.aflad(0)
+        finally:  # (audit 6/12: også når et setpoint-kald fejler – ved nedlukning prøves der kun én gang; fejlen sendes videre)
+            await self.mode(2)
 
     async def stop_nu(self) -> None:
         """(netladningens "fra" stopper selv: setpointene ryddes, og batteriet går i selvforbrug)"""
@@ -1020,11 +1036,12 @@ class Sonnen(Kanal):
                 await self.mode(2)
             await self.saet("fjern_styret", True)
         elif (overtaget == "off" or styring == "off") and flag == "on":
-            if tilstand == 1:
-                await self.lad(0)
-                await self.aflad(0)
-            # altid: statussen læses kun hvert 5. s, så "2" kan være fra før en netladnings-start (audit 4/12 A1)
-            await self.mode(tilbage)
+            try:
+                if tilstand == 1:
+                    await self.lad(0)
+                    await self.aflad(0)
+            finally:  # altid: statussen læses kun hvert 5. s, så "2" kan være fra før en netladnings-start (audit 4/12 A1) – og også når
+                await self.mode(tilbage)  # et setpoint-kald fejler (audit 6/12); flaget står så stadig, og der prøves igen næste minut
             await self.saet("fjern_styret", False)
 
     def slip(self) -> tuple[list, str, str]:

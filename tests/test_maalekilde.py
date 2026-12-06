@@ -81,7 +81,8 @@ async def main():
             L = Laeser(hass, dict(gl.attributes) if gl else None, gl.state if gl else None)
             L.start = platform == 'homeassistant'
             # (hjerteslaget er en bevidst forskel fra YAML-facit for SunMate og – valgt bevidst 5/12 – Deye via ESPHome; prøves nedenfor)
-            py, py_attr, ok = MK.to_kilder(L, replace(cfg, puls=False))
+            # (… og slavens alder for Deye parallel – audit 6/12, bevidst forskel; prøves nedenfor)
+            py, py_attr, ok = MK.to_kilder(L, replace(cfg, puls=False, **({'ekstra_ok': MK._slave_ok} if kanal == 'deye_parallel' else {})))
             assert ok and py == tilstand and py_attr == egenskaber, (kanal, tik, platform, py, tilstand, {k: (py_attr.get(k), egenskaber.get(k)) for k in egenskaber
                                                                                                     if py_attr.get(k) != egenskaber.get(k)})
             hass.states.async_set(MK.MK, tilstand, egenskaber)
@@ -117,6 +118,30 @@ async def main():
         hass.states.async_set(cfg.sensor('external_ct_w_l2'), 'unavailable', {}, timestamp=t - 2)
         assert kilde(cfg)[0] == 'Ingen', (kanal, 'en utilgængelig måling')
     print('SunMate og Deye via ESPHome: hjerteslaget i stedet for hver målings alder (issue #5, 5/12): OK')
+    # Deye parallel (audit 6/12 fund 4): slavens batterieffekt lægges til masterens og skal også være frisk – en slave, hvis Solarman hænger
+    # (sidste tal −4000 W i en time), gav ellers en godkendt kilde med et batteri, der "lader" 4 kW mere, end det gør
+    cfg = MK.KANALER['deye_parallel']
+    MA._mappe = lambda h: 'deye_parallel'
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    t = nu[0].timestamp()
+    for k in MK.MAPPING:
+        x = {'battery_soc': '55', 'battery_voltage': '52.1', 'inverter_status': 'Normal'}.get(k, '0' if 'ct' in k else '230' if 'current_v' in k else '1234')
+        hass.states.async_set(cfg.sensor(k), x, {}, timestamp=t - 5)
+    hass.states.async_set(cfg.status, 'Normal', {}, timestamp=t - 5)
+    hass.states.async_set('sensor.min_slave_device_state', 'Normal', {}, timestamp=t - 3600)  # (tilstanden skifter sjældent: kun effekten har en alder)
+
+    def slave(alder, x='-4000'):
+        hass.states.async_set('sensor.min_slave_battery_power', x, {}, timestamp=t - alder)
+        r = MK.to_kilder(Laeser(hass, None, None), cfg)
+        return r[0], r[1]['values'].get('battery_output_w_power') if r[0] != 'Ingen' else None
+    assert slave(5) == ('Solarman', 1234 - 4000) and slave(89)[0] == 'Solarman', slave(5)
+    for gammel in (95, 3600, -5):  # for gammel – eller fra fremtiden (et ur, der er skævt)
+        assert slave(gammel) == ('Ingen', None), (gammel, slave(gammel))
+    assert slave(5, 'unavailable')[0] == 'Ingen' and MK.to_kilder(Laeser(hass, None, None), replace(cfg, ekstra_ok=MK._slave_ok))[0] == 'Ingen'
+    hass.states.async_set('sensor.min_slave_battery_power', '-4000', {}, timestamp=t - 3600)
+    assert MK.to_kilder(Laeser(hass, None, None), replace(cfg, ekstra_ok=MK._slave_ok))[0] == 'Solarman', 'YAML-facit: slaven uden alder'
+    print('Deye parallel: slavens batterieffekt skal være meldt inden for 90 s (audit 6/12): OK')
     # Huawei og Huawei med EMMA: én kilde, fortegn vendt, den ældste meldetid, regnestykke-tjek med 2 min respit
     import re
     for kanal in ('huawei', 'huawei_emma'):

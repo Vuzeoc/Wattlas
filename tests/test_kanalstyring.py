@@ -388,12 +388,64 @@ async def spf():
     print('SPF: overtagelse, sjældne skrivninger, døgnloft, stop og tilbagelevering: OK')
 
 
+async def spf_tabt():
+    """Audit 6/12 fund 1 og 8: Solar Assistant taber strøm-ordren stille – laderen må ikke tændes på inverterens egen, højere strøm.
+    Og en nedlukning af Home Assistant under netladning slår laderen fra (styringen kører ikke under nedlukningen)."""
+    hass, kald = await ny_hass('spf')
+    sæt = fælles(hass, 'spf', 50, netlad='off', styrer='off')
+    GEM, LAD = 'Solar only', 'Solar and utility simultaneously'
+    EMNE = {'output_source_priority': 'output', 'charger_source_priority': 'lader', 'max_grid_charge_current': 'netstroem'}
+    ordrer, tabt = [], ['max_grid_charge_current']
+
+    async def solar_assistant(call):
+        emne = call.data['topic'].split('/')[2]
+        ordrer.append((emne, str(call.data['payload'])))
+        if emne not in tabt:
+            hass.states.async_set(f'sensor.min_spf_{EMNE[emne]}', str(call.data['payload']))
+    hass.services.async_register('mqtt', 'publish', solar_assistant)
+    for e, v in {'output': 'Solar first', 'lader': 'Solar first', 'netstroem': 80, 'soc': 50, 'sol': 0, 'forbrug': 600, 'net': 600}.items():
+        sæt(f'sensor.min_spf_{e}', str(v))  # (din egen net-ladestrøm er 80 A)
+    sæt('number.wattlas_netladestroem', '20', {'max': 20})
+    lader = lambda: hass.states.get('sensor.min_spf_lader').state  # noqa: E731
+
+    async def skub():
+        ordrer.clear(); koer_python(hass, 'wattlas_spf_styring'); await hass.async_block_till_done()
+        return list(ordrer)
+    fælles(hass, 'spf', 50, netlad='off'); await hass.async_block_till_done()  # overtager (gem)
+    assert lader() == GEM, ordrer
+    # netladning med 20 A: strøm-ordren tabes – laderen tændes ikke (hverken nu eller i de næste kørsler); kun strømmen sendes igen
+    ordrer.clear(); sæt('number.wattlas_spf_netladestroem', '20'); sæt('switch.wattlas_spf_netladning', 'on'); await hass.async_block_till_done()
+    assert ordrer == [('max_grid_charge_current', '20')] and lader() == GEM, ('laderen tændt på inverterens egen 80 A', ordrer)
+    assert await skub() == [('max_grid_charge_current', '20')] and lader() == GEM, ordrer
+    # inverteren tager imod strømmen: i den næste kørsel tændes laderen
+    tabt.clear()
+    assert await skub() == [('max_grid_charge_current', '20')] and hass.states.get('sensor.min_spf_netstroem').state == '20' and lader() == GEM
+    assert await skub() == [('charger_source_priority', LAD)] and lader() == LAD, ordrer
+    assert hass.states.get('text.wattlas_spf_tilstand_nu').state == 'lad'
+    # fund 8: Home Assistant lukker ned under netladningen – kontrol.ved_stop slår netladningen fra, og laderen slås fra med én skrivning
+    from custom_components.wattlas import kanalstyring as KS
+    skrevet = float(hass.states.get('number.wattlas_spf_skrivninger').state)
+    hass.set_state(core.CoreState.stopping); ordrer.clear()
+    await KS.kanal(hass).saet_netladning(False); await hass.async_block_till_done()
+    assert ordrer == [('charger_source_priority', GEM)] and lader() == GEM, ('nedlukning under netladning: laderen skal slås fra', ordrer)
+    assert hass.states.get('text.wattlas_spf_tilstand_nu').state == 'gem' and float(hass.states.get('number.wattlas_spf_skrivninger').state) == skrevet + 1
+    await KS.kanal(hass).saet_netladning(False); await hass.async_block_till_done()
+    assert ordrer == [('charger_source_priority', GEM)], ('kun én skrivning', ordrer)
+    hass.set_state(core.CoreState.running)
+    # ... og i almindelig drift skriver netladningens "fra" ikke selv (styringen gør det – hver skrivning slider)
+    sæt('switch.wattlas_spf_netladning', 'on'); sæt('text.wattlas_spf_tilstand_nu', 'lad'); sæt('sensor.min_spf_lader', LAD)
+    ordrer.clear(); await KS.kanal(hass).stop_nu()
+    assert ordrer == [], ordrer
+    await hass.async_stop(force=True)
+    print('SPF: tabt strøm-ordre tænder ikke laderen, nedlukning under netladning slår den fra: OK')
+
+
 async def sonnen():
     """Sonnen (PR #3, hornbech): din egen driftstilstand huskes ved overtagelsen og gives tilbage, når Wattlas slipper – også efter
     nødstoppet; en utilgængelig styring slipper ikke. Maks. lade-/afladestrøm læser konfigurationssensorens tilstand."""
     hass, kald = await ny_hass('sonnen')
     sæt = hass.states.async_set
-    status, fejl = {'OperatingMode': 10, 'Ubat': 52.0}, []
+    status, fejl, langsomt = {'OperatingMode': 10, 'Ubat': 52.0}, [], []
 
     def batteri():
         sæt('sensor.min_sonnen_status', '500', dict(status))
@@ -408,6 +460,8 @@ async def sonnen():
     from custom_components.wattlas import kanalstyring as KS
 
     async def http(self, metode, sti, data=None):  # batteriets API → samme form som rest_command før
+        if langsomt:
+            await asyncio.sleep(0.3)
         if sti == '/api/v2/configurations':
             await rest(type('C', (), {'service': 'sonnen_saet_mode', 'data': {'mode': int(data.split('=')[1])}})())
         else:
@@ -456,12 +510,49 @@ async def sonnen():
     status['OperatingMode'] = 10; batteri(); fejl.append(1); kald.clear()
     sæt('input_boolean.emhass_har_overtaget', 'on'); await hass.async_block_till_done()  # (kun kørslen fra skiftet – den fejler)
     assert kald == [] and flag() == 'off' and not fejl
+    # audit 6/12 fund 2: netladning, før overtagelsen er registreret (flaget fra): afvises, intet sendes til batteriet – ellers var
+    # nødstoppets "slip" tom under en ladning i manual mode, og manual mode (ikke din 10) blev husket som din egen
+    from homeassistant.exceptions import HomeAssistantError
+    sæt('number.wattlas_sonnen_netladestroem', '40')
+
+    async def netladning(til):
+        try:
+            await KS.kanal(hass).saet_netladning(til)
+        except HomeAssistantError as e:
+            return str(e)
+    assert 'ikke overtaget' in (await netladning(True) or '') and kald == [] and status['OperatingMode'] == 10, (kald, status)
+    assert KS.kanal(hass).slip()[0] == [], 'uden flaget har nødstoppet intet at slippe – derfor må der ikke lades'
     assert await kør(hass, 'sonnen', kald) == [MODE(2)] and flag() == 'on' and husket() == 10
+    # ... med flaget: manual mode og setpointet (40 A × 52 V), og nødstoppet kan slippe
+    kald.clear()
+    assert await netladning(True) is None and [(s, e, v) for _, s, e, v in kald] == [MODE(1), ('sonnen_lad', '', {'watt': 2080})], kald
+    assert len(KS.kanal(hass).slip()[0]) == 3
+    # audit 6/12 fund 7: stoppet – fejler det første kald (ladning 0), sættes driftstilstanden alligevel tilbage (ved nedlukning prøves der
+    # kun én gang); fejlen sendes videre
+    fejl.append(1); kald.clear()
+    assert 'svarer ikke' in (await netladning(False) or '') and [(s, e, v) for _, s, e, v in kald] == [MODE(2)] and status['OperatingMode'] == 2, kald
     # ... og ved tilbageleveringen
     fejl.append(1); kald.clear()
     sæt('input_boolean.emhass_har_overtaget', 'off'); await hass.async_block_till_done()
     assert kald == [] and flag() == 'on' and not fejl
     assert await kør(hass, 'sonnen', kald) == [MODE(10)] and flag() == 'off'
+    # fund 7 i styringen: Wattlas slipper midt i en netladning (1), og det første kald fejler – din tilstand kommer alligevel tilbage;
+    # flaget står, til en hel tilbagelevering er gået igennem
+    await skift(overtaget='on'); assert flag() == 'on' and husket() == 10
+    status['OperatingMode'] = 1; batteri(); fejl.append(1); kald.clear()
+    sæt('input_boolean.emhass_har_overtaget', 'off'); await hass.async_block_till_done()
+    assert [(s, e, v) for _, s, e, v in kald] == [MODE(10)] and flag() == 'on' and status['OperatingMode'] == 10 and not fejl, kald
+    assert await kør(hass, 'sonnen', kald) == [MODE(10)] and flag() == 'off'
+    # fund 2, som det sker ved en rigtig overtagelse: reguleringen vil lade straks, mens overtagelsens kald til batteriet endnu er undervejs.
+    # Første forsøg afvises rent (intet manual mode før flaget), overtagelsen gør sig færdig (din 10 huskes), og næste runde lader
+    langsomt.append(1); kald.clear()
+    sæt('input_boolean.emhass_har_overtaget', 'on'); await asyncio.sleep(0.05)  # (styringen venter på batteriets svar)
+    assert flag() == 'off' and 'ikke overtaget' in (await netladning(True) or '') and kald == [], kald
+    await hass.async_block_till_done()
+    assert [(s, e, v) for _, s, e, v in kald] == [MODE(2)] and flag() == 'on' and husket() == 10, kald
+    langsomt.clear(); kald.clear()
+    assert await netladning(True) is None and [(s, e, v) for _, s, e, v in kald] == [MODE(1), ('sonnen_lad', '', {'watt': 2080})], kald
+    assert await skift(overtaget='off') == NUL + [MODE(10)] and flag() == 'off'
 
     # maks. lade-/afladestrøm = konfigurationens tilstand (IC_InverterMaxPower_w) ÷ batterispændingen (kanal_sensorer.py)
     from custom_components.wattlas import kanal_sensorer as KSN
@@ -481,5 +572,6 @@ async def main():
     await sofar()
     await solis()
     await spf()
+    await spf_tabt()
 
 asyncio.run(main())
