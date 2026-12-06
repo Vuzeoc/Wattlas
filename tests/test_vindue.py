@@ -231,9 +231,12 @@ async def nedgrader(hass, cfg, entry, stopper=False):
         await til(hass, STYRING)  # audit 4/12 B3: slås styringen til igen, sættes den tilbage på "fra" (den ældre version kan ikke overtage)
         await hass.async_block_till_done()
         assert st(hass, STYRING) == 'off' and st(hass, OVERTAGET) == 'off', ('ældre version hentet: styringen spærret', st(hass, STYRING))
+        assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering').translation_key == 'nedgradering'  # (0.8.0: fjern før genstarten)
         await K._forbered_opdatering(hass, entry)  # (filerne er lagt tilbage: den kørende version ligger på disken igen)
         assert not hass.data.get('wattlas_nedgraderet'), 'den kørende version hentet igen: spærren ryddet'
-        assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering').translation_key == 'nedgradering'  # (0.8.0: fjern før genstarten)
+        # audit 6/12 fund 12: … og reparationen "der er hentet en ældre Wattlas" er væk (den bad om netop det); beskeden om styringen står
+        assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering') is None, 'den kørende version hentet igen: reparationen skal væk'
+        assert ir.async_get(hass).async_get_issue('wattlas', K.STYRING_FRA) is not None, 'beskeden om den slukkede styring røres ikke'
         await K._nedgradering(hass, '1.0.0'); await hass.async_block_till_done()  # audit 4/12 B7: en 1.x-tilbagerulning skal blot genstartes
         assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering').translation_key == 'nedgradering_1x'
         # 1.1.2 (live 6/12): gemt reparation + linje i "Seneste beskeder", der står over en genstart, til brugeren selv slår styringen til

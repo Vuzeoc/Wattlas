@@ -170,7 +170,7 @@ def st(hass, e):
     return hass.states.get(e).state
 
 
-async def deye(forsinkelse=0.0, loft=240):
+async def deye(forsinkelse=0.0, loft=240, ulaeselig=False):
     """Deye (mellemled) netlader med Wattlas' programmer, og Wattlas fjernes: netladningen fra, programmerne på reserven – på inverteren."""
     INV.svarer, INV.forsinkelse = True, 0.0
     hass = await ny_hass()
@@ -205,13 +205,17 @@ async def deye(forsinkelse=0.0, loft=240):
         return
     if forsinkelse:  # (spærren nede: skrivningen er kun vogtet af "har overtaget" – fund 21: oprydningen må ikke slukke det midt i selvforbruget)
         hass.async_create_task(oprydning())
+    if ulaeselig:  # audit 6/12 fund 11: configuration.yaml kan ikke læses (gemt i en anden tegnkodning) – installeren kaster, men fjernelsen
+        # gennemføres med kvitteringen, og de gemte reparationer ryddes (fjern() tjekker det)
+        import os
+        open(os.path.join(hass.config.config_dir, 'configuration.yaml'), 'wb').write('# køkken\nhomeassistant: {}\n'.encode('latin-1'))
     await fjern(hass, entry)
     assert st(hass, f'switch.{p}_battery_grid_charging') == 'off', 'netladningen skal være slået fra på inverteren'
     assert all(st(hass, f'select.{p}_program_{i}_charging') == 'Disabled' for i in range(1, 7)), 'ingen programmer må lade fra nettet'
     socs = [st(hass, f'number.{p}_program_{i}_soc') for i in range(1, 7)]
     assert socs == [str(float(max(5, reserve)))] * 6, ('alle programmer på reserven – også med en træg inverter', socs)
     assert issue(hass) == 'fjernet', issue(hass)
-    print(f'Deye{" (træg inverter)" if forsinkelse else ""}: givet tilbage på inverteren, beskeden "fjernet": OK')
+    print(f'Deye{" (træg inverter)" if forsinkelse else ""}{" (configuration.yaml kan ikke læses)" if ulaeselig else ""}: givet tilbage på inverteren, beskeden "fjernet": OK')
     await hass.async_stop(force=True)
 
 
@@ -475,7 +479,7 @@ async def lader_deaktiveret(skygge=False, nedgradering=False):
 
 async def main(valg):
     for navn, k in (('deye', deye()), ('deye_traeg', deye(forsinkelse=0.3)),  # fund 42: 12 tal × 0,3 s > ventetiden (2 s)
-                    ('deye_loft', deye(forsinkelse=1.0, loft=3)),
+                    ('deye_loft', deye(forsinkelse=1.0, loft=3)), ('deye_ulaeselig', deye(ulaeselig=True)),
                     ('growatt', growatt()), ('growatt_uden_svar', growatt(svarer=False)),
                     ('growatt_slip_rejser', growatt(slip='rejser')), ('growatt_tjek_fejler', growatt(slip='tjek')),
                     ('lader_deaktiveret', lader_deaktiveret()), ('lader_skygge_deaktiveret', lader_deaktiveret(skygge=True)),

@@ -27,6 +27,7 @@ FJERNET = f"{DOMAIN}_indstillinger_fjernet"
 LAGER_NOEGLE = f"{DOMAIN}_indstillinger_vaerdier"  # (stubben rydder samme fil, når resten er død ved fjernelsen)
 LAGER = f"{DOMAIN}_indstillinger_lager"  # hass.data: (Store, {entity_id: [tilstand, last_changed]})
 LAGER_S = 60  # samlede skrivninger (fx "ladet" under en ladning): højst én pr. minut
+FRIST = f"{DOMAIN}_indstillinger_frist"  # hass.data: senest dér skrives lageret (loopets tid)
 # planens tal skifter ved hver plan og regnes igen efter start (slid); en startværdi (initial) gælder alligevel ved hver start
 _IKKE_GEMT = {h.entity_id for h in HJAELPERE if h.initial is not None} | {h.entity_id for h in DRIFT if h.noegle.startswith("emhass_plan_")}
 
@@ -59,7 +60,12 @@ class Indstilling(RestoreEntity):
         v = [s.state, s.last_changed.isoformat()]  # med det rigtige tidspunkt: den nyeste værdi skal stadig vinde
         if lager[1].get(self.entity_id) != v:
             lager[1][self.entity_id] = v
-            lager[0].async_delay_save(lambda: lager[1], LAGER_S)
+            # en frist, ikke en ny udsættelse (audit 6/12): hver ændring udskød den ventende skrivning, så en tæller, der skifter oftere end
+            # LAGER_S (laderens "ladet", forbrugerens "kørt"), holdt lageret uskrevet i timevis. Senest LAGER_S efter den første ikke-gemte
+            nu = self.hass.loop.time()
+            if not nu < self.hass.data.get(FRIST, 0):
+                self.hass.data[FRIST] = nu + LAGER_S
+            lager[0].async_delay_save(lambda: lager[1], self.hass.data[FRIST] - nu)
 
     async def _videre(self, vaerdi) -> None:
         """Vinduet før anden genstart efter en opdatering: de gamle pakker styrer og hører kun den gamle hjælper – en skrivning hertil (panelet,

@@ -103,6 +103,17 @@ async def betingelser():
         k = res['yaml']
         n[navn] += bool(k); n['intet'] += not k; n['skygge'] += any(x[0] == 'skygge' for x in k)
         n['helios fejlede'] += fejl[0] and navn == 'emhass_genberegn' and any(x[1] == 'emhass_reguler' for x in k)
+    # audit 6/12 fund 5: et udløb mere end 24 timer ude (sat direkte på entiteten) er også "udløbet": tilsidesættelsen stoppes med en linje i
+    # logbogen; inden for 24 timer (25 rigtige natten til vintertid) røres den ikke
+    S(TS_G, 'lad')
+    for timer, stoppes in ((2, False), (24, False), (25.1, True), (24 * 30, True), (-1, True)):
+        S(TS_TIL_G, (nu[0] + timedelta(hours=timer)).strftime('%Y-%m-%d %H:%M:%S'))
+        assert DR._udloebet(DR.Laeser(hass)) is stoppes, (timer, stoppes)
+    kald.clear(); await DR.udloeb(hass); await hass.async_block_till_done()
+    assert [k[:2] for k in kald] == [('input_select', 'select_option'), ('logbook', 'log')] and 'ingen' in kald[0][2], kald
+    S(TS_G, 'lad'); S(TS_TIL_G, (nu[0] + timedelta(days=30)).strftime('%Y-%m-%d %H:%M:%S'))
+    kald.clear(); await DR.udloeb(hass); await hass.async_block_till_done()
+    assert [k[:2] for k in kald] == [('input_select', 'select_option'), ('logbook', 'log')] and 'mere end 24 timer' in kald[1][2], kald
     dt_util.now = ur
     assert all(x > 10 for x in n.values()), n
     print(f'Driftens udløsere i Python = automationerne (2500 runder, {n}): OK')

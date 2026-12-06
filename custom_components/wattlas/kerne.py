@@ -114,6 +114,7 @@ async def _forbered_opdatering(hass: HomeAssistant, entry: ConfigEntry, ro_s: fl
     version = await hass.async_add_executor_job(_paa_disk)
     if version == VERSION and hass.data.pop(kontrol.NEDGRADERET, None):  # (den kørende version er hentet igen: styringen må slås til)
         hass.data.pop(FORSOEGT, None)
+        ir.async_delete_issue(hass, DOMAIN, "nedgradering")  # (audit 6/12: reparationen bad om netop det – den stod ellers til næste genstart)
     if version in (None, VERSION, entry.data.get("version"), hass.data.get(FORSOEGT)):
         return
     if installer._version(version) < installer._version(VERSION):  # nedgradering: straks (ingen ventetid – at give tilbage er altid sikkert)
@@ -509,7 +510,9 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str, f_e: str) -> 
             raise RuntimeError("den svarer ikke")
         if dom in ("switch", "input_boolean"):  # også en, der endnu ikke viser "on"
             await hass.services.async_call(dom, "turn_off", {"entity_id": ent}, blocking=True)
-        elif dom in ("select", "input_select") and st.state == valg and foer in (st.attributes.get("options") or []):
+        # (uden bløde bindestreger, som varmtvand.py og nødstoppets plan – audit 6/12: valget kan være gemt uden, mens beholderen melder det
+        # med; så blev boosten stående, og hukommelsen blev ryddet uden besked)
+        elif dom in ("select", "input_select") and varmtvand._ren(st.state) == varmtvand._ren(valg) and foer in (st.attributes.get("options") or []):
             await hass.services.async_call(dom, "select_option", {"entity_id": ent, "option": foer}, blocking=True)
         await hass.services.async_call(f_e.split(".")[0], "set_value", {"entity_id": f_e, "value": ""}, blocking=True)
     except Exception as e:  # noqa: BLE001 – fjernelsen skal gennemføres alligevel; brugeren får besked
@@ -585,7 +588,11 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     selvforbrug = await _giv_tilbage(hass)
     await lader.slip_ved_fjernelse(hass, entry)
     indstilling.fjern(hass)  # først nu: ovenfor læses og skrives de stadig
-    backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)
+    try:
+        backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)
+    except Exception:  # noqa: BLE001 (audit 6/12, som stubben: fx en configuration.yaml, der ikke kan læses – kvitteringen og oprydningen skal med)
+        _LOGGER.exception("Wattlas: filer fra en ældre version kunne ikke flyttes")
+        backup = None
     for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", vagt.ISSUE, batterisalg.FREMMED, STYRING_FRA):
         ir.async_delete_issue(hass, DOMAIN, i)
     # (fase 8: der ligger normalt intet i /config – men Wattlas' baggrundsopgaver stopper først helt ved en genstart, så der bedes altid om den)

@@ -194,5 +194,31 @@ async def main():
     assert not FEJL, FEJL
     print("Eget lager (efter HA's 7 dage), nyeste vinder, ryddet ved fjernelse: OK")
 
+    # 8) audit 6/12 fund 6: lageret skrives senest LAGER_S efter den første ændring, der ikke er gemt – også mens en tæller skifter oftere end
+    # det (laderens "ladet", forbrugerens "kørt" hvert 30. s). Før udskød hver ændring skrivningen: en ændret grænse eller et slukket flag blev
+    # ikke gemt i timevis. Og stadig samlede skrivninger: ikke én pr. ændring
+    import json, time
+    cfg = tempfile.mkdtemp()
+    fil = os.path.join(cfg, '.storage', 'wattlas_indstillinger_vaerdier')
+    gl_s, I.LAGER_S = I.LAGER_S, 1.5
+    hass = await ny_hass(cfg=cfg)
+    await asyncio.sleep(2.0)  # (opstartens egne værdier er skrevet)
+    await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_fase_graense_a', 'value': 19}, blocking=True)
+    skrevet, t0 = set(), time.monotonic()
+    for i in range(1, 41):  # ca. 6 s = 4 × LAGER_S, en ændring hvert 0,15 s (tiderne måles: testen må ikke afhænge af, hvor travl maskinen er)
+        await asyncio.sleep(0.15)
+        await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_forbruger1_koert', 'value': i / 100}, blocking=True)
+        if os.path.exists(fil):
+            skrevet.add(os.stat(fil).st_mtime_ns)
+            if time.monotonic() - t0 > 2 * I.LAGER_S:  # (efter to frister står grænsen i filen)
+                assert json.load(open(fil, encoding='utf-8'))['data']['number.wattlas_fase_graense_a'][0] == '19.0', i
+    forloeb = time.monotonic() - t0
+    assert os.path.exists(fil) and len(skrevet) >= 2, ('lageret skal skrives, selv om en tæller skifter oftere end LAGER_S', len(skrevet))
+    assert len(skrevet) <= forloeb / I.LAGER_S + 2, ('samlede skrivninger: ca. én pr. LAGER_S, ikke én pr. ændring', len(skrevet), forloeb)
+    I.LAGER_S = gl_s
+    await hass.async_stop()
+    assert not FEJL, FEJL
+    print('Eget lager: skrives senest LAGER_S efter en ændring, også mens en tæller skifter: OK')
+
 
 asyncio.run(main())

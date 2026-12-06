@@ -222,6 +222,12 @@ async def main():
             st.async_delay_save(lambda: d, 60)
         await S.async_remove_entry(hass, types.SimpleNamespace(data={'kanal': 'deye', 'prefix': 'inv'}))
         await hass.async_block_till_done()
+        # audit 6/12 fund 10: uden nødstop (deaktiveret, så genstartet) afgør den gemte "tjek inverteren" kvitteringen: første gang fandtes
+        # den (oprettet ovenfor) = "tjek inverteren"; anden gang ikke = "fjernet". Selve den gemte ryddes begge gange
+        fj = ir_.async_get(hass).async_get_issue('wattlas', 'fjernet')
+        assert fj is not None and fj.translation_key == ('fjernet' if levende else 'fjernet_tjek'), (levende, fj and fj.translation_key)
+        assert fj.severity == (ir_.IssueSeverity.WARNING if levende else ir_.IssueSeverity.ERROR)
+        assert ir_.async_get(hass).async_get_issue('wattlas', 'deaktiveret_tjek') is None
         assert not os.path.exists(vaerdier), ('review 4/12: lageret ryddes uden NS', levende)
         assert not levende or d == {}, 'den levende Store tømmes'
     await hass.async_stop(force=True)

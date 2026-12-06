@@ -367,6 +367,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     from homeassistant.helpers import issue_registry as ir
+    # (audit 6/12: fandtes den gemte "tjek inverteren" – deaktiveret, mens inverteren ikke svarede – og er der intet nødstop (en deaktiveret
+    # opsætning sættes ikke op efter en genstart), har ingen talt med inverteren siden: kvitteringen må ikke sige "sat til selvforbrug")
+    tjek = ir.async_get(hass).async_get_issue(DOMAIN, "deaktiveret_tjek") is not None
     ir.async_delete_issue(hass, DOMAIN, "deaktiveret_tjek")  # (gemt ved deaktiveringen – også når kun stubben kører efter en genstart; audit B4)
     hass.data[OPSAETNING] = dict(entry.data)  # (kernen rydder den efter tilbageleveringen; er den død, prøver nødstoppet videre med den)
     if (kerne := hass.data.get(_KERNE)) is not None:
@@ -384,7 +387,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     for i in ("genstart", "opdatering_fejlede", "noegle_mangler", "priser_dobbelt", "tarif_fejl", "anden_styring",
               "styring_fra_nedgradering"):  # (som kerne.async_remove_entry)
         ir.async_delete_issue(hass, DOMAIN, i)
-    tilbage = ns is None or not ns._overtaget()
+    tilbage = not tjek if ns is None else not ns._overtaget()
     ir.async_create_issue(hass, DOMAIN, "fjernet", is_fixable=True, is_persistent=False, severity=ir.IssueSeverity.WARNING if tilbage else ir.IssueSeverity.ERROR,
                           translation_key="fjernet" if tilbage else "fjernet_tjek",
                           translation_placeholders={"backup": f"\n\nFiler fra en ældre version er flyttet til `{backup}`." if backup else ""})

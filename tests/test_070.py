@@ -461,6 +461,13 @@ async def boost_test():
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(11000); await koer(); assert vp() == BOOST
     S('select.vp_boost', '3 hr', OPT); await _varmtvand_tilbage(hass); await hass.async_block_till_done()
     assert vp() == '3 hr' and foer() == '', 'fjernet: brugerens valg står'
+    # audit 6/12 fund 9: valget gemt UDEN den bløde bindestreg (tilladt siden 1.1.0), beholderen melder det MED: også sat tilbage ved fjernelse
+    S('select.vp_boost', 'Off', OPT); await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value='One-time increase')
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(11000); await koer()
+    assert vp() == BOOST and foer() == 'Off', ('boost med valget uden blød bindestreg', vp(), foer())
+    await _varmtvand_tilbage(hass); await hass.async_block_till_done()
+    assert vp() == 'Off' and foer() == '', ('fjernet under en boost: valglisten skal tilbage, også uden blød bindestreg i det gemte valg', vp(), foer())
+    await k('text', 'set_value', entity_id='text.wattlas_varmtvand_boost', value=BOOST)
     # valg, der ligner tal ("1.50", "2"): HA gør dem ellers til tal, så de gemmes og sættes tilbage ordret
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); S('sensor.wattlas_prisniveau', 'billig')
     S('select.tal', '1.50', {'options': ['1.50', '2', 'Boost']})

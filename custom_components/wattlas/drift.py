@@ -12,6 +12,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from . import indstilling, kontrol
+from .inddata import ts_gaelder
 from .kilder import as_timestamp
 from .noedstop_plan import noedstop_aktiv
 from .strompris import Laeser, er_tal, logbog, som_skabelon, tal
@@ -86,16 +87,21 @@ async def solsalg(hass: HomeAssistant) -> None:
 
 
 def _udloebet(L: Laeser) -> bool:
-    return L.st(TS) not in ("ingen", "unknown", "unavailable") and as_timestamp(L.st(TS_TIL), 0) <= dt_util.now().timestamp()  # (ukendt: intet at sætte tilbage)
+    # (ukendt: intet at sætte tilbage. Audit 6/12: også et udløb mere end 24 timer ude – sat direkte på entiteten – er "udløbet")
+    return L.st(TS) not in ("ingen", "unknown", "unavailable") and not ts_gaelder(L.st(TS_TIL), dt_util.now().timestamp())
 
 
 async def udloeb(hass: HomeAssistant) -> None:
     """wattlas_tilsidesaettelse_udloeb: tilsidesættelsen tilbage til "ingen", når tiden er gået (også efter genstart). Bevidst forskel:
     lykkedes det ikke, prøves der igen næste minut (skabelon-udløseren fyrede kun ved skiftet)."""
-    if not _udloebet(Laeser(hass)):
+    L = Laeser(hass)
+    if not _udloebet(L):
         return
+    for_langt = as_timestamp(L.st(TS_TIL), 0) > dt_util.now().timestamp()
     await indstilling.saet(hass, TS, "ingen")
-    await logbog(hass, {"name": "Wattlas", "entity_id": indstilling.eid(hass, TS), "message": "tilsidesættelse udløbet – følger planen igen"})
+    await logbog(hass, {"name": "Wattlas", "entity_id": indstilling.eid(hass, TS), "message": (
+        "tilsidesættelsen rækker mere end 24 timer frem og er stoppet – følger planen igen" if for_langt
+        else "tilsidesættelse udløbet – følger planen igen")})
 
 
 def opret(hass: HomeAssistant):

@@ -102,6 +102,28 @@ async def main():
             ens += 1
             udfald.setdefault(b.noegle, set()).add(str(v))
     assert ens > 6000, ens
+    # audit 6/12 fund 5: en tilsidesættelse rækker højst 24 timer frem – også når udløbet sættes direkte på entiteten (ikke kun i tjenesten).
+    # Tjenestens 24 timer er 25 rigtige timer natten til vintertid: de skal stadig gælde
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    L, kbh = ID.Laeser(hass), ZoneInfo('Europe/Copenhagen')
+    S(ID.TS_SOC, '80')
+
+    def gaelder(nu, til, valg='lad'):
+        L.nu = lambda: nu
+        S(ID.TS, valg); S(ID.TS_TIL, til.isoformat())
+        return ID.tilsidesaettelse(L)[0]
+    nu0 = datetime(2030, 3, 4, 10, 0, tzinfo=kbh)
+    assert gaelder(nu0, nu0 + timedelta(hours=2)) is True and gaelder(nu0, nu0 + timedelta(hours=24)) is True
+    assert gaelder(nu0, nu0 + timedelta(hours=2), 'ingen') is False and gaelder(nu0, nu0 - timedelta(minutes=1)) is False
+    for timer in (25.1, 48, 24 * 30):
+        assert gaelder(nu0, nu0 + timedelta(hours=timer)) is False, ('en tilsidesættelse må ikke gælde i dagevis', timer)
+    vinter = datetime(2030, 10, 26, 12, 0, tzinfo=kbh)  # (natten efter stilles uret en time tilbage)
+    til = vinter + timedelta(minutes=1440)  # som tjenesten wattlas.tilsidesaet regner det
+    assert til.timestamp() - vinter.timestamp() == 25 * 3600 and gaelder(vinter, til) is True, 'tjenestens 24 timer natten til vintertid'
+    assert ID.ts_gaelder('unknown', nu0.timestamp()) is False and ID.ts_gaelder('', nu0.timestamp()) is False
     assert all(len(udfald[b.noegle]) >= 2 for b in BER), {k: len(x) for k, x in udfald.items()}
     print(f'Styringens inddata i Python = skabelonerne fra 0.9.0 ({ens} sammenligninger): OK')
     await hass.async_stop(force=True)

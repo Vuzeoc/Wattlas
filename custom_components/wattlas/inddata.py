@@ -11,6 +11,10 @@ ELBIL, LOAD, HOLD = "text.wattlas_elbil_entitet", "sensor.emhass_m_load_w_totalp
 EFFEKT = "sensor.wattlas_elbil_effekt"
 TS, TS_TIL, TS_SOC = "select.wattlas_tilsidesaettelse", "datetime.wattlas_tilsidesaet_til", "number.wattlas_tilsidesaet_soc"
 SALG_TIL, SOC = "datetime.wattlas_solsalg_stop_til", "sensor.emhass_m_battery_soc"
+# En tilsidesættelse udløber altid, højst 24 timer efter at den er sat (tjenesten wattlas.tilsidesaet; SIKKERHED.md). Her håndhæves det også,
+# når udløbet er sat direkte på entiteten (audit 6/12): ligger det længere ude, gælder tilsidesættelsen ikke (og drift.udloeb stopper den).
+# 25 timer, fordi tjenestens 24 timer er 25 rigtige timer natten til vintertid.
+TS_MAKS_S = 25 * 3600
 
 
 def heltal(v, std):
@@ -56,8 +60,13 @@ def _forbrugere_kilder(L: Laeser) -> tuple[str, ...]:
     return (LOAD, EFFEKT) + tuple(x for i in (1, 2, 3) for x in (*_forbruger(i), L.st(_forbruger(i)[2])))
 
 
+def ts_gaelder(til, nu: float) -> bool:
+    """Udløbet ligger i fremtiden – og højst TS_MAKS_S ude."""
+    return 0 < as_timestamp(til, 0) - nu <= TS_MAKS_S
+
+
 def tilsidesaettelse(L: Laeser) -> Resultat:
-    return (L.st(TS) != "ingen" and as_timestamp(L.st(TS_TIL), 0) > L.nu().timestamp()), \
+    return (L.st(TS) != "ingen" and ts_gaelder(L.st(TS_TIL), L.nu().timestamp())), \
         {"tilstand": L.st(TS), "til": L.st(TS_TIL), "lad_til": heltal(L.st(TS_SOC), 80)}, True
 
 
