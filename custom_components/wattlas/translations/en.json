@@ -336,6 +336,10 @@
       "title": "Der er hentet en ældre Wattlas ({version})",
       "description": "Wattlas {koerende} kører, men {version} er hentet. En ældre version kan ikke overtage efter denne, så Wattlas slår styringen fra og sætter inverteren til selvforbrug. **Tjek inverteren** i dens egen app: svarede den ikke, står den med det sidste, Wattlas gav den. Hent {koerende} igen i Markedspladsen – eller fjern Wattlas (Indstillinger → Enheder og tjenester), genstart Home Assistant, og tilføj Wattlas igen."
     },
+    "styring_fra_nedgradering": {
+      "title": "Wattlas styrer ikke batteriet – styringen blev slået fra ved en nedgradering",
+      "description": "Wattlas slog styringen fra, fordi en ældre version blev installeret. Slå *Wattlas styrer batteriet* til igen (Wattlas Styring → Styring), når du har den nyeste version. Beskeden forsvinder, når du slår styringen til."
+    },
     "nedgradering_1x": {
       "title": "Der er hentet en ældre Wattlas ({version})",
       "description": "Wattlas {koerende} kører, men {version} er hentet. Til en sikkerheds skyld er styringen slået fra, og inverteren er sat til selvforbrug. **Tjek inverteren** i dens egen app: svarede den ikke, står den med det sidste, Wattlas gav den. Vil du bruge {version}, så genstart Home Assistant – {version} tager over, og du slår selv styringen til igen. Ellers hent {koerende} igen i Markedspladsen."
@@ -428,7 +432,7 @@
       "fields": {
         "tilstand": {
           "name": "Tilstand",
-          "description": "ingen, lad, ingen_netladning, gem, brug, solsalg_stop eller solsalg_auto."
+          "description": "ingen, lad, ingen_netladning, gem, brug, saelg (sælg fra batteriet ned til soc – kun med Må sælge fra batteriet), solsalg_stop eller solsalg_auto."
         },
         "minutter": {
           "name": "Varighed",
@@ -436,7 +440,7 @@
         },
         "soc": {
           "name": "Mål for lad",
-          "description": "Batteriniveau, der lades til (20–100 %)."
+          "description": "Batteriniveau, der lades til (20–100 %) – ved saelg: der sælges ned til (aldrig under reserven)."
         }
       }
     },

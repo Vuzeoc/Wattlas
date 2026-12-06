@@ -83,7 +83,8 @@ Se [docs/ELBIL.md](docs/ELBIL.md).
 ### Wattlas Styring
 
 **Styring:** status, elpris og manuel tilsidesættelse. Vælg varighed (30 min, 1, 2 eller 4 timer eller til midnat) og
-ladeniveau (60, 80 eller 100 %), og tryk *Lad nu*, *Ingen netopladning*, *Gem batteriet*, *Brug batteriet* eller *Stop solsalg*.
+ladeniveau (60, 80 eller 100 %), og tryk *Lad nu*, *Ingen netopladning*, *Gem batteriet*, *Brug batteriet* eller *Stop solsalg* – med *Må sælge fra batteriet* slået til også *Sælg batteriet*
+(ned til 50 %, 30 % eller reserven, eksperimentel; findes også som regel).
 Tilsidesættelsen udløber altid af sig selv. Øverst står, hvad styringen gør lige nu (fx *Batteriet hviler* eller *Sælger fra batteriet*).
 
 ![Styring med manuel tilsidesættelse](docs/billeder/styring.png)

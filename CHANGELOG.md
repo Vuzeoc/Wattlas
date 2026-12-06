@@ -2,6 +2,22 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.2 – "Sælg batteriet", besked efter en nedgradering, kontakterne i appen
+- **"Sælg batteriet" som manuel tilsidesættelse og som regel (eksperimentel).** Under *Styring → Manuel tilsidesættelse* (30 min til midnat)
+  og som regeltype (faste regler og engangsregler): sælg strøm fra batteriet ned til 50 %, 30 % eller reserven (det mål, du vælger – aldrig
+  under reserven og aldrig under 20 %). Vises og gælder kun, når **Må sælge fra batteriet** er slået til, og inverteren kan sælge (Deye via
+  Solarman eller ESPHome, SunMate) – ellers følger Wattlas planen, og appen siger hvorfor. Det er samme salg og samme sikringer som planens
+  batterisalg: effekten er højst afladegrænsen og *maks. afladeeffekt*, salget stopper straks ved salgspris ≤ 0, ved målet eller reserven,
+  ved eksportloftet, fasegrænsen eller import, og hvert salg bekræftes på den målte eksport. Stormvarsel, fuldladning og elbilens
+  *kun fra elnettet* går forud, og står batteriet under målet, følger Wattlas planen. Kan der ikke sælges (fx negativ salgspris),
+  forsyner batteriet huset ned til målet, som når planen sælger
+- **Besked, der bliver stående, når styringen er slået fra efter en nedgradering.** Installerer Markedspladsen en ældre version, slår
+  Wattlas styringen fra (som før). Nu står der også en gemt reparation og en linje i *Seneste beskeder*, også efter opdatering og
+  genstart, til du selv slår *Wattlas styrer batteriet* til igen
+- **Kontakterne i appen skifter med det samme.** Appen tegner højst hvert 5. sekund; den første opdatering efter et klik var tit en anden
+  entitets, så kontaktens egen ændring blev sprunget over, og knappen så ud som før i op til ca. 10 sekunder. Nu vises hver opdatering i
+  5 sekunder efter et klik (kontakter, +/−, laderens valg), og et felt, der havde fokus, slippes
+
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant
   gemmer ikke en uændret ESPHome-værdi igen (uden `force_update`), så "Normal" så død ud efter 5 minutter. Nu følger den målekildens

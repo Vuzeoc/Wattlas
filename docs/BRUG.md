@@ -62,6 +62,7 @@ og tryk så **Start** på en af knapperne. Tryk **Stop** for at afbryde. En tils
 | **Gem batteriet** | batteriet aflader ikke; huset bruger nettet | du vil gemme strømmen til senere, fx en dyr aften |
 | **Brug batteriet** | batteriet forsyner huset ned til reserven | strømmen er dyr nu, og planen vil vente |
 | **Stop solsalg** | overskudssol sælges ikke | salgsprisen er lav, eller du vil holde eksporten nede. *Automatisk igen* slår det fra |
+| **Sælg batteriet** (1.1.2, eksperimentel) | sælger fra batteriet ned til 50 %, 30 % eller reserven – kun ved positiv salgspris, med højst afladegrænsen | salgsprisen er høj nu. Vises kun med *Må sælge fra batteriet* slået til og en inverter, der kan |
 
 *Seneste tilsidesættelser* viser de sidste 7 dage.
 
@@ -115,7 +116,7 @@ det aktive tidsprogram får planens mål (mindst din reserve) og effekt, og de f
 arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øverst på Styring står *Sælger fra batteriet til elnettet*, og
 `switch.wattlas_batterisalg_aktiv` er tændt, til salget er bekræftet stoppet.
 
-- **Kun når alt passer:** frisk plan og målinger, positiv salgspris, solsalget ikke stoppet, ingen tilsidesættelse, regel, storm, elbil-hold
+- **Kun når alt passer:** frisk plan og målinger, positiv salgspris, solsalget ikke stoppet, ingen tilsidesættelse eller regel (undtagen *Sælg batteriet*), storm, elbil-hold
   eller fuldladning, batteriet over planens mål og reserven, under eksportloftet og fasegrænsen og ingen import. Ellers stoppes salget straks.
 - **Bekræftet på målt effekt:** der sælges kun mindst 600 W. Sælger batteriet ikke inden for et minut, sættes din tilstand tilbage, de andre
   programmer får selvforbrugets værdier igen, du får en reparation, og der prøves igen i næste halvtime – efter tre mislykkede forsøg i træk
@@ -265,7 +266,8 @@ Faste regler for bestemte tidsrum, fx "hverdage 16–21: gem batteriet".
 2. Slå den til med kontakten til venstre.
 3. Tryk **Gem regler**. Intet ændres, før du har gemt.
 
-Typerne er de samme som de manuelle tilsidesættelser, plus **Lad fra elnettet til …** med et valgfrit niveau.
+Typerne er de samme som de manuelle tilsidesættelser, plus **Lad fra elnettet til …** med et valgfrit niveau. **Sælg batteriet ned til …**
+(1.1.2) findes kun med *Må sælge fra batteriet* slået til; slås indstillingen fra, gælder sådan en regel ikke (den næste aktive regel gælder).
 Dagene kan være alle, hverdage (arbejdsdage), fridage/helligdage eller weekend; hverdage og fridage kommer fra Workday,
 så helligdage tæller med.
 
