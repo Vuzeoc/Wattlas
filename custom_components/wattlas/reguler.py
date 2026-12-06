@@ -94,9 +94,13 @@ def beslut(L: Laeser) -> dict | None:
         # og ikke under målet (ellers holdt programmets SOC batteriet over det nuværende)
         return batterisalg.tilladt(L) and not fa and not fh and soc >= max(ts_soc, tal(st("number.wattlas_reserve"), 100))
     ts, ts_soc = valg(tilsid)
-    if ts == "saelg" and tilsid and not saelg_ok(ts_soc):  # review 1.1.2 fund 1: en manuel sælg, der ikke gælder, tilsidesætter intet –
-        tilsid = False                                    # reglerne og stormvarslet gælder
-        ts, ts_soc = valg(False)
+    hold = False
+    if ts == "saelg" and tilsid and not saelg_ok(ts_soc):
+        if batterisalg.tilladt(L) and not fa and not fh:  # kun under målet/reserven: tilsidesætter stadig og holder batteriet som "gem", men
+            ts, hold = "gem", True                        # uden netladning, til den udløber (ellers ladede stormen til målet og slap igen)
+        else:  # review 1.1.2 fund 1: en manuel sælg, der ikke kan gælde, tilsidesætter intet – reglerne og stormvarslet gælder
+            tilsid = False
+            ts, ts_soc = valg(False)
     if ts == "saelg" and not saelg_ok(ts_soc):  # (en sælg-regel, der ikke gælder: planen)
         ts = "ingen"
     # stormvarsel
@@ -123,7 +127,7 @@ def beslut(L: Laeser) -> dict | None:
     elif ts == "ingen_netladning":
         nb = 0 if tal(p_batt, 0) < -150 and tal(p_net, 0) > 150 else p_batt
     elif ts == "gem":
-        nb = min(tal(p_batt, 0), 0)
+        nb = 0 if hold else min(tal(p_batt, 0), 0)
     elif ts == "brug":
         nb = min(tal(st("number.wattlas_maks_afladeeffekt_w"), 0) - 500, tal(st("sensor.emhass_ui_afladegraense_w"), 0)) if soc > 20 else 0
     elif ts == "saelg":  # planen "sælger" med afladegrænsen (ukendt = 0 = intet salg); batterisalg.grund afgør, om der faktisk sælges

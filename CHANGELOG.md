@@ -9,9 +9,10 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   Solarman eller ESPHome, SunMate) – ellers følger Wattlas planen, og appen siger hvorfor. Det er samme salg og samme sikringer som planens
   batterisalg: effekten er højst afladegrænsen og *maks. afladeeffekt*, salget stopper straks ved salgspris ≤ 0, ved målet eller reserven,
   ved eksportloftet, fasegrænsen eller import, og hvert salg bekræftes på den målte eksport. Fuldladning og elbilens
-  *kun fra elnettet* går forud, stormvarslet går forud for en regel (en manuel tilsidesættelse går som altid forud for stormvarslet), og står batteriet under målet, følger Wattlas planen. Kan der ikke sælges (fx negativ salgspris),
-  forsyner batteriet huset ned til målet, som når planen sælger. En manuel *Sælg batteriet*, der ikke gælder (fx under målet), sætter
-  hverken reglerne eller stormvarslet ud af kraft, og en *Sælg batteriet*-regel under sit mål springes over, så den næste regel gælder
+  *kun fra elnettet* går forud, stormvarslet går forud for en regel (en manuel tilsidesættelse går som altid forud for stormvarslet), og står batteriet under målet, holder en manuel *Sælg batteriet* det (intet salg, ingen opladning fra nettet), til den udløber.
+  Kan der ikke sælges (fx negativ salgspris), forsyner batteriet huset ned til målet, som når planen sælger. Kan en manuel *Sælg batteriet*
+  slet ikke gælde (fx *Må sælge fra batteriet* slået fra), sætter den hverken reglerne eller stormvarslet ud af kraft, og en *Sælg
+  batteriet*-regel under sit mål springes over, så den næste regel gælder
 - **Besked, når en manuel tilsidesættelse går forud for et stormvarsel.** Kommer der stormvarsel, mens en manuel tilsidesættelse gælder,
   får du én besked (*Seneste beskeder* og telefonen, hvis beskeder er slået til), så du selv kan stoppe den og lade batteriet fylde
 - **Salget fra batteriet stopper også ved eksport over fasegrænsen** (før kun ved import på en fase – fx en enfaset inverter, der sælger
