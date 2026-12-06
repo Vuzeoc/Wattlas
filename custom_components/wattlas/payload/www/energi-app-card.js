@@ -166,7 +166,7 @@ class EnergiAppCard extends HTMLElement {
       this._dage = null; this._idag = null; this._sol = null; this._last = 0; this._loading = false; this._dur = '120'; this._tsoc = 80; this._ssoc = 30; this._log = null; this._hh = null;
       this.shadowRoot.addEventListener('click', e => this._klik(e));
       this.shadowRoot.addEventListener('change', e => { const el = e.target;
-        if (el.dataset.r) { const [i, k] = el.dataset.r.split('|'); const r = this._reglerUdkast()[Number(i)]; r[k] = k === 'soc' ? Number(el.value) : k === 'start' || k === 'slut' ? (new Date(el.value).getTime() / 1000 || 0) : el.value; this._rDirty = true; this._last = 0; this._render(); return; }
+        if (el.dataset.r) { const [i, k] = el.dataset.r.split('|'); const r = this._reglerUdkast()[Number(i)]; r[k] = k === 'soc' ? Number(el.value) : k === 'start' || k === 'slut' ? this.fraHusTid(el.value) : el.value; this._rDirty = true; this._last = 0; this._render(); return; }
         if (!el.dataset.set) return;
         const [dom, id] = el.dataset.set.split('|');
         if (dom === 'text') this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: id === 'text.wattlas_varmtvand_boost' ? el.value : el.value.trim()});  // et valg gemmes ordret
@@ -304,6 +304,14 @@ class EnergiAppCard extends HTMLElement {
     // 1.1.2 "Sælg batteriet" (tilsidesættelse og regel) gælder kun med Må sælge fra batteriet til og en inverter, der kan
     bsOk() { return this.st('switch.wattlas_batterisalg')?.state === 'on' && this.bsKan(); }
     bsHvorfor() { return this.st('switch.wattlas_batterisalg')?.state !== 'on' ? '"Må sælge fra batteriet" er slået fra (Styring)' : 'inverteren kan ikke sælge fra batteriet'; }
+    // engangsreglens tider er husets (hass.config.time_zone), som feriens – også når appen åbnes fra en anden tidszone. husTid: ms → 'ÅÅÅÅ-MM-DDTtt:mm'
+    husTid(ms) { const dele = tz => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+      let p; try { p = dele(this._hass?.config?.time_zone); } catch (e) { p = dele(undefined); }  // (en tidszone, browseren ikke kender: enhedens)
+      return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; }
+    // … og tilbage: vægtiden læst som UTC minus husets forskydning på det tidspunkt (to gange: timen op til et sommertidsskift). Ugyldig = 0
+    fraHusTid(s) { const m = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.exec(s || ''), u = m ? Date.parse(m[0] + ':00Z') : NaN; if (isNaN(u)) return 0;  // (Date.parse alene gætter på en dato af næsten alt)
+      let t = u; for (let i = 0; i < 2; i++) t = u - (Date.parse(this.husTid(t) + ':00Z') - t);
+      return t / 1000; }
     bsBund() { const r = this.bsReserve(); return (this.n('number.wattlas_reserve') ?? 100) >= 20 ? `reserven (${r} %)` : `${r} % (Wattlas' laveste)`; }  // (målets bund som tekst: reserven er ikke 20 %, når den er lavere)
     // en manuel tilsidesættelse, der gælder, går forud for stormvarslet (en Sælg batteriet, der ikke kan gælde, gør ikke – reguler.beslut)
     ovGaelder() { const s = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv'); return s?.state === 'on' && !(s.attributes?.tilstand === 'saelg' && !this.bsOk()); }
@@ -624,7 +632,7 @@ class EnergiAppCard extends HTMLElement {
       const TYPER = [['gem', 'Gem batteriet (ingen afladning)'], ['ingen_netladning', 'Ingen netopladning'], ['lad', 'Lad fra elnettet til …'], ['brug', 'Brug batteriet til huset'], ['solsalg_stop', 'Stop solsalg'],
         ...(this.bsOk() || R.some(r => r.type === 'saelg') ? [['saelg', 'Sælg batteriet ned til …']] : [])];
       const DAGE = [['alle', 'Alle dage'], ['hverdage', 'Hverdage (arbejdsdage)'], ['fridage', 'Fridage/helligdage'], ['weekend', 'Weekend']];
-      const dtl = t => { const d = new Date((Number(t) || 0) * 1000); return t > 0 ? new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; };  // (epoch s → datetime-local)
+      const dtl = t => t > 0 ? this.husTid(t * 1000) : '';  // (epoch s → datetime-local i husets tid)
       const sel = (i, k, opts, val) => `<select class="inp" data-r="${i}|${k}">${opts.map(([v, l]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
       const rows = R.map((r, i) => `<div class="regel ${r.aktiv ? 'on' : ''}">
           <button class="sw ${r.aktiv ? 'on' : ''}" data-a="rtog" data-v="${i}"><i></i></button>

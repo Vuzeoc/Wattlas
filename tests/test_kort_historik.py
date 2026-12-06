@@ -51,8 +51,8 @@ print('Kortets historik efter et døgn uden hentning (fredag → mandag): OK')
 DOM2 = r"""
 export const reg = new Map();
 class FakeEl { constructor() { this.children = []; } appendChild(c) { this.children.push(c); } }
-class Shadow { constructor() { this._h = ''; this._host = null; } set innerHTML(v) { this._h = v; this._host = v.includes('class="plan-host"') ? new FakeEl() : null; }
-  get innerHTML() { return this._h; } addEventListener() {}
+class Shadow { constructor() { this._h = ''; this._host = null; this._l = {}; } set innerHTML(v) { this._h = v; this._host = v.includes('class="plan-host"') ? new FakeEl() : null; }
+  get innerHTML() { return this._h; } addEventListener(t, f) { this._l[t] = f; }
   querySelector(s) { return s === '.plan-host' ? this._host : s === '.app' ? {clientWidth: 1200} : null; } }
 globalThis.HTMLElement = class { constructor() { this.style = {}; } attachShadow() { return this.shadowRoot = new Shadow(); } get clientWidth() { return 1200; }
   get offsetHeight() { return 100; } dispatchEvent() {} };
@@ -180,6 +180,18 @@ const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice
   k._klik({target: {closest: () => ({dataset: {a: 'rgem'}})}}); await vent(10);
   const gemt = ws.find(m => m.event_type === 'wattlas_regler_gem')?.event_data.regler || [];
   ud.eng = [ny1.dage, ny1.start > nuS && ny1.slut === ny1.start + 7200, ny1.aktiv, gemt.map(r => r.navn)]; }
+// beslutning E (valgt efter Fable-reviewet): engangsreglens tider er husets tidszone (som ferien), ikke enhedens – her et hus i Bangkok
+// (UTC+7, ingen sommertid); og i København timen op til skiftet til vintertid (findes to gange: den første, sommertid) og efter skiftet i marts
+{ const bkk = st => ({...hass(st), config: {time_zone: 'Asia/Bangkok'}}), e0 = Date.UTC(2030, 5, 1, 11, 0) / 1000;  // = kl. 18:00 i Bangkok
+  globalThis.location.hash = '#regler'; const k = new App(); k.setConfig({tabs: S});
+  k.hass = bkk({...g, ...rg({aktiv: true, type: 'lad', start: e0, slut: e0 + 7200, soc: 80, navn: 'E'})}); await vent(10); k._last = 0; k._render();
+  const h = k.shadowRoot.innerHTML, vist = h.includes('data-r="0|start" value="2030-06-01T18:00"') && h.includes('data-r="0|slut" value="2030-06-01T20:00"');
+  k.shadowRoot._l.change({target: {dataset: {r: '0|slut'}, value: '2030-06-01T21:30'}});
+  const skrevet = k._reglerUdkast()[0].slut;
+  k.shadowRoot._l.change({target: {dataset: {r: '0|start'}, value: ''}});
+  const kbh = new App(); kbh.setConfig({tabs: S}); kbh.hass = hass(g);
+  ud.hustid = [vist, skrevet === Date.UTC(2030, 5, 1, 14, 30) / 1000, k._reglerUdkast()[0].start, kbh.fraHusTid('2030-10-27T01:30') === Date.UTC(2030, 9, 26, 23, 30) / 1000,
+    kbh.husTid(Date.UTC(2030, 2, 31, 1, 30)), kbh.fraHusTid('2030-03-31T03:30') === Date.UTC(2030, 2, 31, 1, 30) / 1000, kbh.fraHusTid('pjat')]; }
 // Fable-review 6/12: en engangsregel uden "fra" (feltet ryddet) gælder aldrig – kortet siger det
 { const r0 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: 0, slut: nuS + 7200, soc: 80, navn: 'E'})}, 'regler', S);
   ud.r0 = [r0.includes('reglen gælder ellers aldrig'), r1.includes('reglen gælder ellers aldrig')]; }
@@ -212,5 +224,6 @@ assert ud['bund'] == [True, False, True, False], ('reserven under 20 %: bunden h
 assert ud['frisk'] == [True, False], ('1.1.2: kontaktens egen opdatering vises inden for 5 s efter klikket', ud['frisk'])
 assert ud['storm'] == [True, False, True, False, True], ('stormbanneret under en manuel tilsidesættelse', ud['storm'])
 assert ud['eng'] == ['engang', True, False, ['Engangsregel']], ('review 1.1.1 F1: dage engang, og en udløbet gemmes ikke', ud['eng'])
+assert ud['hustid'] == [True, True, 0, True, '2030-03-31T03:30', True, 0], ('beslutning E: engangsreglens tider i husets tidszone', ud['hustid'])
 assert ud['r0'] == [True, False], ('engangsregel uden fra: advarsel', ud['r0'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')
