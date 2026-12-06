@@ -85,11 +85,27 @@ def _uden_tilstand(hass: HomeAssistant) -> bool:
     return d is not None and mellemled.work_mode(d) is None
 
 
+def _norm(wm: str, x: str) -> str:
+    """1.1.1 SunMate: arbejdstilstanden som tal (number) – vist som "0.0", sammenlignet som kanalens valg ("0"); et valg (select) uændret."""
+    return f"{float(x):g}" if wm.startswith("number.") and er_tal(x) else x
+
+
+def _st(hass: HomeAssistant, wm: str) -> str:
+    return _norm(wm, Laeser(hass).st(wm))
+
+
+def _har(s, x: str) -> bool:
+    """Inverterens arbejdstilstand s har valget x (select: options; number: et helt tal mellem min og max)."""
+    if s.entity_id.startswith("number."):
+        return er_tal(x) and float(x) == int(float(x)) and tal(s.attributes.get("min"), 1e9) <= float(x) <= tal(s.attributes.get("max"), -1e9)
+    return x in (s.attributes.get("options") or [])
+
+
 def kan(hass: HomeAssistant) -> bool:
-    """Kanalen kan sælge: arbejdstilstanden findes og har salgsvalget ("Export First")."""
+    """Kanalen kan sælge: arbejdstilstanden findes og har salgsvalget ("Export First"; SunMate: 0 mellem min og max)."""
     a = navne(hass)
     s = hass.states.get(a.entitet) if a else None
-    return s is not None and a.salg in (s.attributes.get("options") or [])
+    return s is not None and _har(s, a.salg)
 
 
 def tilladt(L: Laeser) -> bool:
@@ -109,7 +125,7 @@ def saelger(hass: HomeAssistant) -> bool:
     if _uden_tilstand(hass):
         return False
     wm, L = entitet(hass), Laeser(hass)
-    return _vores(L.st(AKTIV), L.st(wm) if wm else "", L.st(BRUGERENS), _ef(hass))
+    return _vores(L.st(AKTIV), _norm(wm, L.st(wm)) if wm else "", L.st(BRUGERENS), _ef(hass))
 
 
 def _husket(L: Laeser) -> bool:
@@ -273,14 +289,17 @@ async def _tilstand(hass: HomeAssistant, wm: str, valg: str, tving: bool = False
     """Arbejdstilstanden skrives (kun ved ændring – tving: også når HA allerede viser den) og læses tilbage (højst kanalens vent_s – Solarman
     VENT_S). Enhver fejl (også en timeout fra Solarman, S4 5/12) = ikke sat."""
     from . import kontrol
-    if not tving and hass.states.is_state(wm, valg):
+    if not tving and _st(hass, wm) == valg:
         return True
     try:
-        await hass.services.async_call("select", "select_option", {"entity_id": wm, "option": valg}, blocking=True)
+        if wm.startswith("number."):  # (SunMate 1.1.1: tallet)
+            await hass.services.async_call("number", "set_value", {"entity_id": wm, "value": float(valg)}, blocking=True)
+        else:
+            await hass.services.async_call("select", "select_option", {"entity_id": wm, "option": valg}, blocking=True)
     except Exception as e:  # noqa: BLE001
         _LOGGER.warning("Wattlas batterisalg: %s kunne ikke sættes til %s: %r", wm, valg, e)
         return False
-    return await kontrol.vent(hass, [wm], lambda: hass.states.is_state(wm, valg), a.vent_s if (a := navne(hass)) else VENT_S)
+    return await kontrol.vent(hass, [wm], lambda: _st(hass, wm) == valg, a.vent_s if (a := navne(hass)) else VENT_S)
 
 
 async def _alle_sikre(hass: HomeAssistant) -> None:
@@ -312,7 +331,7 @@ async def _fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
     springes over – reguleringen skriver det)."""
     from . import kontrol
     wm = entitet(hass)
-    if wm is None or not hass.states.is_state(wm, _ef(hass)) or saelger(hass):
+    if wm is None or _st(hass, wm) != _ef(hass) or saelger(hass):
         kendt = wm is not None and Laeser(hass).st(wm) not in SPAERRET  # (kendt og ude – ikke blot utilgængelig: så står mærket)
         if wm is None or kendt or saelger(hass):
             var = _d(hass).pop("fremmed", None) or ir.async_get(hass).async_get_issue(DOMAIN, FREMMED) is not None  # (reparationen er gemt)
@@ -347,7 +366,7 @@ async def _tilbage(hass: HomeAssistant, per: int | None = None) -> None:
     program springes over (reguleringen skriver det lige bagefter – K15)."""
     from . import kontrol
     wm = entitet(hass)
-    if wm is None or saelger(hass) or Laeser(hass).st(wm) in (*SPAERRET, _ef(hass)):
+    if wm is None or saelger(hass) or _st(hass, wm) in (*SPAERRET, _ef(hass)):
         return
     d, nu = _d(hass), Laeser(hass).nu().timestamp()
     d.pop("udsat_til", None)
@@ -368,8 +387,8 @@ async def _tilbage(hass: HomeAssistant, per: int | None = None) -> None:
 def _brugerens(hass: HomeAssistant, wm: str) -> str:
     """Brugerens huskede tilstand – en, inverteren har, og aldrig "Export First"; ellers kanalens standard (Zero Export To CT)."""
     b, a = Laeser(hass).st(BRUGERENS), navne(hass)
-    opts = (s.attributes.get("options") or []) if (s := hass.states.get(wm)) else []
-    return b if b not in (*SPAERRET, a.salg) and (not opts or b in opts) else a.standard
+    s = hass.states.get(wm)
+    return b if b not in (*SPAERRET, a.salg) and (s is None or not (s.attributes.get("options") or wm.startswith("number.")) or _har(s, b)) else a.standard
 
 
 def _besked_ud(hass: HomeAssistant, sikre: bool) -> None:
@@ -408,8 +427,8 @@ async def _ud(hass: HomeAssistant, vent_s: float = 0, nedlukning: bool = False, 
         _issue(hass, UD)
         return False
     bruger = _brugerens(hass, wm)
-    if L.st(wm) != bruger and L.st(wm) not in (*SPAERRET, _ef(hass)):
-        await indstilling.saet(hass, BRUGERENS, L.st(wm))  # brugeren har selv valgt en anden tilstand imens: det er den nye
+    if _norm(wm, L.st(wm)) != bruger and _norm(wm, L.st(wm)) not in (*SPAERRET, _ef(hass)):
+        await indstilling.saet(hass, BRUGERENS, _norm(wm, L.st(wm)))  # brugeren har selv valgt en anden tilstand imens: det er den nye
     # S2 5/12: første gang i en udgang skrives tilstanden, også når HA allerede viser brugerens (en afbrudt skrivning af Export First kan være
     # nået frem, uden at HA ved det)
     elif not await _tilstand(hass, wm, bruger, tving="ud_t" not in d):
@@ -497,7 +516,7 @@ async def _styr(hass: HomeAssistant, v: dict) -> bool:
             async with _laas(hass):
                 await _tilbage(hass, per)
     g = grund(L, v)
-    if g is None and saelger(hass) and (d.get("genstart") or L.st(wm) != _ef(hass) or L.st(AKTIV) != "on"):
+    if g is None and saelger(hass) and (d.get("genstart") or _norm(wm, L.st(wm)) != _ef(hass) or L.st(AKTIV) != "on"):
         g = "genstart – ud før noget andet" if d.get("genstart") else "ude af Export First (stop i gang, eller du har selv skiftet)"
     if g is None and not saelger(hass):
         if nu < d.get("spaerret_til", 0):
@@ -538,7 +557,7 @@ async def _mislykket(hass: HomeAssistant, per: int) -> bool:
 def _plan_ok(hass: HomeAssistant, wm: str) -> bool:
     """S11 5/12: nødstoppets gemte plan sætter tilstanden tilbage FØRST (ellers ingen Export First)."""
     inv = (getattr(hass.data.get("wattlas_noedstop"), "plan", None) or {}).get("inverter") or []
-    return bool(inv) and list(inv[0][:2]) == ["select", "select_option"] and (inv[0][2] or {}).get("entity_id") == wm
+    return bool(inv) and list(inv[0][:2]) in (["select", "select_option"], ["number", "set_value"]) and (inv[0][2] or {}).get("entity_id") == wm
 
 
 async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
@@ -546,7 +565,7 @@ async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
     wm, d, nu = entitet(hass), _d(hass), L.nu().timestamp()
     per, smaal = int(v["periode"]), maal_soc(L, v)
     ef = _ef(hass)
-    inde = saelger(hass) and L.st(wm) == ef
+    inde = saelger(hass) and _norm(wm, L.st(wm)) == ef
     if inde and not d.get("bekraeftet"):  # inv. 4: ind bekræftes på målt eksport fra batteriet
         x, w = _eksport_fra_batteri(L), tal(L.st(f"number.wattlas_program_{per}_power"), 0)
         if x is not None and x > MARGEN_W and x >= min(500, w / 2):
@@ -562,7 +581,7 @@ async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
         elif "ind_t" not in d:
             d["ind_t"] = nu  # (efter en genstart: tælles fra nu)
     if not saelger(hass):  # inv. 3: brugerens egen tilstand huskes før første skrivning – aldrig Wattlas' Export First
-        nu_tilstand = L.st(wm)
+        nu_tilstand = _norm(wm, L.st(wm))
         if nu_tilstand in SPAERRET:
             return False
         if nu_tilstand == ef:
@@ -627,9 +646,9 @@ def i_plan(hass: HomeAssistant) -> tuple[str, str] | None:
         g = indstilling._gemt(hass, e)
         return g.state if g is not None else ""
     b = st(BRUGERENS)
-    if not _vores(st(AKTIV), s.state if (s := hass.states.get(wm)) else "", b, a.salg):
+    if not _vores(st(AKTIV), _norm(wm, s.state) if (s := hass.states.get(wm)) else "", b, a.salg):
         return None
-    return wm, (b if b not in (*SPAERRET, a.salg) else a.standard)
+    return wm, (b if b not in (*SPAERRET, a.salg) and (er_tal(b) or not wm.startswith("number.")) else a.standard)
 
 
 def opret(hass: HomeAssistant) -> None:
@@ -646,14 +665,14 @@ def opret(hass: HomeAssistant) -> None:
 
     @callback
     def valg(d) -> bool:  # (arbejdstilstanden slås op ved hver ændring: navnet kan skifte, når opsætningen ændres)
-        return d.get("entity_id", "").startswith("select.")
+        return d.get("entity_id", "").startswith(("select.", "number."))
 
     @callback
     def skiftet(ev: Event) -> None:
         """Ekstra 2 (5/12): brugerens egen Export First – programmerne 0 W med det samme, ikke først ved næste regulering (op til 30 s med
         programmernes værdier, fx 17 kW)."""
         ny = ev.data.get("new_state")
-        if ny is not None and ny.state == _ef(hass) and ev.data.get("entity_id") == entitet(hass):
+        if ny is not None and _norm(ny.entity_id, ny.state) == _ef(hass) and ev.data.get("entity_id") == entitet(hass):
             hass.async_create_task(kontrol._job(_straks(hass), "batterisalget (en anden Export First)"), "wattlas_batterisalg_fremmed")
     hass.bus.async_listen(EVENT_STATE_CHANGED, skiftet, event_filter=valg)
 
@@ -668,7 +687,7 @@ async def _straks(hass: HomeAssistant) -> None:
     def maa() -> bool:
         return (hass.is_running and not saelger(hass) and not hass.data.get(indstilling.FJERNET) and not hass.data.get(kontrol.DEAKTIVERET)
                 and not noedstop_aktiv(hass) and kontrol._on(hass, kontrol.STYRING) and kontrol._on(hass, kontrol.OVERTAGET)
-                and not kontrol._skygge(hass) and hass.states.is_state(entitet(hass) or "", _ef(hass)))
+                and not kontrol._skygge(hass) and bool(wm := entitet(hass)) and _st(hass, wm) == _ef(hass))
     if not maa():
         return
     await kontrol.vent_faerdig(hass, "emhass_reguler", 60)

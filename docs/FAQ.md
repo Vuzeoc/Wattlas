@@ -11,7 +11,8 @@ bruger den, mens et salg kun giver spotprisen minus gebyrer. Dertil går ca. 10 
 slider (`number.wattlas_slid`). Salg fra batteriet kan derfor kun betale sig, når batteriet har mere strøm, end huset bruger, før det
 fyldes igen – fx et stort batteri, et lille forbrug og en meget høj salgspris. *Planens logik* viser dagens tal under *Salg fra batteri*.
 Med Deye via Solarman kan du slå salg fra batteriet til (eksperimentelt, se *Salg fra batteriet* i [BRUG.md](BRUG.md)) – og fra 1.1.1 også med
-Deye via ESPHome (samme Deye-register, men ESPHome-vejen er ikke prøvet på en rigtig inverter endnu). De andre styrekanaler kan ikke endnu.
+Deye via ESPHome (samme Deye-register, men ESPHome-vejen er ikke prøvet på en rigtig inverter endnu) og SunMate Pulse (tallet *workmode*,
+hvis betydning er antaget, ikke målt). De andre styrekanaler kan ikke endnu.
 
 **Hvad er målt, og hvad er antaget ved salg fra batteriet (Deye)?**
 Målt på én Deye via Solarman (nat, uden sol): arbejdstilstanden skrives og læses tilbage med det samme; i *Export First* sælger batteriet
@@ -24,7 +25,7 @@ afladning eller din afladegrænse – så begge dele virker); at et program med 
 gør et programskift midt i et salg sikkert); at dine andre arbejdstilstande end *Zero Export To CT* også stopper salget; om det er husets
 eller nettets måling, der er forkert under salget (tallene passer sammen – Wattlas' husprognose springer salgets halve timer over, men
 forbrugstællerne og *Sparet i dag* bruger husets måling, som den er); og hvad den gør, når solen skinner. Derfor er indstillingen
-eksperimentel og slået fra som standard. **Deye via ESPHome:** intet er målt endnu – ESPHome skriver det samme register (*Selling first* =
+eksperimentel og slået fra som standard. **SunMate:** tallene (0 = salg, 2 = Zero export to CT) er antaget; hvert salg bekræftes på den målte eksport, og *max sell power* (som Wattlas ikke skriver) kan begrænse salget. **Deye via ESPHome:** intet er målt endnu – ESPHome skriver det samme register (*Selling first* =
 Export First), men om skrivningen og tilbagelæsningen opfører sig som antaget, viser først den målte effekt hos den første bruger.
 
 **Der er kommet en ny version, men jeg kan ikke se den?**

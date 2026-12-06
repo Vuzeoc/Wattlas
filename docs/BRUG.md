@@ -76,7 +76,7 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 | **Maks. køb fra elnettet** | højeste import, planen må bruge (kW) | under din sikringsgrænse; kan ikke sættes over `wattlas_maks_netimport_w`. **0 = ingen ekstra grænse** (standard) |
 | **Batterislid** | hvad en afladet kWh koster i slid | batteriets pris / (kapacitet × cykler). Højere = færre små runder |
 | **Ugentlig fuldladning** | lader til 100 % mindst én gang om ugen | lad den være slået til; LiFePO4-celler skal balanceres |
-| **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | kun Deye via Solarman eller ESPHome (på ESPHome *Selling first*); slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
+| **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | kun Deye via Solarman, ESPHome eller SunMate (på ESPHome *Selling first*, på SunMate tallet 0); slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
 | **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med din reserve |
 | **Skygge (vis kun)** | Wattlas planlægger og regulerer som normalt, men skriver intet til inverteren | til et nyt anlæg, en eksperimentel styrekanal eller ved siden af den styring, du bruger i dag. Slå både styringen og skyggen til |
 
@@ -108,7 +108,7 @@ andet) og de næste timers priser. Det er kun en beregning – styringen sælger
 batteriet* til. Det betaler sig typisk kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug,
 høj salgspris).
 
-### Salg fra batteriet (eksperimentel, kun Deye via Solarman eller ESPHome)
+### Salg fra batteriet (eksperimentel, kun Deye via Solarman, ESPHome eller SunMate)
 Slår du **Må sælge fra batteriet** til, må planen sælge strøm fra batteriet til nettet, når salgsprisen efter tab og slid er mere værd end
 strømmen senere i huset. I de halve timer, planen sælger, sætter Wattlas inverterens arbejdstilstand (*Work mode*) til **Export First**:
 det aktive tidsprogram får planens mål (mindst din reserve) og effekt, og de fem andre programmer får 0 W. Bagefter sættes din egen
@@ -138,6 +138,10 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
   først et nyt valg, når registrene læses igen (klatremis: hvert 15. sekund), så Wattlas venter op til 45 s på det. Hvert salg og stop
   bekræftes på den målte effekt, ellers sættes din tilstand tilbage, og du får en reparation. Indstillingen vises kun, når valget findes med
   *Selling first*. Sæt *Low Batt* først, følg det de første dage, og meld gerne tilbage.
+- **SunMate Pulse (1.1.1):** SunMate Pulse har ingen valgliste, men tallet *workmode* (`number.<prefix>_workmode`); Wattlas antager, at det er Deyes register 142 som tal: **0 = Selling first** (salg), 1 = Zero export to load, **2 = Zero export to CT** (standard). Tallene er **antaget, ikke målt**. Wattlas skriver 0 i de halve timer, planen sælger, og ellers dit eget tal (husket før
+  første skrivning). Hvert salg bekræftes på den målte eksport – er tallene forkerte, viser målingen intet salg, din tilstand sættes tilbage,
+  og du får en reparation. Wattlas rører ikke SunMates *max sell power* (`number.<prefix>_max_sell_power`): står den lavt eller på 0,
+  begrænser eller stopper den salget. Indstillingen vises kun, når tallet findes, og 0 ligger mellem dets min og max.
 
 **Et andet batteri:** skriv en anden størrelse under *Batteri* (0 = intet batteri). Strømmen i batteriet nu og reserven
 regnes i kWh, så et større batteri ikke får gratis strøm. Batteriet vises så i kWh, og *Forskel pr. døgn* er med. Det er

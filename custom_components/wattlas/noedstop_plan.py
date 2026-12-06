@@ -69,14 +69,18 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
     Export First og en død kerne uden gemt plan; S13 5/12).
     salg (batterisalg.i_plan): (arbejdstilstand, brugerens) – tilstanden sættes tilbage FØRST, og programmerne skrives kun, når den læses
     tilbage som andet end salgsvalget, OG batteriet målt ikke sælger mere (kanalens egne tal – virker uden kernen); tjekket kræver
-    brugerens tilstand."""
+    brugerens tilstand. SunMate (1.1.1): arbejdstilstanden er et tal (number) – sammenlignes og skrives som tal."""
     kald, ude, ef = [], "", ""
+
+    def er(e: str, x: str) -> str:
+        return f"(states('{e}') | float(-1) == {float(x)})" if e.startswith("number.") else f"is_state('{e}', {x!r})"
     if at:
-        ef = f"is_state('{at.entitet}', {at.salg!r})"
+        ef = er(at.entitet, at.salg)
         ude = f"not {ef}"
     if salg and at:
         wm, bruger = salg
-        kald = [["select", "select_option", {"entity_id": wm, "option": bruger}, f"{{{{ not is_state('{wm}', {bruger!r}) }}}}"]]
+        kald = [["number", "set_value", {"entity_id": wm, "value": float(bruger)}, f"{{{{ not {er(wm, bruger)} }}}}"] if wm.startswith("number.")
+                else ["select", "select_option", {"entity_id": wm, "option": bruger}, f"{{{{ not is_state('{wm}', {bruger!r}) }}}}"]]
         ude = (f"has_value('{wm}') and {ude} and [states('{at.batt}') | float(0), -(states('{at.net}') | float(0))]"
                f" | min <= 300")  # (batterisalg.MARGEN_W)
     kald += [k for u in NETLADNING
@@ -98,13 +102,13 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
     hoved = proxier["wattlas_netladning"]
     led = [f"({_indre(hoved['availability'])}) and not ({_indre(hoved['state'])})"]
     led += [f"(not ({_indre(proxier[u]['availability'])}) or not ({_indre(proxier[u]['state'])}))" for u in NETLADNING[1:]]
-    tal_ = [(k[2]["entity_id"], float(k[2]["value"])) for k in kald if k[1] == "set_value"]
+    tal_ = [(k[2]["entity_id"], float(k[2]["value"])) for k in kald if k[1] == "set_value" and not (salg and k[2]["entity_id"] == salg[0])]
     if ef:  # i Export First: effekt 0 i alle seks (inv. 1) – kun mens den står dér, og kun hvor det ikke allerede står (ikke med i tjekket)
         for i in range(1, 7):
             p_ = proxier[f"wattlas_program_{i}_power"]
             kald += _kald(hass, p_["set_value"], 0, hvis=f"{{{{ {ef} and ({_indre(p_['state'])}) | float(-1) != 0 }}}}")
     if salg:  # (også i det milde tjek: et utilgængeligt valg er ikke bevis for, at salget er stoppet)
-        led = [f"is_state('{salg[0]}', {salg[1]!r})"] + led
+        led = [er(*salg)] + led
     streng = " and ".join(led + [f"states('{e}') | float(-1) == {v}" for e, v in tal_])
     mild = " and ".join(led + [f"(not has_value('{e}') or states('{e}') | float(-1) == {v})" for e, v in tal_])
     return kald, "{{ " + streng + " }}", "{{ " + mild + " }}"

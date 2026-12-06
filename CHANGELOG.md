@@ -2,7 +2,7 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 1.1.1 – salg fra batteriet også på Deye via ESPHome (eksperimentel)
+## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Salg fra batteriet på Deye via ESPHome (klatremis/esphome-for-deye) – eksperimentel, slået fra som standard.** Samme styring og
   samme sikringer som på Deye via Solarman (1.1.0), men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
   *Selling first* i de halve timer, planen sælger, ellers din egen tilstand (*Zero export to CT* / *Zero export to load*). Det er det samme
@@ -12,7 +12,14 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   15. sekund), så Wattlas venter op til 45 s på tilbagelæsningen. Nødstoppet (Home Assistant kører, Wattlas er død) bruger ESPHome's egne
   målinger (*Battery output power*, *Total Grid Power*). Sæt *Low Batt* i inverteren, før du slår det til – og meld gerne tilbage, hvordan
   det går. Indstillingen vises kun, når valget findes med *Selling first*. Deye via Solarman er uændret
-- Tekster i appen, planens logik og reparationerne nævner nu salgstilstanden for begge kanaler (Export First / Selling first)
+- **Salg fra batteriet på SunMate Pulse – eksperimentel, slået fra som standard, tallene antaget.** SunMate Pulse har ingen valgliste, men tallet *workmode* (`number.<prefix>_workmode`); Wattlas antager, at det er Deyes register 142 som tal: **0 = Selling first** (salg), 1 = Zero export to load, **2 = Zero export to CT** (standard). Tallene er **antaget, ikke målt** – ingen
+  har prøvet det på en rigtig inverter. Samme styring og samme sikringer som på Deye: arbejdstilstanden skrives som tal og læses tilbage
+  (op til 45 s, som ESPHome), **hvert salg bekræftes på den målte eksport** (SunMates *battery output* og *grid out total power*), ellers
+  sættes din tilstand tilbage, og du får en reparation; en 0, du selv har sat, behandles som din egen salgstilstand (programmerne 0 W).
+  Din egen tilstand huskes som tallet (fx 2). Nødstoppet sætter tallet tilbage, før programmerne skrives. Indstillingen vises kun, når
+  tallet findes, og 0 ligger mellem dets min og max. Wattlas skriver ikke SunMates *max sell power* – står den lavt eller på 0, begrænser
+  eller stopper den salget. Deye via Solarman og ESPHome er uændret
+- Tekster i appen, planens logik og reparationerne nævner nu salgstilstanden for alle tre kanaler (Export First / Selling first / SunMate 0)
 
 ## 1.1.0 – salg fra batteriet (eksperimentel) og dagligt sparemål
 - **Salg fra batteriet – eksperimentel, kun Deye via Solarman, slået fra som standard.** Ny indstilling *Må sælge fra batteriet*

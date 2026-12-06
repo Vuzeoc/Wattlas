@@ -124,8 +124,8 @@ def _byg(data: dict, hvad):
 
 
 class Arbejdstilstand(NamedTuple):
-    """Salg fra batteriet: inverterens arbejdstilstand (select) og kanalens navne for den."""
-    entitet: str   # valget (select)
+    """Salg fra batteriet: inverterens arbejdstilstand (select – eller number, SunMate 1.1.1) og kanalens navne for den."""
+    entitet: str   # valget (select) eller tallet (number: Deyes register 142 som tal; valgene er så tallene som tekst, "0", "2")
     salg: str      # valget, der sælger fra batteriet
     standard: str  # brugerens tilstand, når den ikke kendes
     batt: str      # batteriets effekt (+ = afladning) og nettets (+ = køb) – kanalens egne sensorer: stubbens tjek virker uden kernen
@@ -135,11 +135,14 @@ class Arbejdstilstand(NamedTuple):
 
 # 1.1.0 salg fra batteriet (eksperimentel): arbejdstilstanden er målt på en rigtig Deye via Solarman (december 2026). 1.1.1: Deye via ESPHome
 # (klatremis) – samme Deye-register (142), men ESPHome-skrivevejen er IKKE målt; klatremis læser registrene hvert 15. s, og valget vises først
-# efter næste aflæsning (det er ikke optimistisk). Parallel og SunMate kan ikke sælge fra batteriet
+# efter næste aflæsning (det er ikke optimistisk). 1.1.1: SunMate Pulse (ESPHome) – number "pulse_workmode", ANTAGET register 142 som tal
+# (0 = Selling first, 1 = Zero export to load, 2 = Zero export to CT; ikke målt), og ANTAGET samme forsinkede visning som ESPHome. Parallel kan ikke
 WORK_MODE = {"deye_solarman": Arbejdstilstand("select.min_inverter_work_mode", "Export First", "Zero Export To CT",
                                               "sensor.min_inverter_battery_power", "sensor.min_inverter_grid_power", 15),
              "deye_esphome": Arbejdstilstand("select.min_inverter_limit_control_mode", "Selling first", "Zero export to CT",
-                                             "sensor.min_inverter_battery_output_power", "sensor.min_inverter_total_grid_power", 45)}
+                                             "sensor.min_inverter_battery_output_power", "sensor.min_inverter_total_grid_power", 45),
+             "sunmate": Arbejdstilstand("number.min_sunmate_workmode", "0", "2", "sensor.min_sunmate_battery_output_w_power",
+                                        "sensor.min_sunmate_grid_out_total_power", 45)}
 
 
 def work_mode(data: dict) -> Arbejdstilstand | None:

@@ -6,6 +6,8 @@
 # Wattlas' standardværdi. Kør: python tests/test_batterisalg_deye.py [deye_esphome]
 # 1.1.1: hele testen kører også for Deye via ESPHome (klatremis – "Selling first"/"Zero export to CT", tidsprogrammernes ESPHome-navne):
 # tests/test_batterisalg_esphome.py. Den falske ESPHome viser først valget efter næste aflæsning (klatremis: 15 s – her skaleret).
+# 1.1.1: og for SunMate Pulse (tests/test_batterisalg_sunmate.py): arbejdstilstanden er et tal (number "pulse_workmode", ANTAGET Deyes register
+# 142: 0 = Selling first, 1 = Zero export to load, 2 = Zero export to CT), som HA viser som "2.0"; samme forsinkede visning som ESPHome (antaget).
 import asyncio
 import sys
 import types
@@ -21,8 +23,11 @@ from homeassistant.util import dt as dt_util
 
 P = 'min_deye'
 KANAL = sys.argv[1] if len(sys.argv) > 1 else 'deye'
-ESP = KANAL == 'deye_esphome'
-if ESP:  # (klatremis: select "Limit control mode", register 142 – samme som Solarmans work_mode)
+ESP, SM = KANAL == 'deye_esphome', KANAL == 'sunmate'
+if SM:  # (SunMate Pulse: tallet; testen sammenligner det normaliseret – V.st – men HA's tilstand er "2.0")
+    MAPPE, WM, EF, CT, LOAD = 'sunmate', f'number.{P}_workmode', '0', '2', '1'
+    PROG, BP, GP, ANDEN_CT = f'number.{P}_timepoint_', f'sensor.{P}_battery_output_w_power', f'sensor.{P}_grid_out_total_power', 'Zero Export To CT'
+elif ESP:  # (klatremis: select "Limit control mode", register 142 – samme som Solarmans work_mode)
     MAPPE, WM, EF, CT, LOAD = 'deye_esphome', f'select.{P}_limit_control_mode', 'Selling first', 'Zero export to CT', 'Zero export to load'
     PROG, BP, GP, ANDEN_CT = f'number.{P}_time_point_', f'sensor.{P}_battery_output_power', f'sensor.{P}_total_grid_power', 'Zero Export To CT'
 else:
@@ -32,7 +37,18 @@ STD_W = 17000  # Wattlas' egen afladegrænse i programmerne (selvforbrug) – m�
 K.VENT_S = BS.VENT_S = 0.05  # (de falske tjenester svarer straks; en døv/afvisende enhed skal ikke koste 15 s pr. skrivning)
 # valgets tilbagelæsning skaleret 1:150 (Solarman 15 s → 0,1 s, ESPHome 45 s → 0,3 s); den falske ESPHome viser valget efter FORSINK_S
 M.WORK_MODE = {k: a._replace(vent_s=a.vent_s / 150) for k, a in M.WORK_MODE.items()}
-FORSINK_S = 0.15 if ESP else 0
+FORSINK_S = 0.15 if ESP or SM else 0
+WM_ATTR, UDEN_EF = ({'min': 0, 'max': 2, 'step': 1}, {'min': 1, 'max': 2, 'step': 1}) if SM else ({'options': [EF, LOAD, CT]}, {'options': [LOAD, CT]})
+
+
+def gendan(x):
+    """Nødstoppets kald, der sætter arbejdstilstanden til x."""
+    return ['number', 'set_value', {'entity_id': WM, 'value': float(x)}] if SM else ['select', 'select_option', {'entity_id': WM, 'option': x}]
+
+
+def ER(x):
+    """Nødstoppets skabelon for "arbejdstilstanden står i x"."""
+    return f"(states('{WM}') | float(-1) == {float(x)})" if SM else f"is_state('{WM}', '{x}')"
 
 
 class Verden:
@@ -43,10 +59,14 @@ class Verden:
 
     def S(self, e, x, a=None):
         s = self.hass.states.get(e)
+        if SM and e == WM and str(x).isdigit():
+            x = float(x)  # (som HA viser et ESPHome-tal: "2.0")
         self.hass.states.async_set(e, str(x), a if a is not None else (dict(s.attributes) if s else {}), timestamp=self.nu.timestamp())
 
     def st(self, e):
         s = self.hass.states.get(e)
+        if SM and e == WM and s and s.state.replace('.', '', 1).isdigit():
+            return f'{float(s.state):g}'
         return s.state if s else 'unknown'
 
     def prog(self, i):
@@ -92,7 +112,7 @@ async def ny(**f):
                  (BS.INDSTILLING, 'on'), (BS.AKTIV, 'off'), (BS.BRUGERENS, 'unknown'), ('switch.wattlas_netladning', 'off'), ('switch.wattlas_solsalg', 'on'),
                  ('switch.emhass_plan_gyldig', 'on'), ('number.emhass_plan_batteri_w', 0), ('number.emhass_plan_net_w', 0), ('number.emhass_plan_soc', 0)):
         V.S(e, x)
-    V.S(WM, CT, {'options': [EF, LOAD, CT]})
+    V.S(WM, CT, WM_ATTR)
     for i in range(1, 7):
         V.S(f'switch.emhass_netladning_p{i}', 'off')
         V.S(f'number.wattlas_program_{i}_soc', 15, {'min': 0, 'max': 100, 'step': 1})
@@ -102,6 +122,8 @@ async def ny(**f):
 
     async def tal(call):
         e = call.data['entity_id']; e = e[0] if isinstance(e, list) else e
+        if SM and e == WM:  # (SunMate: arbejdstilstanden er et tal – som et valg i loggen)
+            return await valg(types.SimpleNamespace(data={'entity_id': e, 'option': f"{float(call.data['value']):g}"}, tal=True))
         V.log.append(('tal', e, float(call.data['value'])))
         if e in V.f.get('kast_tal', ()):  # (en fejl midt i rækken)
             raise TimeoutError('Solarman svarer ikke')
@@ -114,6 +136,8 @@ async def ny(**f):
 
     async def valg(call):
         e = call.data['entity_id']; e = e[0] if isinstance(e, list) else e
+        if SM and e == WM and not getattr(call, 'tal', False):
+            raise ValueError(f'{e} er et tal (number) – select.select_option findes ikke for det')  # (som HA: intet select med det navn)
         V.log.append(('valg', e, call.data['option']))
         if call.data['option'] in V.f.get('kast', ()):  # (fx en timeout fra Solarman – ikke en HomeAssistantError)
             raise TimeoutError('Solarman svarer ikke')
@@ -194,9 +218,10 @@ async def ind(hass, V, **k):
 async def main():
     # 1.1.1: kanalernes navne – stubbens målinger er kanalens egne (kanaldata), valgene klatremis'/Solarmans
     from custom_components.wattlas import kanaldata as KD
-    for k, m in (('deye_solarman', KD.SOLARMAN), ('deye_esphome', KD.ESPHOME)):
+    for k, m, pl in (('deye_solarman', KD.SOLARMAN, 'min_inverter'), ('deye_esphome', KD.ESPHOME, 'min_inverter'), ('sunmate', {x: x for x in KD.MAPPING}, 'min_sunmate')):
         a = M.WORK_MODE[k]
-        assert (a.batt, a.net) == tuple('sensor.min_inverter_' + m[x] for x in ('battery_output_w_power', 'grid_out_total_power')), (k, a)
+        assert (a.batt, a.net) == tuple(f'sensor.{pl}_' + m[x] for x in ('battery_output_w_power', 'grid_out_total_power')), (k, a)
+        assert {a.batt, a.net} == set(e for e in KD.LAESER[k] if e.endswith(('_' + m['battery_output_w_power'], '_' + m['grid_out_total_power']))), (k, 'målekildens egne')
     a = M.work_mode({'kanal': KANAL, 'prefix': P})
     assert (a.entitet, a.salg, a.standard, a.batt, a.net) == (WM, EF, CT, BP, GP), a
     assert M.WORK_MODE['deye_esphome'].vent_s > 2 * M.WORK_MODE['deye_solarman'].vent_s, 'ESPHome viser valget først efter næste aflæsning (15 s)'
@@ -216,7 +241,7 @@ async def main():
     assert all(x[0] == 'tal' for x in w[:i_ef]) and not any(x[0] == 'tal' for x in w[i_ef + 1:]), ('inv. 2: programmerne før tilstanden', w)
     assert ('tekst', BS.BRUGERENS, LOAD) in V.log and V.log.index(('tekst', BS.BRUGERENS, LOAD)) < V.log.index(('valg', WM, EF)), 'inv. 3: husket før'
     g = [x for x in V.log if x[0] == 'gem']
-    assert g and g[-1][1] == ['select', 'select_option', {'entity_id': WM, 'option': LOAD}] and V.log.index(g[-1]) < V.log.index(('valg', WM, EF)), \
+    assert g and g[-1][1] == gendan(LOAD) and V.log.index(g[-1]) < V.log.index(('valg', WM, EF)), \
         ('inv. 2: nødstoppets plan gemt med tilstanden først, før Export First', g)
     assert V.log.index(('kontakt', BS.AKTIV, 'turn_on')) < V.log.index(('lager',)) < V.log.index(('valg', WM, EF)), 'flaget før skrivningen – og gemt'
     assert V.prog(per) == (30, 2800) and all(V.prog(i)[1] == 0 and V.prog(i)[0] >= 60 for i in range(1, 7) if i != per), [V.prog(i) for i in range(1, 7)]
@@ -427,7 +452,7 @@ async def main():
         elif vej == 'selvforbrug':
             await K.kald(hass, 'emhass_selvforbrug')
         else:
-            assert NP.lav(hass, MAPPE, M.for_opsaetning(hass.data['wattlas_opsaetning']))['inverter'][0][:3] ==                 ['select', 'select_option', {'entity_id': WM, 'option': CT}]
+            assert NP.lav(hass, MAPPE, M.for_opsaetning(hass.data['wattlas_opsaetning']))['inverter'][0][:3] == gendan(CT)
             continue
         w = skriv(V, n)
         assert w[0] == ('valg', WM, CT) and V.st(WM) == CT and not V.brud, (vej, 'flaget væk: tilstanden ud før programmerne', w[:3], V.brud)
@@ -438,27 +463,29 @@ async def main():
     d = hass.data['wattlas_opsaetning']
     prox = M.for_opsaetning(d)
     for i in range(1, 7):
-        if ESP:
+        if SM:
+            V.S(f'switch.{P}_charge_p{i}', 'off')
+        elif ESP:
             V.S(f'switch.{P}_time_point_{i}_charge_enable', 'off')
         else:
             V.S(f'select.{P}_program_{i}_charging', 'Disabled')
-        V.S(f'{PROG}{i}_{"capacity" if ESP else "soc"}', 30, {'min': 0, 'max': 100}); V.S(f'{PROG}{i}_power', 3000 if i == 6 else 0, {'min': 0, 'max': 20000})
-    V.S(f'switch.{P}_{"grid_charge" if ESP else "battery_grid_charging"}', 'off'); V.S(f'switch.{P}_{"solar_sell" if ESP else "export_surplus"}', 'on')
+        V.S(f'{PROG}{i}_{"capacity" if ESP or SM else "soc"}', 30, {'min': 0, 'max': 100}); V.S(f'{PROG}{i}_power', 3000 if i == 6 else 0, {'min': 0, 'max': 20000})
+    V.S(f'switch.{P}_{"grid_charge" if ESP or SM else "battery_grid_charging"}', 'off'); V.S(f'switch.{P}_{"solar_sell" if ESP or SM else "export_surplus"}', 'on')
     V.S('switch.emhass_styring_aktiv', 'unavailable')
     ingen = NP.lav(hass, MAPPE, prox)
-    assert not any(k[0] == 'select' and k[2]['entity_id'] == WM for k in ingen['inverter']) and WM not in ingen['tjek'], 'uden salg: planen som før'
+    assert not any(k[2].get('entity_id') == WM for k in ingen['inverter']) and WM not in ingen['tjek'], 'uden salg: planen som før'
     V.S(WM, EF); V.S(BS.AKTIV, 'unavailable')  # død kerne: Wattlas' egne entiteter er utilgængelige – gemt i Wattlas' lager
     hass.data[indstilling.LAGER] = (None, {BS.AKTIV: ['on', V.nu.isoformat()], BS.BRUGERENS: [LOAD, V.nu.isoformat()]})
     plan = NP.lav(hass, MAPPE, prox)
-    assert plan['inverter'][0][:3] == ['select', 'select_option', {'entity_id': WM, 'option': LOAD}], plan['inverter'][0]
-    norm = [k for k in plan['inverter'] if k[1] == 'set_value' and k[2]['value'] != 0]
+    assert plan['inverter'][0][:3] == gendan(LOAD), plan['inverter'][0]
+    norm = [k for k in plan['inverter'] if k[1] == 'set_value' and k[2]['value'] != 0 and k[2]['entity_id'] != WM]
     nul = [k for k in plan['inverter'] if k[1] == 'set_value' and k[2]['value'] == 0]
-    assert norm and all(f"not is_state('{WM}', '{EF}')" in k[3] and GP in k[3] and BP in k[3] for k in norm),         'stub: normale værdier kun uden for Export First og når batteriet målt ikke sælger (S13)'
-    assert len(nul) == 6 and all(f"is_state('{WM}', '{EF}') and" in k[3] for k in nul), 'stub: i Export First effekt 0 i alle seks (S13)'
+    assert norm and all(f"not {ER(EF)}" in k[3] and GP in k[3] and BP in k[3] for k in norm),         'stub: normale værdier kun uden for Export First og når batteriet målt ikke sælger (S13)'
+    assert len(nul) == 6 and all(f"{ER(EF)} and" in k[3] for k in nul), 'stub: i Export First effekt 0 i alle seks (S13)'
     V.S(BS.BRUGERENS, EF); hass.data[indstilling.LAGER][1][BS.BRUGERENS] = [EF, V.nu.isoformat()]
     assert BS.i_plan(hass) == (WM, CT), 'aldrig Export First som brugerens i planen'
     hass.data[indstilling.LAGER][1][BS.BRUGERENS] = [LOAD, V.nu.isoformat()]; V.S(BS.BRUGERENS, 'unavailable')
-    assert f"is_state('{WM}', '{LOAD}')" in plan['tjek'] and f"is_state('{WM}', '{LOAD}')" in plan['tjek_mild']
+    assert ER(LOAD) in plan['tjek'] and ER(LOAD) in plan['tjek_mild'] and WM not in plan['tjek'].replace(ER(LOAD), ''), 'tjekket: tilstanden én gang'
     ns = Noedstop(hass, types.SimpleNamespace(async_save=lambda p: asyncio.sleep(0)), plan)
     V.f['afvis'] = True; n = len(V.log)
     await ns._afspil('inverter')
@@ -494,11 +521,11 @@ async def main():
     print('Inv. 7: varmtvandets sol-krav og sol-ur under batterisalg (laderen: test_lader_ha): OK')
 
     # ---- inv. 8: kun med indstillingen, kun Deye via Solarman, kun når planen sælger; planen låst ellers ---------------------------------
-    for kanal in ('deye', 'deye_parallel', 'deye_esphome', 'sunmate', 'growatt'):  # (kun Deye via Solarman og ESPHome har arbejdstilstanden)
+    for kanal in ('deye', 'deye_parallel', 'deye_esphome', 'sunmate', 'growatt'):  # (kun Deye via Solarman, ESPHome og SunMate har arbejdstilstanden)
         hass, V = await ny()
         hass.data['wattlas_opsaetning'] = {'kanal': kanal, 'prefix': P}
         kan = kanal == KANAL  # (de falske entiteter er denne kørsels kanals)
-        assert (BS.entitet(hass) is not None) == (kanal in ('deye', 'deye_esphome')) and BS.tilladt(Laeser(hass)) == kan, kanal
+        assert (BS.entitet(hass) is not None) == (kanal in ('deye', 'deye_esphome', 'sunmate')) and BS.tilladt(Laeser(hass)) == kan, kanal
         for _ in range(3):
             await runde(hass, V)
         assert (('valg', WM, EF) in V.log) == kan, (kanal, V.log[-3:])
@@ -511,9 +538,9 @@ async def main():
     assert BE.basis(Laeser(hass), p, 50, 100, 5000, 5000)['set_nodischarge_to_grid'] is True, 'planen låst uden indstillingen'
     V.S(BS.INDSTILLING, 'on')
     assert BE.basis(Laeser(hass), p, 50, 100, 5000, 5000)['set_nodischarge_to_grid'] is False, 'planen må sælge med indstillingen'
-    V.S(WM, CT, {'options': [LOAD, CT]})
+    V.S(WM, CT, UDEN_EF)
     assert BE.basis(Laeser(hass), p, 50, 100, 5000, 5000)['set_nodischarge_to_grid'] is True, 'en inverter uden Export First: låst'
-    V.S(WM, CT, {'options': [EF, LOAD, CT]})
+    V.S(WM, CT, WM_ATTR)
     for navn, vk in (('ingen afladning', dict(p_batt=120, p_net=-2800)), ('ingen eksport', dict(p_batt=3000, p_net=-100)),
                      ('kun sol ud', dict(p_batt=3000, p_net=-2800, pv=3000))):
         hass, V = await ny(pv=vk.pop('pv', 0))
@@ -618,7 +645,7 @@ async def fable_0512():
             await runde(hass, V)
         assert ('valg', WM, EF) not in V.log and issue(hass, BS.IND) and all(V.prog(i) == (15, STD_W) for i in range(1, 6)), (doev, 'S5')
     hass, V = await ny(doev_tal={BS.AKTIV})  # … også når nødstoppets plan står med tilstanden først fra et tidligere salg (gem gemmer intet nyt)
-    hass.data['wattlas_noedstop'].plan = {'inverter': [['select', 'select_option', {'entity_id': WM, 'option': CT}]]}
+    hass.data['wattlas_noedstop'].plan = {'inverter': [gendan(CT)]}
 
     async def gem_intet(plan):
         pass
@@ -769,7 +796,7 @@ async def fable_0512():
     await runde(hass, V, per=1)
     assert V.st(WM) == CT and not V.brud, ('midt i salget: et program tager ikke imod → ud', V.brud)
     hass, V = await ny()  # en inverter uden "Export First": programmerne røres ikke
-    V.S(WM, CT, {'options': [LOAD, CT]})
+    V.S(WM, CT, UDEN_EF)
     for _ in range(3):
         await runde(hass, V)
     assert not any(x[0] == 'tal' and x[1].endswith('_power') and x[2] == 0 for x in V.log), 'uden Export First i listen: ingen salgsprogrammer'

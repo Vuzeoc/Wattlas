@@ -72,8 +72,8 @@ et minut. Ikke målt: at salget stopper ved programmets SOC (dør Home Assistant
 du slår salg fra batteriet til), at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*
 stopper det, og opførslen med sol. Står inverteren i Export First uden Wattlas' salg (din egen eller en anden styrings), skriver Wattlas
 hverken tilstanden eller sine normale programværdier: alle seks programmer får 0 W inden for få sekunder (mens Wattlas styrer og har
-overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel og SunMate kan ikke sælge fra batteriet
-(ikke målt) – der betyder `switch.wattlas_batterisalg_aktiv` intet. Deye via ESPHome: se nedenfor.
+overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel kan ikke sælge fra batteriet
+(ikke målt) – der betyder `switch.wattlas_batterisalg_aktiv` intet. Deye via ESPHome og SunMate: se nedenfor.
 
 ## To Deye i parallel – eksperimentel
 
@@ -134,6 +134,18 @@ Kanalen er bygget ud fra en SunMate-opsætning, der kørte med Wattlas' forgæng
 Følg den nøje den første dag, og meld gerne tilbage.
 
 **Ingen nedtælling:** som Deye (se ovenfor). Går Home Assistant ned under netladning, bliver SunMates tidsprogram stående.
+
+**Salg fra batteriet (1.1.1, eksperimentel, slået fra som standard, tallene antaget):** som på Deye via Solarman (se dér), men gennem
+SunMates tal *workmode* (`number.<prefix>_workmode`, i SunMate *pulse_workmode*) – formentlig Deyes register 142 som tal: **0 = Selling first**
+i de halve timer, planen sælger, ellers dit eget tal (1 = Zero export to load, 2 = Zero export to CT; husket før første skrivning, kendes det
+ikke, bruges 2). **Tallene er antaget, ikke målt.** Det er et andet tal end *inverter control mode* (= 2, kravet ovenfor), som Wattlas ikke
+rører. HA viser tallet som "0.0"/"2.0"; Wattlas sammenligner det som tal. Ligesom på ESPHome antages det, at det nye tal først vises efter
+næste aflæsning, så Wattlas venter op til 45 s på tilbagelæsningen. Hvert salg bekræftes på den målte eksport (*grid out total power*,
+*battery output w power*), ellers sættes dit tal tilbage, og du får en reparation; en 0, du selv sætter, giver programmerne 0 W. Nødstoppet
+(HA kører, Wattlas er død) sætter tallet tilbage, før programmerne skrives, og bruger de samme to målinger. Indstillingen vises kun, når
+tallet findes, og 0 ligger mellem dets min og max. **max sell power** (`number.<prefix>_max_sell_power`) skrives ikke (den ligger i
+inverterens flash): står den lavt, begrænser den salget, og står den på 0, sælges der intet – så afvises salget på målingen. Ikke prøvet på
+en rigtig inverter: sæt *Low Batt*, og meld tilbage.
 
 ## Huawei – ikke kørt i drift
 
