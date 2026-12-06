@@ -165,8 +165,8 @@ async def dagslog():
         except TemplateError:
             assert tilstand is None, ('skabelonen fejler – Python skal også', forrige)
             continue
-        if isinstance(attr, dict) and isinstance(attr.get('dage'), list):  # bevidst forskel (1.1.0): dagens post har også 'salg' (kr.) og 'maal' (planmål)
-            attr = {**attr, 'dage': [{k: v for k, v in x.items() if k not in ('salg', 'maal')} if isinstance(x, dict) else x for x in attr['dage']]}
+        if isinstance(attr, dict) and isinstance(attr.get('dage'), list):  # bevidst forskel (1.1.0): dagens post har også 'salg' (kr.) og 'maal' (planmål); (1.1.2) 'afl' (afladet – inverterens tab)
+            attr = {**attr, 'dage': [{k: v for k, v in x.items() if k not in ('salg', 'maal', 'afl')} if isinstance(x, dict) else x for x in attr['dage']]}
         assert tilstand == gl_t and attr == gl_a, (tilstand, gl_t, attr, gl_a)
         ens += 1
     dt_util.now = ur
