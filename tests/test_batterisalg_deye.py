@@ -377,7 +377,8 @@ async def main():
             ('SOC ved målet', {}, {'maal': 58}), ('reserve', {'number.wattlas_reserve': 60}, {}), ('plan reserve', {}, {'selected': {'mode': 'Reserve', 'age': 800}}), ('plan gammel', {}, {'selected': {'age': 720}}),
             ('ingen plan', {}, {'selected': {'mode': 'Ingen'}}),
             ('måling ukendt', {BS.NET: 'unavailable'}, {}), ('pv ukendt', {BS.PV: 'unknown'}, {}), ('eksportloft', {'number.wattlas_maks_eksport_w': 2000}, {}),
-            ('fasegrænse', {'sensor.emhass_m_external_ct_w_l2': 6000}, {}), ('fase ukendt', {'sensor.emhass_m_grid_current_v_l3': 'unknown'}, {}),
+            ('fasegrænse', {'sensor.emhass_m_external_ct_w_l2': 6000}, {}), ('fasegrænse ved eksport', {'sensor.emhass_m_external_ct_w_l1': -6000}, {}),
+('fase ukendt', {'sensor.emhass_m_grid_current_v_l3': 'unknown'}, {}),
             ('tilsidesat', {}, {'ts': 'brug'}), ('storm', {}, {'storm': {'paa': True, 'r': 80, 'lad': False}}), ('elbil', {}, {'elbil': True}),
             ('fuldladning', {}, {'fuld_aktiv': True}), ('styrekanal/data', {}, {'drift_ok': False}), ('import', {}, {}),
             ('fase nan', {'sensor.emhass_m_external_ct_w_l2': 'nan'}, {}), ('spænding nan', {'sensor.emhass_m_grid_current_v_l1': 'nan'}, {}),
@@ -400,6 +401,15 @@ async def main():
         await hass.async_block_till_done()
         assert V.st(WM) == CT, (navn, 'inv. 5: straks ud', V.st(WM), skriv(V, n))
         assert skriv(V, n)[0] == ('valg', WM, CT) and not V.brud, (navn, skriv(V, n)[:3], V.brud)
+    # review 1.1.2 fund 4: salget selv giver eksport over fasegrænsen (enfaset) – ud, og intet nyt forsøg før næste halvtime (ellers ind og ud
+    # hver 5. min: 30 s over fasegrænsen hver gang)
+    hass, V = await ny()
+    await ind(hass, V)
+    n = len(V.log)
+    for _ in range(70):
+        V.S('sensor.emhass_m_external_ct_w_l1', -6000 if V.st(WM) == EF else 300)
+        await runde(hass, V)
+    assert V.log[n:].count(('valg', WM, EF)) == 1, ('fasegrænsen ved eksport: højst ét forsøg pr. halvtime (35 min: kl. 22:30)', V.log[n:].count(('valg', WM, EF)))
     hass, V = await ny()
     await ind(hass, V)
     assert BS.grund(Laeser(hass), v_(V, drift_ok=False)) is not None, 'data/styrekanal (reguleringen går ellers selv i selvforbrug)'
@@ -1196,8 +1206,96 @@ async def saelg_112():
     V.S('sensor.emhass_ui_salgspris', 0)
     await rund(hass, V)
     assert V.st(WM) == CT, 'salgspris 0 under salget: ud'
+    # review 1.1.2 fund 1: en manuel sælg, der ikke gælder, tilsidesætter intet – stormvarslet og reglerne gælder (før: storm fra, regler sprunget over)
+    storm = {'fra': (V.nu + timedelta(hours=4)).isoformat()}
+    hass, V = await verden(**{BS.INDSTILLING: 'off'})
+    V.S('binary_sensor.wattlas_storm', 'on', storm)
+    v = b(hass)
+    assert v['storm']['paa'] and v['ts'] in ('lad', 'gem'), ('manuel sælg (indstilling fra) + storm: stormen gælder', v['storm'], v['ts'])
+    hass, V = await verden(soc_maal=50)  # (reviewets eksempel: SOC 45, mål 50, en gem-regel og stormvarsel)
+    V.f['soc'] = 45; V.fysik()
+    V.S('sensor.wattlas_aktiv_regel', 'gem', {'soc': 80})
+    assert b(hass)['ts'] == 'gem', ('manuel sælg under målet: reglen gælder', b(hass)['ts'])
+    V.S('sensor.wattlas_aktiv_regel', 'lad', {'soc': 90})
+    assert (b(hass)['ts'], b(hass)['ts_soc']) == ('lad', 90), ('reglens mål, ikke tilsidesættelsens', b(hass)['ts'], b(hass)['ts_soc'])
+    V.S('sensor.wattlas_aktiv_regel', 'ingen', {'soc': 80})
+    V.S('binary_sensor.wattlas_storm', 'on', storm)
+    v = b(hass)
+    assert v['storm']['paa'] and v['ts'] in ('lad', 'gem'), ('manuel sælg under målet + storm: stormen gælder', v['storm'], v['ts'])
+    # review 1.1.2 fund 6: alle veje ud af et bekræftet salg – én hændelse, én runde: tilstanden tilbage og flaget af. Tilsidesættelsens
+    # binary_sensor regnes som integrationens egen (inddata.tilsidesaettelse), så udløbet er rigtigt
+    from custom_components.wattlas import inddata as ID
+
+    def ts_aktiv(hass, V):
+        t, a, _ = ID.tilsidesaettelse(Laeser(hass))
+        V.S('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'on' if t else 'off', a)
+    for navn in ('stop', 'udløb', 'indstilling fra', 'genstart', 'storm (manuel)', 'storm (regel)'):
+        hass, V = await verden(regel=navn == 'storm (regel)')
+        V.S(ID.TS_TIL, (V.nu + timedelta(seconds=90)).isoformat())
+        if navn == 'storm (regel)':
+            V.S(ID.TS, 'ingen')
+        for _ in range(2):
+            ts_aktiv(hass, V); await rund(hass, V)
+        assert V.st(WM) == EF and V.st(BS.AKTIV) == 'on' and BS._d(hass).get('bekraeftet'), (navn, 'bekræftet salg')
+        if navn == 'stop':
+            V.S(ID.TS, 'ingen'); V.S(ID.TS_TIL, 'unknown')
+        elif navn == 'udløb':
+            V.nu += timedelta(seconds=60)
+            assert BS._d(hass).get('bekraeftet') and V.st(WM) == EF
+        elif navn == 'indstilling fra':
+            V.S(BS.INDSTILLING, 'off')
+        elif navn == 'genstart':  # (select og flaget gendannet: tilsidesættelsen gælder stadig, salget kører videre i inverteren)
+            V.S(ID.TS_TIL, (V.nu + timedelta(hours=1)).isoformat())
+            hass.data.pop(BS.DATA); BS._d(hass).update(stop_t=V.nu.timestamp(), genstart=True)  # (= batterisalg.opret, før HA er startet)
+        else:
+            V.f['soc'] = 90; V.fysik()  # (over stormens 80 %: stormen lader ikke, den holder kun)
+            V.S(ID.TS_TIL, (V.nu + timedelta(hours=1)).isoformat())
+            V.S('binary_sensor.wattlas_storm', 'on', {'fra': (V.nu + timedelta(hours=4)).isoformat()})
+        ts_aktiv(hass, V)
+        n = len(V.log)
+        await rund(hass, V)
+        if navn == 'storm (manuel)':  # valgt (review 1.1.2 fund 2): en manuel tilsidesættelse går forud for stormvarslet – den sælger videre
+            assert V.st(WM) == EF and V.st(BS.AKTIV) == 'on', (navn, 'manuel sælg under storm sælger', V.st(WM))
+            continue
+        assert V.st(WM) == CT and V.st(BS.AKTIV) == 'off' and skriv(V, n)[0] == ('valg', WM, CT) and not V.brud, (navn, 'ud', V.st(WM), skriv(V, n)[:3])
+        if navn == 'genstart':
+            for _ in range(9):
+                ts_aktiv(hass, V); await rund(hass, V)
+            assert ('valg', WM, EF) not in V.log[n:], 'genstart: hvile før der sælges igen'
+    # valgt i review 1.1.2 fund 2: en manuel tilsidesættelse går stadig forud for stormvarslet, men brugeren får én besked (send_besked:
+    # Seneste beskeder, notifikation og push) – én gang pr. varsel og tilsidesættelse; ingen, når stormen alligevel gælder
+    from custom_components.wattlas import tjenester as TJ2
+    sendt, gl = [], TJ2.send_besked
+
+    async def fang(_hass, titel, tekst, tag):
+        sendt.append((str(titel), str(tekst), str(tag)))
+    TJ2.send_besked = fang
+    try:
+        for navn, st, regel in (('uden storm', {}, False), ('sælg gælder ikke', {BS.INDSTILLING: 'off'}, False), ('regel', {}, True),
+                                ('manuel', {}, False)):
+            sendt.clear()
+            hass, V = await verden(regel=regel, **st)
+            if regel:
+                V.S(ID.TS, 'ingen')
+            V.S(ID.TS_TIL, (V.nu + timedelta(hours=2)).isoformat())
+            V.S('binary_sensor.wattlas_storm', 'off', {})  # (stormsensoren findes – uden varsel)
+            if navn != 'uden storm':
+                V.S('binary_sensor.wattlas_storm', 'on', {'fra': (V.nu + timedelta(hours=4)).isoformat()})
+            for _ in range(4):
+                ts_aktiv(hass, V); await rund(hass, V)
+            if navn != 'manuel':
+                assert not sendt, (navn, 'ingen besked', sendt)
+                continue
+            assert len(sendt) == 1 and sendt[0][0].startswith('Stormvarsel') and 'sælg batteriet' in sendt[0][1], ('én besked, ikke hvert 30. s', sendt)
+            assert 'Stop den' in sendt[0][1] and ' fra ' in sendt[0][1] and ' til ' in sendt[0][1], sendt[0]
+            V.S(ID.TS, 'brug'); V.S(ID.TS_TIL, (V.nu + timedelta(hours=3)).isoformat())  # (ny tilsidesættelse under samme varsel)
+            for _ in range(3):
+                ts_aktiv(hass, V); await rund(hass, V)
+            assert len(sendt) == 2 and 'brug batteriet' in sendt[1][1], ('ny tilsidesættelse: ny besked', sendt)
+    finally:
+        TJ2.send_besked = gl
     print('1.1.2 Sælg batteriet (tilsidesættelse og regel): starter, stopper ved målet, reserven er bunden, kun med indstillingen og en kanal, '
-          'der kan, ikke ved storm/fuldladning/elbil/pris ≤ 0/ukendte tal: OK')
+          'der kan, ikke ved storm/fuldladning/elbil/pris ≤ 0/ukendte tal; ud ved stop, udløb, indstilling fra, genstart: OK')
 
 
 asyncio.run(main())

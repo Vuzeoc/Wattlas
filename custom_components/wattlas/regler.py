@@ -11,35 +11,37 @@ from .inddata import heltal
 from .strompris import Beskrivelse, Laeser, Resultat, som_skabelon, tal
 
 REGLER, ARBEJDSDAG = "sensor.wattlas_regler", "binary_sensor.wattlas_arbejdsdag"
+SOC, RESERVE = "sensor.emhass_m_battery_soc", "number.wattlas_reserve"
 TYPER = ("lad", "ingen_netladning", "gem", "brug", "solsalg_stop", "saelg")
 FERIE_EID = "binary_sensor.wattlas_ferie"
 FRA, TIL, FERIE, INGEN, SIDEN = ("datetime.wattlas_ferie_fra", "datetime.wattlas_ferie_til", "switch.wattlas_ferie", "switch.wattlas_ingen_hjemme",
                                  "datetime.wattlas_alle_vaek_siden")
 
 
-def _saelg(L: Laeser) -> bool:
-    """1.1.2: en "sælg batteriet"-regel gælder kun med *Må sælge fra batteriet* til og en kanal, der kan – ellers som slået fra (den næste gælder)."""
-    from .batterisalg import tilladt
-    return tilladt(L)
-
-
 def _regel(L: Laeser) -> tuple[str, int, str]:
+    from . import batterisalg  # (her: batterisalg indlæser reguler)
     nu = L.nu()
     hhmm = nu.strftime("%H:%M")
     t, soc, navn = "ingen", 80, ""
     for r in L.attr(REGLER, "regler") or []:
-        if t == "ingen" and isinstance(r, Mapping) and r.get("aktiv") and r.get("type") in TYPER and (r["type"] != "saelg" or _saelg(L)):
-            if "start" in r or "slut" in r:  # 1.1.1 engangsregel: kun fra start til slut (epoch s) – ugyldig/mangler = aldrig (ikke "altid")
-                start, slut = tal(r.get("start"), 0), tal(r.get("slut"), 0)
-                dag_ok = tid_ok = 0 < start < slut < float("inf") and start <= nu.timestamp() < slut
-            else:
-                d = r.get("dage", "alle")
-                dag_ok = (d == "alle" or (d == "hverdage" and L.st(ARBEJDSDAG) == "on") or (d == "fridage" and L.st(ARBEJDSDAG) == "off")
-                          or (d == "weekend" and nu.weekday() >= 5))
-                fra, til = str(r.get("fra", "00:00")), str(r.get("til", "00:00"))
-                tid_ok = (fra <= hhmm < til) if fra < til else (hhmm >= fra or hhmm < til)
-            if dag_ok and tid_ok:
-                t, soc, navn = r["type"], max(20, min(100, heltal(r.get("soc", 80), 80))), str(r.get("navn", ""))
+        if t != "ingen" or not isinstance(r, Mapping) or not r.get("aktiv") or r.get("type") not in TYPER:
+            continue
+        rsoc = max(20, min(100, heltal(r.get("soc", 80), 80)))
+        # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til, en kanal, der kan, og ved/over sit mål og reserven (ukendt = nej) – ellers
+        # som slået fra, så den næste regel gælder (review 1.1.2 fund 3: før gjaldt planen, og appen viste "Regel aktiv: Sælg")
+        if r["type"] == "saelg" and not (batterisalg.tilladt(L) and tal(L.st(SOC), -1) >= max(rsoc, tal(L.st(RESERVE), 100))):
+            continue
+        if "start" in r or "slut" in r:  # 1.1.1 engangsregel: kun fra start til slut (epoch s) – ugyldig/mangler = aldrig (ikke "altid")
+            start, slut = tal(r.get("start"), 0), tal(r.get("slut"), 0)
+            dag_ok = tid_ok = 0 < start < slut < float("inf") and start <= nu.timestamp() < slut
+        else:
+            d = r.get("dage", "alle")
+            dag_ok = (d == "alle" or (d == "hverdage" and L.st(ARBEJDSDAG) == "on") or (d == "fridage" and L.st(ARBEJDSDAG) == "off")
+                      or (d == "weekend" and nu.weekday() >= 5))
+            fra, til = str(r.get("fra", "00:00")), str(r.get("til", "00:00"))
+            tid_ok = (fra <= hhmm < til) if fra < til else (hhmm >= fra or hhmm < til)
+        if dag_ok and tid_ok:
+            t, soc, navn = r["type"], rsoc, str(r.get("navn", ""))
     return t, soc, navn
 
 
@@ -93,6 +95,6 @@ def regler_gemt(d: Mapping, *_) -> Resultat:
 
 SENSORER = (
     Beskrivelse("wattlas_regler", "Wattlas regler", "mdi:calendar-clock", regler_gemt, (), enhed=None, haendelse="wattlas_regler_gem"),
-    Beskrivelse("wattlas_aktiv_regel", "Wattlas aktiv regel", "mdi:calendar-check", aktiv_regel, (REGLER, ARBEJDSDAG), enhed=None, minut=True),
+    Beskrivelse("wattlas_aktiv_regel", "Wattlas aktiv regel", "mdi:calendar-check", aktiv_regel, (REGLER, ARBEJDSDAG, SOC, RESERVE), enhed=None, minut=True),
     Beskrivelse("wattlas_ferie", "Wattlas ferie", "mdi:palm-tree", ferie, _ferie_kilder, enhed=None, domaene="binary_sensor", minut=True),
 )

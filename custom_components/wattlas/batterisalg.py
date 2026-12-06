@@ -204,7 +204,8 @@ def grund(L: Laeser, v: dict) -> str | None:
     g = tal(st("number.wattlas_fase_graense_a"))
     for i in (1, 2, 3):
         p, u = tal(st(f"sensor.emhass_m_external_ct_w_l{i}")), tal(st(f"sensor.emhass_m_grid_current_v_l{i}"))
-        if g is None or not g > 0 or p is None or u is None or not p <= g * u:  # (nan: "not <=" – S12 5/12)
+        # (nan: "not <=" – S12 5/12; abs: også eksporten – den er negativ, review 1.1.2 fund 4: enfaset 8 kW sælger ellers 26 A på én fase)
+        if g is None or not g > 0 or p is None or u is None or not abs(p) <= g * u:
             return "fasegrænsen"
     return None
 
@@ -535,6 +536,8 @@ async def _styr(hass: HomeAssistant, v: dict) -> bool:
     if g is not None:
         if saelger(hass):
             _LOGGER.info("Wattlas batterisalg: stop – %s", g)
+            if g == "fasegrænsen":  # review 1.1.2 fund 4: salget selv kan give eksporten over fasegrænsen (enfaset) – intet nyt forsøg i samme halvtime
+                d["spaerret_til"] = max(d.get("spaerret_til", 0), (nu // 1800 + 1) * 1800)
         return not await ud(hass, per=per, udsat_til=_naeste_saelger(L, v) if g == MAAL else None)
     async with _laas(hass):
         try:

@@ -9,6 +9,8 @@ import logging
 import math
 from typing import Any
 
+from homeassistant.util import dt as dt_util
+
 from . import indstilling, kontrol
 from .kilder import as_datetime, as_timestamp
 from .fasevagt import STOP as FASEVAERN
@@ -82,16 +84,27 @@ def beslut(L: Laeser) -> dict | None:
     # tilsidesættelse > tidsregel > planen
     tilsid = st("binary_sensor.wattlas_tilsidesaettelse_aktiv") == "on"
     regel = st("sensor.wattlas_aktiv_regel")
-    ts = _v(st("select.wattlas_tilsidesaettelse") if tilsid else regel if regel in ("lad", "ingen_netladning", "gem", "brug", "saelg") else "ingen")
-    ts_soc = _v(tal(st("number.wattlas_tilsidesaet_soc"), 80) if tilsid else max(20, min(100, tal(L.attr("sensor.wattlas_aktiv_regel", "soc"), 80))))
-    if ts == "saelg":  # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til og en kanal, der kan, ikke under fuldladningen og ikke under
-        from . import batterisalg  # målet (ellers holdt programmets SOC batteriet over det nuværende) – ellers planen
-        if not batterisalg.tilladt(L) or fa or fh or not soc >= max(ts_soc, tal(st("number.wattlas_reserve"), 100)):
-            ts = "ingen"
+    from . import batterisalg
+
+    def valg(tilsid: bool) -> tuple[Any, Any]:
+        return (_v(st("select.wattlas_tilsidesaettelse") if tilsid else regel if regel in ("lad", "ingen_netladning", "gem", "brug", "saelg") else "ingen"),
+                _v(tal(st("number.wattlas_tilsidesaet_soc"), 80) if tilsid else max(20, min(100, tal(L.attr("sensor.wattlas_aktiv_regel", "soc"), 80)))))
+
+    def saelg_ok(ts_soc: Any) -> bool:  # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til og en kanal, der kan, ikke under fuldladningen
+        # og ikke under målet (ellers holdt programmets SOC batteriet over det nuværende)
+        return batterisalg.tilladt(L) and not fa and not fh and soc >= max(ts_soc, tal(st("number.wattlas_reserve"), 100))
+    ts, ts_soc = valg(tilsid)
+    if ts == "saelg" and tilsid and not saelg_ok(ts_soc):  # review 1.1.2 fund 1: en manuel sælg, der ikke gælder, tilsidesætter intet –
+        tilsid = False                                    # reglerne og stormvarslet gælder
+        ts, ts_soc = valg(False)
+    if ts == "saelg" and not saelg_ok(ts_soc):  # (en sælg-regel, der ikke gælder: planen)
+        ts = "ingen"
     # stormvarsel
     sv = L.hass.states.get("binary_sensor.wattlas_storm")
     net_nede = all(tal(st(f"sensor.emhass_m_grid_current_v_l{i}"), 230) < 100 for i in (1, 2, 3))
-    if sv is not None and sv.state == "on" and not net_nede and not tilsid:
+    storm_ville = sv is not None and sv.state == "on" and not net_nede
+    v["storm_tilsidesat"] = storm_ville and tilsid  # (valgt i review 1.1.2 fund 2: den manuelle vinder – koer() giver én besked)
+    if storm_ville and not tilsid:
         res = tal(st("number.wattlas_reserve"), 15)
         r = min(max(res, 80), max(tal(st("number.wattlas_maks_soc"), 0) or 100, res))
         hus = tal(st("sensor.emhass_m_load_w_totalpower"), 0)
@@ -193,6 +206,31 @@ def _kap(maal: float, op: bool) -> Any:
     return min(100, max(5, (math.ceil(maal / 5) if op else math.floor(maal / 5)) / 1 * 5))
 
 
+NAVNE = {"lad": "lad fra elnettet", "ingen_netladning": "ingen netopladning", "gem": "gem batteriet", "brug": "brug batteriet", "saelg": "sælg batteriet"}
+STORM_BESKED = "wattlas_storm_besked"  # hass.data: (varslet, tilsidesættelsen) der sidst er givet besked om
+
+
+def _storm_besked(hass, L: Laeser) -> None:
+    """Valgt i review 1.1.2 fund 2: en manuel tilsidesættelse går forud for stormvarslet, men brugeren får besked (Seneste
+    beskeder, notifikation og evt. push – tjenester.send_besked) – én gang pr. varsel og tilsidesættelse (en ny tilsidesættelse = ny besked)."""
+    sv = hass.states.get("binary_sensor.wattlas_storm")
+    ts, til = L.st("select.wattlas_tilsidesaettelse"), L.st("datetime.wattlas_tilsidesaet_til")
+    noegle = (sv.last_changed.isoformat() if sv is not None else None, ts, til)
+    if sv is None or hass.data.get(STORM_BESKED) == noegle:
+        return
+    hass.data[STORM_BESKED] = noegle
+
+    def kl(x: Any) -> str | None:
+        d = as_datetime(x) if x not in (None, "unknown", "unavailable") else None
+        return f"{dt_util.as_local(d):%d/%m %H:%M}" if d is not None else None
+    fra = kl(sv.attributes.get("fra"))
+    tekst = (f"Stormvarsel{' fra ' + fra if fra else ''}, men din tilsidesættelse ({NAVNE.get(ts, ts)}) gælder til {kl(til) or 'den udløber'}. "
+             "Stop den, hvis batteriet skal lades fuldt.")
+    from . import tjenester
+    hass.async_create_task(kontrol._job(tjenester.send_besked(hass, "Stormvarsel – din tilsidesættelse gælder", tekst, "wattlas_storm_tilsidesat"),
+                                        "stormbeskeden"), "wattlas_storm_besked")
+
+
 async def koer(hass, vente: dict | None = None) -> str | None:
     """Scriptets handlinger (trin 13–19): plan gyldig/ugyldig, planens tal, og så netladning eller program-SOC og -effekt – gennem de samme
     YAML-skrivere (emhass_skriv_tal, emhass_selvforbrug, emhass_netopladning_fra), som nødstoppet også bruger. Giver scriptets stop-tekst."""
@@ -209,6 +247,8 @@ async def koer(hass, vente: dict | None = None) -> str | None:
         raise
     if v is None:
         return "betingelse"
+    if v.get("storm_tilsidesat"):
+        _storm_besked(hass, L)
 
     async def skriv(entitet: str, vaerdi: Any) -> None:
         await kontrol.kald(hass, "emhass_skriv_tal", entitet=entitet, vaerdi=_v(vaerdi))
