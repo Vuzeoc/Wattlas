@@ -10,10 +10,16 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   batterisalg: effekten er højst afladegrænsen og *maks. afladeeffekt*, salget stopper straks ved salgspris ≤ 0, ved målet eller reserven,
   ved eksportloftet, fasegrænsen eller import, og hvert salg bekræftes på den målte eksport. Fuldladning og elbilens
   *kun fra elnettet* går forud, stormvarslet går forud for en regel (en manuel tilsidesættelse går som altid forud for stormvarslet), og står batteriet under målet, følger Wattlas planen. Kan der ikke sælges (fx negativ salgspris),
-  forsyner batteriet huset ned til målet, som når planen sælger
+  forsyner batteriet huset ned til målet, som når planen sælger. En manuel *Sælg batteriet*, der ikke gælder (fx under målet), sætter
+  hverken reglerne eller stormvarslet ud af kraft, og en *Sælg batteriet*-regel under sit mål springes over, så den næste regel gælder
+- **Besked, når en manuel tilsidesættelse går forud for et stormvarsel.** Kommer der stormvarsel, mens en manuel tilsidesættelse gælder,
+  får du én besked (*Seneste beskeder* og telefonen, hvis beskeder er slået til), så du selv kan stoppe den og lade batteriet fylde
+- **Salget fra batteriet stopper også ved eksport over fasegrænsen** (før kun ved import på en fase – fx en enfaset inverter, der sælger
+  8 kW). Det prøves først igen næste halve time. Gælder også planens salg fra batteriet (1.1.0 og 1.1.1)
 - **Besked, der bliver stående, når styringen er slået fra efter en nedgradering.** Installerer Markedspladsen en ældre version, slår
   Wattlas styringen fra (som før). Nu står der også en gemt reparation og en linje i *Seneste beskeder*, også efter opdatering og
-  genstart, til du selv slår *Wattlas styrer batteriet* til igen
+  genstart, til du selv slår *Wattlas styrer batteriet* til igen. Går du derefter tilbage til 1.1.1 eller ældre, kender den version ikke
+  reparationen: den kan stå uden tekst og forsvinder ikke af sig selv – vælg *Ignorer* under *Reparationer*
 - **Kontakterne i appen skifter med det samme.** Appen tegner højst hvert 5. sekund; den første opdatering efter et klik var tit en anden
   entitets, så kontaktens egen ændring blev sprunget over, og knappen så ud som før i op til ca. 10 sekunder. Nu vises hver opdatering i
   5 sekunder efter et klik (kontakter, +/−, laderens valg), og et felt, der havde fokus, slippes
