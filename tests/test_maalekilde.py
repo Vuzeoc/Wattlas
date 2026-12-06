@@ -81,8 +81,8 @@ async def main():
             L = Laeser(hass, dict(gl.attributes) if gl else None, gl.state if gl else None)
             L.start = platform == 'homeassistant'
             # (hjerteslaget er en bevidst forskel fra YAML-facit for SunMate og – valgt bevidst 5/12 – Deye via ESPHome; prøves nedenfor)
-            # (… og slavens alder for Deye parallel – audit 6/12, bevidst forskel; prøves nedenfor)
-            py, py_attr, ok = MK.to_kilder(L, replace(cfg, puls=False, **({'ekstra_ok': MK._slave_ok} if kanal == 'deye_parallel' else {})))
+            # (… og slavens alder og "to negative i træk" for Deye parallel – audit 6/12, bevidste forskelle; prøves nedenfor)
+            py, py_attr, ok = MK.to_kilder(L, replace(cfg, puls=False, **({'ekstra_ok': MK._slave_ok, 'neg_i_traek': 1} if kanal == 'deye_parallel' else {})))
             assert ok and py == tilstand and py_attr == egenskaber, (kanal, tik, platform, py, tilstand, {k: (py_attr.get(k), egenskaber.get(k)) for k in egenskaber
                                                                                                     if py_attr.get(k) != egenskaber.get(k)})
             hass.states.async_set(MK.MK, tilstand, egenskaber)
@@ -220,6 +220,8 @@ async def main():
              'tilstand': ('Solar/Battery', 'Fault mode', 'Fejl 03', 'Normal'), 'output': ('SBU', 'Utility first'),
              'lader': ('Solar and utility simultaneously', 'Solar only'), 'remotecontrol_power_control_mode_1': ('Enabled Power Control', 'Disabled'),
              'dispatch_control_mode': ('Battery Charge', 'Self Use')}
+    assert MK.SONNEN_NEG_I_TRAEK == 2
+    MK.SONNEN_NEG_I_TRAEK = 1  # (tvillingen: YAML'ens regel – "to negative i træk" for Sonnen er en bevidst forskel, prøvet nedenfor)
     for kanal, kilde in (('sofar', 'Sofar'), ('solax', 'SolaX'), ('solis', 'Solis'), ('growatt', 'Growatt'), ('growatt_spf', 'SPF'), ('sonnen', 'Sonnen')):
         b = blok(kanal)
         assert b['triggers'] == [{'trigger': 'time_pattern', 'seconds': '/10'}, {'trigger': 'homeassistant', 'event': 'start'}], b['triggers']
@@ -309,6 +311,61 @@ async def main():
         assert all(x > 5 for k, x in tilstande.items() if not (k == 'spaerret' and kanal not in ('solax', 'solis', 'growatt'))
                    and not (k == 'ordre_ikke_taget' and kanal != 'growatt_spf')), (kanal, tilstande)
         n[kanal] = tilstande
+    MK.SONNEN_NEG_I_TRAEK = 2
+    # valgt 6/12 (audit A): på Deye parallel og Sonnen starter 2-minutters-uret mod et negativt husforbrug først ved den ANDEN negative måling
+    # i træk (én skæv måling – master og slave læses hver for sig – gav 13 min uden målekilde). Holdet på 15 min er uændret. De øvrige
+    # kanaler i Deye-familien er uændrede: dér starter én negativ måling uret
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+
+    def forloeb(kanal, hus):
+        """En måling hvert 10. s med husforbruget `hus[i]`; giver [(kilde, uret går)] – sensorens egne egenskaber føres videre."""
+        cfg, forrige, ud = MK.KANALER.get(kanal), None, []
+        MA._mappe = lambda h, k=kanal: k
+        for last in hus:
+            nu[0] += timedelta(seconds=10)
+            t = nu[0].timestamp()
+            if kanal == 'sonnen':
+                hass.states.async_set('sensor.min_sonnen_status', str(last), {'GridFeedIn_W': -500, 'Pac_total_W': 0, 'USOC': 55, 'Ubat': 52.0, 'SystemStatus': 'OnGrid'}, timestamp=t - 5)
+                for i in (1, 2, 3):
+                    hass.states.async_set(f'sensor.min_sonnen_maaler_w_l{i}', '200', {}, timestamp=t - 5); hass.states.async_set(f'sensor.min_sonnen_maaler_v_l{i}', '230', {}, timestamp=t - 5)
+            else:
+                for k in MK.MAPPING:
+                    x = {'battery_soc': '55', 'battery_voltage': '52.1', 'inverter_status': 'Normal', 'load_w_totalpower': str(last)}.get(
+                        k, '0' if 'ct' in k else '230' if 'current_v' in k else '1234')
+                    hass.states.async_set(cfg.sensor(k), x, {}, timestamp=t - 5)
+                hass.states.async_set(cfg.status, 'Normal', {}, timestamp=t - 5)
+                # (parallel regner husforbruget selv: net + sol + master + slave – slaven er én aflæsning bagud, mens netladningen stopper)
+                for e, x in (('sensor.min_slave_device_state', 'Normal'), ('sensor.min_slave_battery_power', str(last - 300)), ('sensor.min_inverter_grid_power', '300'),
+                             ('sensor.emhass_solproduktion_samlet', '0'), ('sensor.min_inverter_battery_power', '0')):
+                    hass.states.async_set(e, x, {}, timestamp=t - 5)
+            kilde, forrige, _ok = MK.BEREGN[kanal](Laeser(hass, forrige, None))
+            ud.append((kilde, bool(forrige['fortegn_fejl_siden'])))
+        return ud
+    POS, NEG = 1300, -3700
+    for kanal, navn in (('deye_parallel', 'Solarman'), ('sonnen', 'Sonnen')):
+        # én enkelt negativ måling: uret starter ikke, og kilden bruges i hele kvarteret efter (før: "Ingen" fra 2 min til 15 min efter)
+        r = forloeb(kanal, [POS, NEG] + [POS] * 95)
+        assert all(x == (navn, False) for x in r), (kanal, 'én negativ måling må ikke starte uret', [i for i, x in enumerate(r) if x != (navn, False)][:5])
+        # negativ, positiv, negativ: ikke to i træk
+        r = forloeb(kanal, [NEG, POS, NEG, POS, POS])
+        assert all(x == (navn, False) for x in r), (kanal, 'ikke i træk', r)
+        # to i træk: uret starter ved den anden; 2 min senere er kilden "Ingen" og holdes ude, til der har været 15 min uden en negativ måling
+        r = forloeb(kanal, [POS, NEG, NEG] + [POS] * 100)
+        assert r[1] == (navn, False) and r[2] == (navn, True), (kanal, 'uret starter ved den anden negative i træk', r[:4])
+        assert all(x == (navn, True) for x in r[2:14]) and r[14][0] == 'Ingen', (kanal, 'afvist 2 min efter den anden', r[12:16])
+        assert all(x[0] == 'Ingen' for x in r[14:92]) and r[93] == (navn, False), (kanal, 'holdt ude i 15 min efter den sidste negative', r[88:95])
+        # et ur, der går, forlænges af én negativ måling (holdet er ikke lempet)
+        r = forloeb(kanal, [NEG, NEG] + [POS] * 60 + [NEG] + [POS] * 60)
+        assert all(x[0] == 'Ingen' for x in r[14:]), (kanal, 'en negativ måling under holdet forlænger det', [i for i, x in enumerate(r[14:]) if x[0] != 'Ingen'][:3])
+    for kanal, navn in (('deye_solarman', 'Solarman'), ('deye_esphome', 'ESPHome'), ('sunmate', 'SunMate')):  # uændrede: én negativ starter uret
+        assert MK.KANALER[kanal].neg_i_traek == 1
+        r = forloeb(kanal, [POS, NEG] + [POS] * 14)
+        assert r[1] == (navn, True) and r[13][0] == 'Ingen', (kanal, 'én negativ måling starter uret (som før)', r[:3], r[12:14])
+    assert MK.KANALER['deye_parallel'].neg_i_traek == 2
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    print('Deye parallel og Sonnen: to negative målinger i træk starter uret, holdet på 15 min står; de øvrige som før (valgt 6/12): OK')
     # selve sensoren: HA's start når frem til beregningen (L.start), så "Deye siden" begynder forfra som i skabelonen
     from custom_components.wattlas import sensor as SE
     MA._mappe = lambda h: 'deye_solarman'

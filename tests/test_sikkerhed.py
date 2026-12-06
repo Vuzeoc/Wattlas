@@ -335,6 +335,46 @@ async def main():
     maalekilde()
     print('Deye: friskhed pr. måling og fortegn: OK')
 
+    # valgt 6/12 (audit A): YAML-facit ovenfor er reglen fra før – én negativ måling starter 2-minutters-uret (gælder stadig Deye via Solarman,
+    # ESPHome og SunMate). På Deye parallel og Sonnen (Python: maalekilde._fortegn) starter uret først ved den ANDEN negative måling i træk
+    # (én skæv måling gav 13 min uden målekilde); afvisningen efter 2 min og holdet på 15 min er de samme
+    from custom_components.wattlas import maalekilde as MK, maalinger as MA
+    from custom_components.wattlas.strompris import Laeser as _L
+    assert MK.KANALER['deye_parallel'].neg_i_traek == 2 and MK.SONNEN_NEG_I_TRAEK == 2
+    assert all(MK.KANALER[k].neg_i_traek == 1 for k in ('deye_solarman', 'deye_esphome', 'sunmate')), 'de øvrige Deye-kanaler: som facit'
+
+    def fortegn_py(kanal, navn, saet_last):
+        gl_mappe, MA._mappe = MA._mappe, (lambda h: kanal)
+        kilde = lambda **forrige: MK.BEREGN[kanal](_L(hass, forrige, None))  # noqa: E731 (forrige: sensorens egne egenskaber fra sidste måling)
+        t = _time.time()
+        saet_last(-3700)
+        k, a, _ok = kilde()
+        assert k == navn and a['fortegn_fejl_siden'] == 0 and a['fortegn_sidst'] > 0, (kanal, 'én negativ måling starter IKKE uret', k, a['fortegn_fejl_siden'])
+        k, a, _ok = kilde(fortegn_sidst=t - 20, sample_time=t - 10)  # (den forrige måling var ikke negativ – den før den var)
+        assert k == navn and a['fortegn_fejl_siden'] == 0, (kanal, 'ikke to i træk', a['fortegn_fejl_siden'])
+        k, a, _ok = kilde(fortegn_sidst=t - 10, sample_time=t - 10)  # den forrige måling var også negativ: nu går uret
+        assert k == navn and a['fortegn_fejl_siden'] > 0, (kanal, 'to negative i træk starter uret', a)
+        k, a, _ok = kilde(fortegn_fejl_siden=t - 130, fortegn_sidst=t - 10, sample_time=t - 10)
+        assert k == 'Ingen', (kanal, 'negativt husforbrug i over 2 min: kilden afvises', k)
+        saet_last(1300)  # positivt igen: afvisningen holdes i 15 min efter den sidste negative måling
+        k, a, _ok = kilde(fortegn_fejl_siden=t - 130, fortegn_sidst=t - 10, sample_time=t - 10)
+        assert k == 'Ingen' and a['fortegn_fejl_siden'] > 0, (kanal, 'fortegn: holdes 15 min', k, a['fortegn_fejl_siden'])
+        k, a, _ok = kilde(fortegn_fejl_siden=t - 1130, fortegn_sidst=t - 890, sample_time=t - 10)
+        assert k == 'Ingen', (kanal, 'stadig holdt 890 s efter den sidste negative', k)
+        k, a, _ok = kilde(fortegn_fejl_siden=t - 1130, fortegn_sidst=t - 1000, sample_time=t - 10)  # 15 min uden negativt forbrug
+        assert k == navn and a['fortegn_fejl_siden'] == 0, (kanal, 'tilbage efter 15 min', k, a['fortegn_fejl_siden'])
+        MA._mappe = gl_mappe
+
+    def parallel_last(w):  # (parallel regner husforbruget selv: net + sol + master + slave)
+        cfg = MK.KANALER['deye_parallel']
+        for k in MK.MAPPING:
+            sæt(cfg.sensor(k), {'battery_soc': '55', 'battery_voltage': '52.1', 'inverter_status': 'Normal'}.get(k, '0' if 'ct' in k else '230' if 'current_v' in k else '1234'))
+        for e, x in ((cfg.status, 'Normal'), ('sensor.min_slave_device_state', 'Normal'), ('sensor.min_slave_battery_power', w - 300),
+                     ('sensor.min_inverter_grid_power', 300), ('sensor.emhass_solproduktion_samlet', 0), ('sensor.min_inverter_battery_power', 0)):
+            sæt(e, str(x))
+    fortegn_py('deye_parallel', 'Solarman', parallel_last)
+    print('Deye parallel: to negative målinger i træk starter uret, 2 min til afvisning, holdt i 15 min (valgt 6/12): OK')
+
     # SolaX: elmålerens tal er POSITIVT ved salg (solax_modbus regner husforbrug = inverter − målt) og batteriets positivt ved
     # ladning. Til kernen: net og fasetal positive ved køb, batteri positivt ved afladning – ellers er fasegrænsen sat ud af kraft.
     def solax(maalt, batt_lad, faser, last=900, pv=0, styret='off', valg='Disabled', bedt=0, status='Normal Mode'):
@@ -515,7 +555,14 @@ async def main():
         assert lad_a >= 5 or plads < 300, f'Sonnen lader slet ikke ({huset})'
     sæt('sensor.min_sonnen_status', '4000', {**hass.states.get('sensor.min_sonnen_status').attributes, 'SystemStatus': 'OffGrid'})
     assert sample('sonnen')['values']['inverter_status'] == 'OffGrid'
-    print('Sonnen: fasegrænse (enfaset), fortegn og status: OK')
+
+    def sonnen_last(w):
+        sæt('sensor.min_sonnen_status', str(w), {'Production_W': 0, 'Consumption_W': w, 'Pac_total_W': 0, 'GridFeedIn_W': -500, 'USOC': 50, 'Ubat': 52,
+                                                'OperatingMode': 2, 'SystemStatus': 'OnGrid'})
+        for i in (1, 2, 3):
+            sæt(f'sensor.min_sonnen_maaler_w_l{i}', '200'); sæt(f'sensor.min_sonnen_maaler_v_l{i}', '230')
+    fortegn_py('sonnen', 'Sonnen', sonnen_last)  # (valgt 6/12, audit A: som Deye parallel)
+    print('Sonnen: fasegrænse (enfaset), fortegn (to negative i træk, holdt i 15 min) og status: OK')
 
     # planens grænser: EMHASS' egne standarder (90 % batteri, 9000 W salg) må aldrig gælde
     F = yaml.safe_load((REPO / 'tests/tvilling/emhass_forbindelse_fase3.yaml').read_text(encoding='utf-8'))  # (Python = den, test_bestilling)

@@ -74,6 +74,23 @@ class ToKilder:
     # Så gælder kun hjerteslaget (den nyeste melding af de hurtige målinger ≤ 90 s): stopper enheden, står de alle stille; mister den
     # forbindelsen, er de utilgængelige. En enkelt måling, der fryser, mens de andre melder, ses ikke – som SPF's "nyeste ændring"
     puls: bool = False
+    # husforbrug under −200 W (omvendt strømtang): så mange målinger i træk, før 2-minutters-uret starter (se _fortegn)
+    neg_i_traek: int = 1
+
+
+def _fortegn(forrige: dict, t: float, neg: bool, i_traek: int = 1) -> tuple[float, float]:
+    """(fortegn_fejl_siden, fortegn_sidst): et husforbrug under −200 W (omvendt strømtang) starter 2-minutters-uret, og kilden holdes ude, til
+    der har været 15 min uden en negativ måling. i_traek = 2 (valgt 6/12 efter auditten, for Deye parallel og Sonnen): uret starter først ved
+    den ANDEN negative måling i træk – én skæv måling (master og slave læses hver for sig) gav ellers 13 min uden målekilde. Det er ca. 10 s
+    langsommere mod en rigtig omvendt strømtang. Et ur, der allerede går, forlænges stadig af hver negativ måling."""
+    gl_fejl, gl_neg = tal(forrige.get("fortegn_fejl_siden"), 0), tal(forrige.get("fortegn_sidst"), 0)
+    forrige_neg = gl_neg > 0 and abs(gl_neg - tal(forrige.get("sample_time"), 0)) < 1  # (den forrige måling var også negativ)
+    start = neg and (i_traek < 2 or forrige_neg)
+    sidst = t if neg else gl_neg
+    return ((gl_fejl or t) if start else (gl_fejl if gl_fejl and t - sidst < 900 else 0)), sidst
+
+
+SONNEN_NEG_I_TRAEK = 2  # (Sonnen: som Deye parallel – valgt 6/12)
 
 
 def _esphome(L: Laeser, k: str, si: str, N) -> Any:
@@ -115,7 +132,8 @@ KANALER = {
     # målekilden skiftede ESPHome ↔ Ingen. Samme hjerteslag som SunMate; docs anbefaler force_update på de hurtige målinger)
     "deye_esphome": ToKilder("ESPHome", "solarman", lambda k: "sensor.min_inverter_" + ESPHOME[k], "sensor.min_inverter_running_status", _esphome,
                              puls=True),
-    "deye_parallel": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state", _parallel, _slave_frisk),
+    "deye_parallel": ToKilder("Solarman", "solarman", lambda k: "sensor.min_inverter_" + SOLARMAN[k], "sensor.min_inverter_device_state", _parallel, _slave_frisk,
+                              neg_i_traek=2),
     "sunmate": ToKilder("SunMate", "sunmate", lambda k: "sensor.min_sunmate_" + k, "sensor.min_sunmate_inverter_status", puls=True),
 }
 
@@ -149,9 +167,7 @@ def to_kilder(L: Laeser, kanal: ToKilder):
     siden = (gl if gl > 0 and gl <= t and not L.start else t) if d else 0
     valgt = "Deye" if d and (t - siden >= 60 or not s) else kanal.navn if s else "Ingen"
     lv = tal((vd if valgt == "Deye" else vs).get("load_w_totalpower"), 0) if valgt != "Ingen" else 0
-    gl_fejl, gl_neg = tal(forrige.get("fortegn_fejl_siden"), 0), tal(forrige.get("fortegn_sidst"), 0)
-    sidst = t if lv < -200 else gl_neg
-    fejl_siden = (gl_fejl or t) if lv < -200 else (gl_fejl if gl_fejl and t - sidst < 900 else 0)
+    fejl_siden, sidst = _fortegn(forrige, t, lv < -200, kanal.neg_i_traek)
     if fejl_siden and t - fejl_siden >= 120:
         valgt = "Ingen"
     vaerdier = vd if valgt == "Deye" else vs if valgt == kanal.navn else {}
@@ -346,9 +362,7 @@ def sonnen(L: Laeser):
         er_tal(m[k]) for k in ("external_ct_w_l1", "external_ct_w_l2", "external_ct_w_l3", "grid_current_v_l1", "grid_current_v_l2", "grid_current_v_l3"))
     rapp = s.last_reported.timestamp() if s is not None and s.last_reported is not None else 0
     forrige = L.forrige or {}
-    neg, gl_fejl = tal(m["load_w_totalpower"], 0) < -200, tal(forrige.get("fortegn_fejl_siden"), 0)
-    sidst = t if neg else tal(forrige.get("fortegn_sidst"), 0)
-    fejl_siden = (gl_fejl or t) if neg else (gl_fejl if gl_fejl and t - sidst < 900 else 0)
+    fejl_siden, sidst = _fortegn(forrige, t, tal(m["load_w_totalpower"], 0) < -200, SONNEN_NEG_I_TRAEK)
     ok = ok and 0 <= t - rapp <= 90 and not (fejl_siden and t - fejl_siden >= 120)
     S = lambda x: som_skabelon(str(x))  # noqa: E731
     return "Sonnen" if ok else "Ingen", {"values": S(m if ok else {}), "raw_reported": S({k: rapp for k in m} if ok else {}), "sonnen_ok": ok,
