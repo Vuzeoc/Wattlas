@@ -200,7 +200,7 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     blind = ""
     if kanal in DEYE and proxier and behov <= set(proxier):
         from . import batterisalg
-        inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.navne(hass))
+        inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.vagt_navne(hass))
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
         inv = [["wattlas", "selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]  # (fase 8: kontrol.py)
         tjek = mild = TJEK_MELLEMLED

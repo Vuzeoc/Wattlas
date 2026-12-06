@@ -68,6 +68,15 @@ def navne(hass: HomeAssistant) -> mellemled.Arbejdstilstand | None:
     return mellemled.work_mode(d) if d else None
 
 
+def vagt_navne(hass: HomeAssistant) -> mellemled.Arbejdstilstand | None:
+    """Navnene til fremmed-vagten og stubben. SunMate (number): at tallet 0 er salg, er ANTAGET – vagten gælder kun, når brugeren har slået
+    salget til, eller Wattlas selv sælger; ellers ville et forkert gæt stoppe styringen hos alle SunMate-brugere (review 1.1.1 F2)."""
+    a = navne(hass)
+    if a and a.entitet.startswith("number.") and Laeser(hass).st(INDSTILLING) != "on" and not saelger(hass):
+        return None
+    return a
+
+
 def entitet(hass: HomeAssistant) -> str | None:
     """Inverterens arbejdstilstand (select) – eller None."""
     return a.entitet if (a := navne(hass)) else None
@@ -330,7 +339,7 @@ async def _fremmed(hass: HomeAssistant, per: int | None = None) -> bool:
     er det sket (gælder også med indstillingen fra). Er den ude af Export First igen, får programmerne selvforbrugets værdier (per: det aktive
     springes over – reguleringen skriver det)."""
     from . import kontrol
-    wm = entitet(hass)
+    wm = a.entitet if (a := vagt_navne(hass)) else None
     if wm is None or _st(hass, wm) != _ef(hass) or saelger(hass):
         kendt = wm is not None and Laeser(hass).st(wm) not in SPAERRET  # (kendt og ude – ikke blot utilgængelig: så står mærket)
         if wm is None or kendt or saelger(hass):
@@ -648,7 +657,11 @@ def i_plan(hass: HomeAssistant) -> tuple[str, str] | None:
     b = st(BRUGERENS)
     if not _vores(st(AKTIV), _norm(wm, s.state) if (s := hass.states.get(wm)) else "", b, a.salg):
         return None
-    return wm, (b if b not in (*SPAERRET, a.salg) and (er_tal(b) or not wm.startswith("number.")) else a.standard)
+    # F4 (review 1.1.1): kun en husket værdi, inverteren har nu (kanalskift midt i et salg) – ellers kanalens standard
+    s = hass.states.get(wm)
+    gyldig = (er_tal(b) and (s is None or tal(s.attributes.get("min"), float(b)) <= float(b) <= tal(s.attributes.get("max"), float(b)))
+              if wm.startswith("number.") else (s is None or b in (s.attributes.get("options") or [b])))
+    return wm, (b if b not in (*SPAERRET, a.salg) and gyldig else a.standard)
 
 
 def opret(hass: HomeAssistant) -> None:

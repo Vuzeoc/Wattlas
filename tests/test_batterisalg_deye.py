@@ -680,6 +680,11 @@ async def fable_0512():
     V.S('switch.wattlas_netladning', 'on')
     n = len(V.log)
     await runde(hass, V)
+    if SM:  # review 1.1.1 F2: SunMate med indstillingen fra – at tallet 0 er salg, er antaget, så ingen fremmed-vagt (styringen kører som før)
+        assert not any(x[0] == 'valg' for x in V.log[n:]) and not issue(hass, BS.FREMMED) and not BS.fremmed_aktiv(hass), \
+            ('F2: SunMate med indstillingen fra – ingen fremmed-vagt', [V.prog(i) for i in range(1, 7)])
+        V.S(BS.INDSTILLING, 'on'); V.S('switch.wattlas_netladning', 'on'); n = len(V.log)
+        await runde(hass, V)  # (med indstillingen til gælder vagten – resten af prøven som for Deye)
     assert V.st('switch.wattlas_netladning') == 'off', 'S1/S7: tager batterisalget runden, er netladningen fra'
     assert not any(x[0] == 'valg' for x in V.log[n:]) and all(V.prog(i)[1] == 0 for i in range(1, 7)) and issue(hass, BS.FREMMED), \
         ('brugerens egen Export First (indstillingen fra): tilstanden røres ikke, programmerne sikre, reparation', [V.prog(i) for i in range(1, 7)])
@@ -742,7 +747,7 @@ async def fable_0512():
     n2 = sum(1 for x in V.log if x[:2] == ('tal', 'number.wattlas_program_2_power'))
     assert 2 <= n2 <= 6 and V.st(BS.BRUGERENS) == CT, ('S10: programmerne tilbage – nye forsøg efter 5 min, ikke hver runde', n2)
     hass, V = await ny(doev_tal={'number.wattlas_program_3_power'})
-    V.S(BS.INDSTILLING, 'off'); V.S(WM, EF)
+    V.S(BS.INDSTILLING, 'on' if SM else 'off'); V.S(WM, EF)  # (SunMate: vagten kun med indstillingen til – review 1.1.1 F2)
     for _ in range(40):
         await runde(hass, V)
     n3 = sum(1 for x in V.log if x[:2] == ('tal', 'number.wattlas_program_3_power'))
@@ -954,7 +959,7 @@ async def audit_0512():
     #     selvforbrugets værdier, når tilstanden er ude – også efter en genstart (reparationen er gemt)
     for genstart in (False, True):
         hass, V = await ny()
-        V.S(BS.INDSTILLING, 'off'); V.S(WM, EF); V.fysik()
+        V.S(BS.INDSTILLING, 'on' if SM else 'off'); V.S(WM, EF); V.fysik()
         await runde(hass, V, p_batt=0, p_net=300)
         assert all(V.prog(i)[1] == 0 for i in range(1, 7)) and issue(hass, BS.FREMMED)
         assert ir.async_get(hass).async_get_issue('wattlas', BS.FREMMED).is_persistent, 'A3: mærket (reparationen) gemmes – overlever en genstart'
@@ -1053,6 +1058,7 @@ async def audit_0512():
     # Ekstra 2: brugerens egen Export First mens Wattlas styrer – programmerne 0 W med det samme (lytteren), ikke først ved næste regulering
     hass, V = await ny()
     BS.opret(hass); await hass.async_block_till_done()
+    if SM: V.S(BS.INDSTILLING, 'on')  # (review 1.1.1 F2: SunMate-vagten kun med indstillingen til)
     assert all(V.prog(i)[1] == STD_W for i in range(1, 7))  # (normal drift: programmerne har selvforbrugets værdier)
     V.S(WM, EF); V.fysik()
     await hass.async_block_till_done()
@@ -1061,6 +1067,7 @@ async def audit_0512():
     # … samtidig med en reguleringsrunde: hvert program skrives højst én gang (samme lås)
     hass, V = await ny()
     BS.opret(hass); await hass.async_block_till_done()
+    if SM: V.S(BS.INDSTILLING, 'on')  # (review 1.1.1 F2: SunMate-vagten kun med indstillingen til)
     n = len(V.log)
     V.S(WM, EF)
     await asyncio.gather(RG.koer(hass, v_(V, p_batt=0, p_net=300)), hass.async_block_till_done())
@@ -1071,6 +1078,7 @@ async def audit_0512():
     for e, x in (('switch.emhass_har_overtaget', 'off'), ('switch.emhass_styring_aktiv', 'off')):
         hass, V = await ny()
         BS.opret(hass); await hass.async_block_till_done()
+        if SM: V.S(BS.INDSTILLING, 'on')  # (review 1.1.1 F2: SunMate-vagten kun med indstillingen til)
         V.S(e, x); n = len(V.log)
         V.S(WM, EF); await hass.async_block_till_done()
         assert skriv(V, n) == [] and not issue(hass, BS.FREMMED), (e, x, skriv(V, n))

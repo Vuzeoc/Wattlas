@@ -264,7 +264,7 @@ class EnergiAppCard extends HTMLElement {
       else if (a === 'hhbs') { this._hh.batterisalg = !this._hh.batterisalg; this._hhKoert = false; }
       else if (a === 'rny' && this._reglerUdkast().length < 8) { this._reglerUdkast().push({navn: 'Ny regel', aktiv: false, type: 'gem', dage: 'hverdage', fra: '16:00', til: '21:00', soc: 80}); this._rDirty = true; }
       else if (a === 'rny1' && this._reglerUdkast().length < 8) { const t = Math.ceil(Date.now() / 900000) * 900;  // engangsregel (1.1.1): øverst – den første aktive gælder
-        this._reglerUdkast().unshift({navn: 'Engangsregel', aktiv: false, type: 'lad', start: t, slut: t + 7200, soc: 80}); this._rDirty = true; }
+        this._reglerUdkast().unshift({navn: 'Engangsregel', aktiv: false, type: 'lad', dage: 'engang', start: t, slut: t + 7200, soc: 80}); this._rDirty = true; }
       else if (a === 'rdel') { this._reglerUdkast().splice(Number(v), 1); this._rDirty = true; }
       else if (a === 'rtog') { const r = this._reglerUdkast()[Number(v)]; r.aktiv = !r.aktiv; this._rDirty = true; }
       else if (a === 'rgem') { this._hass.callWS({type: 'fire_event', event_type: 'wattlas_regler_gem', event_data: {regler: this._reglerUdkast().filter(r => !(r.slut > 0 && r.slut * 1000 <= Date.now()))}})
@@ -540,7 +540,7 @@ class EnergiAppCard extends HTMLElement {
           ${ch}${this.legend([['Batteriniveau nu', C.cyan], ['Hvad-hvis', C.blue]])}
           <p class="note">Regning for hele planens horisont: køb − salg + slid. Forskellen regner også strømmen, der er tilbage ved planens slut, som værd den billigste købspris efter tab. ${d < -1 ? 'Ændringen sparer penge.' : d > 1 ? (bs && !andet ? 'Salg fra batteriet betaler sig ikke med disse priser – strømmen er mere værd i huset.' : 'Ændringen koster penge – til gengæld får du det, du bad om (fx mere reserve).') : 'Næsten ingen forskel.'}</p>
           ${andet ? `<p class="note">Andet batteri: samme strøm i batteriet nu og samme reserve i kWh – kun pladsen er ændret. Regnet på de næste ${nf(doegn * 24)} timers priser og sol, så sommer og vinter giver helt andre tal; prisen for batteriet er ikke med. Batteristørrelsen ændres ikke i styringen.</p>` : ''}
-          ${bs ? `<p class="note">Salg fra batteriet er kun regnet her: planen må sælge strøm fra batteriet til nettet, når salgsprisen efter tab (ca. 10 %) og slid er højere end det, strømmen er værd i huset senere. Styringen sælger kun fra batteriet, hvis du slår <i>Må sælge fra batteriet</i> til under Indstillinger til optimeringen (eksperimentel, kun Deye via Solarman eller ESPHome). Prøv også med et større batteri eller om sommeren – svaret afhænger af huset.</p>` : ''}
+          ${bs ? `<p class="note">Salg fra batteriet er kun regnet her: planen må sælge strøm fra batteriet til nettet, når salgsprisen efter tab (ca. 10 %) og slid er højere end det, strømmen er værd i huset senere. Styringen sælger kun fra batteriet, hvis du slår <i>Må sælge fra batteriet</i> til under Indstillinger til optimeringen (eksperimentel, kun Deye via Solarman, Deye via ESPHome og SunMate). Prøv også med et større batteri eller om sommeren – svaret afhænger af huset.</p>` : ''}
           <button class="act" data-a="hhapply">Brug disse indstillinger${andet || bs ? ' (ikke ' + [andet ? 'batteriet' : '', bs ? 'batterisalget' : ''].filter(Boolean).join(' og ') + ')' : ''}</button>`;
       }
       return this.card('Hvad-hvis', `<div class="g2i"><div>${row('reserve', 'Reserve', '%', 5, 0)}${row('slut_soc', 'Batteri ved slut', '%', 5, 0)}${row('max_net_kw', 'Maks. fra elnettet', 'kW', 0.5, 1)}${row('slid', 'Batterislid', 'kr.', 0.05, 2)}${row('batteri_kwh', 'Batteri (0 = intet)', 'kWh', 2.5, 1)}
@@ -617,7 +617,7 @@ class EnergiAppCard extends HTMLElement {
           <button class="sw ${r.aktiv ? 'on' : ''}" data-a="rtog" data-v="${i}"><i></i></button>
           <input class="inp nm" data-r="${i}|navn" value="${esc(r.navn || '')}">
           ${sel(i, 'type', TYPER, r.type)}${'start' in r || 'slut' in r
-            ? `<span class="muted">fra</span><input class="inp" type="datetime-local" data-r="${i}|start" value="${dtl(r.start)}"><span class="muted">til</span><input class="inp" type="datetime-local" data-r="${i}|slut" value="${dtl(r.slut)}">${r.slut * 1000 <= Date.now() ? '<span class="muted">Udløbet – gælder ikke mere</span>' : ''}`
+            ? `<span class="muted">fra</span><input class="inp" type="datetime-local" data-r="${i}|start" value="${dtl(r.start)}"><span class="muted">til</span><input class="inp" type="datetime-local" data-r="${i}|slut" value="${dtl(r.slut)}">${r.slut * 1000 <= Date.now() ? '<span class="muted">Udløbet – gælder ikke mere</span>' : !(r.start < r.slut) ? '<span class="muted" style="color:var(--warn,#f59e0b)">"Til" skal ligge efter "fra" – reglen gælder ellers aldrig</span>' : ''}`
             : `${sel(i, 'dage', DAGE, r.dage)}
           <span class="muted">fra</span><input class="inp tm" type="time" data-r="${i}|fra" value="${esc(r.fra)}"><span class="muted">til</span><input class="inp tm" type="time" data-r="${i}|til" value="${esc(r.til)}">`}
           ${r.type === 'lad' ? `<input class="inp tm" type="number" min="20" max="100" step="5" data-r="${i}|soc" value="${esc(r.soc || 80)}"><span class="muted">%</span>` : ''}

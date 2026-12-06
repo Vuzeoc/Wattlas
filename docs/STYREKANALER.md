@@ -119,7 +119,8 @@ SG04LP3 nævnes). Samme registre og samme styring som Deye-kanalen – bare uden
   halve timer, planen sælger, ellers din egen tilstand (*Zero export to CT* eller *Zero export to load*, husket før første skrivning; kendes
   den ikke, bruges *Zero export to CT*). Indstillingen vises kun, når valget findes og har *Selling first*. Valget er ikke optimistisk i
   klatremis: HA viser først det nye valg efter næste aflæsning (`update_interval: 15sec`), så Wattlas venter op til 45 s på
-  tilbagelæsningen – og ser også først din egen *Selling first* efter næste aflæsning (så får programmerne 0 W). Tidsprogrammernes tal (*Time point n capacity/power*) vises derimod straks af ESPHome – det er ESPHome's egen visning,
+  tilbagelæsningen (læser din ESPHome sjældnere end ca. hvert 40. sekund, fejler hvert salgsforsøg på tilbagelæsningen – sæt
+  `update_interval` til højst 30 s) – og ser også først din egen *Selling first* efter næste aflæsning (så får programmerne 0 W). Tidsprogrammernes tal (*Time point n capacity/power*) vises derimod straks af ESPHome – det er ESPHome's egen visning,
   ikke en aflæsning – så salget bekræftes på den målte eksport (*Total Grid Power*, *Battery output power*), som på Solarman. Nødstoppet
   (HA kører, Wattlas er død) sætter tilstanden tilbage og bruger de samme to målinger. **Ikke prøvet på en rigtig inverter** – kun i test og
   en simuleret ESPHome-Deye. Sæt *Low Batt*, og meld tilbage.
