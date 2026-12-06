@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from . import lader_logik as logik
 from .const import DOMAIN
 from . import indstilling
-from . import batterisalg, fasevagt
+from . import batterisalg, fasevagt, kontrol
 from .strompris import Laeser
 
 _LOGGER = logging.getLogger(__name__)
@@ -388,7 +388,10 @@ class Styring:
         ordre, grund = self._undtagelser(nu, ordre, grund, effekt, egen_v, tilsluttet)
         skygge = self.skygge = self.hass.states.is_state(indstilling.eid(self.hass, SKYGGE), "on")
         await self._udfoer(nu, None if skygge else ordre, effekt, antal, volt)  # skygge: laderen slippes (som "fra") og vises kun
-        await self._reserve(0 if skygge or ordre is None or grund in ("bilen tager ikke imod", "effekten mangler", "hviler", "over grænsen", "ikke prøvet") else logik._oensket(ind), ordre or 0)
+        # (valgt 6/12, audit C: kan laderens effekt ikke læses, og er ordren 0 A, lades bilen ikke – så viger husbatteriets netladning heller ikke
+        # for den; før holdt en lader, der var offline, 3 × 16 A × 230 V reserveret. Fasegrænsen og importloftet måles stadig i reguleringen)
+        uden_maaling = effekt is None and not ordre
+        await self._reserve(0 if skygge or ordre is None or uden_maaling or grund in ("bilen tager ikke imod", "effekten mangler", "hviler", "over grænsen", "ikke prøvet") else logik._oensket(ind), ordre or 0)
         self._meld({"grund": grund, "ordre_a": ordre, "effekt_w": None if effekt is None else round(effekt), "plads_a": None if rum is None else round(rum, 1),
                     "tilsluttet": tilsluttet, "rest_kwh": round(rest, 1), "bil_soc": soc, "bil_km": self._v(self.d.get("bil_km") or "") if soc is not None else None, "klar": klar, "p_maks_w": round(maks * antal_e * volt), "min_a": mini, "graense_a": graense, "w_pr_a": round(antal_e * volt), "noed": noed and tilstand == "klar",
                     "skygge": skygge, "fejl": self.fejl, "fast_a": fast, "hold_kan": self.hold_kan})
@@ -398,7 +401,15 @@ class Styring:
         if ordre is None:
             self.udenfor = self.tom = self.pause = None
             return ordre, grund
-        if effekt is not None and effekt > 1000 and egen is not None and egen <= 0:
+        # (valgt 6/12, audit B) "Vagten venter under salg": mens Wattlas sælger fra batteriet, viser husets måling kun ca. 50 W – uret tæller
+        # ikke og begynder forfra, når salget er bekræftet stoppet. Kun dette ur: fase-, sikrings- og importvagterne er uændrede
+        ude = effekt is not None and effekt > 1000 and egen is not None and egen <= 0
+        if ude and batterisalg.vagt_venter(self.hass):
+            self.udenfor = None
+        elif ude:
+            if self.udenfor is None and batterisalg.saelger(self.hass):
+                # "Bilen går forud" (standard): salget skal ud nu, ikke først ved næste regulering – ellers kan uret nå at løbe ud imens
+                kontrol.saet_i_gang(self.hass, "emhass_reguler")
             self.udenfor = nu if self.udenfor is None else self.udenfor
             if nu - self.udenfor >= UDENFOR_S:  # faserne passes ikke: strømmen ses ikke i husets måling
                 self._problem("lader_udenfor")

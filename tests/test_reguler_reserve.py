@@ -39,8 +39,27 @@ async def main():
     S('number.wattlas_lader_reserve', 3000, siden=10)    # … og meldt igen for 10 s siden (samme tal: last_changed er stadig 15 min gammel)
     assert hass.states.get('number.wattlas_lader_reserve').last_changed.timestamp() == t - 900
     assert budget() == 11000 - 1500 - 3000 < uden, (budget(), uden)  # (importloftet − nettet − reserven)
+    # valgt 6/12 (audit C): en lader, der er offline med ordre 0 A, melder ingen reserve mere (før 3 × 16 A × 230 V = 11040 W, test_lader_ha) –
+    # så får netladningen plads …
+    hass.states.async_remove('switch.wattlas_netladning'); S('switch.wattlas_netladning', 'off', siden=3600)  # (de 10 min efter et stop er gået)
+    S('number.wattlas_lader_reserve', 11040, siden=10)
+    v = RG.beslut(Laeser(hass))
+    assert float(v['ladebudget_w']) == 0 and v['netladning'] is False, ('med reserven: ingen netladning', v['ladebudget_w'], v['netladning'])
+    S('number.wattlas_lader_reserve', 0, siden=10)
+    v = RG.beslut(Laeser(hass))
+    assert float(v['ladebudget_w']) == uden == 8000 / 1 and v['netladning'] is True and float(v['ladeamp']) >= 5, ('uden reserven: netladningen får plads', v['ladebudget_w'], v['netladning'], v['ladeamp'])
+    # … men fasegrænsen og importloftet gælder stadig: en fase ved grænsen (25 A × 230 V) eller nettet ved importloftet giver ingen netladning
+    S('sensor.emhass_m_external_ct_w_l2', 25 * 230)
+    v = RG.beslut(Laeser(hass))
+    assert float(v['ladebudget_w']) == 0 and v['netladning'] is False, ('fasegrænsen holder uden reserven', v['ladebudget_w'])
+    S('sensor.emhass_m_external_ct_w_l2', 25 * 230 - 300)  # 300 W plads på den værste fase = 900 W til batteriet
+    assert float(RG.beslut(Laeser(hass))['ladebudget_w']) == 900, RG.beslut(Laeser(hass))['ladebudget_w']
+    S('sensor.emhass_m_external_ct_w_l2', 500); S('sensor.emhass_m_grid_out_total_power', 11000)
+    v = RG.beslut(Laeser(hass))
+    assert float(v['ladebudget_w']) == 0 and v['netladning'] is False, ('importloftet holder uden reserven', v['ladebudget_w'])
+    S('sensor.emhass_m_grid_out_total_power', 1500)
     dt_util.now = ur
     await hass.async_stop(force=True)
-    print('Laderens reserve gælder 5 min efter sidste melding (ikke ændring): OK')
+    print('Laderens reserve gælder 5 min efter sidste melding (ikke ændring); uden reserve gælder fasegrænsen og importloftet stadig: OK')
 
 asyncio.run(main())

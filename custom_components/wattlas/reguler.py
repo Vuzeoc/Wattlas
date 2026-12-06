@@ -90,13 +90,17 @@ def beslut(L: Laeser) -> dict | None:
         return (_v(st("select.wattlas_tilsidesaettelse") if tilsid else regel if regel in ("lad", "ingen_netladning", "gem", "brug", "saelg") else "ingen"),
                 _v(tal(st("number.wattlas_tilsidesaet_soc"), 80) if tilsid else max(20, min(100, tal(L.attr("sensor.wattlas_aktiv_regel", "soc"), 80)))))
 
+    # "Bilen går forud" (valgt 6/12, standard): lader bilen over 1 kW, holder salget pause – en sælg-tilsidesættelse eller -regel gælder
+    # så ikke (planen og de andre regler gælder; den holder heller ikke batteriet), til bilen er færdig
+    bil = batterisalg.bil_forud(L)
+
     def saelg_ok(ts_soc: Any) -> bool:  # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til og en kanal, der kan, ikke under fuldladningen
         # og ikke under målet (ellers holdt programmets SOC batteriet over det nuværende)
-        return batterisalg.tilladt(L) and not fa and not fh and soc >= max(ts_soc, tal(st("number.wattlas_reserve"), 100))
+        return batterisalg.tilladt(L) and not fa and not fh and not bil and soc >= max(ts_soc, tal(st("number.wattlas_reserve"), 100))
     ts, ts_soc = valg(tilsid)
     hold = False
     if ts == "saelg" and tilsid and not saelg_ok(ts_soc):
-        if batterisalg.tilladt(L) and not fa and not fh:  # kun under målet/reserven: tilsidesætter stadig og holder batteriet som "gem", men
+        if batterisalg.tilladt(L) and not fa and not fh and not bil:  # kun under målet/reserven: tilsidesætter stadig og holder batteriet som "gem", men
             ts, hold = "gem", True                        # uden netladning, til den udløber (ellers ladede stormen til målet og slap igen)
         else:  # review 1.1.2 fund 1: en manuel sælg, der ikke kan gælde, tilsidesætter intet – reglerne og stormvarslet gælder
             tilsid = False
@@ -105,7 +109,7 @@ def beslut(L: Laeser) -> dict | None:
     if ts == "saelg" and not saelg_ok(ts_soc):  # en sælg-regel, der ikke gælder: planen – men er den kun under sit mål/reserven (regler._regel
         # melder den så kun, når ingen anden regel gælder), holder den batteriet som den manuelle, til dens tidsrum slutter (valgt efter
         # Fable-reviewet: ellers lod planen fra nettet under målet og slap ved målet). Afgøres efter stormvarslet – det går forud for en regel
-        regel_hold = batterisalg.tilladt(L) and not fa and not fh
+        regel_hold = batterisalg.tilladt(L) and not fa and not fh and not bil
         ts = "ingen"
     # stormvarsel
     sv = L.hass.states.get("binary_sensor.wattlas_storm")

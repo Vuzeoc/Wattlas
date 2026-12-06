@@ -118,6 +118,11 @@ ud.c4 = tekst(await kort({...g, 'text.emhass_ui_seneste_besked': '05/12 03:10 ·
 const m = {'sensor.emhass_solproduktion_samlet': 0, 'sensor.emhass_m_load_w_totalpower': 50, 'sensor.emhass_m_grid_out_total_power': -2918, 'sensor.emhass_m_battery_output_w_power': 3106,
   'sensor.emhass_m_battery_soc': 62, 'switch.wattlas_batterisalg_aktiv': 'on', ...ef};
 ud.c8 = /Batteri → elnet/.test(await kort({...g, ...m}, 'live', E));
+// valgt 6/12 (audit B): valget "Ved salg fra batteriet" på lader-siden – kun når batterisalget er slået til, og inverteren kan sælge
+{ const l = {...g, 'select.wattlas_lader_tilstand': 'lad_nu', 'select.wattlas_lader_ved_salg': {state: 'vagt', attributes: {options: ['bil', 'vagt']}}};
+  const med = await kort({...l, ...ef}, 'lader', S), uden = await kort(l, 'lader', S), std = await kort({...l, ...ef, 'select.wattlas_lader_ved_salg': 'bil'}, 'lader', S);
+  ud.vedSalg = [med.includes('data-set="sel|select.wattlas_lader_ved_salg"'), /<option value="vagt" selected>Vagten venter under salg/.test(med),
+    /<option value="bil" selected>Bilen går forud/.test(std), tekst(std).includes('holder salget fra batteriet pause'), uden.includes('wattlas_lader_ved_salg')]; }
 const tog = async x => tekst(await kort({...g, ...x}, 'styring', S));
 ud.k10 = [(await tog(ef)).includes('Må sælge fra batteriet (eksperimentel)'), (await tog(esp)).includes('Må sælge fra batteriet (eksperimentel)'),
   (await tog({...esp, 'switch.wattlas_batterisalg': {state: 'on', attributes: {arbejdstilstand: 'select.inv_limit_control_mode'}}})).includes('Må sælge fra batteriet (eksperimentel)')];
@@ -227,4 +232,5 @@ assert ud['storm'] == [True, False, True, False, True], ('stormbanneret under en
 assert ud['eng'] == ['engang', True, False, ['Engangsregel']], ('review 1.1.1 F1: dage engang, og en udløbet gemmes ikke', ud['eng'])
 assert ud['hustid'] == [True, True, 0, True, '2030-03-31T03:30', True, 0], ('beslutning E: engangsreglens tider i husets tidszone', ud['hustid'])
 assert ud['r0'] == [True, False, True], ('engangsregel uden fra eller med til før fra: advarsel', ud['r0'])
+assert ud['vedSalg'] == [True, True, True, True, False], ('valgt 6/12 B: valget ved salg fra batteriet vises kun med batterisalget til', ud['vedSalg'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')

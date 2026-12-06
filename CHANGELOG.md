@@ -56,6 +56,17 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   - Den lette hjerne planlægger ikke et salg fra batteriet, som batteriets mindste niveau klipper ned under 600 W
   - Dokumentationen: SonnenBatterie (ingen filer, ingen REST-sensorer), tællerne er Wattlas' egne, nedtællingen gælder kun fjernstyringen,
     en regel hen over midnat følger dagen efter midnat
+  - **Elbil-lader og salg fra batteriet – nyt valg på fanen Elbil: *Ved salg fra batteriet*.** Under et salg viser husets måling næsten
+    intet forbrug, så vagten *laderen ses ikke i husets måling* kunne stoppe bilen efter et minut og kræve en ny prøve af laderen.
+    **Bilen går forud** (standard): lader bilen over 1 kW, holder salget pause, og et salg, der kører, stoppes straks. **Vagten venter
+    under salg**: salget fortsætter, og den ene vagt tæller ikke, mens salget kører (fasegrænsen, hovedsikringen og importloftet gælder
+    stadig). Uden lader eller uden salg fra batteriet er intet ændret
+  - **En lader, der er offline, holder ikke længere plads til bilen.** Kan laderens effekt ikke læses, og står den på 0 A, viger
+    husbatteriets netladning ikke for den (før var der reserveret 11 kW, så netladningen tændte og slukkede). Fasegrænsen og importloftet
+    måles som altid
+  - **Deye i parallel og SonnenBatterie: én skæv måling slår ikke målingerne fra i et kvarter.** Et negativt husforbrug (omvendt
+    strømtang) afviser stadig målingerne efter 2 minutter og holder dem ude i 15, men de 2 minutter starter først ved den anden negative
+    måling i træk (ca. 10 sekunder senere end før). De øvrige kanaler er uændrede
 
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant

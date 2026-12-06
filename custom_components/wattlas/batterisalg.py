@@ -46,6 +46,8 @@ AKTIV = "switch.wattlas_batterisalg_aktiv"            # Wattlas kan have sat Exp
 BRUGERENS = "text.wattlas_batterisalg_brugerens"      # brugerens egen arbejdstilstand (husket før første skrivning, glemt når givet tilbage)
 NET, BATT, PV, SOC = ("sensor.emhass_m_grid_out_total_power", "sensor.emhass_m_battery_output_w_power", "sensor.emhass_solproduktion_samlet",
                       "sensor.emhass_m_battery_soc")
+VED_SALG = "select.wattlas_lader_ved_salg"  # "bil" (standard): bilen går forud – salget holder pause · "vagt": laderens vagt venter under salg
+BIL_W = 1000      # bilen "lader", når laderen måler mere end dette (samme tal som laderens vagt "uden for målingen")
 DATA = f"{DOMAIN}_batterisalg"  # hass.data: ind_t, bekraeftet, ud_t, ud_n, stop_t, eff_t, per, genstart, fejl, spaerret_til, udsat_til, tilbage_igen, fremmed(_igen), laas
 IND, UD, LOFT, FREMMED = "batterisalg_ind", "batterisalg_ud", "batterisalg_loft", "batterisalg_fremmed"  # reparationerne
 TJEK_S = 60       # ind bekræftes på målt effekt inden for så mange sekunder
@@ -150,6 +152,23 @@ def saelger(hass: HomeAssistant) -> bool:
     return _vores(L.st(AKTIV), _norm(wm, L.st(wm)) if wm else "", L.st(BRUGERENS), _ef(hass))
 
 
+def bil_forud(L: Laeser) -> bool:
+    """Valgt 6/12 (audit B) – "Bilen går forud" (standard): lader bilen over 1 kW på den lader, Wattlas kender, holder salget fra batteriet
+    pause. Under et salg viser husets måling kun ca. 50 W, så laderens vagt "uden for målingen" ellers stoppede bilen og kasserede prøven.
+    Uden lader, med ukendt effekt eller med valget "Vagten venter under salg": aldrig (salget er som før)."""
+    s = L.hass.data.get("wattlas_lader")  # (lader.NOEGLE – den kørende styring; lader.py importerer dette modul)
+    if s is None or L.st(VED_SALG) == "vagt":
+        return False
+    w = s._effekt()
+    return w is not None and w > BIL_W
+
+
+def vagt_venter(hass: HomeAssistant) -> bool:
+    """"Vagten venter under salg" (brugerens valg): mens Wattlas sælger fra batteriet (fra salgsvalget skrives, til salget er bekræftet stoppet),
+    tæller laderens ur for "uden for målingen" ikke."""
+    return Laeser(hass).st(VED_SALG) == "vagt" and saelger(hass)
+
+
 def _husket(L: Laeser) -> bool:
     return L.st(BRUGERENS) not in (*SPAERRET, _ef(L.hass))
 
@@ -185,6 +204,8 @@ def grund(L: Laeser, v: dict) -> str | None:
         return "plan, målinger eller styrekanal ikke friske"
     if v.get("ts") not in ("ingen", "saelg") or (v.get("storm") or {}).get("paa") or v.get("elbil") or v.get("fuld_aktiv") or v.get("fuld_hvile"):
         return "tilsidesat (regel, storm, elbil eller fuldladning)"
+    if bil_forud(L):  # (også planens eget salg, og et salg, der kører: ud ved næste runde – laderen sætter den i gang straks)
+        return "elbilen lader (bilen går forud)"
     pris = tal(st("sensor.emhass_ui_salgspris"))
     if pris is None or not pris > 0:
         return "salgsprisen er ikke positiv"

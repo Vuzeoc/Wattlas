@@ -119,6 +119,9 @@ ANDRE: tuple[Hjaelper, ...] = (
     # 1.1.0: salg fra batteriet i styringen (eksperimentel, Deye via Solarman; 1.1.1 også ESPHome og SunMate – batterisalg.py); standard fra
     Hjaelper("switch", "wattlas_batterisalg", "Wattlas · må sælge fra batteriet (eksperimentel)", "mdi:battery-arrow-down-outline", ny=True),
     Hjaelper("select", "wattlas_lader_tilstand", "Wattlas · elbil-lader", "mdi:ev-station", valg=("fra", "stop", "lad_nu", "klar", "sol")),
+    # 1.1.2 (valgt 6/12): bilen og salget fra batteriet. "bil" (standard): lader bilen over 1 kW, holder salget pause · "vagt": salget
+    # fortsætter, og laderens vagt "uden for målingen" venter imens (husets måling viser ca. 50 W under et salg) – batterisalg.py, lader.py
+    Hjaelper("select", "wattlas_lader_ved_salg", "Wattlas · elbil-lader ved salg fra batteriet", "mdi:car-electric", valg=("bil", "vagt"), ny=True),
 )
 
 _KR = ("kr./kWh", None, "box")

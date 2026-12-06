@@ -833,6 +833,58 @@ async def main():
     assert len(kald) == n and not fysik['til'], ('nødstop aktivt: laderen startes ikke', kald[n:])
     del hass.data['wattlas_noedstop']
     print('Audit 4/12 C3/C8 (enfaset bil: plads på én fase, vagten regner med én fase; trefaset uændret): OK')
+
+    # ---- valgt 6/12 efter auditten (B og C) ----
+    # B: under et salg fra batteriet viser husets måling kun ca. 50 W (her: maal=False), så vagten "uden for målingen" stoppede bilen og
+    # kasserede prøven. Brugerens valg på lader-siden: "Bilen går forud" (standard) eller "Vagten venter under salg"
+    VS, AKTIV = 'select.wattlas_lader_ved_salg', 'switch.wattlas_batterisalg_aktiv'
+    assert hass.states.get(VS).state == 'bil' and hass.states.get(VS).attributes['options'] == ['bil', 'vagt'], hass.states.get(VS)
+    sat_i_gang, gl_start = [], M.kontrol.saet_i_gang
+    M.kontrol.saet_i_gang = lambda h, navn: sat_i_gang.append(navn)
+    # "Vagten venter under salg": mens Wattlas sælger, tæller uret ikke – bilen lader videre, og prøvens bevis står
+    await saet('select', VS, option='vagt')
+    await ny(); await til('lad_nu'); await trin(8); assert fysik['til'] and not problem('lader_udenfor')
+    S(AKTIV, 'on'); st = await trin(30, maal=False)  # 5 min salg
+    assert fysik['til'] and not problem('lader_udenfor') and hass.data[M.NOEGLE].d.get('inde'), ('vagten venter under salg: bilen må ikke stoppes', st)
+    assert sat_i_gang == [], 'vagten venter: reguleringen sættes ikke i gang (salget skal fortsætte)'
+    # … salget er slut, men laderen ses stadig ikke i husets måling: uret begynder forfra, og vagten stopper den efter 60 s som altid
+    S(AKTIV, 'off'); st = await trin(4, maal=False)
+    assert fysik['til'] and not problem('lader_udenfor'), ('uret begynder forfra efter salget (40 s er ikke nok)', st)
+    st = await trin(4, maal=False)
+    assert not fysik['til'] and problem('lader_udenfor') and st.state == 'uden for målingen', ('efter salget gælder vagten igen', st)
+    # … og vagten venter kun under et salg: uden salg stopper den som før, også med valget sat
+    await ny(); await til('lad_nu'); await trin(10, maal=False)
+    assert not fysik['til'] and problem('lader_udenfor'), 'valget alene (uden salg) ændrer intet'
+    # "Bilen går forud" (standard): vagten er uændret – den stopper efter 60 s, også under et salg … men når uret starter under et salg,
+    # sættes reguleringen i gang straks, så salget stoppes nu (batterisalg.grund: "elbilen lader") og ikke først ved næste runde
+    await saet('select', VS, option='bil')
+    await ny(); await til('lad_nu'); await trin(8); assert fysik['til'] and sat_i_gang == []
+    S(AKTIV, 'on'); await trin(1, maal=False)
+    assert sat_i_gang == ['emhass_reguler'], ('bilen går forud: reguleringen sættes i gang, når bilen lader under et salg', sat_i_gang)
+    await trin(3, maal=False); assert sat_i_gang == ['emhass_reguler'] and fysik['til'], 'kun én gang pr. ur'
+    st = await trin(4, maal=False)
+    assert not fysik['til'] and problem('lader_udenfor'), ('bilen går forud: vagten er uændret (stopper salget ikke, stopper den som før)', st)
+    S(AKTIV, 'off'); sat_i_gang.clear()
+    await ny(); await til('lad_nu'); await trin(10, maal=False)
+    assert sat_i_gang == [], 'uden salg sættes reguleringen ikke i gang'
+    M.kontrol.saet_i_gang = gl_start
+    print('Valgt 6/12 B: "Vagten venter under salg" (uret står, begynder forfra) og "Bilen går forud" (vagten uændret, reguleringen straks): OK')
+
+    # C: laderen er offline (effekten kan ikke læses), "lad nu": ordren er 0 A – så viger husbatteriets netladning ikke for den
+    # (før: 3 × 16 A × 230 V = 11040 W meldt som reserve, så længe netladningen var tændt). Med en lader, der kan læses, er reserven som før
+    RS = 'number.wattlas_lader_reserve'
+    res = lambda: float(hass.states.get(RS).state)  # noqa: E731
+    S('switch.wattlas_netladning', 'on')
+    await ny(); await til('lad_nu')
+    for _ in range(6):
+        verden(); S('sensor.lader_w', 'unavailable'); S('sensor.lader_status', 'unavailable'); ur[0] += 10
+        await hass.data[M.NOEGLE].trin()
+    await hass.async_block_till_done(); st = hass.states.get('sensor.wattlas_lader')
+    assert st.attributes['ordre_a'] == 0 and res() == 0, ('offline lader med ordre 0: ingen reserve', st.state, st.attributes['ordre_a'], res())
+    await ny(); await til('lad_nu'); st = await trin(3, hus=5000)  # læsbar lader, der mangler plads (23 A − 21,7 A): reserven meldes som før
+    assert st.attributes['ordre_a'] == 0 and res() == round(3 * 16 * 230), ('læsbar lader, der venter på plads: reserven står', st.state, res())
+    S('switch.wattlas_netladning', 'off')
+    print('Valgt 6/12 C: en lader, der ikke kan læses (ordre 0 A), reserverer ikke plads; en læsbar gør som før: OK')
     await hass.async_stop(force=True)
 
 

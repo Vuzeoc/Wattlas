@@ -1199,6 +1199,41 @@ async def saelg_112():
         for _ in range(3):
             await rund(hass, V)
         assert ('valg', WM, EF) not in V.log and not V.brud, (navn, 'intet salg', skriv(V)[:4])
+    # valgt 6/12 (audit B) – "Bilen går forud" (standard): lader bilen over 1 kW på den lader, Wattlas kender, holder salget pause. En manuel
+    # sælg tilsidesætter intet imens (planens egne tal: her lad fra nettet), en sælg-regel holder ikke batteriet, og batterisalg.grund
+    # stopper også planens eget salg. Under 1 kW, med ukendt effekt eller uden lader: som før
+    lader = lambda w: types.SimpleNamespace(_effekt=lambda: w)  # noqa: E731 (lader.Styring: det, laderen selv måler)
+    for regel in (False, True):
+        hass, V = await verden(regel=regel)
+        hass.data['wattlas_lader'] = lader(3700.0)
+        v = b(hass)
+        assert (v['ts'], v['p_batt']) == ('ingen', -2000), ('bilen lader: salget holder pause, planen gælder', regel, v['ts'], v['p_batt'])
+        for _ in range(3):
+            await rund(hass, V)
+        assert ('valg', WM, EF) not in V.log and not V.brud, ('bilen lader: intet salg', regel)
+        assert BS.grund(Laeser(hass), v_(V)) == 'elbilen lader (bilen går forud)', 'også planens eget salg'
+        for w in (900.0, 1000.0, None):
+            hass.data['wattlas_lader'] = lader(w)
+            assert b(hass)['ts'] == 'saelg' and BS.grund(Laeser(hass), v_(V)) is None, ('bilen lader ikke (over 1 kW): salget gælder', regel, w)
+        del hass.data['wattlas_lader']
+        assert b(hass)['ts'] == 'saelg' and BS.grund(Laeser(hass), v_(V)) is None, 'uden lader: som før'
+    # … et salg, der kører, stoppes i den første runde efter, at bilen er begyndt at lade – og begynder igen, når bilen er færdig (efter hvilen)
+    hass, V = await verden()
+    await rund(hass, V); await rund(hass, V)
+    assert V.st(WM) == EF and BS._d(hass).get('bekraeftet'), 'salget kører'
+    hass.data['wattlas_lader'] = lader(3700.0)
+    await rund(hass, V)
+    assert V.st(WM) == CT and V.st(BS.AKTIV) == 'off' and not V.brud, ('bilen begynder at lade: salget stoppes', V.st(WM))
+    # "Vagten venter under salg" (brugerens valg): salget fortsætter, mens bilen lader (laderens ur står imens – test_lader_ha)
+    hass, V = await verden(**{BS.VED_SALG: 'vagt'})
+    hass.data['wattlas_lader'] = lader(3700.0)
+    assert b(hass)['ts'] == 'saelg' and BS.grund(Laeser(hass), v_(V)) is None and not BS.bil_forud(Laeser(hass)), 'vagten venter: salget gælder'
+    await rund(hass, V); await rund(hass, V)
+    assert V.st(WM) == EF and BS.vagt_venter(hass), ('vagten venter: salget kører, og laderens ur står', V.st(WM))
+    V.S(BS.VED_SALG, 'bil')
+    assert not BS.vagt_venter(hass), 'med "Bilen går forud" venter vagten aldrig'
+    hass, V = await verden(**{BS.VED_SALG: 'vagt'})
+    assert not BS.vagt_venter(hass), 'uden et salg venter vagten ikke'
     hass, V = await verden(**{'sensor.emhass_ui_afladegraense_w': 'unknown'})
     assert (b(hass)['p_batt'], b(hass)['p_net']) == (0, 0), 'ukendt afladegrænse = 0'
     hass, V = await verden(**{'number.wattlas_maks_eksport_w': 'unavailable'})

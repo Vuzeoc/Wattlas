@@ -38,6 +38,14 @@ gamle, regner Wattlas det ladede med.
 Imens køber hele huset fra nettet, også i dyre timer. Slået fra følger batteriet planen som ellers og kan også dække bilen. I *Solladning* afgør den altså, om
 tilskuddet kommer fra nettet alene eller også fra husbatteriet.
 
+**Ved salg fra batteriet** (1.1.2; valg på fanen Elbil, kun når *Må sælge fra batteriet* er slået til): mens Wattlas sælger fra batteriet,
+viser husets måling næsten intet forbrug, så Wattlas kan ikke se bilens strøm i den. Du vælger, hvem der viger:
+- **Bilen går forud** (standard): lader bilen over 1 kW, holder salget fra batteriet pause, til den er færdig. Starter bilen midt i et salg,
+  stoppes salget med det samme. Alle laderens vagter er som ellers.
+- **Vagten venter under salg**: salget fortsætter, mens bilen lader. Vagten *Elbil-laderen ses ikke i husets måling* tæller ikke, så længe
+  salget kører, og begynder forfra bagefter. Fasegrænsen, hovedsikringen og importloftet gælder stadig – de måles ved elnettet, ikke i husets
+  forbrug.
+
 Wattlas lader med **fuld strøm eller slet ikke**. Strømmen skrues kun ned, når faserne eller importloftet kræver det (eller solen og tilskuddet i *Solladning*). Lader batteriet
 fra nettet, viger det for bilen.
 
@@ -87,7 +95,7 @@ fra nettet, viger det for bilen.
 |---|---|
 | *For lidt plads på faserne* ved prøven | vent, til der bruges mindre strøm, eller stop batteriladningen imens |
 | *Elbil-laderen stopper ikke* | stop den i laderens app, eller tag stikket ud. Kør prøven igen |
-| *Elbil-laderen ses ikke i husets måling* | laderen sidder på en anden måler end den, Wattlas bruger. Ved prøven: tændte eller slukkede noget andet samtidig, så prøv igen |
+| *Elbil-laderen ses ikke i husets måling* | laderen sidder på en anden måler end den, Wattlas bruger. Ved prøven: tændte eller slukkede noget andet samtidig, så prøv igen. Kom den under et salg fra batteriet (før 1.1.2), så kør prøven igen – se *Ved salg fra batteriet* ovenfor |
 | *Elbil-laderen skal prøves igen* | kør prøven under Konfigurer → *Elbil-lader* med bilen sat i |
 | *Elbil-laderen tager ikke imod* | tjek laderens integration. Wattlas prøver igen |
 | *Bilen tager ikke imod* | bilen er fuld eller venter på sin egen tidsplan. Wattlas prøver igen efter en halv time |
