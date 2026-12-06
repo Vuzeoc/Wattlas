@@ -34,13 +34,12 @@ from .hjaelpere import nyt
 from .strompris import Laeser
 from .config_flow import VERSION, laeg_paa_plads, pris_kilde, priser_fejl
 from .config_flow import paa_disk as _paa_disk
-from .const import DOMAIN, FLYT_VED_STOP, GAMLE, GENSTART, GYLDIG, STANDARD, TEKST
+from .const import DOMAIN, FLYT_VED_STOP, GAMLE, GENSTART, GYLDIG, STANDARD, STYRING_FRA, TEKST
 
 _LOGGER = logging.getLogger(__name__)
 STYRING = "switch.emhass_styring_aktiv"
 # 1.1.2: styringen slået fra efter en nedgradering – gemt reparation + linje i "Seneste beskeder", til brugeren selv slår styringen til (live 6/12:
 # efter opdatering og genstart stod styringen bare slukket, uden forklaring)
-STYRING_FRA = "styring_fra_nedgradering"
 STYRING_FRA_BESKED = ("Wattlas styrer ikke batteriet", "Wattlas slog styringen fra, fordi en ældre version blev installeret. Slå *Wattlas styrer batteriet* til igen, når du har den nyeste version.")
 FULD = "switch.emhass_fuld_opladning"
 VARMTVAND = "switch.wattlas_varmtvand"
@@ -154,13 +153,15 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
     som lægger sine pakker på plads med nye hjælpere og hverken kender Wattlas' overtagelse eller kan stoppe en netladning (fund 11)."""
     _LOGGER.error("Wattlas: der er hentet %s, som er ældre end den kørende %s. Styringen slås fra, og inverteren gives tilbage. Fjern Wattlas, "
                   "før Home Assistant genstartes, og tilføj den igen bagefter.", version, VERSION)
+    var_til = hass.states.is_state(indstilling.eid(hass, STYRING), "on")  # (review 1.1.2 fund 7a: kun når Wattlas selv slår den fra, er der noget at forklare)
     ir.async_create_issue(hass, DOMAIN, "nedgradering", is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.ERROR,
                           # 1.x har ingen pakker: en tilbagerulning skal blot genstartes, og styringen slås til igen (audit 4/12 B7 – tilbageleveringen bliver)
                           translation_key="nedgradering_1x" if installer._version(version) >= installer._version("1.0.0") else "nedgradering",
                           translation_placeholders={"version": version, "koerende": VERSION})
-    ir.async_create_issue(hass, DOMAIN, STYRING_FRA, is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
-                          translation_key=STYRING_FRA)
-    if not hass.is_stopping:  # (under nedlukningen når beskeden ikke frem – linjen skrives igen efter starten, så længe reparationen står)
+    if var_til:
+        ir.async_create_issue(hass, DOMAIN, STYRING_FRA, is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
+                              translation_key=STYRING_FRA)
+    if var_til and not hass.is_stopping:  # (under nedlukningen når beskeden ikke frem – linjen skrives igen efter starten, så længe reparationen står)
         hass.async_create_task(kontrol._job(kontrol._besked(hass, *STYRING_FRA_BESKED, "wattlas_styring_fra"), "beskeden om nedgraderingen"),
                                "wattlas_styring_fra")
     if hass.is_stopping:  # (genstartet før tjekket nåede det: kernens kørsler starter ikke under nedlukningen – nødstoppets plan kalder inverteren direkte)

@@ -10,6 +10,8 @@ DOMAIN = "wattlas"
 GENSTART = "wattlas_genstart_mangler"  # hass.data: nye filer ligger på disken, men HA kører stadig de gamle (væk ved genstart)
 FLYT_VED_STOP = "wattlas_flyt_ved_stop"  # hass.data: en ældre versions pakker kører og flyttes først ved nedlukningen (kerne.py)
 EMHASS_SLUG = "5b918bf2_emhass"
+# 1.1.2: reparationen "styringen slået fra efter en nedgradering" (kerne.py opretter, kontrol.py fjerner, når brugeren slår styringen til)
+STYRING_FRA = "styring_fra_nedgradering"
 
 # Knapper til det, der mangler (my.home-assistant.io åbner den rigtige side i brugerens egen HA)
 LINK = {

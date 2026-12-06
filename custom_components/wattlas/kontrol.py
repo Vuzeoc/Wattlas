@@ -24,7 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 
 from . import indstilling
-from .const import PAAKRAEVET
+from .const import PAAKRAEVET, STYRING_FRA
 from .strompris import KOERSLER, Beskrivelse, Laeser, Resultat, er_tal, logbog, tal
 from .udloesere import efter_start
 
@@ -543,7 +543,7 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
             return
         if ny.state == "on":  # 1.1.2: brugeren har selv slået styringen til igen – beskeden om nedgraderingen er besvaret
             from homeassistant.helpers import issue_registry as ir
-            ir.async_delete_issue(hass, "wattlas", "styring_fra_nedgradering")
+            ir.async_delete_issue(hass, "wattlas", STYRING_FRA)
         afbrudte = list(hoved)
         for t in afbrudte:  # mode: restart – den nye venter, til de afbrudte er stoppet (deres kørsler med)
             t.cancel()

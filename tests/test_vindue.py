@@ -254,6 +254,12 @@ async def nedgrader(hass, cfg, entry, stopper=False):
                               translation_key=K.STYRING_FRA)
         await K._styring_fra(hass)  # efter starten med styringen til (slået til i den ældre version): væk
         assert reg.async_get_issue('wattlas', K.STYRING_FRA) is None
+        # review 1.1.2 fund 7a: havde brugeren selv styringen fra, slog Wattlas intet fra – ingen gemt reparation og ingen linje
+        await til(hass, STYRING, False)
+        hass.states.async_set(SB, 'x')
+        await K._nedgradering(hass, '1.0.0'); await hass.async_block_till_done()
+        assert st(hass, STYRING) == 'off' and reg.async_get_issue('wattlas', K.STYRING_FRA) is None and st(hass, SB) == 'x', \
+            ('styringen var fra: ingen besked om, at Wattlas slog den fra', st(hass, SB))
         print('nedgradering: gemt reparation + seneste besked over genstart, væk når styringen slås til: OK')
     print(f'nedgradering{" lige før genstarten" if stopper else ""}: ingen pakker, inverteren givet tilbage, reparation: OK')
 
