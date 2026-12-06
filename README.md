@@ -84,7 +84,7 @@ Se [docs/ELBIL.md](docs/ELBIL.md).
 
 **Styring:** status, elpris og manuel tilsidesættelse. Vælg varighed (30 min, 1, 2 eller 4 timer eller til midnat) og
 ladeniveau (60, 80 eller 100 %), og tryk *Lad nu*, *Ingen netopladning*, *Gem batteriet*, *Brug batteriet* eller *Stop solsalg*.
-Tilsidesættelsen udløber altid af sig selv. Øverst står, hvad styringen gør lige nu – på billedet sælger batteriet til elnettet.
+Tilsidesættelsen udløber altid af sig selv. Øverst står, hvad styringen gør lige nu (fx *Batteriet hviler* eller *Sælger fra batteriet*).
 
 ![Styring med manuel tilsidesættelse](docs/billeder/styring.png)
 
@@ -107,7 +107,7 @@ Tilsidesættelsen udløber altid af sig selv. Øverst står, hvad styringen gør
 |---|---|---|---|---|
 | ![Live på telefon](docs/billeder/mobil/live.jpg) | ![Økonomi på telefon](docs/billeder/mobil/okonomi.jpg) | ![Styring på telefon](docs/billeder/mobil/styring.jpg) | ![Planens logik på telefon](docs/billeder/mobil/plan.jpg) | ![Elbil på telefon](docs/billeder/mobil/elbil.jpg) |
 
-*Live, planens logik, økonomi, styring, regler og overvågning er fra en test-installation (1.1.1) med en simuleret Deye i december – derfor ingen sol. Planens logik er regnet af EMHASS (den sælger ikke fra batteriet ved testens priser). Salget på Live og Styring er Wattlas' rigtige styring af simulatoren efter en salgsplan, vi lagde ind i testen. Beskedlisten på Overvågning er uden testens egne fejlprøver; kronerne og kWh-tallene for dagen på Live og Økonomi er opdigtede demotal. Historik, elpris, solprognose, teknik, elbil og billederne fra telefonen er fra 0.5.0 (gammelt logo og faner): elpris, solprognose og elbil med demotal, resten fra en rigtig installation.*
+*Skærmbillederne er fra en rigtig installation (Deye via Solarman, 1.1.1, december – derfor lidt sol), med husets egne tal. Planens logik viser en plan, der sælger fra batteriet i morgenspidsen (indstillingen *Må sælge fra batteriet* er slået til). Billederne fra telefonen og elbilen under opladning er fra 0.5.0 (gammelt logo og faner).*
 
 ## Hvilke invertere
 
