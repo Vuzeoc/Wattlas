@@ -170,7 +170,8 @@ def _esphome():
         "wattlas_total_koebt": _sum((sen("total_energy_bought"),)),
         "wattlas_total_solgt": _sum((sen("total_energy_sold"),)),
         "wattlas_total_forbrug": _sum((sen("total_consumption"),)),
-        "wattlas_forbindelse": _frisk(sen("running_status")),
+        # (1.1.1: som SunMate – HA skriver ikke en uændret ESPHome-status igen uden force_update, så "Normal" så død ud efter 5 min)
+        "wattlas_forbindelse": _hjerteslag(sen("running_status"), "solarman_heartbeat"),
         "wattlas_pv_maaling_ok": _pv_ok((sen("pv1_power"), sen("pv2_power"))),
         "emhass_solproduktion_samlet": (_sol_esphome, PV),
     }

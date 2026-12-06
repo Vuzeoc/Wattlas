@@ -3,6 +3,9 @@
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
+- **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant
+  gemmer ikke en uændret ESPHome-værdi igen (uden `force_update`), så "Normal" så død ud efter 5 minutter. Nu følger den målekildens
+  livstegn (de hurtige målinger), som SunMate allerede gør (issue #5).
 - **Salg fra batteriet på Deye via ESPHome (klatremis/esphome-for-deye) – eksperimentel, slået fra som standard.** Samme styring og
   samme sikringer som på Deye via Solarman (1.1.0), men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
   *Selling first* i de halve timer, planen sælger, ellers din egen tilstand (*Zero export to CT* / *Zero export to load*). Det er det samme

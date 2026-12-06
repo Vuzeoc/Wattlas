@@ -49,7 +49,7 @@ async def main():
             assert (b.domaene, b.navn, b.ikon, b.enhed, b.device_class, b.state_class) == (
                 k, g['name'], g.get('icon'), g.get('unit_of_measurement'), g.get('device_class'), g.get('state_class')), (mappe, b.noegle)
             assert b.minut or 'now()' not in g['state'], (mappe, b.noegle, 'bruger now(): skal genberegnes hvert minut')
-        if mappe == 'sunmate':  # bevidst forskel (issue #5): forbindelsen følger målekildens hjerteslag, ikke statussens meldetid – prøves nedenfor
+        if mappe in ('sunmate', 'deye_esphome'):  # bevidst forskel (issue #5; ESPHome 1.1.1): forbindelsen følger målekildens hjerteslag, ikke statussens meldetid – prøves nedenfor
             alle = {u: x for u, x in alle.items() if u != 'wattlas_forbindelse'}
             mine = [b for b in mine if b.noegle != 'wattlas_forbindelse']
         KS._mappe = lambda h, m=mappe: m
@@ -115,6 +115,15 @@ async def main():
         hass.states.async_set('sensor.emhass_maalekilde', 'SunMate', {} if hb is None else {'sunmate_heartbeat': hb})
         assert f(Laeser(hass, None, None), lambda e: e)[0] is ventet, (hb, st, ventet)
     print('SunMate: forbindelsen følger målekildens hjerteslag (issue #5): OK')
+    # Deye via ESPHome (1.1.1): samme – running_status "Normal" meldes ikke igen uden force_update
+    f, kl = KS.SPEC['deye_esphome']['wattlas_forbindelse']
+    assert 'sensor.emhass_maalekilde' in kl and 'sensor.min_inverter_running_status' in kl, kl
+    for hb, st, ventet in ((t0 - 10, 'Normal', True), (t0 - 299, 'Normal', True), (t0 - 400, 'Normal', False), (None, 'Normal', False),
+                           (t0 - 10, 'unavailable', False)):
+        hass.states.async_set('sensor.min_inverter_running_status', st, {}, timestamp=t0 - 3600)
+        hass.states.async_set('sensor.emhass_maalekilde', 'ESPHome', {} if hb is None else {'solarman_heartbeat': hb})
+        assert f(Laeser(hass, None, None), lambda e: e)[0] is ventet, (hb, st, ventet)
+    print('ESPHome: forbindelsen følger målekildens hjerteslag (1.1.1): OK')
     # registreringen flyttes kun for den installerede kanals flyttede sensorer: for en anden kanal kører skabelonen stadig (og er måske
     # endnu ikke indlæst, når Wattlas starter) – fik Wattlas dens registrering, blev skabelonen til "_2"
     from homeassistant.helpers import entity_registry as er
