@@ -33,6 +33,29 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Engangsreglens tider er husets tid** (som feriens), også når du åbner appen fra en anden tidszone – før var det enhedens klokkeslæt
 - Dokumentationen: på SunMate gælder vagten mod en 0, du selv sætter, kun mens *Må sælge fra batteriet* er slået til (SIKKERHED,
   STYREKANALER); BRUG nævner, at batteriet forsyner huset ned til målet, når der ikke kan sælges
+- **Efter en gennemgang af hele koden (6/12):**
+  - **Growatt SPF:** laderen tændes først, når inverteren selv melder den bedte net-ladestrøm (eller en lavere) – taber Solar Assistant
+    strøm-ordren, startede ladningen før på inverterens egen, højere strøm. Og genstartes Home Assistant under en netladning, sendes
+    "Solar only" til laderen først (bedste forsøg)
+  - **SonnenBatterie:** netladning startes ikke, før Wattlas har registreret, at den styrer batteriet (ellers kunne nødstoppet ikke give
+    det tilbage, og din egen driftstilstand kunne blive glemt). Og et stop sætter altid driftstilstanden tilbage, også når et af kaldene fejler
+  - **Elmåler ved hovedsikringen:** kan én af de valgte faser ikke læses, vogtes de andre stadig (før faldt hele værnet ud). Beskeden om
+    måleren kommer som før
+  - **Deye i parallel:** slavens batterieffekt skal være meldt inden for 90 sekunder, ellers bruges målingerne ikke (en slave, der var gået
+    i stå, stod før med sit sidste tal)
+  - **En manuel tilsidesættelse gælder højst 24 timer – også når udløbet sættes direkte på entiteten** (`datetime.wattlas_tilsidesaet_til`):
+    ligger det længere ude, stoppes tilsidesættelsen med en linje i logbogen. Brug knapperne i appen eller tjenesten `wattlas.tilsidesaet`
+  - **Indstillingerne gemmes inden for et minut, også mens bilen lader eller en fleksibel forbruger kører** (en tæller, der skiftede hvert
+    halve minut, udskød før skrivningen – efter et strømsvigt kunne en ændring være op til et kvarter gammel)
+  - **Varmt vand:** fjernes, deaktiveres eller nedgraderes Wattlas under en boost, sættes valglisten tilbage, også når boost-valget er
+    skrevet uden beholderens bløde bindestreg
+  - **Fjernelse:** en deaktiveret Wattlas, der slettes efter en genstart, beholder advarslen "tjek inverteren", hvis inverteren ikke svarede
+    ved deaktiveringen. Og fjernelsen giver sin kvittering, også når `configuration.yaml` ikke kan læses
+  - Reparationen "der er hentet en ældre Wattlas" forsvinder, når den kørende version er hentet igen
+  - En AC-koblet inverter 2, der melder i kW, regnes om til W
+  - Den lette hjerne planlægger ikke et salg fra batteriet, som batteriets mindste niveau klipper ned under 600 W
+  - Dokumentationen: SonnenBatterie (ingen filer, ingen REST-sensorer), tællerne er Wattlas' egne, nedtællingen gælder kun fjernstyringen,
+    en regel hen over midnat følger dagen efter midnat
 
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant

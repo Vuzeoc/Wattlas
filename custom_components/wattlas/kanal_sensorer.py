@@ -66,7 +66,9 @@ def _sol(krav: str, dele: tuple, inv2: bool = False):
     """is_number(første) for tilgængelighed; [0, x] | max for hver del (og inverter 2 sidst), lagt sammen og rundet til heltal W."""
     def beregn(L, N):
         i = _inv2(L.hass) if inv2 else None
-        v = reduce(add, [max(0, _tal(L.st(e))) for e in [N(x) for x in dele] + ([i] if i else [])])
+        v = reduce(add, [max(0, _tal(L.st(N(x)))) for x in dele])
+        if i:  # (audit 6/12: opsætningen tager enhver effekt-sensor – en i kW, fx fra en sky-integration, blev lagt til som W)
+            v += max(0, _tal(L.st(i))) * (1000 if L.attr(i, "unit_of_measurement") == "kW" else 1)
         return _rund0(v), {}, _er_tal(L, N(krav))
     return beregn, dele
 

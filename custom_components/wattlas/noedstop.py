@@ -56,7 +56,7 @@ def data_frisk(L: Laeser) -> Resultat:
             and 0 <= soc <= 100 and abs(soc - soc) < 0.1  # (SOC-hjælperen var den samme måling; en NaN fejler som i skabelonen)
             and 45 <= tal(L.st(V), 0) <= 58 and L.st(STATUS) == "Normal"), \
         {"forklaring": "Samlet målesæt fra styrekanalens målekilde. Rå kildetidsstempler kontrolleres før valg. SOC 0–100 %, batteri 45–58 V, "
-                       "faser 210–250 V og Normal status kræves. Styrekanalen kontrolleres separat."}, True
+                       "faser 200–255 V og Normal status kræves. Styrekanalen kontrolleres separat."}, True
 
 
 def plan_frisk(L: Laeser) -> Resultat:
@@ -74,7 +74,7 @@ def datafejl(L: Laeser) -> Resultat:
     return L.st(STYRING) == "on" and not frisk, {"forklaring": (
         "Ingen aktuel datafejl. Afventer fem sammenhængende minutter med godkendte målinger før OK." if frisk else
         "Målekontrollen afviser data: Kontrollér fælles datalivstegn inden for 90 sekunder, numeriske målinger, SOC 0–100 %, SOC-hjælper, "
-        "batterispænding 45–58 V, fasespændinger 210–250 V og Normal inverterstatus. Netopladning stoppes af styringen.")}, True
+        "batterispænding 45–58 V, fasespændinger 200–255 V og Normal inverterstatus. Netopladning stoppes af styringen.")}, True
 
 
 def netdata_ok(L: Laeser) -> Resultat:

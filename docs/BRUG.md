@@ -271,7 +271,8 @@ Typerne er de samme som de manuelle tilsidesættelser, plus **Lad fra elnettet t
 Står batteriet under reglens mål, gælder den næste regel i samme tidsrum; findes der ingen, holder reglen batteriet (intet salg, ingen
 opladning fra nettet), til dens tidsrum slutter. Stormvarslet går forud for en regel.
 Dagene kan være alle, hverdage (arbejdsdage), fridage/helligdage eller weekend; hverdage og fridage kommer fra Workday,
-så helligdage tæller med.
+så helligdage tæller med. Går tidsrummet hen over midnat (fx 22–06), afgøres dagen af klokkeslættet lige nu: tiden efter midnat hører
+til den nye dag (en hverdagsregel stopper altså fredag ved midnat og gælder mandag fra kl. 00).
 
 **Engangsregel (1.1.1):** **+ Engangsregel** laver en regel, der kun gælder fra en dato og tid til en anden (fx "lad fra elnettet til 80 %
 i dag 18–20"). Den lægges øverst (den første aktive regel gælder), udløber af sig selv ved sluttiden og fjernes, næste gang reglerne

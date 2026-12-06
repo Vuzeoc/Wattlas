@@ -16,10 +16,13 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
 - **Friske målinger:** målinger ældre end 90 sekunder eller uden for gyldigt område stopper styringen.
 - **Fejl → selvforbrug:** mistes målinger, plan eller styrekanal, stoppes netladning, og inverteren sættes til selvforbrug.
   Der kommer en besked, og Wattlas prøver automatisk igen. Det kræver, at Home Assistant kører: går HA selv ned, afhænger det af
-  inverteren. Huawei, Growatt, SolaX, Sofar og Solis har en nedtælling og går selv tilbage. **Deye, SunMate, Growatt SPF og Sonnen
-  har ikke**: de fortsætter med det sidste program (se [STYREKANALER.md](STYREKANALER.md)).
+  inverteren. Huawei, Growatt, SolaX, Sofar og Solis har en nedtælling og går selv tilbage – det gælder fjernstyringen (ladeordren).
+  En indstilling, Wattlas har sat i inverteren (Huaweis højeste afladeeffekt, en eksportgrænse på 0 ved negativ salgspris), bliver
+  stående, til Home Assistant kører igen. **Deye, SunMate, Growatt SPF og Sonnen har ingen nedtælling**: de fortsætter med det sidste
+  program (se [STYREKANALER.md](STYREKANALER.md)).
 - **Få skrivninger:** der skrives kun, når en værdi faktisk ændres (afrundet), for at skåne inverterens hukommelse.
-- **Tilsidesættelser udløber** altid (højst 24 timer).
+- **Tilsidesættelser udløber** altid (højst 24 timer) – også hvis udløbet sættes direkte på entiteten: ligger det længere ude, stoppes
+  tilsidesættelsen (1.1.2).
 - **Salg fra batteriet** (eksperimentel, kun Deye via Solarman, ESPHome eller SunMate, slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
   inverteren står i *Export First* (på ESPHome *Selling first*, på SunMate tallet 0; det aktive med planens mål og effekt, de andre 0 W). Arbejdstilstanden sættes tilbage *før* noget
   program skrives – også ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet – og salg og stop bekræftes på den målte effekt.

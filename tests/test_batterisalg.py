@@ -73,6 +73,13 @@ from custom_components.wattlas import batterisalg as BS  # noqa: E402
 assert LH.SALG_MIN_W == BS.MIN_W, "den lette hjerne og styringen har samme mindste salg"
 mini = LH.optimer(bestil(set_nodischarge_to_grid=False, battery_discharge_power_max=1000, battery_charge_power_max=1000), 0)
 assert ud(mini) < 0.01, ("B6: salg under 600 W klippes som gitterets rest", ud(mini), mini["p_grid"])
+# audit 6/12 fund 14: … også når det er batteriets mindste SOC, der klipper et større salg ned under de 600 W (500 Wh over minimum i den dyre
+# time: 950 W ud af batteriet, 450 W til nettet – før stod det i planen). Er der nok til 600 W (650 Wh over minimum: 735 W), sælges der stadig
+klip = lambda wh: LH.optimer(bestil(set_nodischarge_to_grid=False, soc_init=0.2 + wh / 60000, soc_final=0.2, battery_charge_power_max=0), 0)  # noqa: E731
+for wh in (400, 500, 570):
+    assert ud(klip(wh)) < 0.01, ("et salg, SOC-bunden klipper under 600 W, planlægges ikke", wh, [g for g in klip(wh)["p_grid"] if g < -1])
+    assert min(klip(wh)["soc"]) >= 20 - 0.01 and klip(wh)["p_batt"][34] > 400, ("batteriet dækker stadig huset ned til minimum", wh)
+assert ud(klip(650)) > 0.3 and min(klip(650)["p_grid"]) < -600, ("nok til 600 W: salget er med", ud(klip(650)), min(klip(650)["p_grid"]))
 # 2) slutværdien er efter slid: planen hamstrer ikke batteriet (køber ikke mere end den låste plan, når salg ikke betaler sig)
 ind = lambda p: sum(max(0, g) for g in p["p_grid"]) / 2000  # noqa: E731
 kw = dict(prod_price_forecast=[0.5] * N, weight_battery_discharge=0.25)

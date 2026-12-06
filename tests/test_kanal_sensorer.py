@@ -88,6 +88,11 @@ async def main():
             b_sol = [b for b in mine if b.noegle == 'emhass_solproduktion_samlet']
             e2, u2 = sammenlign(hass, {'emhass_solproduktion_samlet': ('sensor', sol)}, b_sol, Laeser, tilfaeldig, 300)
             assert len(u2['emhass_solproduktion_samlet']) > 8 and any(int(x) >= 1000 for x in u2['emhass_solproduktion_samlet'] if x.isdigit()), u2
+            # audit 6/12 fund 13: en inverter 2, der melder i kW, regnes om til W (før: 3,2 kW blev til 3 W)
+            hass.states.async_set('sensor.sma_power', '3.2', {'unit_of_measurement': 'W'}); w = b_sol[0].beregn(Laeser(hass))[0]
+            hass.states.async_set('sensor.sma_power', '3.2', {'unit_of_measurement': 'kW'}); kw = b_sol[0].beregn(Laeser(hass))[0]
+            hass.states.async_set('sensor.sma_power', '-3.2', {'unit_of_measurement': 'kW'}); neg = b_sol[0].beregn(Laeser(hass))[0]
+            assert 3196 <= kw - w <= 3198 and neg <= w, (mappe, 'inverter 2 i kW', w, kw, neg)
             kilder.remove('sensor.sma_power')
             KS._inv2 = lambda h: None
             i_alt += e2

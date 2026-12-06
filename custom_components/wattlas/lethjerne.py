@@ -190,12 +190,14 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         behov = max(0.0, netto[i]) * h / eta_d
         # salg tilladt: resten af et trin over husets behov sælges kun, når salget betaler sig (salgspris efter tab og slid over strømmens værdi
         # senere) – ellers er det gitterets rest, ikke et bevidst salg
-        # (B6 5/12: et salg under styringens mindste – batterisalg.MIN_W, 600 W – sker ikke; det er heller ikke et salg i planen)
-        if e_wh < 0 and (ingen_eksport_fra_batteri or (-e_wh - behov < G - 1e-9 and (salg[i] - slid) * eta_d / 1000 <= rest_kr_wh)
-                         or (-e_wh - behov) * eta_d / h < SALG_MIN_W):
+        if e_wh < 0 and (ingen_eksport_fra_batteri or (-e_wh - behov < G - 1e-9 and (salg[i] - slid) * eta_d / 1000 <= rest_kr_wh)):
             e_wh = max(e_wh, -behov)
 
         e_wh = min(max(e_wh, min(0.0, smin * kap - e)), max(0.0, smax * kap - e))
+        # (B6 5/12: et salg under styringens mindste – batterisalg.MIN_W, 600 W – sker ikke; det er heller ikke et salg i planen. Audit 6/12:
+        # tjekket står EFTER klippet mod SOC-grænserne – ellers kunne bunden klippe et større salg ned under de 600 W, og det stod i planen)
+        if e_wh < 0 and 0 < (-e_wh - behov) * eta_d / h < SALG_MIN_W:
+            e_wh = -behov
         r = flyt(i, e_wh)
         if r is None and e_wh < 0:  # afladning, der ikke helt rækker til importloftet: brug det, batteriet har (ikke 0 W – audit 4/12 D4)
             r = flyt(i, e_wh, loes=True)

@@ -107,7 +107,7 @@ SG04LP3 nævnes). Samme registre og samme styring som Deye-kanalen – bare uden
   PV1–PV2; har din inverter 3–4 MPPT'er, så tilføj PV3/PV4 i ESPHome med samme navnemønster).
 - Husforbrug = *Load totalpower* + *Out-of-grid–total power* (belastningsudgangen + forbruget på nettets side – som Solarmans *Load Power*).
 - Dagstællere for forbrug og batteri findes ikke i konfigurationen – Wattlas laver dem ud fra totalerne.
-- Inverterforbindelsen vurderes ud fra, hvornår *Running Status* sidst blev læst.
+- Inverterforbindelsen følger målekildens livstegn (se næste punkt) – ikke hvornår *Running Status* sidst blev skrevet (1.1.1).
 - **Livstegn:** ESPHome melder kun en måling til HA, når den ændrer sig – en flad måling (fx en CT på 0 W eller en stabil spænding)
   meldes ikke igen. Derfor godtager Wattlas ESPHome som målekilde, så længe den nyeste af de hurtige målinger er højst 90 s gammel:
   en enkelt måling må gerne stå stille. Står alle stille i over 90 s (ESP'en er gået i stå), eller er én utilgængelig, bliver
@@ -129,7 +129,8 @@ SG04LP3 nævnes). Samme registre og samme styring som Deye-kanalen – bare uden
 
 Til dig, der i dag lader SunMate.IO pulse styre inverteren. Wattlas overtager styringen gennem SunMate-boksen. Prefix:
 `min_sunmate`. Krav: SunMates *inverter control mode* = 2 (Home Assistant) og *Time of use* slået til.
-SunMate har ikke dagstællere for køb, salg og forbrug. Dem laver kanalen selv med HA's `utility_meter` og `integration`.
+SunMate har ikke dagstællere for køb, salg og forbrug. Dem laver Wattlas selv ud fra effekten (egne tællere – der lægges intet i din
+konfiguration).
 
 Kanalen er bygget ud fra en SunMate-opsætning, der kørte med Wattlas' forgænger, men den **er ikke testet** med denne version.
 Følg den nøje den første dag, og meld gerne tilbage.
@@ -348,8 +349,9 @@ Sådan styres:
 
 Begrænsninger – læs dem, før du slår styringen til:
 - **Ingen nedtælling.** Går Home Assistant eller Solar Assistant ned under netladning, lader inverteren videre med den sidste strøm,
-  til batteriet er fuldt. Ved en planlagt genstart af Home Assistant slår Wattlas sin netladning fra først, men SPF-kanalens styring
-  kører ikke under nedlukningen, så inverteren kan stadig lade videre, til Home Assistant er oppe igen (et par minutter).
+  til batteriet er fuldt. Ved en planlagt genstart af Home Assistant slår Wattlas sin netladning fra først og sender "Solar only" til
+  laderen (1.1.2, én skrivning). Det er et bedste forsøg: lukker Solar Assistants forbindelse (MQTT) først, når ordren ikke frem, og
+  inverteren lader videre, til Home Assistant er oppe igen.
 - **Fasegrænsen gælder kun inverterens egen net-indgang.** Wattlas kan ikke se husets andre forbrug på samme fase. Sæt den derfor til
   det, den gruppe kan tåle.
 - **Intet salg.** Off-grid sælger ikke, men planen regner stadig med salgspriser. Sæt *elselskabets gebyr ved salg* til fx 5 kr./kWh i
@@ -363,10 +365,10 @@ død Solar Assistant, forkert fortegn, genstart) – **ikke** på en rigtig SPF 
 ## SonnenBatterie – eksperimentel, ikke kørt i drift
 
 Bidrag fra [hornbech](https://github.com/hornbech). Til SonnenBatterie med det lokale API v2 (firmware 1.40 eller nyere) –
-ingen HA-integration: kanalen læser batteriet med REST-sensorer og styrer det med `rest_command`. Kræver, at
+ingen anden HA-integration: Wattlas læser og styrer selv batteriet gennem API'et. Kræver, at
 **JSON API for Reading** og **JSON API for Writing** er slået til i batteriets dashboard under *Software-Integration*.
-Adresse og token indtastes i opsætningen (den tjekker, at batteriet svarer) og sættes ind i kanalens filer – også ved
-hver opdatering. Får batteriet en ny adresse eller et nyt token, rettes det under *Konfigurer → SonnenBatterie* (kræver genstart).
+Adresse og token indtastes i opsætningen (den tjekker, at batteriet svarer) og gemmes dér – de skrives ikke i nogen fil.
+Får batteriet en ny adresse eller et nyt token, rettes det under *Konfigurer → SonnenBatterie* (Wattlas beder om en genstart bagefter).
 
 - **Netladning:** manual mode (`EM_OperatingMode=1`) med et ladnings-setpoint i W: Wattlas skriver strøm i A, kanalen ganger
   med batterispændingen (Ubat) og sender W til `POST /api/v2/setpoint/charge/{W}`. Når netladningen slås fra, ryddes
@@ -386,7 +388,7 @@ hver opdatering. Får batteriet en ny adresse eller et nyt token, rettes det und
 - **Reserve under batteriets egen buffer:** Wattlas' reserve kan sættes ned til 5 %, men Sonnens egen backup-buffer (`EM_USOC`)
   vinder – står den højere, holder batteriet selv igen dér. Sæt den lige så lavt i batteriets eget dashboard, hvis kapaciteten
   skal bruges (fundet af hornbech i drift).
-- **Dagstællere og totaler** findes ikke i API'et og laves af kanalen med HA's `integration` og `utility_meter`.
+- **Dagstællere og totaler** findes ikke i API'et og laves af Wattlas selv ud fra effekten (egne tællere).
 - Læsningen er bygget mod en rigtig SonnenBatterie (fw 1.40.5); styringen er ikke kørt i drift. Kør et døgn i skygge først.
 
 ## Lav din egen

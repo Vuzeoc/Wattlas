@@ -127,6 +127,8 @@ async def main():
                 assert str(v) == str(v_gl), (runde, b.noegle, v, v_gl)
             for a, skabelon in (g.get('attributes') or {}).items():
                 a_gl = T.Template(skabelon, hass).async_render() if '{' in skabelon else skabelon
+                if isinstance(a_gl, str):  # (audit 6/12, bevidst forskel i teksten: forklaringen nævner grænsen, koden bruger – 200–255 V)
+                    a_gl = a_gl.replace('210–250 V', '200–255 V')
                 assert attr.get(a) == a_gl, (runde, b.noegle, a, attr.get(a), a_gl)
             ens += 1
             udfald.setdefault(b.noegle, {}).setdefault(bool(v), 0); udfald[b.noegle][bool(v)] += 1
