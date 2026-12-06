@@ -123,6 +123,11 @@ ud.k10 = [(await tog(ef)).includes('Må sælge fra batteriet (eksperimentel)'), 
   (await tog({...esp, 'switch.wattlas_batterisalg': {state: 'on', attributes: {arbejdstilstand: 'select.inv_limit_control_mode'}}})).includes('Må sælge fra batteriet (eksperimentel)')];
 ud.k10sm = [(await tog(sm)).includes('Må sælge fra batteriet (eksperimentel)'), (await tog(smUden)).includes('Må sælge fra batteriet (eksperimentel)'),
   tekst(await kort({...g, ...m, ...sm, 'switch.emhass_styring_aktiv': 'on'}, 'styring', S)).includes('(arbejdstilstand 0 (Selling first))')];
+// 1.1.1 engangsregel: fra/til som dato og tid (datetime-local) i stedet for dage og klokkeslæt; en udløbet vises som udløbet
+const nuS = Date.now() / 1000, rg = r => ({'sensor.wattlas_regler': {state: '1', attributes: {regler: [r]}}});
+const r1 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: nuS + 3600, slut: nuS + 7200, soc: 80, navn: 'E'})}, 'regler', S);
+const r2 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: nuS - 7200, slut: nuS - 60, soc: 80, navn: 'E'})}, 'regler', S);
+ud.r11 = [(r1.match(/type="datetime-local"/g) || []).length, r1.includes('data-r="0|dage"'), r1.includes('Udløbet'), r2.includes('Udløbet'), r1.includes('data-a="rny1"')];
 ud.k10live = tekst(await kort({...g, ...m, ...esp, 'switch.emhass_styring_aktiv': 'on'}, 'styring', S)).includes('(Selling first)');
 ud.c8note = tekst(await kort({...g, ...m, 'sensor.energi_dagslog': {state: 'x', attributes: {dage: []}}}, 'okonomi', E)).includes('batteriets salg');
 // ---- Solprognose: historikken slutter i går (kl. 00–01) – de to sidste hele dage, ikke i forgårs + dagen før
@@ -148,6 +153,7 @@ ud = json.loads(p.stdout.strip().splitlines()[-1])
 assert ud['c1'] == '7/7' and ud['c1b'], ('C1: slut-SOC fra indstillingen, ikke altid 30 %', ud)
 assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og netladning, der sælges senere', ud['c6'])
 assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
+assert ud['r11'] == [2, False, False, True, True], ('1.1.1: engangsregelens fra/til og udløbet', ud['r11'])
 assert ud['c7sm'] == [True, True] and ud['k10sm'] == [True, False, True], ('1.1.1: SunMate – tallet 0 mellem min og max', ud)
 assert ud['c7esp'] == [True, True] and ud['k10'] == [True, True, False] and ud['k10live'], ('1.1.1: ESPHome – kanalens salgsvalg (Selling first)', ud)
 assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] and ud['faneS'] == ['styring', 'lader', 'regler', 'overvaagning', 'teknik'], ('fanerne', ud)

@@ -269,6 +269,10 @@ Typerne er de samme som de manuelle tilsidesættelser, plus **Lad fra elnettet t
 Dagene kan være alle, hverdage (arbejdsdage), fridage/helligdage eller weekend; hverdage og fridage kommer fra Workday,
 så helligdage tæller med.
 
+**Engangsregel (1.1.1):** **+ Engangsregel** laver en regel, der kun gælder fra en dato og tid til en anden (fx "lad fra elnettet til 80 %
+i dag 18–20"). Den lægges øverst (den første aktive regel gælder), udløber af sig selv ved sluttiden og fjernes, næste gang reglerne
+gemmes. Mangler eller er tidspunkterne ugyldige, gælder den aldrig. Sikkerhedsgrænserne gælder stadig.
+
 Reglerne ændrer kun det, styringen udfører. EMHASS kender dem ikke, så *Planens logik* kan vise noget andet i de tidsrum.
 Brug hellere **Indstillinger til optimeringen**, hvis det, du vil, kan siges som et tal. Så regner planen med det.
 

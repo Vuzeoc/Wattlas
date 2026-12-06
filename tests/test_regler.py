@@ -2,7 +2,7 @@
 # wattlas_ferie.yaml) på tilfældige tilstande: regler over midnat, dage, tal og navne; personer hjemme/ude siden, ferieperioder og den
 # huskede udelukkelse (skabelonens `this`). Kør: python tests/test_regler.py
 import asyncio, random, time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from tvillingtest import REPO, beskrivelser, ny_hass, sammenlign, skabeloner
 from custom_components.wattlas import regler as RG
 from homeassistant.util import dt as dt_util
@@ -103,6 +103,40 @@ async def main():
     st = hass.states.get('sensor.wattlas_regler')
     assert st.state == '8' and len(st.attributes['regler']) == 8, ('kortet gemmer, højst 8', st)
     print('Reglerne overlever en genstart, og kortet gemmer nye (højst 8): OK')
+
+    # 1.1.1 engangsregel: kun fra start til slut (epoch s, slut ikke med), derefter aldrig; ugyldig = aldrig (aldrig "altid" via standardværdierne)
+    t0 = 1_900_000_000.0  # (en tirsdag)
+    ur = dt_util.now
+    fast = [t0]
+    dt_util.now = lambda tz=None: datetime.fromtimestamp(fast[0], dt_util.get_default_time_zone())
+    gentag = {'aktiv': True, 'type': 'gem', 'dage': 'alle', 'fra': '00:00', 'til': '00:00', 'navn': 'Altid gem'}
+    en = {'aktiv': True, 'type': 'lad', 'start': t0 + 3 * 3600, 'slut': t0 + 5 * 3600, 'soc': 90, 'navn': 'Lad om 3 t i 2 t'}
+
+    def aktiv(regler, dt=0.0):
+        fast[0] = t0 + dt
+        S(RG.REGLER, '1', {'regler': regler})
+        t, a, _ = RG.aktiv_regel(RG.Laeser(hass))
+        return t, a['soc'] if t != 'ingen' else None
+    assert aktiv([en]) == ('ingen', None) and aktiv([en], 3 * 3600 - 1) == ('ingen', None), 'før start'
+    assert aktiv([en], 3 * 3600) == ('lad', 90) and aktiv([en], 5 * 3600 - 1) == ('lad', 90), 'inden for'
+    assert aktiv([en], 5 * 3600) == ('ingen', None) and aktiv([en], 30 * 86400) == ('ingen', None), 'ved og efter slut: aldrig mere'
+    assert aktiv([en, gentag], 4 * 3600)[0] == 'lad' and aktiv([en, gentag], 6 * 3600)[0] == 'gem', 'først øverst; bagefter den faste regel'
+    assert aktiv([{**en, 'aktiv': False}], 4 * 3600)[0] == 'ingen', 'slået fra'
+    flere = {**en, 'slut': t0 + 3 * 86400}
+    assert aktiv([flere], 2 * 86400)[0] == 'lad', 'over flere døgn (dage/fra/til gælder ikke)'
+    for daarlig in ({'slut': None}, {'slut': 'x'}, {'start': None}, {'slut': en['start']}, {'slut': en['start'] - 1}, {'start': 0},
+                    {'slut': float('inf')}, {'slut': float('nan')}):
+        r = {**en, **daarlig}
+        assert all(aktiv([r], dt)[0] == 'ingen' for dt in (0, 4 * 3600, 2 * 86400, 30 * 86400)), ('ugyldig engangsregel = aldrig', daarlig)
+    r = {k: v for k, v in en.items() if k != 'slut'}
+    assert all(aktiv([r], dt)[0] == 'ingen' for dt in (0, 4 * 3600, 30 * 86400)), 'uden slut = aldrig'
+    dt_util.now = ur
+    import time as _t
+    udl, kom = {**en, 'start': _t.time() - 7200, 'slut': _t.time() - 60}, {**en, 'start': _t.time() + 3600, 'slut': _t.time() + 7200}
+    hass.bus.async_fire('wattlas_regler_gem', {'regler': [udl, kom, gentag]}); await hass.async_block_till_done()
+    st = hass.states.get('sensor.wattlas_regler')
+    assert st.state == '2' and st.attributes['regler'] == [kom, gentag], ('den udløbne engangsregel fjernes, når reglerne gemmes', st)
+    print('Engangsregel (fra/til dato og tid): kun i tidsrummet, aldrig bagefter, ugyldig = aldrig, fjernes ved næste gem: OK')
     await hass.async_stop(force=True)
 
 

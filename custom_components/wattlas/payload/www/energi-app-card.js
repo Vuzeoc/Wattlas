@@ -166,7 +166,7 @@ class EnergiAppCard extends HTMLElement {
       this._dage = null; this._idag = null; this._sol = null; this._last = 0; this._loading = false; this._dur = '120'; this._tsoc = 80; this._log = null; this._hh = null;
       this.shadowRoot.addEventListener('click', e => this._klik(e));
       this.shadowRoot.addEventListener('change', e => { const el = e.target;
-        if (el.dataset.r) { const [i, k] = el.dataset.r.split('|'); const r = this._reglerUdkast()[Number(i)]; r[k] = k === 'soc' ? Number(el.value) : el.value; this._rDirty = true; this._last = 0; this._render(); return; }
+        if (el.dataset.r) { const [i, k] = el.dataset.r.split('|'); const r = this._reglerUdkast()[Number(i)]; r[k] = k === 'soc' ? Number(el.value) : k === 'start' || k === 'slut' ? (new Date(el.value).getTime() / 1000 || 0) : el.value; this._rDirty = true; this._last = 0; this._render(); return; }
         if (!el.dataset.set) return;
         const [dom, id] = el.dataset.set.split('|');
         if (dom === 'text') this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: id === 'text.wattlas_varmtvand_boost' ? el.value : el.value.trim()});  // et valg gemmes ordret
@@ -263,9 +263,11 @@ class EnergiAppCard extends HTMLElement {
       else if (a === 'hhfb') { this._hh.forbruger = !this._hh.forbruger; this._hhKoert = false; }
       else if (a === 'hhbs') { this._hh.batterisalg = !this._hh.batterisalg; this._hhKoert = false; }
       else if (a === 'rny' && this._reglerUdkast().length < 8) { this._reglerUdkast().push({navn: 'Ny regel', aktiv: false, type: 'gem', dage: 'hverdage', fra: '16:00', til: '21:00', soc: 80}); this._rDirty = true; }
+      else if (a === 'rny1' && this._reglerUdkast().length < 8) { const t = Math.ceil(Date.now() / 900000) * 900;  // engangsregel (1.1.1): øverst – den første aktive gælder
+        this._reglerUdkast().unshift({navn: 'Engangsregel', aktiv: false, type: 'lad', start: t, slut: t + 7200, soc: 80}); this._rDirty = true; }
       else if (a === 'rdel') { this._reglerUdkast().splice(Number(v), 1); this._rDirty = true; }
       else if (a === 'rtog') { const r = this._reglerUdkast()[Number(v)]; r.aktiv = !r.aktiv; this._rDirty = true; }
-      else if (a === 'rgem') { this._hass.callWS({type: 'fire_event', event_type: 'wattlas_regler_gem', event_data: {regler: this._reglerUdkast()}})
+      else if (a === 'rgem') { this._hass.callWS({type: 'fire_event', event_type: 'wattlas_regler_gem', event_data: {regler: this._reglerUdkast().filter(r => !(r.slut > 0 && r.slut * 1000 <= Date.now()))}})
         .then(() => { this._rDirty = false; this._last = 0; this._render(); }, e => alert('Reglerne blev ikke gemt: ' + (e?.message || e))); return; }
       else if (a === 'rfortryd') { this._rUdkast = null; this._rDirty = false; }
       else if (a === 'systest') { if (!confirm('Batteriet lader et par minutter fra elnettet og bruger sig derefter selv til huset (højst ca. 10 minutter). Start?')) return;
@@ -609,19 +611,22 @@ class EnergiAppCard extends HTMLElement {
       const R = this._reglerUdkast(), aktiv = this.st('sensor.wattlas_aktiv_regel'), ov = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv')?.state === 'on';
       const TYPER = [['gem', 'Gem batteriet (ingen afladning)'], ['ingen_netladning', 'Ingen netopladning'], ['lad', 'Lad fra elnettet til …'], ['brug', 'Brug batteriet til huset'], ['solsalg_stop', 'Stop solsalg']];
       const DAGE = [['alle', 'Alle dage'], ['hverdage', 'Hverdage (arbejdsdage)'], ['fridage', 'Fridage/helligdage'], ['weekend', 'Weekend']];
+      const dtl = t => { const d = new Date((Number(t) || 0) * 1000); return t > 0 ? new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; };  // (epoch s → datetime-local)
       const sel = (i, k, opts, val) => `<select class="inp" data-r="${i}|${k}">${opts.map(([v, l]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
       const rows = R.map((r, i) => `<div class="regel ${r.aktiv ? 'on' : ''}">
           <button class="sw ${r.aktiv ? 'on' : ''}" data-a="rtog" data-v="${i}"><i></i></button>
           <input class="inp nm" data-r="${i}|navn" value="${esc(r.navn || '')}">
-          ${sel(i, 'type', TYPER, r.type)}${sel(i, 'dage', DAGE, r.dage)}
-          <span class="muted">fra</span><input class="inp tm" type="time" data-r="${i}|fra" value="${esc(r.fra)}"><span class="muted">til</span><input class="inp tm" type="time" data-r="${i}|til" value="${esc(r.til)}">
+          ${sel(i, 'type', TYPER, r.type)}${'start' in r || 'slut' in r
+            ? `<span class="muted">fra</span><input class="inp" type="datetime-local" data-r="${i}|start" value="${dtl(r.start)}"><span class="muted">til</span><input class="inp" type="datetime-local" data-r="${i}|slut" value="${dtl(r.slut)}">${r.slut * 1000 <= Date.now() ? '<span class="muted">Udløbet – gælder ikke mere</span>' : ''}`
+            : `${sel(i, 'dage', DAGE, r.dage)}
+          <span class="muted">fra</span><input class="inp tm" type="time" data-r="${i}|fra" value="${esc(r.fra)}"><span class="muted">til</span><input class="inp tm" type="time" data-r="${i}|til" value="${esc(r.til)}">`}
           ${r.type === 'lad' ? `<input class="inp tm" type="number" min="20" max="100" step="5" data-r="${i}|soc" value="${esc(r.soc || 80)}"><span class="muted">%</span>` : ''}
           <button class="lnk del" data-a="rdel" data-v="${i}">Slet</button></div>`).join('') || '<p class="note">Ingen regler endnu.</p>';
       const nu = aktiv && aktiv.state !== 'ingen' ? `<div class="ovb" style="border-color:${C.cyan};background:rgba(34,211,238,.1)"><ha-icon icon="mdi:calendar-check" style="color:${C.cyan}"></ha-icon><div><b>Regel aktiv nu: ${esc(aktiv.attributes.navn || aktiv.state)}</b><span>${ov ? 'En manuel tilsidesættelse har forrang lige nu.' : 'Styringen følger reglen i dette tidsrum i stedet for planen.'}</span></div></div>` : '';
-      return nu + this.card('Regler', `<p class="note" style="margin:0 0 12px">Faste regler for bestemte tidsrum, fx "hverdage 16–21: gem batteriet". Rækkefølge: manuel tilsidesættelse → første aktive regel → planen.
+      return nu + this.card('Regler', `<p class="note" style="margin:0 0 12px">Faste regler for bestemte tidsrum, fx "hverdage 16–21: gem batteriet" – eller en engangsregel fra en dato og tid til en anden (fx "lad fra elnettet i dag 18–20"), som udløber af sig selv og fjernes, næste gang reglerne gemmes. Rækkefølge: manuel tilsidesættelse → første aktive regel → planen.
           Reglerne ændrer kun hvad styringen udfører – EMHASS kender dem ikke, så planen kan vise noget andet i de tidsrum. Sikkerhedsgrænserne gælder stadig.</p>
           <div class="regler">${rows}</div>
-          <div class="toolbar" style="margin-top:12px"><button class="act" data-a="rny" ${R.length >= 8 ? 'disabled title="højst 8 regler"' : ''}>+ Ny regel</button>
+          <div class="toolbar" style="margin-top:12px"><button class="act" data-a="rny" ${R.length >= 8 ? 'disabled title="højst 8 regler"' : ''}>+ Ny regel</button><button class="act" data-a="rny1" ${R.length >= 8 ? 'disabled title="højst 8 regler"' : ''} title="Gælder kun fra en dato og tid til en anden – derefter aldrig mere">+ Engangsregel</button>
           ${this._rDirty ? `<button class="act" data-a="rgem">Gem regler</button><button class="lnk" data-a="rfortryd">Fortryd</button><span class="muted">Ikke gemt endnu</span>` : '<span class="muted">Alt er gemt</span>'}</div>`,
         {icon: 'mdi:calendar-clock'}) + this.card('Elpris i dag og i morgen', this.prisStribe(), {icon: 'mdi:currency-usd'});
     }

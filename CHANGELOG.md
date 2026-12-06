@@ -19,6 +19,10 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   Din egen tilstand huskes som tallet (fx 2). Nødstoppet sætter tallet tilbage, før programmerne skrives. Indstillingen vises kun, når
   tallet findes, og 0 ligger mellem dets min og max. Wattlas skriver ikke SunMates *max sell power* – står den lavt eller på 0, begrænser
   eller stopper den salget. Deye via Solarman og ESPHome er uændret
+- **Engangsregel** under *Regler*: **+ Engangsregel** gælder kun fra en dato og tid til en anden (fx tvangslad om 3 timer i 2 timer) og
+  udløber af sig selv – bagefter gælder den aldrig mere, og den fjernes, næste gang reglerne gemmes. Samme regelformat og lager (to nye
+  felter, start og slut); mangler eller er tidspunkterne ugyldige, gælder den aldrig. Den lægges øverst, så den går forud for de faste
+  regler; en manuel tilsidesættelse går stadig forud for den, og sikkerhedsgrænserne gælder stadig
 - Tekster i appen, planens logik og reparationerne nævner nu salgstilstanden for alle tre kanaler (Export First / Selling first / SunMate 0)
 
 ## 1.1.0 – salg fra batteriet (eksperimentel) og dagligt sparemål

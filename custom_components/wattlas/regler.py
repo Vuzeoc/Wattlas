@@ -4,6 +4,7 @@ der gælder lige nu (reguleringen og solsalget læser den), og "ferie/ingen hjem
 Ferien husker den sidste udelukkelse i sine egenskaber som skabelonen (`this`) – også efter en genstart (binary_sensor.py gendanner dem)."""
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 
 from .inddata import heltal
@@ -22,11 +23,15 @@ def _regel(L: Laeser) -> tuple[str, int, str]:
     t, soc, navn = "ingen", 80, ""
     for r in L.attr(REGLER, "regler") or []:
         if t == "ingen" and isinstance(r, Mapping) and r.get("aktiv") and r.get("type") in TYPER:
-            d = r.get("dage", "alle")
-            dag_ok = (d == "alle" or (d == "hverdage" and L.st(ARBEJDSDAG) == "on") or (d == "fridage" and L.st(ARBEJDSDAG) == "off")
-                      or (d == "weekend" and nu.weekday() >= 5))
-            fra, til = str(r.get("fra", "00:00")), str(r.get("til", "00:00"))
-            tid_ok = (fra <= hhmm < til) if fra < til else (hhmm >= fra or hhmm < til)
+            if "start" in r or "slut" in r:  # 1.1.1 engangsregel: kun fra start til slut (epoch s) – ugyldig/mangler = aldrig (ikke "altid")
+                start, slut = tal(r.get("start"), 0), tal(r.get("slut"), 0)
+                dag_ok = tid_ok = 0 < start < slut < float("inf") and start <= nu.timestamp() < slut
+            else:
+                d = r.get("dage", "alle")
+                dag_ok = (d == "alle" or (d == "hverdage" and L.st(ARBEJDSDAG) == "on") or (d == "fridage" and L.st(ARBEJDSDAG) == "off")
+                          or (d == "weekend" and nu.weekday() >= 5))
+                fra, til = str(r.get("fra", "00:00")), str(r.get("til", "00:00"))
+                tid_ok = (fra <= hhmm < til) if fra < til else (hhmm >= fra or hhmm < til)
             if dag_ok and tid_ok:
                 t, soc, navn = r["type"], max(20, min(100, heltal(r.get("soc", 80), 80))), str(r.get("navn", ""))
     return t, soc, navn
@@ -72,9 +77,11 @@ def _ferie_kilder(L: Laeser) -> tuple[str, ...]:
 
 
 def regler_gemt(d: Mapping, *_) -> Resultat:
-    """Reglerne, kortet gemmer (hændelsen wattlas_regler_gem): højst 8; andet end en liste giver ingen regler. Gendannes ved opstart."""
+    """Reglerne, kortet gemmer (hændelsen wattlas_regler_gem): højst 8; andet end en liste giver ingen regler. Gendannes ved opstart.
+    1.1.1: en udløbet engangsregel (slut passeret) fjernes, når reglerne gemmes – den gælder alligevel aldrig mere (_regel)."""
     r = d.get("regler")
-    liste = r[:8] if isinstance(r, list) else []
+    nu = time.time()
+    liste = [x for x in r if not (isinstance(x, Mapping) and 0 < tal(x.get("slut"), 0) <= nu)][:8] if isinstance(r, list) else []
     return len(liste), {"regler": som_skabelon(str(liste))}, True
 
 
