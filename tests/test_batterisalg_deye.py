@@ -466,6 +466,14 @@ async def main():
             continue
         w = skriv(V, n)
         assert w[0] == ('valg', WM, CT) and V.st(WM) == CT and not V.brud, (vej, 'flaget væk: tilstanden ud før programmerne', w[:3], V.brud)
+    # Fable-review 6/12 fund 1: indstillingen slået fra midt i et salg – stubbens plan har stadig tilstanden først og salgsvagten (SunMate:
+    # vagten følger ellers indstillingen, review 1.1.1 F2 – men aldrig mens Wattlas selv kan have sat salgsvalget)
+    hass, V = await ny()
+    await ind(hass, V)
+    V.S(BS.INDSTILLING, 'off')
+    plan = NP.lav(hass, MAPPE, M.for_opsaetning(hass.data['wattlas_opsaetning']))['inverter']
+    assert plan[0][:3] == gendan(CT) and sum(1 for k in plan if k[1] == 'set_value' and k[2].get('value') == 0 and f"{ER(EF)} and" in k[3]) == 6, \
+        ('indstillingen fra midt i et salg: planen sætter stadig tilstanden tilbage først', plan[0])
     print('Inv. 2: nedlukning (tilstanden; ved_stop) og genstart (ud først, hvile), flaget væk (EF + husket = vores): OK')
 
     # ---- inv. 2 + 3: stubbens nødstop (død kerne) afspiller tilstanden først; programmer kun når den er ude; tjekket kræver brugerens ------
@@ -484,7 +492,9 @@ async def main():
     V.S('switch.emhass_styring_aktiv', 'unavailable')
     ingen = NP.lav(hass, MAPPE, prox)
     assert not any(k[2].get('entity_id') == WM for k in ingen['inverter']) and WM not in ingen['tjek'], 'uden salg: planen som før'
-    V.S(WM, EF); V.S(BS.AKTIV, 'unavailable')  # død kerne: Wattlas' egne entiteter er utilgængelige – gemt i Wattlas' lager
+    # død kerne: Wattlas' egne entiteter er utilgængelige – også indstillingen (Fable-review 6/12 fund 1: med den stående "on" så testen
+    # ikke, at SunMates plan hverken fik tilstanden først eller salgsvagten) – flaget og brugerens tilstand er gemt i Wattlas' lager
+    V.S(BS.INDSTILLING, 'unavailable'); V.S(WM, EF); V.S(BS.AKTIV, 'unavailable')
     hass.data[indstilling.LAGER] = (None, {BS.AKTIV: ['on', V.nu.isoformat()], BS.BRUGERENS: [LOAD, V.nu.isoformat()]})
     plan = NP.lav(hass, MAPPE, prox)
     assert plan['inverter'][0][:3] == gendan(LOAD), plan['inverter'][0]
@@ -512,6 +522,9 @@ async def main():
     w = skriv(V, n)
     assert w and all(x[0] == 'tal' for x in w) and ns._tjek(), ('stub: tilstanden først, så programmerne', w)
     hass.data[indstilling.LAGER] = (None, {})
+    if SM:  # review 1.1.1 F2 med død kerne: intet gemt om indstillingen = som slået fra (ingen vagt på det antagne tal)
+        assert WM not in str(NP.egen_plan(hass, d)['inverter']), 'SunMate, død kerne, indstillingen ikke gemt: ingen fremmed-vagt (F2)'
+    hass.data[indstilling.LAGER] = (None, {BS.INDSTILLING: ['on', V.nu.isoformat()]})  # (indstillingen er utilgængelig, men gemt som slået til)
     ep = NP.egen_plan(hass, d)['inverter']
     assert not any(k[2].get('entity_id') == WM for k in ep), 'intet husket: ingen tilstand i planen'
     V.S(WM, EF); n = len(V.log)

@@ -70,11 +70,24 @@ def navne(hass: HomeAssistant) -> mellemled.Arbejdstilstand | None:
 
 def vagt_navne(hass: HomeAssistant) -> mellemled.Arbejdstilstand | None:
     """Navnene til fremmed-vagten og stubben. SunMate (number): at tallet 0 er salg, er ANTAGET – vagten gælder kun, når brugeren har slået
-    salget til, eller Wattlas selv sælger; ellers ville et forkert gæt stoppe styringen hos alle SunMate-brugere (review 1.1.1 F2)."""
+    salget til, eller Wattlas selv kan have sat salgsvalget; ellers ville et forkert gæt stoppe styringen hos alle SunMate-brugere (review
+    1.1.1 F2). Begge dele læses også fra det gemte (_gemt_st, i_plan): med død kerne er Wattlas' egne entiteter utilgængelige, og stubbens
+    plan fik ellers hverken tilstanden først eller salgsvagten (Fable-review 6/12)."""
     a = navne(hass)
-    if a and a.entitet.startswith("number.") and Laeser(hass).st(INDSTILLING) != "on" and not saelger(hass):
+    if a and a.entitet.startswith("number.") and _gemt_st(hass, INDSTILLING) != "on" and i_plan(hass) is None:
         return None
     return a
+
+
+def _gemt_st(hass: HomeAssistant, e: str) -> str:
+    """En af Wattlas' egne entiteter – eller dens gemte tilstand, når resten er død (HA's gendannelse, så Wattlas' eget lager); ellers ""."""
+    if (s := hass.states.get(e)) is not None and s.state not in ("unknown", "unavailable"):  # ("" = glemt: en gyldig værdi)
+        return s.state
+    g = restore_state.async_get(hass).async_get_stored_state(e)
+    if g is not None and g.state.state not in ("unknown", "unavailable"):
+        return g.state.state
+    g = indstilling._gemt(hass, e)
+    return g.state if g is not None else ""
 
 
 def entitet(hass: HomeAssistant) -> str | None:
@@ -648,17 +661,8 @@ def i_plan(hass: HomeAssistant) -> tuple[str, str] | None:
     if a is None:
         return None
     wm = a.entitet
-
-    def st(e: str) -> str:
-        if (s := hass.states.get(e)) is not None and s.state not in ("unknown", "unavailable"):  # ("" = glemt: en gyldig værdi)
-            return s.state
-        g = restore_state.async_get(hass).async_get_stored_state(e)
-        if g is not None and g.state.state not in ("unknown", "unavailable"):
-            return g.state.state
-        g = indstilling._gemt(hass, e)
-        return g.state if g is not None else ""
-    b = st(BRUGERENS)
-    if not _vores(st(AKTIV), _norm(wm, s.state) if (s := hass.states.get(wm)) else "", b, a.salg):
+    b = _gemt_st(hass, BRUGERENS)
+    if not _vores(_gemt_st(hass, AKTIV), _norm(wm, s.state) if (s := hass.states.get(wm)) else "", b, a.salg):
         return None
     # F4 (review 1.1.1): kun en husket værdi, inverteren har nu (kanalskift midt i et salg) – ellers kanalens standard
     s = hass.states.get(wm)
