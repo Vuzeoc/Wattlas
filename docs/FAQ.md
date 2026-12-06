@@ -5,7 +5,7 @@ Fordi strømmen er billigere nu end i spidslasten kl. 17–21, og forskellen er 
 Fanen viser hver beslutning med priser og regnestykke.
 
 **Hvorfor sælger den ikke fra batteriet?**
-Det er fravalgt (`set_nodischarge_to_grid`). Kun overskudssol sælges, og kun når salgsprisen efter gebyrer er positiv.
+Som standard er det fravalgt (`set_nodischarge_to_grid`): kun overskudssol sælges, og kun når salgsprisen efter gebyrer er positiv.
 Grunden er økonomien med danske priser: en kWh i batteriet sparer hele købsprisen (spot + nettarif + elafgift + moms), når huset
 bruger den, mens et salg kun giver spotprisen minus gebyrer. Dertil går ca. 10 % tabt ind og ud af batteriet, og hver afladet kWh
 slider (`number.wattlas_slid`). Salg fra batteriet kan derfor kun betale sig, når batteriet har mere strøm, end huset bruger, før det

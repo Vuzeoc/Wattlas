@@ -45,14 +45,15 @@ Wattlas er open source. Idéer og ønsker er meget velkomne – opret et issue, 
 | | |
 |---|---|
 | **Styring** | EMHASS-plan (MPC) hvert 5. min., netladning i de billige timer, batteri til de dyre, solsalg kun ved positiv salgspris, ugentlig fuldladning (LiFePO4-balancering) |
+| **Salg fra batteriet** | **Eksperimentel og slået fra som standard.** Slået til må planen sælge fra batteriet, når salgsprisen efter tab og slid betaler sig – kun Deye (Solarman eller ESPHome) og SunMate. Målt på én rigtig Deye via Solarman (om natten, uden sol). ESPHome-vejen er kun prøvet i test og mod en simuleret Deye, og SunMates tal er antaget, ikke målt. Læs [SIKKERHED.md](docs/SIKKERHED.md), før du slår det til |
 | **Sikkerhed** | Startspærre til alt er indstillet, fasegrænse pr. fase, importloft, plan-validering, reserveplan hvis EMHASS forsvinder, automatisk selvforbrug ved fejl, besked ved udfald |
 | **Tilsidesættelser** | Lad nu / ingen netladning / gem batteriet / brug batteriet / stop solsalg – altid med udløb |
-| **Regler** | Tidsstyrede regler (fx "hverdage 16–21: gem batteriet" eller "nat: lad fra elnettet til 80 %"), med arbejdsdage via Workday |
+| **Regler** | Tidsstyrede regler (fx "hverdage 16–21: gem batteriet" eller "nat: lad fra elnettet til 80 %"), med arbejdsdage via Workday, og engangsregler fra en dato og tid til en anden, der udløber af sig selv |
 | **Ferie og storm** | Ferie med hjemkomst-dato (standby i ferien, klar når I kommer hjem), "alle er væk", stormvarsel (Meteoalarm/DMI og vindstød), der fylder batteriet |
 | **Hvad-hvis** | Beregn planen med andre indstillinger uden at røre den rigtige styring |
 | **Fleksible forbrugere** | Lad planen lægge op til tre apparater (fx varmtvandsbeholder eller pool) i de bedste timer via en kontakt i HA |
-| **App** | To dashboards: *Wattlas* (live-energiflow, økonomi, historik, elpris, solprognose) og *Wattlas Styring* (styring, regler, planens logik, overvågning, teknik) |
-| **Økonomi** | Sparet i dag/uge/måned/i alt, tilbagebetalingstid, rekorder, ugerapport søndag aften |
+| **App** | To dashboards: *Wattlas* (live-energiflow, planens logik, økonomi, historik, elpris, solprognose) og *Wattlas Styring* (styring, elbil, regler, overvågning med de seneste beskeder, teknik) |
+| **Økonomi** | Sparet i dag/uge/måned/i alt mod et dagligt mål ud fra planen, salget (kr. og kWh, de sidste 30 dage), tilbagebetalingstid, rekorder, ugerapport søndag aften |
 
 ## Elbil (eksperimentel)
 
@@ -67,7 +68,11 @@ Se [docs/ELBIL.md](docs/ELBIL.md).
 
 ### Wattlas – appen
 
-| Økonomi: sparet pr. dag, uge og år og tilbagebetalingstid | Historik: produktion, forbrug, salg og batteri |
+**Planens logik** (lige efter Live): hvad EMHASS har planlagt, hvorfor, og 7 automatiske tjek.
+
+![Planens logik](docs/billeder/plan.png)
+
+| Økonomi: sparet mod dagens mål fra planen, tilbagebetalingstid og salget | Historik: produktion, forbrug, salg og batteri |
 |---|---|
 | ![Økonomi](docs/billeder/okonomi.png) | ![Historik](docs/billeder/historik.png) |
 
@@ -79,22 +84,18 @@ Se [docs/ELBIL.md](docs/ELBIL.md).
 
 **Styring:** status, elpris og manuel tilsidesættelse. Vælg varighed (30 min, 1, 2 eller 4 timer eller til midnat) og
 ladeniveau (60, 80 eller 100 %), og tryk *Lad nu*, *Ingen netopladning*, *Gem batteriet*, *Brug batteriet* eller *Stop solsalg*.
-Tilsidesættelsen udløber altid af sig selv.
+Tilsidesættelsen udløber altid af sig selv. Øverst står, hvad styringen gør lige nu – på billedet sælger batteriet til elnettet.
 
 ![Styring med manuel tilsidesættelse](docs/billeder/styring.png)
 
-**Avancerede indstillinger:** reserve, slut-niveau, net-loft, batterislid, ugentlig fuldladning, *hvad-hvis*-beregning
-og fleksibel forbruger.
+**Avancerede indstillinger:** reserve, slut-niveau, net-loft, batterislid, ugentlig fuldladning, *må sælge fra batteriet*
+(eksperimentel, slået fra som standard) og *hvad-hvis*-beregning.
 
-![Indstillinger, hvad-hvis og fleksibel forbruger](docs/billeder/styring_avanceret.png)
+![Indstillinger til optimeringen og hvad-hvis](docs/billeder/styring_avanceret.png)
 
-| Regler: faste tidsrum, fx "hverdage 16–21: gem batteriet" | Overvågning: advarsler, forbindelser og beskeder |
+| Regler: faste tidsrum og engangsregler med dato og tid | Overvågning: advarsler, forbindelser og de seneste beskeder |
 |---|---|
 | ![Regler](docs/billeder/regler.png) | ![Overvågning](docs/billeder/overvaagning.png) |
-
-**Planens logik** (på Wattlas, lige efter Live): hvad EMHASS har planlagt, hvorfor, og 7 automatiske tjek.
-
-![Planens logik](docs/billeder/plan.png)
 
 | Teknik: strenge (PV), spænding, strøm og effekt pr. fase | Teknik: batteri, inverterens indstillinger og tidsprogrammer |
 |---|---|
@@ -106,7 +107,7 @@ og fleksibel forbruger.
 |---|---|---|---|---|
 | ![Live på telefon](docs/billeder/mobil/live.jpg) | ![Økonomi på telefon](docs/billeder/mobil/okonomi.jpg) | ![Styring på telefon](docs/billeder/mobil/styring.jpg) | ![Planens logik på telefon](docs/billeder/mobil/plan.jpg) | ![Elbil på telefon](docs/billeder/mobil/elbil.jpg) |
 
-*Live, planens logik, elpris og solprognose i de store billeder er vist med opdigtede demotal. De øvrige billeder, også dem fra telefonen, er fra en rigtig installation.*
+*Live, planens logik, økonomi, styring, regler og overvågning er fra en test-installation (1.1.1) med en simuleret Deye i december – derfor ingen sol. Planens logik er regnet af EMHASS (den sælger ikke fra batteriet ved testens priser). Salget på Live og Styring er Wattlas' rigtige styring af simulatoren efter en salgsplan, vi lagde ind i testen. Beskedlisten på Overvågning er uden testens egne fejlprøver; kronerne og kWh-tallene for dagen på Live og Økonomi er opdigtede demotal. Historik, elpris, solprognose, teknik, elbil og billederne fra telefonen er fra 0.5.0 (gammelt logo og faner): elpris, solprognose og elbil med demotal, resten fra en rigtig installation.*
 
 ## Hvilke invertere
 
