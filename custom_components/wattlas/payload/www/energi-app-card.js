@@ -833,7 +833,8 @@ class EnergiAppCard extends HTMLElement {
       const tekst = {lad: `Lad batteriet fra elnettet til ${this._tsoc} % de næste ${minutter} min?`, brug: `Lad batteriet forsyne huset de næste ${minutter} min, uanset planen?`,
         saelg: `Sælg strøm fra batteriet til elnettet ned til ${ssoc} % de næste ${minutter} min? Der sælges kun, når salgsprisen er positiv, med højst afladegrænsen – og alle Wattlas' grænser gælder stadig.`}[v];
       if (tekst && !confirm(tekst)) return;
-      try { await this._hass.callService('wattlas', 'tilsidesaet', {tilstand: v, minutter, soc: v === 'saelg' ? ssoc : this._tsoc}); this._log = null; }
+      this._handling();  // (tjenesten svarer først efter reguleringen, et par sekunder – tilstanden skifter før)
+      try { await this._hass.callService('wattlas', 'tilsidesaet', {tilstand: v, minutter, soc: v === 'saelg' ? ssoc : this._tsoc}); this._log = null; this._handling(); }
       catch (e) { alert('Kunne ikke sætte tilsidesættelse: ' + (e.message || e)); }
     }
     async _logbog(felt, ids, vaelg, n) {  // logbogens seneste 7 dage, nyeste først (uden logbog: tom liste)

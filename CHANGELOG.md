@@ -8,8 +8,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   under reserven og aldrig under 20 %). Vises og gælder kun, når **Må sælge fra batteriet** er slået til, og inverteren kan sælge (Deye via
   Solarman eller ESPHome, SunMate) – ellers følger Wattlas planen, og appen siger hvorfor. Det er samme salg og samme sikringer som planens
   batterisalg: effekten er højst afladegrænsen og *maks. afladeeffekt*, salget stopper straks ved salgspris ≤ 0, ved målet eller reserven,
-  ved eksportloftet, fasegrænsen eller import, og hvert salg bekræftes på den målte eksport. Stormvarsel, fuldladning og elbilens
-  *kun fra elnettet* går forud, og står batteriet under målet, følger Wattlas planen. Kan der ikke sælges (fx negativ salgspris),
+  ved eksportloftet, fasegrænsen eller import, og hvert salg bekræftes på den målte eksport. Fuldladning og elbilens
+  *kun fra elnettet* går forud, stormvarslet går forud for en regel (en manuel tilsidesættelse går som altid forud for stormvarslet), og står batteriet under målet, følger Wattlas planen. Kan der ikke sælges (fx negativ salgspris),
   forsyner batteriet huset ned til målet, som når planen sælger
 - **Besked, der bliver stående, når styringen er slået fra efter en nedgradering.** Installerer Markedspladsen en ældre version, slår
   Wattlas styringen fra (som før). Nu står der også en gemt reparation og en linje i *Seneste beskeder*, også efter opdatering og
