@@ -101,7 +101,11 @@ def beslut(L: Laeser) -> dict | None:
         else:  # review 1.1.2 fund 1: en manuel sælg, der ikke kan gælde, tilsidesætter intet – reglerne og stormvarslet gælder
             tilsid = False
             ts, ts_soc = valg(False)
-    if ts == "saelg" and not saelg_ok(ts_soc):  # (en sælg-regel, der ikke gælder: planen)
+    regel_hold = False
+    if ts == "saelg" and not saelg_ok(ts_soc):  # en sælg-regel, der ikke gælder: planen – men er den kun under sit mål/reserven (regler._regel
+        # melder den så kun, når ingen anden regel gælder), holder den batteriet som den manuelle, til dens tidsrum slutter (valgt efter
+        # Fable-reviewet: ellers lod planen fra nettet under målet og slap ved målet). Afgøres efter stormvarslet – det går forud for en regel
+        regel_hold = batterisalg.tilladt(L) and not fa and not fh
         ts = "ingen"
     # stormvarsel
     sv = L.hass.states.get("binary_sensor.wattlas_storm")
@@ -120,6 +124,8 @@ def beslut(L: Laeser) -> dict | None:
     else:
         storm = {"paa": False, "r": 0, "lad": False}
     v["storm"] = storm = _v(storm)
+    if regel_hold and not storm["paa"]:
+        ts, hold = "gem", True
     ts = _v("lad" if storm["lad"] else "gem" if storm["paa"] and soc <= storm["r"] and ts in ("ingen", "brug", "saelg") else "ingen" if storm["paa"] and ts in ("brug", "saelg") else ts)
     ts_soc = _v(storm["r"] if storm["lad"] else ts_soc)
     if ts == "lad":

@@ -139,12 +139,20 @@ async def main():
         assert aktiv([saelg, gentag], 4 * 3600) == ('saelg', 40), 'sælg batteriet: tilladt'
         BSALG.tilladt = lambda L: False
         assert aktiv([saelg, gentag], 4 * 3600)[0] == 'gem' and aktiv([saelg], 4 * 3600)[0] == 'ingen', 'ikke tilladt: som slået fra'
-        # review 1.1.2 fund 3: under sit mål eller reserven (ukendt = ikke ved målet) springes reglen over – den næste gælder (før: "ingen" =
-        # planen, og appen viste "Regel aktiv: Sælg")
+        # review 1.1.2 fund 3: under sit mål eller reserven (ukendt = ikke ved målet) gælder den næste regel. Valgt efter Fable-reviewet
+        # (beslutning A): findes der ingen anden regel, gælder reglen selv og holder batteriet (reguler.beslut) til sit tidsrum slutter –
+        # før gjaldt planen, som kunne lade fra nettet under målet og slippe igen ved målet
         BSALG.tilladt = lambda L: True
+        senere = {**en, 'type': 'saelg', 'soc': 60, 'navn': 'Senere sælg', 'start': en['start'] + 3600}
         for soc, res in (('35', '15'), ('45', '50'), ('unknown', '15'), ('45', 'unknown')):
             S('sensor.emhass_m_battery_soc', soc); S('number.wattlas_reserve', res)
-            assert aktiv([saelg, gentag], 4 * 3600)[0] == 'gem' and aktiv([saelg], 4 * 3600)[0] == 'ingen', ('under målet: den næste regel', soc, res)
+            assert aktiv([saelg, gentag], 4 * 3600)[0] == 'gem', ('under målet: den næste regel', soc, res)
+            assert aktiv([saelg], 4 * 3600) == ('saelg', 40), ('under målet uden anden regel: reglen selv (holder batteriet)', soc, res)
+            assert aktiv([saelg, senere], 4 * 3600 + 1800) == ('saelg', 40), ('to sælg-regler under målet: den første holder', soc, res)
+            assert aktiv([saelg], 3 * 3600 - 1)[0] == 'ingen' and aktiv([saelg], 5 * 3600)[0] == 'ingen', ('… kun i reglens tidsrum', soc, res)
+        BSALG.tilladt = lambda L: False
+        assert aktiv([saelg], 4 * 3600)[0] == 'ingen', 'ikke tilladt og under målet: holder ikke'
+        BSALG.tilladt = lambda L: True
         S('sensor.emhass_m_battery_soc', '40'); S('number.wattlas_reserve', '15')
         assert aktiv([saelg, gentag], 4 * 3600)[0] == 'saelg', 'ved målet: reglen gælder'
         kilder = next(b for b in RG.SENSORER if b.noegle == 'wattlas_aktiv_regel').kilder

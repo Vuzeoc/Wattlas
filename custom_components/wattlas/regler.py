@@ -23,13 +23,13 @@ def _regel(L: Laeser) -> tuple[str, int, str]:
     nu = L.nu()
     hhmm = nu.strftime("%H:%M")
     t, soc, navn = "ingen", 80, ""
+    holder = None  # en sælg-regel i sit tidsrum, men under sit mål: gælder kun, hvis ingen senere regel gør – og holder så batteriet (reguler.beslut)
     for r in L.attr(REGLER, "regler") or []:
         if t != "ingen" or not isinstance(r, Mapping) or not r.get("aktiv") or r.get("type") not in TYPER:
             continue
         rsoc = max(20, min(100, heltal(r.get("soc", 80), 80)))
-        # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til, en kanal, der kan, og ved/over sit mål og reserven (ukendt = nej) – ellers
-        # som slået fra, så den næste regel gælder (review 1.1.2 fund 3: før gjaldt planen, og appen viste "Regel aktiv: Sælg")
-        if r["type"] == "saelg" and not (batterisalg.tilladt(L) and tal(L.st(SOC), -1) >= max(rsoc, tal(L.st(RESERVE), 100))):
+        # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til og en kanal, der kan – ellers som slået fra, så den næste regel gælder
+        if r["type"] == "saelg" and not batterisalg.tilladt(L):
             continue
         if "start" in r or "slut" in r:  # 1.1.1 engangsregel: kun fra start til slut (epoch s) – ugyldig/mangler = aldrig (ikke "altid")
             start, slut = tal(r.get("start"), 0), tal(r.get("slut"), 0)
@@ -41,8 +41,14 @@ def _regel(L: Laeser) -> tuple[str, int, str]:
             fra, til = str(r.get("fra", "00:00")), str(r.get("til", "00:00"))
             tid_ok = (fra <= hhmm < til) if fra < til else (hhmm >= fra or hhmm < til)
         if dag_ok and tid_ok:
-            t, soc, navn = r["type"], rsoc, str(r.get("navn", ""))
-    return t, soc, navn
+            # … og under sit mål eller reserven (ukendt = under) gælder den næste regel (review 1.1.2 fund 3: før gjaldt planen, og appen viste
+            # "Regel aktiv: Sælg"). Findes der ingen, gælder reglen selv og holder batteriet, til dens tidsrum slutter (valgt efter
+            # Fable-reviewet: planen kunne ellers lade fra nettet under målet og slippe igen ved målet)
+            if r["type"] == "saelg" and not tal(L.st(SOC), -1) >= max(rsoc, tal(L.st(RESERVE), 100)):
+                holder = holder or (r["type"], rsoc, str(r.get("navn", "")))
+            else:
+                t, soc, navn = r["type"], rsoc, str(r.get("navn", ""))
+    return (t, soc, navn) if t != "ingen" or holder is None else holder
 
 
 def aktiv_regel(L: Laeser) -> Resultat:

@@ -1174,9 +1174,10 @@ async def saelg_112():
     hass, V = await verden(soc_maal=60)
     assert b(hass)['ts'] == 'saelg', 'ved målet: tilsidesættelsen gælder stadig (holder batteriet dér)'
     # gælder ikke: indstillingen fra, kanalen kan ikke, fuldladningen hviler, stormvarsel (regel) – så planens egne tal
+    fuld_hvile = {'switch.emhass_fuld_opladning': 'on', 'binary_sensor.emhass_batteri_fuldt': 'on',
+                  'date.emhass_sidst_fuld': (V.nu - timedelta(days=8)).date().isoformat(), 'sensor.emhass_ui_koebspris': 2}
     for navn, st, regel in (('indstilling fra', {BS.INDSTILLING: 'off'}, False), ('indstilling fra (regel)', {BS.INDSTILLING: 'off'}, True),
-                            ('kanalen kan ikke', {}, False), ('fuld hvile', {'switch.emhass_fuld_opladning': 'on', 'binary_sensor.emhass_batteri_fuldt': 'on',
-                            'date.emhass_sidst_fuld': (V.nu - timedelta(days=8)).date().isoformat(), 'sensor.emhass_ui_koebspris': 2}, False),
+                            ('kanalen kan ikke', {}, False), ('fuld hvile', fuld_hvile, False), ('fuld hvile (regel)', fuld_hvile, True),
                             ('storm (regel)', {}, True)):
         hass, V = await verden(regel=regel, **st)
         if navn == 'kanalen kan ikke':
@@ -1186,6 +1187,8 @@ async def saelg_112():
             V.S('binary_sensor.wattlas_storm', 'on', {'fra': (V.nu + timedelta(hours=30)).isoformat()})
         v = b(hass)
         assert v['ts'] != 'saelg' and v['p_batt'] <= 0 and (regel or v['ts'] == 'ingen'), (navn, v['ts'], v['p_batt'])  # (manuel: ikke "hold")
+        if navn in ('indstilling fra (regel)', 'fuld hvile (regel)'):  # (en sælg-regel holder kun batteriet under sit mål – ikke her: planens ladning bliver)
+            assert (v['ts'], v['p_batt']) == ('ingen', -2000), (navn, 'reglen holder ikke batteriet', v['ts'], v['p_batt'])
         await rund(hass, V)
         assert ('valg', WM, EF) not in V.log and V.st(WM) != EF, (navn, 'intet salg')
     # gælder, men en vagt i batterisalget stopper det: salgspris ≤ 0, elbilen lader, afladegrænse ukendt
@@ -1256,6 +1259,25 @@ async def saelg_112():
         assert v['p_batt'] == 0 if soc < 50 else v['p_batt'] > 0, ('holder under målet', soc, v['p_batt'])
         await rund(hass, V)
     assert ('kontakt', 'switch.wattlas_netladning', 'turn_on') not in V.log[n:] and ('valg', WM, EF) not in V.log[n:],         ('ingen netladning frem og tilbage, intet salg ved/under målet', [x for x in V.log[n:] if x[0] != 'tal'][:6])
+    # valgt efter Fable-reviewet (beslutning A): også en sælg-REGEL under sit mål holder batteriet, når ingen anden regel gælder (sensoren
+    # melder stadig "saelg" – regler._regel): ingen netladning, selv om planen vil lade – før gjaldt planen under målet og reglen ved målet,
+    # så netladningen kunne gå til og fra. Stormvarslet går stadig forud for en regel
+    hass, V = await verden(regel=True, soc_maal=50)
+    V.S('number.wattlas_maks_netladeeffekt_w', 6000); V.S('number.wattlas_batteri_kwh', 20)
+    n = len(V.log)
+    for soc in (49, 50, 51, 50, 49, 48, 49, 50, 49):  # over og under målet, runde for runde
+        V.f['soc'] = soc; V.fysik()
+        v = b(hass)
+        assert (v['ts'], v['storm']['paa'], v['netladning']) == ('gem' if soc < 50 else 'saelg', False, False), ('sælg-regel ved målet', soc, v['ts'], v['netladning'])
+        assert v['p_batt'] == 0 if soc < 50 else v['p_batt'] > 0, ('reglen holder under målet', soc, v['p_batt'])
+        await rund(hass, V)
+    assert ('kontakt', 'switch.wattlas_netladning', 'turn_on') not in V.log[n:] and ('valg', WM, EF) not in V.log[n:],         ('sælg-regel: ingen netladning frem og tilbage, intet salg ved/under målet', [x for x in V.log[n:] if x[0] != 'tal'][:6])
+    V.f['soc'] = 45; V.fysik()
+    V.S('binary_sensor.wattlas_storm', 'on', {'fra': (V.nu + timedelta(hours=30)).isoformat()})  # (varsel, men endnu ikke i ladevinduet)
+    v = b(hass)
+    assert v['storm']['paa'] and (v['ts'], v['p_batt']) == ('gem', -2000), ('stormvarslet går forud for reglens hold: planens ladning bliver', v['ts'], v['p_batt'])
+    V.S('binary_sensor.wattlas_storm', 'on', {'fra': (V.nu + timedelta(hours=1)).isoformat()})
+    assert b(hass)['ts'] == 'lad', 'stormen lader, selv om reglen ville holde batteriet'
     # review 1.1.2 fund 6: alle veje ud af et bekræftet salg – én hændelse, én runde: tilstanden tilbage og flaget af. Tilsidesættelsens
     # binary_sensor regnes som integrationens egen (inddata.tilsidesaettelse), så udløbet er rigtigt
     from custom_components.wattlas import inddata as ID
