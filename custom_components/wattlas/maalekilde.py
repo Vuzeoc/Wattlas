@@ -8,6 +8,7 @@ her ingen kilde (mindre styring), i skabelonen en gyldig. Ret det ikke tilbage. 
 from __future__ import annotations
 
 import logging
+import math
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -441,16 +442,45 @@ def netmaaler(L: Laeser, t: float, net_inv: float) -> tuple[float | None, str]:
     return net, "elmåler"
 
 
+# ---- 1.1.4: nettets total = summen af faserne (docs/STYREKANALER.md, "Nettets total") ----
+# Hvor fasetallene er rigtige målinger ved netforbindelsen, er nettet deres sum. Målt på en Deye: i Export First melder grid_power den INTERNE
+# strømtang (inverterens egen udveksling), ikke de eksterne ved netforbindelsen – salget så ca. 1,4 kW for stort ud og huset ca. 1,4 kW for
+# lille. Ikke her: Growatt (ét skøn på alle tre), Growatt SPH (værste fase på alle tre), SPF (kun L1 = nettet) og Sonnen (husets forbrug pr. fase).
+FASESUM = frozenset({"deye_solarman", "deye_parallel", "deye_esphome", "sunmate", "huawei", "huawei_emma", "sofar", "solax", "solis"})
+FASE_TOL_W = NET_TOL_W  # viser faserne mere end 300 W + 10 % mindre køb end kanalens total (en strømtang mangler?), gælder totalen
+
+
+def fasesum(v: dict) -> dict:
+    """Målingerne med nettet = summen af de tre faser og huset rettet med samme forskel (huset = kanalens + Σ − kanalens net, så balancen
+    hus = batteri + net + sol består) – eller uændret: en fase er ikke et tal, alle tre er 0 (ingen strømtænger), totalen er ikke et tal,
+    eller faserne viser tydeligt mindre køb end totalen (importloftet må aldrig få mere plads, end tolerancen giver)."""
+    f, net = [v.get(f"external_ct_w_l{i}") for i in (1, 2, 3)], v.get("grid_out_total_power")
+    if not (all(map(er_tal, f)) and er_tal(net)) or all(float(x) == 0 for x in f):
+        return v
+    s, net = sum(map(float, f)), float(net)
+    if not math.isfinite(s) or s < net - FASE_TOL_W - 0.1 * abs(net):
+        return v
+    ud = {**v, "grid_out_total_power": _r(s)}
+    if er_tal(load := v.get("load_w_totalpower")):
+        hus = float(load) + s - net
+        ud["load_w_totalpower"] = _r(max(0.0, hus) if float(load) >= 0 else hus)  # (en forskel må ikke gøre et husforbrug ≥ 0 negativt)
+    return ud
+
+
 def _beregn(L: Laeser):
     from .fasevagt import NET_IMPORT, valgt
     from .maalinger import _mappe
     try:
-        kilde, attr, ok = BEREGN[_mappe(L.hass)](L)
+        mappe = _mappe(L.hass)
+        kilde, attr, ok = BEREGN[mappe](L)
         v = attr.get("values")
         if not isinstance(v, dict):
             # et tal, der ikke er endeligt (fx en hjælpesensor, der melder 1e400), gør målingerne til tekst (som_skabelon kan ikke læse inf/nan),
             # som i skabelonen – her ingen kilde ad samme vej som andre fejl (bevidst forskel, sikker retning; test_fuzz_kanal)
             raise ValueError("et tal i målingerne er ikke endeligt")
+        if kilde != "Ingen" and mappe in FASESUM and (ny := fasesum(v)) is not v:
+            attr["net_kanal"] = _r(float(v["grid_out_total_power"]))  # (kanalens eget tal ved siden af)
+            attr["values"] = v = ny
         if kilde != "Ingen" and valgt(L, NET_IMPORT) is not None:  # (fra = præcis som før: ingen ny egenskab)
             net, attr["netmaaler"] = netmaaler(L, L.nu().timestamp(), tal(v.get("grid_out_total_power"), 0))
             if net is not None:
@@ -465,6 +495,7 @@ def _beregn(L: Laeser):
         f = dict(L.forrige or {})
         f.pop("netmaaler", None)  # (ingen kilde: elmålerens status gælder ikke – den gamle må ikke give en besked)
         f.pop("net_inverter", None)
+        f.pop("net_kanal", None)
         return "Ingen", {**f, **{k: False for k in f if k.endswith("_ok")}, **{k: 0 for k in f if k.endswith("_heartbeat")},
                          **({"deye_siden": 0} if "deye_siden" in f else {}), "values": {}, "raw_reported": {}, "sample_time": L.nu().timestamp()}, True
 

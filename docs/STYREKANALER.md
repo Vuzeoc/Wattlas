@@ -46,6 +46,29 @@ temperatur, eksterne CT pr. fase (W) og netspænding pr. fase (V), plus `sensor.
 `SunMate`, `Huawei`, `Growatt`, `ESPHome`, `Sonnen`, `SolaX`, `Sofar`, `Solis` eller `SPF`). Hvert sæt kontrolleres for alder (højst 90 s), før det bruges.
 `binary_sensor.emhass_styrekanal_ok` er også integrationens; begge læser kanalens entiteter med dit prefix.
 
+**Nettets total (1.1.4).** Hvor fasetallene er rigtige målinger ved netforbindelsen, er nettet i Wattlas summen af de tre faser, og
+husforbruget rettes med samme forskel (huset = kanalens husforbrug + summen − kanalens net). Kanalens eget tal står i egenskaben `net_kanal`
+på `sensor.emhass_maalekilde`. Grund (målt på en Deye via Solarman): i *Export First* melder *Grid Power* inverterens **interne** strømtang i stedet for de
+eksterne ved netforbindelsen – salget så ca. 1,4 kW for stort ud og huset ca. 1,4 kW for lille (Deyes *Load Power*; også dens forbrugstæller
+står stille under salget). Deyes tællere for køb og salg følger de eksterne og er ikke ramt.
+
+| Kanal | Faserne er | Nettet i Wattlas |
+|---|---|---|
+| Deye via Solarman, Deye parallel (masterens CT'er), Deye via ESPHome, SunMate, Deyes hjemmemåler | de eksterne strømtænger ved netforbindelsen | summen af faserne |
+| Huawei, Huawei med EMMA | elmålerens udveksling pr. fase | summen af faserne |
+| Sofar, SolaX, Solis | elmålerens udveksling pr. fase | summen af faserne |
+| Growatt (GEN4) | ét skøn, `(2 × hus + net) / 3`, på alle tre | kanalens total |
+| Growatt SPH | den værste fase, der kan opstå, på alle tre | kanalens total |
+| Growatt SPF | kun L1 (= nettet), L2 og L3 er 0 | kanalens total |
+| Sonnen | husets forbrug pr. fase, ikke nettet | kanalens total |
+| Elmåleren som netmåling (AMS-læser) | strøm pr. fase uden fortegn (kun til faseværnet) | elmålerens køb − salg (sammenlignes med summen) |
+
+Kanalens total bruges i stedet, når en fase ikke er et tal (ukendt, utilgængelig, nan, tekst), når alle tre er 0 (ingen eksterne
+strømtænger), eller når faserne viser mere end 300 W + 10 % mindre køb end totalen (en strømtang mangler eller sidder forkert) – så kan
+importloftet aldrig få mere plads, end den tolerance giver. Ved salg viser summen den eksport, der faktisk går ud ved netforbindelsen; den
+bruges til eksportloftet og salgets bekræftelse – ligesom fasegrænsen allerede bruger de samme tre faser. Sidder en ekstern strømtang ikke
+ved netforbindelsen, er både fasegrænsen og nettet forkert: de tre eksterne strømtænger er et krav for Deye-kanalerne.
+
 ## Deye via Solarman
 
 Til Deye SUN-xxK-SG0xLP3 (3-faset, 48 V-batteri) med [ha-solarman](https://github.com/davidrapan/ha-solarman). Prefix:
