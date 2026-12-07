@@ -62,7 +62,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   - **Elbil-lader og salg fra batteriet – nyt valg på fanen Elbil: *Ved salg fra batteriet*.** Under et salg viser husets måling næsten
     intet forbrug, så vagten *laderen ses ikke i husets måling* kunne stoppe bilen efter et minut og kræve en ny prøve af laderen.
     **Bilen går forud** (standard): lader bilen over 1 kW, holder salget pause, og et salg, der kører, stoppes straks. **Vagten venter
-    under salg**: salget fortsætter, og den ene vagt tæller ikke, mens salget kører (fasegrænsen, hovedsikringen og importloftet gælder
+    under salg**: salget fortsætter, og den ene vagt tæller ikke, mens salget er bekræftet på den målte eksport (fasegrænsen, hovedsikringen og importloftet gælder
     stadig). Uden lader eller uden salg fra batteriet er intet ændret
   - **En lader, der er offline, holder ikke længere plads til bilen.** Kan laderens effekt ikke læses, og står den på 0 A, viger
     husbatteriets netladning ikke for den (før var der reserveret 11 kW, så netladningen tændte og slukkede). Fasegrænsen og importloftet

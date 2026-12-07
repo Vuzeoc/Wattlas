@@ -164,9 +164,9 @@ def bil_forud(L: Laeser) -> bool:
 
 
 def vagt_venter(hass: HomeAssistant) -> bool:
-    """"Vagten venter under salg" (brugerens valg): mens Wattlas sælger fra batteriet (fra salgsvalget skrives, til salget er bekræftet stoppet),
-    tæller laderens ur for "uden for målingen" ikke."""
-    return Laeser(hass).st(VED_SALG) == "vagt" and saelger(hass)
+    """"Vagten venter under salg" (brugerens valg): mens et salg fra batteriet er bekræftet på målt eksport (til det er bekræftet stoppet),
+    tæller laderens ur for "uden for målingen" ikke. Et salg, der ikke er bekræftet (endnu), venter den ikke på (valgt 6/12)."""
+    return Laeser(hass).st(VED_SALG) == "vagt" and saelger(hass) and bool(_d(hass).get("bekraeftet"))
 
 
 def _husket(L: Laeser) -> bool:

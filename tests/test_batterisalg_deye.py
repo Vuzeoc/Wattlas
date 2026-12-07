@@ -1230,6 +1230,9 @@ async def saelg_112():
     assert b(hass)['ts'] == 'saelg' and BS.grund(Laeser(hass), v_(V)) is None and not BS.bil_forud(Laeser(hass)), 'vagten venter: salget gælder'
     await rund(hass, V); await rund(hass, V)
     assert V.st(WM) == EF and BS.vagt_venter(hass), ('vagten venter: salget kører, og laderens ur står', V.st(WM))
+    BS._d(hass)['bekraeftet'] = False
+    assert not BS.vagt_venter(hass), 'et salg, der ikke er bekræftet på målt eksport, venter vagten ikke på'
+    BS._d(hass)['bekraeftet'] = True
     V.S(BS.VED_SALG, 'bil')
     assert not BS.vagt_venter(hass), 'med "Bilen går forud" venter vagten aldrig'
     hass, V = await verden(**{BS.VED_SALG: 'vagt'})

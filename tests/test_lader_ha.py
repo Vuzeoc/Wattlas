@@ -844,6 +844,7 @@ async def main():
     # "Vagten venter under salg": mens Wattlas sælger, tæller uret ikke – bilen lader videre, og prøvens bevis står
     await saet('select', VS, option='vagt')
     await ny(); await til('lad_nu'); await trin(8); assert fysik['til'] and not problem('lader_udenfor')
+    M.batterisalg._d(hass)['bekraeftet'] = True  # (salget er bekræftet på målt eksport)
     S(AKTIV, 'on'); st = await trin(30, maal=False)  # 5 min salg
     assert fysik['til'] and not problem('lader_udenfor') and hass.data[M.NOEGLE].d.get('inde'), ('vagten venter under salg: bilen må ikke stoppes', st)
     assert sat_i_gang == [], 'vagten venter: reguleringen sættes ikke i gang (salget skal fortsætte)'
@@ -855,6 +856,12 @@ async def main():
     # … og vagten venter kun under et salg: uden salg stopper den som før, også med valget sat
     await ny(); await til('lad_nu'); await trin(10, maal=False)
     assert not fysik['til'] and problem('lader_udenfor'), 'valget alene (uden salg) ændrer intet'
+    # … og kun under et BEKRÆFTET salg (valgt 6/12): flaget alene, uden målt eksport, giver ingen ventetid
+    M.batterisalg._d(hass)['bekraeftet'] = False
+    await ny(); await til('lad_nu'); await trin(8); assert fysik['til']
+    S(AKTIV, 'on'); await trin(10, maal=False)
+    assert not fysik['til'] and problem('lader_udenfor'), 'et salg, der ikke er bekræftet, venter vagten ikke på'
+    S(AKTIV, 'off'); sat_i_gang.clear()  # (her må reguleringen gerne være sat i gang – den stopper ikke salget i valget "vagt")
     # "Bilen går forud" (standard): vagten er uændret – den stopper efter 60 s, også under et salg … men når uret starter under et salg,
     # sættes reguleringen i gang straks, så salget stoppes nu (batterisalg.grund: "elbilen lader") og ikke først ved næste runde
     await saet('select', VS, option='bil')
