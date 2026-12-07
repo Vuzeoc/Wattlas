@@ -1526,6 +1526,12 @@ async def salgsstart_113():
             await runde(hass, V, p_batt=3600, p_net=-3300)
         assert not issue(hass, BS.IND) and V.st(WM) == EF and float(V.st(BS.BATT)) <= 3600 + BS.MARGEN_W, (afladning, V.st(BS.BATT))
         assert not afladning or abs(-float(V.st(BS.NET)) - 3300) < BS.MARGEN_W and skriv(V, n) == [],             ('morgenens salg (det målte: effekten er afladningen)', V.st(BS.NET), skriv(V, n))
+    # import under et bekræftet salg (huset springer op, langt under planens afladning): stop som før – "huset bruger planens afladning"
+    # fanger det ikke her (hus 3,5 kW + 600 W < planens 6 kW)
+    hass, V = await ny(afladning=True, hus=300)
+    await ind(hass, V, p_batt=6000, p_net=-2800)
+    V.f['hus'] = 3500; V.fysik()
+    assert float(V.st(BS.NET)) > BS.MARGEN_W and BS.grund(Laeser(hass), v_(V, p_batt=6000, p_net=-2800)) == 'salget giver import', V.st(BS.NET)
     # huset bruger mere end planens afladning minus MIN_W: intet forsøg (ingen Export First, ingen reparation, intet tal skrevet)
     hass, V = await ny(afladning=True, hus=2000, net_ekstra=1100)  # (batteriet dækker 2 kW, nettet 1,1 kW – huset 3,1 kW)
     assert BS.grund(Laeser(hass), v_(V, **k)) == 'huset bruger planens afladning'
