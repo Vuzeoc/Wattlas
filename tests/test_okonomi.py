@@ -31,7 +31,7 @@ async def main():
         tekst = tekst.replace(h.gammel, h.entity_id)
     gammel = {s['unique_id']: s for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for s in b['sensor']}
     NYE_110 = {'wattlas_sparemaal_i_dag', 'wattlas_i_dag_solgt_kr'}  # (nye i 1.1.0, ingen YAML-tvilling – prøves i sparemaal_solgt())
-    BER = [b for b in OK.SENSORER if not b.husk and b.noegle not in NYE_110]  # (dagsloggen og regnskabet er trigger-skabeloner: dagslog() og regnskab() nedenfor)
+    BER = [b for b in OK.SENSORER if not b.husk and not b.haendelse and b.noegle not in NYE_110]  # (1.1.3: ugerapporten er en hændelses-sensor – test_ugerapport)  # (dagsloggen og regnskabet er trigger-skabeloner: dagslog() og regnskab() nedenfor)
     assert set(gammel) == {b.noegle for b in BER}, 'hver gammel skabelon har sin Python-tvilling'
     for b in BER:  # samme enhed og klasser: historik og langtidsstatistik fortsætter på samme entity_id
         g = gammel[b.noegle]

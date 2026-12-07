@@ -3,6 +3,9 @@
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
 ## 1.1.3 – under arbejde
+- **"Sidste uge" på Økonomi.** Søndagens ugerapport gemmes (`sensor.wattlas_ugerapport`, også i Wattlas' eget lager) og vises øverst på
+  fanen Økonomi, til næste søndag – også når beskeden på telefonen er swipet væk. I Home Assistants beskeder erstatter en ny ugerapport den
+  forrige (fast id) i stedet for at hobe sig op. `wattlas.besked` har fået feltet `notification_id` til samme formål.
 
 ## 1.1.2 – "Sælg batteriet", besked efter en nedgradering, kontakterne i appen
 - **"Sælg batteriet" som manuel tilsidesættelse og som regel (eksperimentel).** Under *Styring → Manuel tilsidesættelse* (30 min til midnat)

@@ -366,16 +366,34 @@ async def ugerapport(hass) -> None:
                       "pv": tal(L.st("sensor.wattlas_i_dag_produktion"), 0)}]
         dyr = sorted(uge, key=lambda x: x["koeb"], reverse=True)[0]
         dd = _UGEDAGE[datetime.strptime(dyr["d"], "%Y-%m-%d").weekday()]
-        tekst = (f"Ugens energi: solcellerne producerede {int(round(sum(x['pv'] for x in uge)))} kWh og sparede {int(round(sum(x['sparet'] for x in uge)))} kr. "
-                 f"Strømkøbet var {int(round(sum(x['koeb'] for x in uge)))} kr., dyreste dag {dd} med {int(round(dyr['koeb']))} kr.")
+        pv, sparet, koeb = (int(round(sum(x[k] for x in uge))) for k in ("pv", "sparet", "koeb"))
+        tekst = (f"Ugens energi: solcellerne producerede {pv} kWh og sparede {sparet} kr. "
+                 f"Strømkøbet var {koeb} kr., dyreste dag {dd} med {int(round(dyr['koeb']))} kr.")
     except (KeyError, TypeError, ValueError, AttributeError):
         return
     pct = L.attr("sensor.solcelle_tilbagebetaling", "tjent_hjem_pct")
     if L.st("sensor.solcelle_tilbagebetaling") not in ("unknown", "unavailable") and isinstance(pct, (int, float)):
         tekst += f" Anlægget er {int(round(pct))} procent tjent hjem."
-    await hass.services.async_call(DOMAIN, "besked", {"title": "⚡ Wattlas · ugens energi", "message": tekst,
+    # 1.1.3: gemt som sensor.wattlas_ugerapport ("Sidste uge" på Økonomi) – også når beskeden ikke kan sendes eller er swipet væk
+    hass.bus.async_fire(UGE_HAENDELSE, {"fra": fra, "til": dag, "tekst": tekst, "pv_kwh": pv, "sparet_kr": sparet, "koeb_kr": koeb,
+                                        "dyreste_dag": dd, "dyreste_kr": int(round(dyr["koeb"]))})
+    await hass.services.async_call(DOMAIN, "besked", {"title": "⚡ Wattlas · ugens energi", "message": tekst, "notification_id": UGE_ID,
                                                                 "data": {"tag": "energi_uge", "group": "energi", "url": "/wattlas-energi/app#okonomi"}},
                                    blocking=True)
+
+
+UGE_HAENDELSE, UGE_ID = "wattlas_ugerapport", "wattlas_ugerapport"  # (fast id: kun den nyeste rapport står i Home Assistants beskeder)
+_UGE_FELTER = ("fra", "til", "tekst", "pv_kwh", "sparet_kr", "koeb_kr", "dyreste_dag", "dyreste_kr")
+
+
+def ugerapport_gemt(d: Mapping | None, L, forrige=None):
+    """sensor.wattlas_ugerapport: den seneste søndagsrapport (tilstand = søndagens dato). Hændelsen uden et felt ændrer intet."""
+    if d is None:
+        return forrige, dict(L.forrige or {}), True
+    return str(d["til"]), {k: d[k] for k in _UGE_FELTER}, True
+
+
+SENSORER += (Beskrivelse("wattlas_ugerapport", "Wattlas ugerapport", "mdi:calendar-week", ugerapport_gemt, (), enhed=None, haendelse=UGE_HAENDELSE),)
 
 
 def opret_ugerapport(hass):

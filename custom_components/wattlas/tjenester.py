@@ -41,12 +41,14 @@ def _s(x: Any) -> Any:
     return som_skabelon(str(x))
 
 
-async def besked(hass: HomeAssistant, title: Any = "Wattlas", message: Any = "", data: Any = None) -> None:  # (data=None sendes som None)
+async def besked(hass: HomeAssistant, title: Any = "Wattlas", message: Any = "", data: Any = None,  # (data=None sendes som None)
+                 notification_id: Any = None) -> None:
     """script.wattlas_besked: altid en besked i Home Assistant, og desuden til handlingen i text.wattlas_besked_handling. Bevidst forskel:
     fejler handlingen (også en ukendt tjeneste), logges det, og kalderen fortsætter (scriptet stoppede ved en ukendt tjeneste)."""
     t, m = _s(title), _s(message)
     async with _laas(hass, "besked"):
-        await hass.services.async_call("persistent_notification", "create", {"title": t, "message": m}, blocking=True)
+        await hass.services.async_call("persistent_notification", "create", {"title": t, "message": m}  # (fast id = kun den nyeste står)
+                                       | ({"notification_id": _s(notification_id)} if notification_id else {}), blocking=True)
         h = hass.states.get(HANDLING)
         if h is None or not _HANDLING_RE.match(h.state):
             return
@@ -227,7 +229,7 @@ def opret(hass: HomeAssistant) -> None:
     """Tjenesterne (async def: en lambda ville blive kørt i en tråd). single = _enkelt, queued = en lås i funktionen."""
     async def _besked(call: ServiceCall) -> None:
         d = call.data
-        await besked(hass, d.get("title", "Wattlas"), d.get("message", ""), d.get("data", {}))
+        await besked(hass, d.get("title", "Wattlas"), d.get("message", ""), d.get("data", {}), d.get("notification_id"))
 
     async def _testbesked(_call: ServiceCall) -> None:
         await send_besked(hass, "Solcellestyring – test", "Test af beskeder fra Home Assistant. Ingen inverterindstillinger er ændret.",

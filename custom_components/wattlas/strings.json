@@ -375,6 +375,10 @@
         "data": {
           "name": "Data",
           "description": "Ekstra data til modtageren, fx tag og url."
+        },
+        "notification_id": {
+          "name": "Besked-id",
+          "description": "Fast id i Home Assistants beskeder: en ny besked med samme id erstatter den forrige (udeladt: en ny besked hver gang)."
         }
       }
     },

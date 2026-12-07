@@ -22,6 +22,10 @@ besked:
     data:
       selector:
         object:
+    notification_id:
+      example: wattlas_ugerapport
+      selector:
+        text:
 testbesked:
 diagnose:
   fields:

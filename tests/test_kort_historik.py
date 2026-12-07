@@ -253,6 +253,11 @@ const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice
 // udeladt: "Mest sparet på en dag" uden dage viser "–", ikke minus en milliard kr.
 { globalThis.location.hash = '#historik'; const k = new App(); k.setConfig({tabs: E}); k.sparetDage = () => ({}); k.hass = hass(g); await vent(30); k._last = 0; k._render();
   ud.rek = /Mest sparet på en dag.*?<em>([^<]*)<\/em>/s.exec(k.shadowRoot.innerHTML)?.[1].trim(); }
+// 1.1.3: "Sidste uge" øverst på Økonomi fra sensor.wattlas_ugerapport; ingen rapport (eller skæv) = intet kort; teksten escapes
+{ const ur = a => ({'sensor.wattlas_ugerapport': {state: '2030-03-10', attributes: a}}), ok = {fra: '2030-03-04', til: '2030-03-10', tekst: 'Ugens energi: <b>12</b> kr.'};
+  const h = await kort({...g, ...ur(ok)}, 'okonomi', E), h0 = await kort(g, 'okonomi', E), h1 = await kort({...g, ...ur({...ok, fra: 'x'})}, 'okonomi', E);
+  const h2 = await kort({...g, ...ur({fra: ok.fra, til: ok.til})}, 'okonomi', E);  // (uden tekst)
+  ud.uge = [h.includes('Sidste uge · 4/3–10/3'), h.includes('&lt;b&gt;12&lt;/b&gt;'), h.indexOf('Sidste uge') < h.indexOf('Sparet i dag'), h0.includes('Sidste uge'), h1.includes('Sidste uge'), h2.includes('Sidste uge')]; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
 import os  # noqa: E402
@@ -293,4 +298,5 @@ assert ud['f8'] == [['set_value', 'number.wattlas_reserve', 20]], ('audit 7/12 f
 assert ud['f11'] == [[['switch', 'turn_off', 'switch.emhass_styring_aktiv'], ['switch', 'turn_on', 'switch.wattlas_skygge'],
                       ['select', 'select_option', 'select.wattlas_lader_ved_salg']], True], ('audit 7/12 fund 11/12: tænd/sluk, ikke skift; rullelisten straks', ud['f11'])
 assert ud['f13'] == ['100 %', '50 %', '90 %'] and ud['rek'] == '–', ('audit 7/12 fund 13 + rekorden uden dage', ud['f13'], ud['rek'])
+assert ud['uge'] == [True, True, True, False, False, False], ('1.1.3: Sidste uge øverst på Økonomi', ud['uge'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')

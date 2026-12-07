@@ -330,7 +330,8 @@ Står et tjek gult, så læs forklaringen under det. Det er ikke nødvendigvis e
 | **Elpris** | købs- og salgspris time for time i dag og i morgen, inkl. tariffer |
 | **Solprognose** | prognose mod målt produktion i dag og de næste dage, og (i avanceret) *Plan mod virkelighed*: planen fra kl. 23:50 aftenen før mod det, der blev målt i går, for sol, forbrug og regning |
 
-Søndag aften kommer der en ugerapport som besked.
+Søndag aften kommer der en ugerapport som besked. Den gemmes også og står som *Sidste uge* øverst på fanen Økonomi, til næste søndag –
+også når beskeden er swipet væk. I Home Assistants beskeder står kun den nyeste ugerapport (fast id).
 
 **Til egne automationer:**
 
@@ -339,6 +340,7 @@ Søndag aften kommer der en ugerapport som besked.
 | `sensor.wattlas_batteri_raekker_til` | tidspunktet, hvor planen når reserven (derefter bruger huset nettet). Når den ikke reserven, er det planens slutning, og egenskaben `hele_planen` er `true`. Også `laveste_soc`, `laveste_kl`, `fuldt_kl` og `tekst` |
 | `sensor.wattlas_billigste_time` | starten på den billigste hele time fra næste time og frem (købspris med tariffer), egenskaben `pris` i kr./kWh. Fx: start opvaskeren med en *tidspunkt*-udløser på sensoren |
 | `sensor.wattlas_skygge` | i skygge: hvad Wattlas ville have gjort |
+| `sensor.wattlas_ugerapport` | søndagens ugerapport: tilstand = søndagens dato, egenskaberne `fra`, `til`, `tekst`, `pv_kwh`, `sparet_kr`, `koeb_kr`, `dyreste_dag`, `dyreste_kr` (hændelsen `wattlas_ugerapport` har de samme felter) |
 
 ## Når noget går galt
 

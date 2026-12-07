@@ -927,6 +927,13 @@ class EnergiAppCard extends HTMLElement {
     }
 
     // ---------- ØKONOMI ----------
+    // 1.1.3: søndagens ugerapport (sensor.wattlas_ugerapport) øverst på Økonomi – også når beskeden er swipet væk. Ingen rapport endnu: intet
+    sidsteUge() {
+      const r = this.st('sensor.wattlas_ugerapport')?.attributes, dmy = s => { const d = pd(s); return `${d.getDate()}/${d.getMonth() + 1}`; };
+      if (!r || typeof r.tekst !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(r.fra || '') || !/^\d{4}-\d\d-\d\d$/.test(r.til || '')) return '';
+      return this.card(`Sidste uge · ${dmy(r.fra)}–${dmy(r.til)}`, `<div class="muted">${esc(r.tekst)}</div>`, {icon: 'mdi:calendar-week'});
+    }
+
     okonomi() {
       const S = this.sparetDage(), maal = this.maal(), nu = new Date(), idag = ymd(nu);
       const inv = this.n('number.solcelle_investering') || 0, total = this.n('sensor.solcelle_sparet_i_alt') || 0;
@@ -949,7 +956,7 @@ class EnergiAppCard extends HTMLElement {
       const ege = this.n('sensor.egetforbrug_i_dag'), egeAlt = this.n('sensor.egetforbrug_i_alt'), totKwh = this.n('sensor.wattlas_total_solgt');
       const sub = (kwh, fra) => `${nf(kwh, 1)} kWh${fra && sFra && sFra > fra ? ` · kr. fra ${pdFmt(pd(sFra))}` : ''}`;
       const i = S[idag], mUge = this.maalSum(man, dageIUge), mMd = this.maalSum(pd(mFra), dageIMd), mAar = this.maalSum(addD(nu, 1 - dageAar), dageAar);
-      let h = `<div class="grid kpis">
+      let h = this.sidsteUge() + `<div class="grid kpis">
         ${this.kpi('Sparet i dag', i !== undefined ? kr(i) : '–', 'mdi:calendar-today', i >= maal ? C.ok : C.err, {bar: (i || 0) / maal, sub: `mål ${kr(maal)}`})}
         ${this.kpi('Sparet denne uge', kr(uge), 'mdi:chart-line', uge >= mUge ? C.ok : C.err, {bar: uge / mUge, sub: `mål ${kr(mUge)}`})}
         ${this.kpi('Sparet denne måned', kr(md), 'mdi:trending-up', md >= mMd ? C.ok : C.err, {bar: md / mMd, sub: `mål ${kr(mMd)}`})}
