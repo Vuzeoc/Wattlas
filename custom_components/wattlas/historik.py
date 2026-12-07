@@ -93,7 +93,10 @@ class HistorikSensor(SensorEntity):
 
     @callback
     def _hent(self, _x) -> None:
-        self.async_schedule_update_ha_state(True)
+        # (review 7/12: uden recorder skrev opdateringen sin egen tomme tilstand oven i den gamle hvert 5. minut – i testene en plantet
+        # historik, så test_ferie_storm fejlede, når den krydsede xx:x0:05/xx:x5:05)
+        if "recorder" in self.hass.config.components:
+            self.async_schedule_update_ha_state(True)
 
     async def async_update(self) -> None:
         if "recorder" not in self.hass.config.components:

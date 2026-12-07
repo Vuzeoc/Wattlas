@@ -1,7 +1,7 @@
 # Omskrivningen fase 3: husprognosens historik i Python (historik.py) = SQL-sensorerne fra 0.9.0 (tests/tvilling/emhass_husprognose.yaml):
 # de originale SQL-forespørgsler køres i SQLite på HA's statistiktabeller med tilfældige data, og Python-beregningen får de samme rækker,
 # som recorderens statistik-API ville give. Kør: python tests/test_historik.py
-import pathlib, random, sqlite3, sys, time
+import pathlib, random, sqlite3, sys, time, types
 import yaml
 
 REPO = pathlib.Path(__file__).parent.parent
@@ -64,7 +64,7 @@ H.async_at_started = lambda hass, f: (start.append(f), lambda: fjernet.append('s
 for b in H.SENSORER:
     tider.clear(); start.clear(); hentet.clear(); fjernet.clear()
     s = H.HistorikSensor(b)
-    s.hass = object()
+    s.hass = types.SimpleNamespace(config=types.SimpleNamespace(components={'recorder'}))
     s.async_schedule_update_ha_state = lambda force_refresh=False: hentet.append(force_refresh)
     asyncio.run(s.async_added_to_hass())
     assert s.should_poll is False, 'ingen polling hvert 30. s'
@@ -73,6 +73,10 @@ for b in H.SENSORER:
     assert hentet == [True, True], hentet
     s._call_on_remove_callbacks()
     assert sorted(fjernet) == ['start', 'tid'], fjernet
-print('Historikken hentes ved start og hvert 5. minut før genberegningen (ikke hvert 30. s): OK')
+    # review 7/12: uden recorder skrives intet (før: sensorens tomme tilstand oven i den gamle – test_ferie_storm fejlede ved xx:x0:05/xx:x5:05)
+    hentet.clear(); s.hass.config.components = set()
+    start[0](None); tider[0][0](None)
+    assert hentet == [], ('uden recorder: ingen opdatering', hentet)
+print('Historikken hentes ved start og hvert 5. minut før genberegningen (ikke hvert 30. s), uden recorder intet: OK')
 assert H._rund(2.5) == 3 and H._rund(-2.5) == -3 and H._rund(0.25, 1) == 0.3, 'SQLite runder halve væk fra nul'
 print('Afrunding som SQLite: OK')
