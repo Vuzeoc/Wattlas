@@ -99,7 +99,8 @@ class HistorikSensor(SensorEntity):
             self.async_schedule_update_ha_state(True)
 
     async def async_update(self) -> None:
-        if "recorder" not in self.hass.config.components:
+        # (VM 7/12: en hentning kl. xx:x0:05 midt i en nedlukning fejlede – recorderens udfører var lukket. Under nedlukning: intet)
+        if "recorder" not in self.hass.config.components or self.hass.is_stopping:
             return
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.statistics import statistics_during_period
