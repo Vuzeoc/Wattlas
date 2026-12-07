@@ -75,10 +75,16 @@ async def kaede():
     V.S('number.wattlas_sph_netladestroem', 72.0)  # 3600 W = 60 %
     n = len(V.log)
     await koer(hass, V, 60)
-    assert skriv(V, n) == [], ('op: først efter 10 min', skriv(V, n))
-    V.frem(600)
+    assert skriv(V, n) == [], ('op: først efter 3 min', skriv(V, n))
+    V.frem(180)
     await koer(hass, V, 60)
     assert skriv(V, n) == [('battery_first_charge_rate', 60)], skriv(V, n)
+    # enfaset: husets forbrug stiger under ladningen – raten ned til pladsen på én fase med det samme (25 A × 230 V − 5000 W) × 0,9 ÷ 50 V = 13 A
+    V.f['hus'] = 5000; V.fysik()
+    n = len(V.log)
+    await koer(hass, V, 60)
+    assert skriv(V, n) == [('battery_first_charge_rate', 10)], ('pladsen på én fase', skriv(V, n))
+    V.f['hus'] = 500; V.fysik()
     # netladningen fra: ladning fra nettet stoppes med det samme i kontaktens kald (styringen afbrydes ikke af en hængende kørsel)
     k = KS.kanal(hass)
     n = len(V.log)
@@ -95,6 +101,7 @@ async def kaede():
     await koer(hass, V, 60)
     assert V.reg[BF] == 'Enabled' and V.reg[AC] == 'Disabled' and V.tilstand() == 'battery', 'gem'
     program(V, soc=10, power=17000)  # (planen må aflade: fri – vinduet har stået i over 10 min)
+    V.frem(600)
     n = len(V.log)
     await koer(hass, V, 60)
     assert skriv(V, n) == [(BF, 'Disabled')] and V.tilstand() == 'load', skriv(V, n)
@@ -301,6 +308,12 @@ async def klar_og_maaling():
     m = m if isinstance(m, dict) else eval(m)
     assert kilde == 'Growatt' and m['external_ct_w_l1'] == m['external_ct_w_l2'] == m['external_ct_w_l3'] >= 800, m
     assert m['grid_current_v_l2'] == m['grid_current_v_l3'] == 230 or str(m['grid_current_v_l3']) == '230', m
+    # sol sendes ud: inverterens fase kan bære hele dens effekt – den værste fase er positiv (regnes som køb: forsigtigt, docs)
+    V.reg[BF] = 'Disabled'; V.vis(); V.f['pv'] = 4000; V.fysik()  # (Load First: solen dækker huset, lader og sender resten ud)
+    m = MK.sph(Laeser(hass))[1]['values']
+    m = m if isinstance(m, dict) else eval(m)
+    assert m['external_ct_w_l1'] == m['external_ct_w_l3'] == round(max(abs(V.net), V.f['hus'], abs(V.ud))) > 0, (m, V.net, V.ud)
+    V.f['pv'] = 0; V.fysik()
     V.S('switch.wattlas_sph_netladning', 'on'); V.S('switch.wattlas_sph_styret', 'off'); V.reg[BF] = 'Disabled'; V.vis()
     V.S('switch.emhass_har_overtaget', 'on')
     await koer(hass, V, 60)

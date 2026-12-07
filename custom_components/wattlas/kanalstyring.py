@@ -374,7 +374,7 @@ class GrowattSph(_Eksport):
     SKRIVER = (BF, GF, AC, BF_RATE, BF_SOC, GF_RATE, GF_SOC, EKSPORT, *TIDER)
     KILDER = (BF, GF, AC, EKSPORT, EKSPORT_VALG, "sensor.min_sph_grid_voltage", "sensor.min_sph_total_house_load", "number.wattlas_fase_graense_a")
     VINDUE_MIN, FORNY_MIN = 90, 30
-    TRIN, OP_S, SKIFT_S, SKRIV_DOEGN = 10, 600, 600, 40
+    TRIN, OP_S, SKIFT_S, SKRIV_DOEGN = 10, 180, 600, 40  # (op hvert 3. min som SPF: kernen hæver netladestrømmen 10 A pr. 30 s)
 
     def automationer(self) -> list[tuple[str, Any, list[str], int, str]]:
         return [("wattlas_sph_styring", self.styr, self.udloesere(), 1, "restart"),
@@ -474,7 +474,9 @@ class GrowattSph(_Eksport):
         overskud = tal(self.i("sensor.min_sph_pv_power_total"), 0) - tal(self.i("sensor.min_sph_total_house_load"), 0)
         lade, aflad = tal(self.st(MAKS_LADE_W), 0), tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0)
         try:  # (i % af din maks. effekt – at 100 % i SPH er den, er antaget – i hele TRIN rundet ned)
-            lad = int(min(100, _floor(min(tal(self.st(self.h("netladestroem")), 0) * V, lade) / lade * 100 / self.TRIN) * self.TRIN)) if lade > 0 else 0
+            # (enfaset: højst pladsen på én fase lige nu – også når husets forbrug stiger, efter strømmen blev bestilt; som SPF)
+            stroem = min(tal(self.st(self.h("netladestroem")), 0), self.maks_netladestroem())
+            lad = int(min(100, _floor(min(stroem * V, lade) / lade * 100 / self.TRIN) * self.TRIN)) if lade > 0 else 0
             salg = int(min(100, _floor(effekt / aflad * 100 / self.TRIN) * self.TRIN)) if aflad > 0 else 0
         except (OverflowError, ValueError):
             lad = salg = 0

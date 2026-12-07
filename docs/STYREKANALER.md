@@ -289,13 +289,14 @@ Sådan styres (SPH har **ingen nedtælling** som VPP – tidsvinduet er nedtæll
   Går Home Assistant ned, stopper inverteren selv inden for 1½ time. **Er Home Assistant nede i flere døgn, gentager inverteren vinduet hver
   dag i samme tidsrum** (Growatts vinduer har ingen dato) – lad og salg stopper dog ved stop-SOC'en.
 - **Få skrivninger:** registrene gemmes i inverterens hukommelse (flash). Wattlas skriver kun ved forskel, raterne i hele 10 %, op højst
-  hvert 10. minut (ned med det samme), skifter højst hvert 10. minut mellem gem og fri, og **højst 40 skrivninger pr. døgn** – derefter
+  hvert 3. minut (ned med det samme), skifter højst hvert 10. minut mellem gem og fri, og **højst 40 skrivninger pr. døgn** – derefter
   startes eller fornyes intet før midnat (vinduerne slås fra; et stop skrives altid).
 - **Dine egne værdier** (de to rater, de to SOC-grænser og *Charge From Grid*) huskes, når Wattlas overtager, og sættes tilbage, når Wattlas
   slipper – også af nødstoppet, hvis Wattlas ikke kan indlæses. Start- og sluttiden i *Time 1* gives ikke tilbage (vinduet er slået fra).
 - **Solsalg fra** = *Grid Export Limit* 0 % som Growatt-kanalen (kun når *Limit Grid Export* allerede er slået til).
 - **Enfaset:** kernens fasegrænse regner med tre faser. Kanalen melder derfor den værste fase, der kan opstå (hele nettet, hele huset eller
-  hele inverterens effekt på én fase), på alle tre, og netladningen holdes under pladsen på én fase:
+  hele inverterens effekt på én fase), på alle tre – altid som køb, også når der sælges (forsigtigt: fx får forbrugerne og varmtvandet
+  mindre plads, mens solen sender ud) – og netladningen holdes under pladsen på én fase, også når husets forbrug stiger undervejs:
   `(fasegrænse × netspænding − husforbrug) × 0,9 ÷ 50 V`.
 - **Kommando-tjek** som Growatt: aflader batteriet under Wattlas' netladning, eller lades der mere fra nettet end bedt om, bruges målingerne ikke.
 
