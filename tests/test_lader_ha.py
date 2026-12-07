@@ -861,14 +861,16 @@ async def main():
     await ny(); await til('lad_nu'); await trin(8); assert fysik['til']
     S(AKTIV, 'on'); await trin(10, maal=False)
     assert not fysik['til'] and problem('lader_udenfor'), 'et salg, der ikke er bekræftet, venter vagten ikke på'
-    S(AKTIV, 'off'); sat_i_gang.clear()  # (her må reguleringen gerne være sat i gang – den stopper ikke salget i valget "vagt")
+    assert sat_i_gang == [], 'valget "vagt": reguleringen sættes ikke i gang (den stopper ikke salget)'
+    S(AKTIV, 'off')
     # "Bilen går forud" (standard): vagten er uændret – den stopper efter 60 s, også under et salg … men når uret starter under et salg,
     # sættes reguleringen i gang straks, så salget stoppes nu (batterisalg.grund: "elbilen lader") og ikke først ved næste runde
     await saet('select', VS, option='bil')
     await ny(); await til('lad_nu'); await trin(8); assert fysik['til'] and sat_i_gang == []
     S(AKTIV, 'on'); await trin(1, maal=False)
     assert sat_i_gang == ['emhass_reguler'], ('bilen går forud: reguleringen sættes i gang, når bilen lader under et salg', sat_i_gang)
-    await trin(3, maal=False); assert sat_i_gang == ['emhass_reguler'] and fysik['til'], 'kun én gang pr. ur'
+    await trin(3, maal=False)  # review 7/12: ved hvert trin, til salget er ude (en kørende regulering startes ikke igen – kontrol.saet_i_gang)
+    assert sat_i_gang == ['emhass_reguler'] * 4 and fysik['til'], ('ved hvert trin, så længe der sælges', sat_i_gang)
     st = await trin(4, maal=False)
     assert not fysik['til'] and problem('lader_udenfor'), ('bilen går forud: vagten er uændret (stopper salget ikke, stopper den som før)', st)
     S(AKTIV, 'off'); sat_i_gang.clear()

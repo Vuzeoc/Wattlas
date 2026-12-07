@@ -407,8 +407,9 @@ class Styring:
         if ude and batterisalg.vagt_venter(self.hass):
             self.udenfor = None
         elif ude:
-            if self.udenfor is None and batterisalg.saelger(self.hass):
-                # "Bilen går forud" (standard): salget skal ud nu, ikke først ved næste regulering – ellers kan uret nå at løbe ud imens
+            if batterisalg.saelger(self.hass) and batterisalg.bil_forud(Laeser(self.hass)):
+                # "Bilen går forud" (standard): salget skal ud nu, ikke først ved næste regulering – ellers kan uret nå at løbe ud imens.
+                # Ved hvert trin, til salget er ude (review 7/12: en kørende regulering startes ikke igen, så ét forsøg kunne vente en hel runde)
                 kontrol.saet_i_gang(self.hass, "emhass_reguler")
             self.udenfor = nu if self.udenfor is None else self.udenfor
             if nu - self.udenfor >= UDENFOR_S:  # faserne passes ikke: strømmen ses ikke i husets måling
