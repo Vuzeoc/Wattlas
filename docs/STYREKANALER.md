@@ -257,7 +257,8 @@ Sådan styres:
 - **Salg fra batteriet (1.1.3, eksperimentel, slået fra som standard):** *VPP Power* negativ (afladning) i trin på 5 % af din maks.
   afladeeffekt, rundet ned, med samme nedtælling på 10 minutter. At negativ *VPP Power* aflader til nettet, står i tredjeparts
   dokumentation af Growatts protokol – **ikke** i solax_modbus' kode, og det er **ikke målt**. Hvert salg bekræftes på den målte eksport;
-  ellers stoppes det, og du får en reparation. Under programmets mål sælges der ikke.
+  ellers stoppes det, og du får en reparation. Under programmets mål sælges der ikke. **Sæt *maks. afladeeffekt* til inverterens rigtige
+  maksimum:** er den lavere, sælger inverteren mere end planlagt, til reguleringen har rettet effekten ned (ca. 30 s – set mod simulatoren).
 
 Kanalen er bygget ud fra Growatts VPP-protokol (V2.05) og solax_modbus' kildekode og afprøvet med HA's
 konfigurationstjek og regnestykke-tests – **ikke** på en rigtig Growatt. Hold øje med den første nat: at batteriet lader
@@ -297,6 +298,9 @@ Sådan styres (SPH har **ingen nedtælling** som VPP – tidsvinduet er nedtæll
   hele inverterens effekt på én fase), på alle tre, og netladningen holdes under pladsen på én fase:
   `(fasegrænse × netspænding − husforbrug) × 0,9 ÷ 50 V`.
 - **Kommando-tjek** som Growatt: aflader batteriet under Wattlas' netladning, eller lades der mere fra nettet end bedt om, bruges målingerne ikke.
+
+Raterne er i % af *din* maks. lade-/afladeeffekt – sæt dem til inverterens rigtige maksimum (er de lavere, lader/sælger SPH mere end
+planlagt, til reguleringen har rettet det).
 
 **Antaget, ikke målt:** at Battery First ikke aflader, at Grid First sender til nettet og stopper ved stop-SOC'en, at 100 % i raterne er din
 maks. effekt, og at SPH tager imod tidsvinduerne som enkelte registre. Har din SPH VPP-firmware (*VPP Status* findes og kan sættes til
