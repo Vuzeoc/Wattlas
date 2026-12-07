@@ -66,7 +66,10 @@ nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 **Salg fra batteriet (eksperimentel, denne kanal og Deye via ESPHome).** Med *Må sælge fra batteriet* slået til skriver Wattlas også
 `select.min_inverter_work_mode`: *Export First* i de halve timer, planen sælger, og ellers din egen tilstand (husket før første skrivning).
 I Export First har det aktive program planens mål og effekt og de andre 0 W; tilstanden skrives altid før programmerne, når der stoppes, og
-programmerne altid før tilstanden, når der startes. Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* fra stoppede
+programmerne altid før tilstanden, når der startes. **Deye bruger programmets effekt i Export First som afladningsloft (målt, 1.1.3)**:
+eksporten er effekten minus husets forbrug, så salget starter på planens eksport (ud over solen) plus huset og rettes efter den målte eksport. `grid_max_export_power`
+(*Max Sell Power*) læses: Wattlas' eksportloft regnes aldrig højere, og er det over hovedsikringen, kommer der en reparation (Wattlas skriver det ikke).
+Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* fra stoppede
 det ikke, `grid_max_export_power` på 20 kW var ikke bindende ved 1,5–3 kW (lavere ikke prøvet), og *Zero Export To CT* stoppede det inden for
 et minut. Ikke målt: at salget stopper ved programmets SOC (dør Home Assistant, er værste fald inverterens egen *Battery → Low Batt* – sæt den, før
 du slår salg fra batteriet til), at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*
@@ -228,7 +231,8 @@ Forudsætninger:
 - Lokal forbindelse. **Growatts sky virker ikke:** den opdaterer hvert 5. minut, og fasegrænsen kræver målinger, der
   højst er 90 sekunder gamle.
 - *VPP Status* = *Enabled* i solax_modbus (Growatts tilladelse til fjernstyring, register 30100).
-- Trefaset inverter (X3). Enfasede MIN TL-XH og ældre Growatt (GEN3/SPH) understøttes ikke; SPF har sin egen kanal (nedenfor).
+- Trefaset inverter (X3). Enfasede MIN TL-XH understøttes ikke; SPH og SPF har hver sin kanal (nedenfor).
+- Prøvet mod solax_modbus 2026.11.04. En senere udgave kan have nye navne på VPP-entiteterne – så er kanalen "ikke klar".
 
 Sådan styres:
 - **Netladning** = Growatts VPP-fjernstyring (*VPP Remote Control*, *VPP Power* i %, *VPP Time*). Wattlas skriver en
@@ -253,9 +257,58 @@ Sådan styres:
   loftet *VPP AC Charge Max Power 2* ikke virker på din model), bruges målingerne ikke efter 2 minutter i træk, og
   Wattlas styrer ikke.
 
+- **Salg fra batteriet (1.1.3, eksperimentel, slået fra som standard):** *VPP Power* negativ (afladning) i trin på 5 % af din maks.
+  afladeeffekt, rundet ned, med samme nedtælling på 10 minutter. At negativ *VPP Power* aflader til nettet, står i tredjeparts
+  dokumentation af Growatts protokol – **ikke** i solax_modbus' kode, og det er **ikke målt**. Hvert salg bekræftes på den målte eksport;
+  ellers stoppes det, og du får en reparation. Under programmets mål sælges der ikke. **Sæt *maks. afladeeffekt* til inverterens rigtige
+  maksimum:** er den lavere, sælger inverteren mere end planlagt, til reguleringen har rettet effekten ned (ca. 30 s – set mod simulatoren).
+
 Kanalen er bygget ud fra Growatts VPP-protokol (V2.05) og solax_modbus' kildekode og afprøvet med HA's
 konfigurationstjek og regnestykke-tests – **ikke** på en rigtig Growatt. Hold øje med den første nat: at batteriet lader
 ved netladning, at *VPP Remote Control* slås fra igen bagefter, og at købet ikke overstiger din fasegrænse.
+
+## Growatt SPH – eksperimentel, ikke kørt i drift
+
+Til Growatts enfasede hybrid-invertere med 48 V-batteri (SPH 3000–6000 TL BL/BH og lignende, i solax_modbus "GEN3"), tilsluttet
+**lokalt** via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) (prøvet mod 2026.11.04). Opsætningen spørger efter
+batteriets SOC (`sensor.<navn>_battery_soc`). **Wattlas starter i skygge** med denne kanal: den planlægger og viser, men skriver intet,
+før du selv slår skygge fra (én gang ved opsætningen – ikke ved hver genstart).
+
+Forudsætninger:
+- Lokal forbindelse (ikke Growatts sky).
+- Slå sensoren *RTC* til i solax_modbus (den er slået fra som standard). Går inverterens ur mere end 5 minutter forkert, er kanalen ikke
+  klar – tryk *Sync RTC*.
+- *Battery First Time 1–6* og *Grid First Time 1–6* skal stå på *Disabled*. Wattlas bruger *Time 1* selv; dine egne tidsplaner ville
+  kæmpe mod Wattlas' styring. Brug Growatts app eller solax_modbus til at slå dem fra, før du slår styringen til.
+
+Sådan styres (SPH har **ingen nedtælling** som VPP – tidsvinduet er nedtællingen):
+- **Netladning** = *Battery First Time 1* med *Battery First Charge From Grid* = *Enabled*, *Battery First Charge Rate* i % af din maks.
+  ladeeffekt (hele 10 %, rundet ned) og *Battery First Maximum SOC* = programmets mål.
+- **Gem batteriet** = *Battery First Time 1* uden ladning fra nettet (i Battery First aflader batteriet ikke – antaget).
+- **Salg fra batteriet (eksperimentel, slået fra som standard)** = *Grid First Time 1* med *Grid First Discharge Rate* i % af din maks.
+  afladeeffekt og *Grid First Battery Minimum SOC* = planens mål (inverterens eget stop, aldrig under reserven).
+- **Ellers** er vinduerne slået fra, og inverteren kører *Load First* som normalt.
+- **Kort tidsvindue:** start = 5 min før nu (rundet ned til halve timer), slut = nu + 90 min, fornyet, når der er under 30 min tilbage.
+  Går Home Assistant ned, stopper inverteren selv inden for 1½ time. **Er Home Assistant nede i flere døgn, gentager inverteren vinduet hver
+  dag i samme tidsrum** (Growatts vinduer har ingen dato) – lad og salg stopper dog ved stop-SOC'en.
+- **Få skrivninger:** registrene gemmes i inverterens hukommelse (flash). Wattlas skriver kun ved forskel, raterne i hele 10 %, op højst
+  hvert 3. minut (ned med det samme), skifter højst hvert 10. minut mellem gem og fri, og **højst 40 skrivninger pr. døgn** – derefter
+  startes eller fornyes intet før midnat (vinduerne slås fra; et stop skrives altid).
+- **Dine egne værdier** (de to rater, de to SOC-grænser og *Charge From Grid*) huskes, når Wattlas overtager, og sættes tilbage, når Wattlas
+  slipper – også af nødstoppet, hvis Wattlas ikke kan indlæses. Start- og sluttiden i *Time 1* gives ikke tilbage (vinduet er slået fra).
+- **Solsalg fra** = *Grid Export Limit* 0 % som Growatt-kanalen (kun når *Limit Grid Export* allerede er slået til).
+- **Enfaset:** kernens fasegrænse regner med tre faser. Kanalen melder derfor den værste fase, der kan opstå (hele nettet, hele huset eller
+  hele inverterens effekt på én fase), på alle tre – altid som køb, også når der sælges (forsigtigt: fx får forbrugerne og varmtvandet
+  mindre plads, mens solen sender ud) – og netladningen holdes under pladsen på én fase, også når husets forbrug stiger undervejs:
+  `(fasegrænse × netspænding − husforbrug) × 0,9 ÷ 50 V`.
+- **Kommando-tjek** som Growatt: aflader batteriet under Wattlas' netladning, eller lades der mere fra nettet end bedt om, bruges målingerne ikke.
+
+Raterne er i % af *din* maks. lade-/afladeeffekt – sæt dem til inverterens rigtige maksimum (er de lavere, lader/sælger SPH mere end
+planlagt, til reguleringen har rettet det).
+
+**Antaget, ikke målt:** at Battery First ikke aflader, at Grid First sender til nettet og stopper ved stop-SOC'en, at 100 % i raterne er din
+maks. effekt, og at SPH tager imod tidsvinduerne som enkelte registre. Har din SPH VPP-firmware (*VPP Status* findes og kan sættes til
+*Enabled*), kan Growatt-kanalen prøves i stedet – den har inverterens egen nedtælling på 10 minutter.
 
 ## SolaX – eksperimentel, ikke kørt i drift
 

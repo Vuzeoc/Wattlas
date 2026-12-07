@@ -169,6 +169,12 @@ def _n(L: Laeser, navn: str, std: float | None) -> float | None:
     return tal(L.st(f"number.wattlas_{navn}"), std)
 
 
+def _eksport(L: Laeser) -> float:
+    """1.1.3: eksportloftet – aldrig over inverterens eget salgsloft, når det kan læses (batterisalg.eksportloft); ukendt = 0."""
+    from .batterisalg import eksportloft
+    return eksportloft(L, 0)
+
+
 def maks_soc(L: Laeser) -> float:
     """Højeste batteriniveau i planen: brugerens (0 = 100 %), mindst reserven og 50 %. Som variablen `maks_soc`."""
     return max(50, _n(L, "reserve", 15), min(100, _n(L, "maks_soc", 0) or 100))
@@ -184,8 +190,8 @@ def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: flo
             "weather_forecast_method": "list", "load_forecast_method": "naive", "load_cost_forecast_method": "list",
             "production_price_forecast_method": "list", "pv_power_forecast": prognose_["pv"], "load_cost_forecast": prognose_["koeb"],
             "prod_price_forecast": prognose_["salg"], "soc_init": max(soc, bund) / 100, "battery_minimum_state_of_charge": bund / 100,
-            "battery_maximum_state_of_charge": max(maks, soc) / 100, "maximum_power_to_grid": int(_n(L, "maks_eksport_w", 0)),
-            "compute_curtailment": max(prognose_["pv"]) > _n(L, "maks_eksport_w", 0),
+            "battery_maximum_state_of_charge": max(maks, soc) / 100, "maximum_power_to_grid": int(_eksport(L)),
+            "compute_curtailment": max(prognose_["pv"]) > _eksport(L),
             "soc_final": max(min(_n(L, "slut_soc", 30), maks), bund) / 100, "battery_nominal_energy_capacity": int(_n(L, "batteri_kwh", 0) * 1000),
             "battery_charge_power_max": int(charge_limit), "battery_discharge_power_max": int(discharge_limit),
             "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), _n(L, "max_net_kw", 0) * 1000 or 99999))),
@@ -298,7 +304,7 @@ def resultater_ok(L: Laeser, publiceret_fra: float, status: Any, charge_limit: f
     b, soc, g = (L.st(f"sensor.{x}") for x in ("p_batt_forecast", "soc_batt_forecast", "p_grid_forecast"))
     return (heltal(status, 0) == 200 and L.st("sensor.optim_status").lower() == "optimal" and er_tal(b) and er_tal(soc) and er_tal(g)
             and -charge_limit <= tal(b, 99999) <= discharge_limit and 5 <= tal(soc, -1) <= 100
-            and -_n(L, "maks_eksport_w", 0) <= tal(g, 99999) <= _n(L, "maks_netimport_w", 0)
+            and -_eksport(L) <= tal(g, 99999) <= _n(L, "maks_netimport_w", 0)
             and (L.nu().timestamp() // 1800) * 1800 == float(start_ts))
 
 

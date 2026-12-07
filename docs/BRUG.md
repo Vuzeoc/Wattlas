@@ -109,7 +109,7 @@ andet) og de næste timers priser. Det er kun en beregning – styringen sælger
 batteriet* til. Det betaler sig typisk kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug,
 høj salgspris).
 
-### Salg fra batteriet (eksperimentel, kun Deye via Solarman, ESPHome eller SunMate)
+### Salg fra batteriet (eksperimentel: Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH)
 Slår du **Må sælge fra batteriet** til, må planen sælge strøm fra batteriet til nettet, når salgsprisen efter tab og slid er mere værd end
 strømmen senere i huset. I de halve timer, planen sælger, sætter Wattlas inverterens arbejdstilstand (*Work mode*) til **Export First**:
 det aktive tidsprogram får planens mål (mindst din reserve) og effekt, og de fem andre programmer får 0 W. Bagefter sættes din egen
@@ -117,9 +117,16 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 `switch.wattlas_batterisalg_aktiv` er tændt, til salget er bekræftet stoppet.
 
 - **Kun når alt passer:** frisk plan og målinger, positiv salgspris, solsalget ikke stoppet, ingen tilsidesættelse eller regel (undtagen *Sælg batteriet*), storm, elbil-hold
-  eller fuldladning, batteriet over planens mål og reserven, under eksportloftet (solen regnes med) og fasegrænsen og ingen import. Ellers stoppes salget straks – ved eksportloftet og fasegrænsen
-  prøves der først igen næste halve time.
-- **Bekræftet på målt effekt:** der sælges kun mindst 600 W. Sælger batteriet ikke inden for et minut, sættes din tilstand tilbage, de andre
+  eller fuldladning, batteriet over planens mål og reserven, under eksportloftet (solen regnes med) og fasegrænsen, ingen import, og huset
+  bruger ikke selv planens afladning (1.1.3). Ellers stoppes salget straks. **Ved fasegrænsen og eksportloftet skrues salget ned i stedet for
+  at stoppe (1.1.3)** og holdes nede resten af halvtimen; det stopper kun, hvis det ikke hjælper inden for 20 s, hvis effekten allerede står
+  på 600 W, eller hvis en fase når hovedsikringen – så prøves der først igen næste halve time.
+- **Effekten (1.1.3):** Deye bruger programmets effekt i Export First som loft for batteriets afladning (målt) – eksporten er effekten minus
+  husets forbrug. Salget starter derfor på planens eksport (ud over solen) plus husets målte forbrug (højst planens afladning, din afladeeffekt og eksportloftet
+  minus solen), og effekten rettes efter den målte eksport allerede i næste runde. Eksportloftet regnes aldrig højere end inverterens eget
+  salgsloft (Deye via Solarman: *Max Sell Power*), og er inverterens salgsloft over hovedsikringen, får du en reparation – sæt det ned i
+  inverterens app (Wattlas ændrer det ikke).
+- **Bekræftet på målt effekt:** der sælges kun mindst 600 W. Sælger batteriet ikke inden for 1½–2 minutter, sættes din tilstand tilbage, de andre
   programmer får selvforbrugets værdier igen, du får en reparation, og der prøves igen i næste halvtime – efter tre mislykkede forsøg i træk
   først i næste programperiode (eller når du slår indstillingen fra og til). Er stoppet ikke målt inden for to minutter, sættes alle
   programmer til 0 W, du får en reparation og en besked, og Wattlas prøver igen efter 5 og derefter hvert 15. minut.
@@ -134,6 +141,9 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
   stopper den ved programmets SOC, men det er **ikke målt** – i værste fald fortsætter den ned til inverterens egen bundgrænse
   (Deye: *Battery → Low Batt*). **Sæt Low Batt i inverteren til det laveste, du kan acceptere, før du slår salg fra batteriet til.**
   Kører Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Se [SIKKERHED.md](SIKKERHED.md).
+- **Growatt og Growatt SPH (1.1.3, ikke prøvet på rigtige invertere):** inverterne har ingen arbejdstilstand. Wattlas' eget valg
+  (`select.wattlas_growatt_salg` / `select.wattlas_sph_salg`, "Normal"/"Sælg") er tilstanden, og kanalens styring oversætter det: negativ
+  *VPP Power* (Growatt) eller *Grid First Time 1* med planens mål som stop-SOC (SPH). Skift ikke valget selv. Se [STYREKANALER.md](STYREKANALER.md).
 - **Deye via ESPHome (klatremis, 1.1.1):** det samme, men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
   **Selling first** i stedet for Export First, og din egen tilstand er typisk *Zero export to CT*. Det er det samme Deye-register (142) som
   Solarmans *Work mode*, men **ESPHome-vejen er ikke prøvet på en rigtig inverter** – kun i test og i en simuleret ESPHome-Deye. ESPHome viser
@@ -330,7 +340,8 @@ Står et tjek gult, så læs forklaringen under det. Det er ikke nødvendigvis e
 | **Elpris** | købs- og salgspris time for time i dag og i morgen, inkl. tariffer |
 | **Solprognose** | prognose mod målt produktion i dag og de næste dage, og (i avanceret) *Plan mod virkelighed*: planen fra kl. 23:50 aftenen før mod det, der blev målt i går, for sol, forbrug og regning |
 
-Søndag aften kommer der en ugerapport som besked.
+Søndag aften kommer der en ugerapport som besked. Den gemmes også og står som *Sidste uge* øverst på fanen Økonomi, til næste søndag –
+også når beskeden er swipet væk. I Home Assistants beskeder står kun den nyeste ugerapport (fast id).
 
 **Til egne automationer:**
 
@@ -339,6 +350,7 @@ Søndag aften kommer der en ugerapport som besked.
 | `sensor.wattlas_batteri_raekker_til` | tidspunktet, hvor planen når reserven (derefter bruger huset nettet). Når den ikke reserven, er det planens slutning, og egenskaben `hele_planen` er `true`. Også `laveste_soc`, `laveste_kl`, `fuldt_kl` og `tekst` |
 | `sensor.wattlas_billigste_time` | starten på den billigste hele time fra næste time og frem (købspris med tariffer), egenskaben `pris` i kr./kWh. Fx: start opvaskeren med en *tidspunkt*-udløser på sensoren |
 | `sensor.wattlas_skygge` | i skygge: hvad Wattlas ville have gjort |
+| `sensor.wattlas_ugerapport` | søndagens ugerapport: tilstand = søndagens dato, egenskaberne `fra`, `til`, `tekst`, `pv_kwh`, `sparet_kr`, `koeb_kr`, `dyreste_dag`, `dyreste_kr` (hændelsen `wattlas_ugerapport` har de samme felter) |
 
 ## Når noget går galt
 

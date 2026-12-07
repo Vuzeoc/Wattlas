@@ -63,6 +63,32 @@ def _huawei(select: str, gyldige: tuple[str, ...]):
 
 
 _LADER = lambda L, N: tal(L.st(LADEEFFEKT), 0) > 0  # noqa: E731 (opsætningens ladeeffekt er sat)
+SPH_UR_S = 300  # 1.1.3 SPH: tidsvinduerne er inverterens eneste nedtælling – dens ur må højst gå så meget forkert
+SPH_VINDUER = tuple(f"select.min_sph_{m}_first_time_{i}" for m in ("battery", "grid") for i in range(2, 7))
+
+
+def sph_ur(L: Laeser, N) -> bool:
+    """Inverterens ur (sensoren "RTC", lokal tid uden tidszone) passer med Home Assistants inden for SPH_UR_S. Ukendt = ikke klar."""
+    from homeassistant.util import dt as dt_util
+    try:
+        ur = dt_util.parse_datetime(L.st(N("sensor.min_sph_rtc")))
+    except ValueError:
+        ur = None
+    if ur is None:
+        return False
+    if ur.tzinfo is None:
+        ur = ur.replace(tzinfo=dt_util.get_default_time_zone())
+    return abs((ur - L.nu()).total_seconds()) <= SPH_UR_S
+
+
+def _sph(L: Laeser, N) -> bool:
+    """SPH: uret passer, dine egne vinduer 2–6 er slået fra (de, solax_modbus kan læse), og vindue 1 er Wattlas' (slået fra, før Wattlas
+    har overtaget – ellers er det dit)."""
+    from .maalekilde import _husk
+    egne = all(L.st(N(e)) in ("Disabled", "unknown", "unavailable") for e in SPH_VINDUER)
+    vindue1 = _husk(L, "switch.wattlas_sph_styret") == "on" or all(
+        L.st(N(f"select.min_sph_{m}_first_time_1")) == "Disabled" for m in ("battery", "grid"))
+    return sph_ur(L, N) and egne and vindue1 and _LADER(L, N)
 _HUAWEI = dict(tal_max=("number.min_luna_maximum_charging_power", "number.min_luna_maximum_discharging_power"),
                vaerdi=("sensor.min_huawei_device_status", "switch.min_luna_charge_from_grid"), kilde_ok="huawei_ok")
 
@@ -106,6 +132,12 @@ KANALER = {
                      kilde_ok="growatt_ok", vaerdi=("select.min_growatt_vpp_remote_control", "select.min_growatt_vpp_allow_ac_charging"),
                      ekstra=lambda L, N: L.st(N("select.min_growatt_vpp_status")) == "Enabled" and _LADER(L, N),
                      ekstra_kilder=("select.min_growatt_vpp_status", LADEEFFEKT)),
+    "growatt_sph": Kanal(tal=tuple(f"number.min_sph_{k}" for k in ("battery_first_charge_rate", "battery_first_maximum_soc", "grid_first_discharge_rate",
+                                                                   "grid_first_battery_minimum_soc")),
+                         findes=tuple(f"time.min_sph_{m}_first_time_1_{x}" for m in ("battery", "grid") for x in ("begin", "end")),
+                         vaerdi=("select.min_sph_battery_first_time_1", "select.min_sph_grid_first_time_1", "select.min_sph_battery_first_charge_from_grid"),
+                         kilde_ok="growatt_ok", ekstra=_sph,
+                         ekstra_kilder=("sensor.min_sph_rtc", *SPH_VINDUER, "switch.wattlas_sph_styret", LADEEFFEKT)),
     "growatt_spf": Kanal(vaerdi=("sensor.min_spf_output", "sensor.min_spf_lader", "sensor.min_spf_netstroem"), kilde_ok="spf_ok"),
     "sonnen": Kanal(tal=(*(f"sensor.min_sonnen_maaler_{x}_l{i}" for x in ("w", "v") for i in (1, 2, 3)), "number.wattlas_netladestroem"),
                     vaerdi=("sensor.min_sonnen_status", "switch.wattlas_netladning"), kilde_ok="sonnen_ok", alder_s=25,

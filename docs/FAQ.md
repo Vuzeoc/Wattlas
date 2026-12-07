@@ -18,10 +18,12 @@ hvis betydning er antaget, ikke målt). De andre styrekanaler kan ikke endnu.
 Målt på én Deye via Solarman (nat, uden sol): arbejdstilstanden skrives og læses tilbage med det samme; i *Export First* sælger batteriet
 med det aktive programs effekt (at slå *Solar sell* fra stoppede det ikke, og en eksportgrænse på 20 kW var ikke bindende ved 1,5–3 kW –
 en lavere grænse er ikke prøvet); *Zero Export To CT* stoppede salget inden for et minut; husets måling viste ca. 50 W under salget.
+Målt på et anlæg med husforbrug (1.1.3): **Deye bruger programmets effekt i Export First som loft for batteriets afladning** – eksporten er
+effekten minus huset (fx effekt 9000 W → batteri ca. 9,3 kW, eksport ca. 8,9 kW med et hus på ca. 300 W). Wattlas starter derfor på planens
+eksport (ud over solen) plus husets forbrug og retter effekten efter den målte eksport i næste runde – også rigtigt for en inverter, der læser effekten som
+eksport (så trækkes batteriets afladning ned i næste runde).
 **Antaget, ikke målt:** at Deye selv stopper ved programmets SOC, hvis Home Assistant dør midt i et salg (ellers er bunden inverterens
-egen *Battery → Low Batt* – sæt den, før du slår salget til); om programmets effekt er eksporten eller batteriets afladning (Wattlas
-starter på planens eksport, retter effekten efter den målte og sætter den ned, hvis batteriets målte afladning går over planens
-afladning eller din afladegrænse – så begge dele virker); at et program med 0 W ikke sælger i Export First (det
+egen *Battery → Low Batt* – sæt den, før du slår salget til); at et program med 0 W ikke sælger i Export First (det
 gør et programskift midt i et salg sikkert); at dine andre arbejdstilstande end *Zero Export To CT* også stopper salget; om det er husets
 eller nettets måling, der er forkert under salget (tallene passer sammen – Wattlas' husprognose springer salgets halve timer over, men
 forbrugstællerne og *Sparet i dag* bruger husets måling, som den er); og hvad den gør, når solen skinner. Derfor er indstillingen

@@ -404,6 +404,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if "fuld_opladning" not in sat and hass.states.get(FULD) is not None:  # ugentlig fuldladning: til fra start, derefter huskes brugerens valg
             await hass.services.async_call("switch", "turn_on", {"entity_id": FULD}, blocking=True)
             sat.add("fuld_opladning")
+        # 1.1.3: en ny opsætning med en kanal, der starter i skygge (SPH), slår skygge til én gang – ikke ved hver start (du slår den selv fra)
+        if ny and installer.KANALER.get(d.get("kanal"), (None,))[0] in kanalstyring.SKYGGE_FOERST and hass.states.get(kontrol.SKYGGE) is not None:
+            await hass.services.async_call("switch", "turn_on", {"entity_id": kontrol.SKYGGE}, blocking=True)
         if sorted(sat) != foer or ny:
             hass.config_entries.async_update_entry(entry, data={**{k: v for k, v in entry.data.items() if k != "ny"}, "overfoert": sorted(sat)})
 

@@ -81,7 +81,8 @@ def _skriv_snart(hass: HomeAssistant, lager: tuple) -> None:
 # Audit 7/12 fund 6: sensorer med data, der ikke kan regnes igen (dagsloggen med 400 dage og rekorderne, reglerne, regnskabets puljer), gemmes
 # også i lageret – HA glemmer dem 7 dage efter, at entiteten sidst fandtes. Tallet: højst så ofte (s) sætter sensoren en skrivning i gang
 # (regnskabet skifter hvert 30. s – ellers en skrivning af hele lageret hvert minut; det nyeste står i hukommelsen og kommer med næste gang)
-SENSORER_GEMT = {"sensor.energi_dagslog": 0, "sensor.wattlas_regler": 0, "sensor.emhass_besparelse_regnskab": 900}
+SENSORER_GEMT = {"sensor.energi_dagslog": 0, "sensor.wattlas_regler": 0, "sensor.emhass_besparelse_regnskab": 900,
+                 "sensor.wattlas_ugerapport": 0}
 SENSOR_T = f"{DOMAIN}_sensorer_gemt_t"  # hass.data: entity_id → loopets tid for sidste skrivning, sensoren satte i gang
 
 
@@ -234,6 +235,8 @@ def fjern(hass: HomeAssistant) -> None:
     from .sonnen import MAALINGER
     kanaler = [(h.domaene, h.noegle) for hs in KANAL_HJAELPERE.values() for h in hs] + [("sensor", f"min_spf_{m[0]}") for m in SPF_MAALINGER]
     kanaler += [("sensor", f"min_sonnen_{m[0]}") for _sti, _s, maal in MAALINGER for m in maal]
+    from .okonomi import BS_I_DAG, BS_TOTAL
+    kanaler += [("sensor", e.split(".")[1]) for e in (BS_TOTAL, BS_I_DAG)]  # (1.1.3: batterisalgets tællere)
     for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + kanaler + [(b.domaene, b.noegle) for b in SENSORER] + [(domaene(u), u) for u in NAVNE]:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)

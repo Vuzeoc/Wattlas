@@ -36,7 +36,8 @@ async def main():
     n = {k: {'kilde': 0, 'ingen': 0, 'klar': 0} for k in MK.BEREGN}
     for kanal in MK.BEREGN:
         MA._mappe = lambda h, k=kanal: k
-        facit = (REPO / f'tests/tvilling/kanaler_fase7/{kanal}.yaml').read_text(encoding='utf-8')
+        f = REPO / f'tests/tvilling/kanaler_fase7/{kanal}.yaml'
+        facit = f.read_text(encoding='utf-8') if f.exists() else ''  # (1.1.3 SPH har aldrig haft YAML: kun dens egne navne)
         navne = set(re.findall(r"\b(?:sensor|binary_sensor|switch|number|select|button|input_boolean|input_number|input_text)\.[a-z0-9_]*[a-z0-9]", facit))
         navne |= set(kanaldata.LAESER[kanal]) | set(SK._kilder(Laeser(hass))) | {MK.DEYE + s for s in kanaldata.MAPPING.values()}
         navne = sorted(navne - {MK.MK, 'binary_sensor.emhass_styrekanal_ok'})

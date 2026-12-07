@@ -9,7 +9,7 @@ from .strompris import Beskrivelse, Laeser, Resultat, er_tal, som_skabelon, tal
 
 MK = "sensor.emhass_maalekilde"
 KILDER = {"deye_solarman": ("Deye", "Solarman"), "deye_parallel": ("Deye", "Solarman"), "deye_esphome": ("Deye", "ESPHome"), "sunmate": ("Deye", "SunMate"),
-          "growatt": ("Growatt",), "growatt_spf": ("SPF",), "huawei": ("Huawei",), "huawei_emma": ("Huawei",), "sofar": ("Sofar",), "solax": ("SolaX",),
+          "growatt": ("Growatt",), "growatt_sph": ("Growatt",), "growatt_spf": ("SPF",), "huawei": ("Huawei",), "huawei_emma": ("Huawei",), "sofar": ("Sofar",), "solax": ("SolaX",),
           "solis": ("Solis",), "sonnen": ("Sonnen",)}  # kanalens mappe → målekildens navne, når den har en måling ("Ingen" = ingen)
 
 
@@ -42,6 +42,7 @@ FORKLARING = {  # styrekanalfejlens forklaring pr. kanal (ordret fra kanalernes 
     'deye_parallel': 'Deye-styrekanalen eller driftsindstillingerne er ikke klar. Deye kan levere målinger, men kan ikke overtage skriveadgangen. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
     'deye_solarman': 'Deye-styrekanalen eller driftsindstillingerne er ikke klar. Deye kan levere målinger, men kan ikke overtage skriveadgangen. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
     'growatt': 'Growatt-styrekanalen er ikke klar – målinger mangler eller er gamle, VPP Status står ikke på "Enabled", VPP-indstillingerne findes ikke i solax_modbus, eller batteriet gjorde det modsatte af, hvad Wattlas bad om. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
+    'growatt_sph': 'SPH-styrekanalen er ikke klar – målinger mangler eller er gamle, sensoren "RTC" er slået fra i solax_modbus, eller inverterens ur går mere end 5 min forkert (tryk "Sync RTC"), Battery First/Grid First Time 2–6 står ikke på "Disabled", Time 1 er din egen (slå den fra, Wattlas bruger den), eller batteriet gjorde det modsatte af, hvad Wattlas bad om. Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
     'growatt_spf': 'SPF-styrekanalen er ikke klar – der kommer ingen målinger fra Solar Assistant over MQTT, regnestykket mellem sol, batteri, net og forbrug passer ikke, eller Solar Assistant tog ikke imod en indstilling (er "Allow setting changes" slået til under MQTT Broker? Se sensor.min_spf_svar). Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
     'huawei': 'Huawei-styrekanalen er ikke klar – målinger, skriveadgang (Huawei Solar med elevate permissions), batteriets indstillinger mangler, eller batteriets Working Mode er ikke "Maximise self consumption". Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.',
     'huawei_emma': "Huawei-styrekanalen er ikke klar – målinger, skriveadgang (Huawei Solar med elevate permissions), batteriets indstillinger mangler, EMMA's ESS Control Mode er forkert, eller regnestykket mellem sol, batteri, salg og husforbrug passer ikke (fortegn). Netopladning er forsøgt stoppet; faktisk inverterdrift skal kontrolleres.",

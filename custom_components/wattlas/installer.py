@@ -13,7 +13,7 @@ from pathlib import Path
 
 PAYLOAD = Path(__file__).parent / "payload"
 KANALER = {"deye": ("deye_solarman", "min_inverter"), "sunmate": ("sunmate", "min_sunmate"), "huawei": ("huawei", "min_huawei"),
-           "huawei_emma": ("huawei_emma", "min_huawei"), "growatt": ("growatt", "min_growatt"), "solax": ("solax", "min_solax"), "sofar": ("sofar", "min_sofar"), "solis": ("solis", "min_solis"),
+           "huawei_emma": ("huawei_emma", "min_huawei"), "growatt": ("growatt", "min_growatt"), "growatt_sph": ("growatt_sph", "min_sph"), "solax": ("solax", "min_solax"), "sofar": ("sofar", "min_sofar"), "solis": ("solis", "min_solis"),
            "deye_esphome": ("deye_esphome", "min_inverter"),
            "deye_parallel": ("deye_parallel", "min_inverter"), "sonnen": ("sonnen", "min_sonnen"), "spf": ("growatt_spf", "min_spf")}
 # Kanaler med flere enheder: pladsholdere ud over hoved-prefixet, som opsætningen skal udfylde (ekstra = {pladsholder: prefix}).
@@ -133,7 +133,7 @@ def entiteter_i_kanal(kanal: str, prefix: str, ekstra: dict | None = None) -> li
     styring = Path(__file__).with_name("kanalstyring.py").read_text(encoding="utf-8") if mappe in _data_modul("hjaelpere").KANAL_HJAELPERE else ""
     for tekst in [str(mellemled.skabeloner(mappe) or ""), str(kanal_sensorer.navne(mappe)), styring]:
         for plads in erstat:
-            for m in re.finditer(rf"\b(sensor|binary_sensor|switch|number|select|button)\.{plads}_([a-z0-9_]+)", tekst):
+            for m in re.finditer(rf"\b(sensor|binary_sensor|switch|number|select|button|time)\.{plads}_([a-z0-9_]+)", tekst):
                 if not m.group(2).endswith("_"):  # "program_' ~ p ~ '_power" er et navn, der bygges i skabelonen
                     e = m.group(0)
                     for p, ny in erstat.items():  # samme erstatninger i samme rækkefølge som installer() i filerne

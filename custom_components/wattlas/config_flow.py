@@ -27,7 +27,7 @@ from .const import DOMAIN, EMHASS_SLUG, FLYT_VED_STOP, GAMLE, GENSTART, LINK, NA
 
 VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 SUFFIX = {"deye": ("sensor", "_pv_power"), "sunmate": ("number", "_timepoint_1_power"), "huawei": ("sensor", "_input_power"),
-          "growatt": ("sensor", "_battery_soc"), "solax": ("sensor", "_battery_capacity"), "sofar": ("sensor", "_battery_capacity_total"),
+          "growatt": ("sensor", "_battery_soc"), "growatt_sph": ("sensor", "_battery_soc"), "solax": ("sensor", "_battery_capacity"), "sofar": ("sensor", "_battery_capacity_total"),
           "solis": ("sensor", "_remote_dispatch_function_version"),
           "deye_esphome": ("sensor", "_pv1_power"), "deye_parallel": ("sensor", "_pv_power")}
 # Huawei (LUNA2000) og Growatt (ARK/APX) er højvoltbatterier; kernen regner i A ved et lavvoltbatteri. Kanalerne bruger derfor
@@ -35,7 +35,7 @@ SUFFIX = {"deye": ("sensor", "_pv_power"), "sunmate": ("number", "_timepoint_1_p
 HUAWEI_V = 50
 # kanaler, der selv laver inverterens entiteter (findes først efter installationen, ingen inverter-entitet at vælge)
 EGNE = ("sonnen", "spf")
-HOEJVOLT = ("huawei", "huawei_emma", "growatt", "solax", "sofar", "solis")
+HOEJVOLT = ("huawei", "huawei_emma", "growatt", "growatt_sph", "solax", "sofar", "solis")  # (SPH: 48 V-batteri, men kanalen regner også med 50 V)
 SA_VENT_S = 30  # så længe ventes der på Solar Assistants emner
 A_FRA_W = {"maks_ladestroem_a": "maks_ladeeffekt_w", "maks_afladestroem_a": "maks_afladeeffekt_w",
            "maks_netladestroem_a": "maks_netladeeffekt_w"}
@@ -495,7 +495,7 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_inverter()
         return self.async_show_form(step_id="user", data_schema=vol.Schema({
             vol.Required("kanal", default="deye"): sel.SelectSelector(sel.SelectSelectorConfig(
-                options=["deye", "deye_parallel", "deye_esphome", "sunmate", "huawei", "growatt", "solax", "sofar", "solis", "spf", "sonnen"], translation_key="kanal", mode=sel.SelectSelectorMode.LIST)),
+                options=["deye", "deye_parallel", "deye_esphome", "sunmate", "huawei", "growatt", "growatt_sph", "solax", "sofar", "solis", "spf", "sonnen"], translation_key="kanal", mode=sel.SelectSelectorMode.LIST)),
             vol.Required("hjerne", default="emhass"): _hjerne_vaelger()}))
 
     # 2 – vælg inverteren (de fleste har kun én)

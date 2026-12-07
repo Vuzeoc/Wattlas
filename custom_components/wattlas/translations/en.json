@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Wattlas – vælg inverter-type",
-        "description": "Wattlas styrer dit batteri efter elprisen med EMHASS. Vælg, hvordan Home Assistant taler med din inverter.\n\n**Growatt** (eksperimentel): kun trefasede hybrid-invertere med Growatt-elmåler og lokal forbindelse via *solax_modbus* – ikke Growatts sky. Sæt *VPP Status* til *Enabled* i solax_modbus først.\n\n**SolaX, Sofar og Solis** (eksperimentelle): kun trefasede hybrid-invertere lokalt via *solax_modbus*. SolaX: slå først *Grid Voltage L1–L3* til i solax_modbus. Solis: vælg plugin *solis_fb00*.\n\n**Hjerne:** *EMHASS* er den fulde optimering (kræver EMHASS-app'en og helst 4 GB RAM). *Wattlas' lette hjerne* laver planen selv uden app – til mindre maskiner som en Raspberry Pi med 2 GB. Målt på 12 døgn var den kun ca. 0,4 kr. pr. døgn dyrere end EMHASS. Du kan skifte senere under Konfigurer.",
+        "description": "Wattlas styrer dit batteri efter elprisen med EMHASS. Vælg, hvordan Home Assistant taler med din inverter.\n\n**Growatt** (eksperimentel): kun trefasede hybrid-invertere med Growatt-elmåler og lokal forbindelse via *solax_modbus* – ikke Growatts sky. Sæt *VPP Status* til *Enabled* i solax_modbus først.\n\n**Growatt SPH** (eksperimentel, enfaset): lokalt via *solax_modbus*. Slå sensoren *RTC* til, og sæt *Battery First* og *Grid First Time 1–6* til *Disabled* – Wattlas bruger Time 1 som kort tidsvindue. Wattlas starter i **skygge**: intet skrives, før du selv slår skygge fra.\n\n**SolaX, Sofar og Solis** (eksperimentelle): kun trefasede hybrid-invertere lokalt via *solax_modbus*. SolaX: slå først *Grid Voltage L1–L3* til i solax_modbus. Solis: vælg plugin *solis_fb00*.\n\n**Hjerne:** *EMHASS* er den fulde optimering (kræver EMHASS-app'en og helst 4 GB RAM). *Wattlas' lette hjerne* laver planen selv uden app – til mindre maskiner som en Raspberry Pi med 2 GB. Målt på 12 døgn var den kun ca. 0,4 kr. pr. døgn dyrere end EMHASS. Du kan skifte senere under Konfigurer.",
         "data": {
           "kanal": "Inverter",
           "hjerne": "Hjerne (det, der laver planen)"
@@ -11,7 +11,7 @@
       },
       "inverter": {
         "title": "Din inverter",
-        "description": "Vælg inverterens entitet, der slutter på `{suffix}` (Deye og Huawei: solcelle-effekten, Deye via ESPHome: *PV1 Power*, Growatt: batteriets SOC, SolaX og Sofar: *Battery Capacity*, Solis: *Remote Dispatch Function Version*). De fleste har kun én inverter og skal ikke andet.\n\nHar du også en inverter **uden batteri** (fx et ældre anlæg), så slå *Ekstra inverter* til.",
+        "description": "Vælg inverterens entitet, der slutter på `{suffix}` (Deye og Huawei: solcelle-effekten, Deye via ESPHome: *PV1 Power*, Growatt og Growatt SPH: batteriets SOC, SolaX og Sofar: *Battery Capacity*, Solis: *Remote Dispatch Function Version*). De fleste har kun én inverter og skal ikke andet.\n\nHar du også en inverter **uden batteri** (fx et ældre anlæg), så slå *Ekstra inverter* til.",
         "data": {
           "inverter": "Inverterens entitet",
           "inverter2": "Jeg har også en ekstra inverter uden batteri"
@@ -197,6 +197,7 @@
         "sunmate": "SunMate",
         "huawei": "Huawei SUN2000 + LUNA2000 (via Huawei Solar)",
         "growatt": "Growatt MOD/MID TL3-XH (via solax_modbus, lokalt) – eksperimentel",
+        "growatt_sph": "Growatt SPH enfaset hybrid, fx SPH 3000–6000 (via solax_modbus, lokalt) – eksperimentel",
         "solax": "SolaX X3-Hybrid G4 (via solax_modbus, lokalt) – eksperimentel",
         "sofar": "Sofar HYD trefaset (via solax_modbus i Passive Mode, lokalt) – eksperimentel",
         "spf": "Growatt SPF off-grid, fx SPF 5000 ES (via Solar Assistant, MQTT) – eksperimentel",
@@ -296,6 +297,10 @@
       "title": "Salget fra batteriet er sat på pause",
       "description": "Tre forsøg i træk på at sælge fra batteriet gav ikke et målt salg. Wattlas sælger ikke fra batteriet resten af den aktuelle programperiode (højst 4 timer) for at skåne inverteren. Tjek inverterens tidsprogrammer og ur i dens app. Slå *Må sælge fra batteriet* fra og til for at prøve igen med det samme."
     },
+    "batterisalg_salgsloft": {
+      "title": "Inverterens salgsloft er over hovedsikringen",
+      "description": "Salg fra batteriet er slået til, og inverterens eget salgsloft ({entitet}) står på {loft} W – mere end hovedsikringen kan bære ({sikring} A × 3 faser × 230 V = {graense} W). Dør Home Assistant midt i et salg, er inverterens salgsloft det eneste loft for solens og batteriets eksport. Sæt inverterens salgsloft ned til højst {graense} W i inverterens app. Wattlas ændrer ikke inverterens indstilling."
+    },
     "batterisalg_fremmed": {
       "title": "Inverteren står i salgstilstanden (Export First/Selling first/SunMate 0) – Wattlas styrer ikke programmerne",
       "description": "Arbejdstilstanden er sat til salgstilstanden (Export First – på ESPHome Selling first, på SunMate arbejdstilstand 0) af andet end Wattlas (i inverterens app eller af en anden styring). I salgstilstanden ville Wattlas' normale værdier i tidsprogrammerne sælge batteriet ud, så Wattlas sætter alle seks programmer til 0 W og ellers ikke styrer dem. Sæt arbejdstilstanden tilbage (fx Zero Export To CT – på SunMate 2), hvis Wattlas skal styre igen – vil du sælge fra batteriet, så slå *Må sælge fra batteriet* til i stedet. Indtil da er inverteren ikke givet tilbage: slår du styringen fra eller fjerner Wattlas, giver Wattlas programmerne deres normale værdier, så snart arbejdstilstanden er sat tilbage. Meddelelsen forsvinder, når inverteren ikke står i salgstilstanden."
@@ -375,6 +380,10 @@
         "data": {
           "name": "Data",
           "description": "Ekstra data til modtageren, fx tag og url."
+        },
+        "notification_id": {
+          "name": "Besked-id",
+          "description": "Fast id i Home Assistants beskeder: en ny besked med samme id erstatter den forrige (udeladt: en ny besked hver gang)."
         }
       }
     },

@@ -420,7 +420,7 @@ async def main():
     # opsætningens tjek af inverterens entiteter (installer.entiteter_i_kanal) kender præcis de navne, den gamle skabelon læste
     import re
     from custom_components.wattlas import kanaldata
-    for kanal in MK.BEREGN:
+    for kanal in [k for k in MK.BEREGN if k != 'growatt_sph']:  # (1.1.3 SPH: ingen YAML – tests/test_sph.py)
         gl = {m.group(0) for m in re.finditer(r"\b(sensor|binary_sensor|switch|number|select|button)\.(min_inverter|min_sunmate|min_slave|min_huawei|min_luna|min_hmaaler|min_emma|min_sofar|min_solax|min_solis|min_growatt|min_spf|min_sonnen)_[a-z0-9_]+",
                                                yaml.safe_dump(blok(kanal), allow_unicode=True, width=10000)) if not m.group(0).endswith('_')}
         assert gl <= set(kanaldata.LAESER[kanal]) and (kanal == 'sunmate' or gl == set(kanaldata.LAESER[kanal])), (kanal, gl ^ set(kanaldata.LAESER[kanal]))

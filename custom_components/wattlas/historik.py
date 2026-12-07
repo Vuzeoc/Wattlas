@@ -99,7 +99,8 @@ class HistorikSensor(SensorEntity):
             self.async_schedule_update_ha_state(True)
 
     async def async_update(self) -> None:
-        if "recorder" not in self.hass.config.components:
+        # (VM 7/12: en hentning kl. xx:x0:05 midt i en nedlukning fejlede – recorderens udfører var lukket. Under nedlukning: intet)
+        if "recorder" not in self.hass.config.components or self.hass.is_stopping:
             return
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.statistics import statistics_during_period
@@ -108,7 +109,33 @@ class HistorikSensor(SensorEntity):
         rows = await get_instance(self.hass).async_add_executor_job(
             statistics_during_period, self.hass, dt_util.utcnow() - timedelta(days=dage), None, {*ider, *ekstra}, periode, None, {"mean"})
         data = self._b.beregn(rows)
+        efter_hentning(self.hass, self._b.noegle, self._attr_native_value, data)
         self._attr_native_value, self._attr_extra_state_attributes = len(data), {"data": data, **({"salg": salg(rows)} if ekstra else {})}
+
+
+GENBEREGNET = "wattlas_historik_genberegnet"  # hass.data: den ekstra plan er sat i gang (højst én pr. start)
+
+
+def efter_hentning(hass, noegle: str, foer, data: list) -> bool:
+    """1.1.3 (g): den første plan efter en genstart kan komme, før husforbrugets historik er hentet – så regnes huset fladt (det nuværende
+    forbrug). Skifter historikken fra tom (eller ikke hentet) til data, regnes planen igen – højst én ekstra gang pr. start. Sand = sat i gang."""
+    if noegle != "emhass_husforbrug_historik" or foer or not data or hass.data.get(GENBEREGNET):
+        return False
+    hass.data[GENBEREGNET] = True
+    from . import kontrol  # (_job: en fejl logges – ikke "Task exception was never retrieved")
+    hass.async_create_task(kontrol._job(_ny_plan(hass), "den ekstra plan efter historikken"), "wattlas_historik_plan")
+    return True
+
+
+async def _ny_plan(hass) -> None:
+    """Efter starten og en plan, der kører: genberegningen (kun når opstarten er klar – ellers regnes den første plan med historikken)."""
+    from . import drift, indstilling, kontrol
+    from .noedstop_plan import noedstop_aktiv
+    for navn in ("emhass_start", "emhass_test_helios"):
+        await kontrol.vent_faerdig(hass, navn, 120)
+    # (review 1.1.3: samme vagt som driftens udløsere – HA lukker, en halvt opsat kerne (nødstoppet) eller fjernet: ingen plan og ingen regulering)
+    if not (hass.is_stopping or noedstop_aktiv(hass) or hass.data.get(indstilling.FJERNET)):
+        await drift.genberegn(hass)
 
 
 _HENT = {"emhass_husforbrug_historik": (10, "5minute", (LAST, ELBIL, FORBRUGERE)), "emhass_udetemperatur_historik": (10, "hour", (UDE,)),

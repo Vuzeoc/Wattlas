@@ -23,18 +23,30 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
   inverteren. Huawei, Growatt, SolaX, Sofar og Solis har en nedtælling og går selv tilbage – det gælder fjernstyringen (ladeordren).
   En indstilling, Wattlas har sat i inverteren (Huaweis højeste afladeeffekt, en eksportgrænse på 0 ved negativ salgspris), bliver
   stående, til Home Assistant kører igen. **Deye, SunMate, Growatt SPF og Sonnen har ingen nedtælling**: de fortsætter med det sidste
-  program (se [STYREKANALER.md](STYREKANALER.md)).
+  program (se [STYREKANALER.md](STYREKANALER.md)). Growatt SPH (1.1.3) har heller ingen, men Wattlas bruger korte tidsvinduer: inverteren
+  stopper selv inden for 1½ time – er Home Assistant nede i flere døgn, gentages vinduet dog dagligt.
 - **Få skrivninger:** der skrives kun, når en værdi faktisk ændres (afrundet), for at skåne inverterens hukommelse.
 - **Tilsidesættelser udløber** altid (højst 24 timer) – også hvis udløbet sættes direkte på entiteten: ligger det længere ude, stoppes
   tilsidesættelsen (1.1.2).
-- **Salg fra batteriet** (eksperimentel, kun Deye via Solarman, ESPHome eller SunMate, slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
+- **Salg fra batteriet** (eksperimentel, Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH, se nedenfor – slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
   inverteren står i *Export First* (på ESPHome *Selling first*, på SunMate tallet 0; det aktive med planens mål og effekt, de andre 0 W). Arbejdstilstanden sættes tilbage *før* noget
   program skrives – også ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet – og salg og stop bekræftes på den målte effekt.
-  Ukendte eller gamle tal, negativ pris, eksportloftet, import og fasegrænsen stopper salget straks. Der sælges kun mindst 600 W (ellers
+  Ukendte eller gamle tal, negativ pris, import og en fase over hovedsikringen stopper salget straks. **Salget skrues ned ved fasegrænsen og
+  eksportloftet i stedet for at stoppe; det stopper kun, hvis det ikke hjælper, eller hvis hovedsikringen nås** (1.1.3): ned med det samme med
+  overskuddet (fasen: overskuddet × 3 – en trefaset inverter fordeler ligeligt, for en enfaset er × 3 det forsigtige – + 300 W), holdt nede
+  resten af halvtimen, og aldrig skruet op over den værste fases plads; er målingen ikke under grænsen inden 20 s, eller står effekten
+  allerede på 600 W, stoppes der, og der prøves først igen næste halve time. Før et salg starter, startes der ikke over grænserne. Står huset
+  selv for planens afladning, forsøges der ikke (1.1.3). Wattlas' eksportloft regnes aldrig højere end inverterens eget salgsloft (Deye via
+  Solarman: *Max Sell Power*). Der sælges kun mindst 600 W (ellers
   kan stoppet ikke skelnes på målingen), netladningen er altid slået fra først, og efter tre mislykkede forsøg i træk sælges der ikke
   resten af programperioden. Står inverteren i Export First, som ikke er Wattlas' salg, skriver Wattlas aldrig sine normale
   programværdier – alle seks får 0 W inden for få sekunder, når den skifter til Export First (mens Wattlas styrer og har overtaget
   inverteren; i skygge skrives intet), og i nødstoppet.
+
+**Inverterens eget salgsloft (1.1.3):** dør Home Assistant midt i et salg, er inverterens *Max Sell Power* det eneste loft for eksporten
+(solens og batteriets). Er salg fra batteriet slået til, og er inverterens salgsloft (Deye via Solarman: `number.<prefix>_grid_max_export_power`)
+over hovedsikringen (3 × `number.wattlas_sikring_a` × 230 V; 0 = ikke sat = intet tjek), får du reparationen *Inverterens salgsloft er over
+hovedsikringen* med forslaget til et lavere tal. Wattlas ændrer ikke inverterens indstilling. Andre kanaler: intet kendt navn – intet tjek.
 
 **Restrisiko ved salg fra batteriet:** dør Home Assistant helt midt i et salg, kan ingen sætte arbejdstilstanden tilbage. Deye sælger så
 videre med programmets effekt – efter alt at dømme ned til programmets SOC (planens mål, mindst din reserve), men **det er ikke målt**.
@@ -51,6 +63,10 @@ vagter gælder (tilbagelæsning, bekræftelse på målt eksport, straks ud, nød
 programmerne 0 W). Den sidste vagt gælder på SunMate **kun, mens *Må sælge fra batteriet* er slået til** (eller Wattlas selv sælger): med
 indstillingen fra reagerer Wattlas ikke på tallet, fordi det kun er antaget, at 0 er salg – sætter du selv 0, står programmerne med Wattlas'
 normale værdier. SunMates *max sell power* skrives ikke af Wattlas – står den på 0, sælges der intet, og salget bliver afvist på målingen.
+På Growatt og Growatt SPH (1.1.3) er "arbejdstilstanden" Wattlas' eget valg (`select.wattlas_growatt_salg` / `select.wattlas_sph_salg`):
+kanalens styring sætter *VPP Power* negativ (Growatt, 10 minutters nedtælling) eller *Grid First Time 1* (SPH, inverterens stop-SOC =
+planens mål, vindue på højst 1½ time) – kun når Wattlas styrer og har overtaget. Samme vagter: bekræftelse på målt eksport, straks ud,
+nødstoppet slår salget fra direkte i inverteren. At inverterne sælger til nettet på den måde, er **ikke målt**.
 
 ## Hvad du selv skal sørge for
 

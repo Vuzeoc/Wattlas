@@ -30,8 +30,8 @@ async def main():
     for h in HJAELPERE:  # den gamle skabelon med de nye navne (omskrivningen fase 1) – ellers uændret
         tekst = tekst.replace(h.gammel, h.entity_id)
     gammel = {s['unique_id']: s for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for s in b['sensor']}
-    NYE_110 = {'wattlas_sparemaal_i_dag', 'wattlas_i_dag_solgt_kr'}  # (nye i 1.1.0, ingen YAML-tvilling – prøves i sparemaal_solgt())
-    BER = [b for b in OK.SENSORER if not b.husk and b.noegle not in NYE_110]  # (dagsloggen og regnskabet er trigger-skabeloner: dagslog() og regnskab() nedenfor)
+    NYE_110 = {'wattlas_sparemaal_i_dag', 'wattlas_i_dag_solgt_kr', 'wattlas_batterisalg_effekt'}  # (nye i 1.1.0/1.1.3, ingen YAML-tvilling – egetforbrug())
+    BER = [b for b in OK.SENSORER if not b.husk and not b.haendelse and b.noegle not in NYE_110]  # (1.1.3: ugerapporten er en hændelses-sensor – test_ugerapport)  # (dagsloggen og regnskabet er trigger-skabeloner: dagslog() og regnskab() nedenfor)
     assert set(gammel) == {b.noegle for b in BER}, 'hver gammel skabelon har sin Python-tvilling'
     for b in BER:  # samme enhed og klasser: historik og langtidsstatistik fortsætter på samme entity_id
         g = gammel[b.noegle]
@@ -269,6 +269,42 @@ async def regnskab():
     await hass.async_stop(force=True)
 
 
+async def egetforbrug():
+    """1.1.3: batteriets salg (kun mens Wattlas sælger fra batteriet) trækkes fra "solgt" i egetforbruget af sol – uden salg præcis som før."""
+    from tvillingtest import ny_hass
+    from custom_components.wattlas.strompris import Laeser
+    hass = await ny_hass()
+    S = hass.states.async_set
+    L = Laeser(hass)
+    S('switch.wattlas_batterisalg_aktiv', 'off'); S('sensor.emhass_m_grid_out_total_power', -5000); S('sensor.emhass_m_battery_output_w_power', 4000)
+    assert OK.batterisalg_effekt(L)[0] == 0, 'intet salg fra batteriet: 0 W (solens eksport tæller ikke)'
+    S('switch.wattlas_batterisalg_aktiv', 'on')
+    assert OK.batterisalg_effekt(L)[0] == 4000, 'batteriets del = min(eksport, afladning)'
+    S('sensor.emhass_m_grid_out_total_power', -1500)
+    assert OK.batterisalg_effekt(L)[0] == 1500
+    S('sensor.emhass_m_grid_out_total_power', 800)
+    assert OK.batterisalg_effekt(L)[0] == 0, 'køb: 0'
+    for x in ('unknown', 'nan'):
+        S('sensor.emhass_m_grid_out_total_power', x)
+        assert OK.batterisalg_effekt(L)[0] is None, (x, 'ukendt under salget: tælleren tæller ikke')
+    # egetforbruget: 10,4 kWh solgt, 1,9 kWh sol – 10 kWh fra batteriet
+    S('sensor.wattlas_i_dag_solgt', 10.4); S('sensor.wattlas_i_dag_produktion', 1.9); S('sensor.wattlas_total_solgt', 110.4); S('sensor.wattlas_total_produktion', 201.9)
+    uden = (OK.egetforbrug_i_dag(L)[0], OK.egetforbrug_i_alt(L)[0])
+    assert uden == (0, 45), ('uden tælleren (ikke oprettet endnu): præcis som før', uden)
+    S(OK.BS_I_DAG, 0); S(OK.BS_TOTAL, 0)
+    assert (OK.egetforbrug_i_dag(L)[0], OK.egetforbrug_i_alt(L)[0]) == uden, 'intet salg: præcis som før'
+    S(OK.BS_I_DAG, 10.0); S(OK.BS_TOTAL, 10.0)
+    assert (OK.egetforbrug_i_dag(L)[0], OK.egetforbrug_i_alt(L)[0]) == (79, 50), (OK.egetforbrug_i_dag(L), OK.egetforbrug_i_alt(L))
+    S(OK.BS_I_DAG, 12.0)
+    assert OK.egetforbrug_i_dag(L)[0] == 100, 'aldrig negativt solgt'
+    S(OK.BS_I_DAG, 'unavailable')
+    assert OK.egetforbrug_i_dag(L)[0] == 0, 'tælleren utilgængelig: som før'
+    assert {OK.BS_I_DAG, OK.BS_TOTAL} <= {k for b in OK.SENSORER if b.noegle.startswith('egetforbrug') for k in b.kilder}, 'genberegnes ved tællerne'
+    print('1.1.3 egetforbrug af sol uden batteriets salg (med og uden salg, ukendt = som før): OK')
+    await hass.async_stop(force=True)
+
+
 asyncio.run(main())
 asyncio.run(dagslog())
 asyncio.run(regnskab())
+asyncio.run(egetforbrug())

@@ -14,9 +14,14 @@ PLANVALG, BRUGBAR, GEMT = "sensor.emhass_planvalg", "binary_sensor.emhass_plan_b
 LADE, AFLAD, EKSPORT, IMPORT = "number.wattlas_maks_ladeeffekt_w", "number.wattlas_maks_afladeeffekt_w", "number.wattlas_maks_eksport_w", "number.wattlas_maks_netimport_w"
 
 
+def _eksportloft(L: Laeser, std: float) -> float:
+    from .batterisalg import eksportloft  # (1.1.3: aldrig over inverterens salgsloft)
+    return eksportloft(L, std)
+
+
 def _inden_for(L: Laeser, b, g, s) -> bool:
     """Batteri, net og SOC inden for de hårde grænser (en ukendt grænse = 0 W: kun en plan uden effekt er gyldig)."""
-    return (-tal(L.st(LADE), 0) <= float(b) <= tal(L.st(AFLAD), 0) and -tal(L.st(EKSPORT), 0) <= float(g) <= tal(L.st(IMPORT), 0)
+    return (-tal(L.st(LADE), 0) <= float(b) <= tal(L.st(AFLAD), 0) and -_eksportloft(L, 0) <= float(g) <= tal(L.st(IMPORT), 0)
             and 5 <= float(s) <= 100)
 
 

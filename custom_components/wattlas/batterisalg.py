@@ -1,11 +1,16 @@
-"""Salg fra batteriet på Deye via Solarman (1.1.0) og Deye via ESPHome (1.1.1) – eksperimentel, standard fra. Kontrakten:
+"""Salg fra batteriet på Deye via Solarman (1.1.0), Deye via ESPHome og SunMate (1.1.1), Growatt og Growatt SPH (1.1.3: valget er kanalens eget,
+kanalens styring oversætter – port/KANAL_GROWATT_SPH.md) – eksperimentel, standard fra. Kontrakten:
 wattlas-src/port/KONTRAKT_batterisalg_deye.md. "Export First" herunder = kanalens salgsvalg (mellemled.WORK_MODE: ESPHome "Selling first" –
 samme Deye-register, men ESPHome-skrivevejen er ikke målt; hvert salg bekræftes på målt eksport, som på Solarman).
 
 Målt i december 2026 på en rigtig Deye (nat, ingen sol): arbejdstilstanden "Export First" + det aktive programs SOC og effekt sælger fra batteriet
 (effekten styrer salget; Solar sell fra stoppede det ikke, og grid_max_export på 20 kW var ikke bindende ved 1,5–3 kW), og "Zero Export To CT"
 stoppede det inden for 60 s. Husets måling viste ca. 50 W under salget (om det er husets eller nettets måling, der er forkert, er ikke afgjort).
-IKKE målt (antaget): at Deye stopper ved programmets SOC (a), om effekten er eksport eller afladning (b), opførslen med sol (c), at et program med
+1.1.3, målt på et rigtigt anlæg med husforbrug: Deye bruger programmets effekt i Export First som loft for batteriets AFLADNING (b) – eksporten
+er effekten minus huset. Derfor starter effekten på planens eksport + husets målte forbrug (højst loftet) og rettes efter målingen, før salget
+skal være bekræftet. Andre kanaler (Growatt/SPH: % af afladeeffekten) er ikke målt – koden er rigtig i begge tolkninger (eksport-loft: den
+målte afladning trækkes ned i næste runde).
+IKKE målt (antaget): at Deye stopper ved programmets SOC (a), opførslen med sol (c), at et program med
 0 W ikke sælger i Export First, og at de andre tilstande end "Zero Export To CT" også stopper salget. Derfor (invarianternes numre):
 1. I Export First er alle seks programmer sikre: det aktive = planens mål og effekt, de andre effekt 0 og SOC ≥ nuværende.
 2. Ind: programmerne skrives og læses tilbage før tilstanden. Ud: tilstanden skrives og læses tilbage før noget program – `ud()` kaldes
@@ -13,7 +18,7 @@ IKKE målt (antaget): at Deye stopper ved programmets SOC (a), om effekten er ek
 3. Brugerens egen tilstand huskes før første skrivning (aldrig "Export First") og glemmes først, når salget bevisligt er givet tilbage (tilstanden
    læst tilbage, målt eksport ophørt og programmerne normale). Indtil da er Export First Wattlas' ansvar (`_vores`); bagefter er en Export First
    brugerens egen: Wattlas skriver hverken tilstanden eller sine normale programværdier – programmerne sættes sikre, og der kommer en reparation.
-4. Ind og ud bekræftes på målt effekt (ind inden for TJEK_S, ud inden for TJEK_UD_S) – ellers ud, reparation og et nyt forsøg. Der sælges kun
+4. Ind og ud bekræftes på målt effekt (ind inden for BEKRAEFT_S, ud inden for TJEK_UD_S) – ellers ud, reparation og et nyt forsøg. Der sælges kun
    mindst MIN_W, så bekræftelsen kan skelne et salg fra målestøj (MARGEN_W).
 5. Ud med det samme ved alt andet end et planlagt salg med friske tal (`grund`): ukendt = ud.
 6. Skrives kun ved ændring; et nyt salg tidligst OPHOLD_S efter det sidste stop (et stop er altid straks); et mislykket forsøg giver hvile til
@@ -51,7 +56,10 @@ VED_SALG = "select.wattlas_lader_ved_salg"  # "bil" (standard): bilen går forud
 BIL_W = 1000      # bilen "lader", når laderen måler mere end dette (samme tal som laderens vagt "uden for målingen")
 DATA = f"{DOMAIN}_batterisalg"  # hass.data: ind_t, bekraeftet, ud_t, ud_n, stop_t, eff_t, per, genstart, fejl, spaerret_til, udsat_til, tilbage_igen, fremmed(_igen), laas
 IND, UD, LOFT, FREMMED = "batterisalg_ind", "batterisalg_ud", "batterisalg_loft", "batterisalg_fremmed"  # reparationerne
-TJEK_S = 60       # ind bekræftes på målt effekt inden for så mange sekunder
+SALGSLOFT = "batterisalg_salgsloft"  # 1.1.3 (e): inverterens eget salgsloft over hovedsikringen – kun en advarsel
+TJEK_S = 60       # ud: så længe ventes der på den målte effekt efter start og i selvforbruget
+BEKRAEFT_S = 90   # 1.1.3: ind bekræftes på målt effekt inden for så mange sekunder – effekten er rettet mindst én gang før (FOERSTE_S)
+FOERSTE_S = 20    # 1.1.3: mens salget ikke er bekræftet, rettes effekten efter målingen allerede efter så mange sekunder (næste runde)
 TJEK_UD_S = 120   # ud bekræftes inden for så mange sekunder (målt: < 30–60 s – det dobbelte; tilstanden skrives stadig straks)
 UD_IGEN_S = (300, 900)  # derefter nyt forsøg på ud efter 5 og så hvert 15. min (skriver ikke hvert minut ved en frossen måling)
 OPHOLD_S = 300    # mindst 5 min uden salg mellem to salg
@@ -59,6 +67,8 @@ MARGEN_W = 300    # eksport fra batteriet under dette tæller ikke som salg (må
 MIN_W = 2 * MARGEN_W  # mindste salg: under det kan ind (> MARGEN_W) og ud (≤ MARGEN_W) ikke skelnes på målt effekt
 REGULER_S = 60    # effekten rettes efter den målte eksport højst hvert minut
 VENT_S = 15       # tilstandens tilbagelæsning (Solarman: straks)
+NED_S = 20        # 1.1.3 (f): skruet ned ved fasegrænsen/eksportloftet – er målingen ikke under grænsen inden da: stop (som før)
+FASER = tuple(f"sensor.emhass_m_{x}_l{i}" for i in (1, 2, 3) for x in ("external_ct_w", "grid_current_v"))
 FORSOEG = 3       # mislykkede forsøg i træk, før der ikke sælges resten af programperioden
 MAAL = "batteriet er ved planens mål eller reserven"
 
@@ -198,11 +208,62 @@ def _eksport_fra_batteri(L: Laeser, salg: bool = True) -> float | None:
     return min(b, -net - max(0.0, pv))
 
 
+def _hus(L: Laeser, mindst: bool) -> float | None:
+    """1.1.3: husets forbrug fra balancen (batteri + net + sol, ≥ 0) – husets egen måling er upålidelig under salg, balancen gælder både før
+    og under salget. mindst: med elmåleren det nettal, der giver det mindste hus (effekten), ellers det største (grund). None = ukendt."""
+    net, b, pv = _net(L, mindst), tal(L.st(BATT)), tal(L.st(PV))
+    if net is None or b is None or pv is None or not all(map(math.isfinite, (net, b, pv))):
+        return None
+    return max(0.0, b + net + max(0.0, pv))
+
+
 def _plads(maks: float, pv: float) -> float:
     """Audit 7/12 fund 1: plads til salget under eksportloftet – den målte sol kommer oven i programmets effekt. Op til MARGEN_W luft (højst
     solen selv), så en sol, der stiger mellem to runder, ikke når over loftet; uden sol hele loftet."""
     sol = max(0.0, pv)
     return maks - sol - min(sol, MARGEN_W)
+
+
+def inverter_salgsloft(hass: HomeAssistant) -> float | None:
+    """1.1.3: inverterens eget loft for salget i alt (W; Deye Solarman: Max Sell Power) – None: kanalen har intet kendt, eller det kan ikke
+    læses. Dør HA midt i et salg, er det det eneste loft for solens eksport."""
+    a = navne(hass)
+    x = tal(Laeser(hass).st(a.salgsloft)) if a is not None and a.salgsloft else None
+    return x if x is not None and math.isfinite(x) and x >= 0 else None
+
+
+def eksportloft(L: Laeser, std: float | None = None) -> float | None:
+    """1.1.3: Wattlas' eksportloft (number.wattlas_maks_eksport_w; ukendt = std) – aldrig højere end inverterens salgsloft, når det kan læses.
+    Bruges i planen (bestilling, let hjerne, planens tjek), reguleringen og batterisalget."""
+    eget, inv = tal(L.st("number.wattlas_maks_eksport_w"), std), inverter_salgsloft(L.hass)
+    return eget if eget is None or inv is None else min(eget, inv)
+
+
+def _overskud(L: Laeser) -> tuple[float, str]:
+    """1.1.3 (f): hvor meget et igangværende salg skal skrues ned (W) – og hvorfor: den målte eksport over eksportloftet, eller en fase, der
+    eksporterer over fasegrænsen ((|p| − g·u) × 3: en trefaset inverter fordeler ligeligt; enfaset/ukendt fordeling er × 3 stadig det
+    forsigtige), + MARGEN_W. (0, "") = intet over. Ukendte tal giver intet her – grund() stopper ved dem."""
+    maks, net, g = eksportloft(L), _net(L, True), tal(L.st("number.wattlas_fase_graense_a"))
+    ned, hvorfor = 0.0, ""
+    if maks is not None and net is not None and -net > maks:
+        ned, hvorfor = -net - maks + MARGEN_W, "eksportloftet"
+    for i in (1, 2, 3):
+        p, u = tal(L.st(f"sensor.emhass_m_external_ct_w_l{i}")), tal(L.st(f"sensor.emhass_m_grid_current_v_l{i}"))
+        if g is not None and p is not None and u is not None and p < 0 and -p > g * u and (x := (-p - g * u) * 3 + MARGEN_W) > ned:
+            ned, hvorfor = x, "fasegrænsen"
+    return (ned, hvorfor) if math.isfinite(ned) else (0.0, "")
+
+
+def _fase_plads(L: Laeser) -> float:
+    """1.1.3 (f): hvor meget mere salget højst må give, før den værste fase når fasegrænsen (minus MARGEN_W) – × 1, fordelingen kendes ikke
+    (enfaset er værst). Så skrues der ikke op over grænsen igen efter en nedskruning (ellers op og ned hvert minut). Ukendt = 0."""
+    g, x = tal(L.st("number.wattlas_fase_graense_a")), math.inf
+    for i in (1, 2, 3):
+        p, u = tal(L.st(f"sensor.emhass_m_external_ct_w_l{i}")), tal(L.st(f"sensor.emhass_m_grid_current_v_l{i}"))
+        if g is None or p is None or u is None:
+            return 0.0
+        x = min(x, g * u - abs(p) - MARGEN_W)  # (abs: også en kanal, der melder fasen positiv – SPH: værste fase)
+    return max(0.0, x) if math.isfinite(x) else 0.0
 
 
 def grund(L: Laeser, v: dict) -> str | None:
@@ -239,8 +300,9 @@ def grund(L: Laeser, v: dict) -> str | None:
     # S3 5/12: mindst MIN_W eksport ud over solen (og afladning, nedenfor) – et mindre salg kan ikke bekræftes på målt effekt (hverken ind eller ud)
     if pb is None or pn is None or not -pn >= max(0.0, pv) + MIN_W:
         return "planen sælger ikke (nok) fra batteriet nu"
-    maks = tal(st("number.wattlas_maks_eksport_w"))
-    if maks is None or not maks > 0 or -net > maks:
+    maks = eksportloft(L)
+    inde = saelger(L.hass)
+    if maks is None or not maks > 0 or (-net > maks and not inde):  # (1.1.3 f: under et salg skrues der ned – nederst)
         return "eksportloftet"
     afl = tal(st("number.wattlas_maks_afladeeffekt_w"), 0)
     if not min(pb, maks, afl) >= MIN_W:
@@ -254,14 +316,28 @@ def grund(L: Laeser, v: dict) -> str | None:
         return "batteriets afladning er over grænsen"
     if saelger(L.hass) and b is not None and b > min(pb, afl) + MARGEN_W and tal(st(f"number.wattlas_program_{v.get('periode')}_power"), 0) <= MIN_W:
         return "batteriets afladning er over grænsen"
+    # 1.1.3: Deye bruger effekten som afladningsloft (målt) – står huset for mere end planens afladning minus MIN_W, kan salget ikke lykkes:
+    # intet forsøg (og ingen reparation), næste runde igen. Ukendt = intet salg
+    hus = _hus(L, False)
+    if hus is None or hus + MIN_W > min(pb, afl):
+        return "huset bruger planens afladning"
     if _net(L, False) > MARGEN_W and saelger(L.hass) and _d(L.hass).get("bekraeftet"):  # (før salget kan huset købe – det er ikke salgets import; VM 5/12)
         return "salget giver import"
-    g = tal(st("number.wattlas_fase_graense_a"))
+    g, sikring = tal(st("number.wattlas_fase_graense_a")), tal(st("number.wattlas_sikring_a"), 0)
     for i in (1, 2, 3):
         p, u = tal(st(f"sensor.emhass_m_external_ct_w_l{i}")), tal(st(f"sensor.emhass_m_grid_current_v_l{i}"))
         # (nan: "not <=" – S12 5/12; abs: også eksporten – den er negativ, review 1.1.2 fund 4: enfaset 8 kW sælger ellers 26 A på én fase)
-        if g is None or not g > 0 or p is None or u is None or not abs(p) <= g * u:
+        if g is None or not g > 0 or p is None or u is None or not math.isfinite(p) or not math.isfinite(u):
             return "fasegrænsen"
+        if sikring > 0 and abs(p) > sikring * u:  # 1.1.3: over hovedsikringen – straks stop (også under et salg)
+            return "hovedsikringen"
+        # købssiden hjælper et mindre salg ikke på; før salget starter, startes der ikke over grænsen (begge som før)
+        if abs(p) > g * u and (p > 0 or not inde):
+            return "fasegrænsen"
+    # 1.1.3 (f): under et salg skrues effekten ned (effekt()) i stedet for at stoppe – stop kun, når den allerede står på MIN_W
+    ned, hvorfor = _overskud(L)
+    if ned > 0 and tal(st(f"number.wattlas_program_{v.get('periode')}_power"), 0) <= MIN_W:
+        return hvorfor
     return None
 
 
@@ -296,30 +372,38 @@ def sikre(L: Laeser, per: int, soc_maal: int, effekt: int) -> bool:
     return True
 
 
-def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float) -> int:
-    """Det aktive programs effekt: først planens eksport (K13 5/12 – højst planens afladning, afladeeffekten og eksportloftet), så rettet efter
-    den målte eksport mod planens – så den er rigtig, både hvis Deye læser den som eksport og som afladning (b). Hele 100 W, mindst MIN_W;
-    højst hvert REGULER_S."""
+def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float, bekraeftet: bool = True) -> int:
+    """Det aktive programs effekt: først planens eksport + husets målte forbrug (1.1.3: Deye læser effekten som afladningsloft – målt; K13 5/12:
+    højst planens afladning, afladeeffekten og eksportloftet minus solen), så rettet efter den målte eksport mod planens – så den er rigtig,
+    både hvis inverteren læser den som eksport og som afladning (b). Hele 100 W, mindst MIN_W; højst hvert REGULER_S – mens salget ikke er
+    bekræftet, allerede efter FOERSTE_S (så er effekten rettet, før bekræftelsen kan fejle)."""
     afl = min(tal(v["p_batt"], 0), tal(L.st("number.wattlas_maks_afladeeffekt_w"), 0))  # batteriets grænse: planens afladning og afladeeffekten
     pv = tal(L.st(PV))  # (audit 7/12 fund 1: ukendt sol = intet over MIN_W)
-    loft = min(afl, _plads(tal(L.st("number.wattlas_maks_eksport_w"), 0), pv)) if pv is not None and math.isfinite(pv) else 0.0
-    oensket = min(-tal(v["p_net"], 0), tal(L.st("number.wattlas_maks_eksport_w"), 0))
+    maks = eksportloft(L, 0)
+    loft = min(afl, _plads(maks, pv)) if pv is not None and math.isfinite(pv) else 0.0
+    oensket = min(-tal(v["p_net"], 0), maks)
+    if nu < (d := _d(L.hass)).get("ned_til", 0):  # (1.1.3 f: skruet ned i denne halvtime – ikke op over det igen)
+        loft = min(loft, d["ned_loft"])
 
     def hel(x: float) -> int:
         return int(max(MIN_W, math.floor(min(loft, x) / 100) * 100))
-    # A2 5/12: den MÅLTE afladning holdes under afl, uanset om Deye læser effekten som eksport (huset kommer oveni) eller som afladning –
-    # ind: højst den luft, batteriet har før salget (det dækker huset); over grænsen: ned med det samme (ikke først efter REGULER_S); op højst
-    # med den luft, batteriet har tilbage
+    # A2 5/12: den MÅLTE afladning holdes under afl, uanset om inverteren læser effekten som eksport (huset kommer oveni) eller som afladning –
+    # over grænsen: ned med det samme (ikke først efter REGULER_S); op højst med den luft, batteriet har tilbage. 1.1.3: ind (og et programskift
+    # midt i et salg) med planens eksport + huset (balancen), højst loftet – læser en inverter effekten som eksport, kan afladningen den første
+    # runde være højst huset over afl; næste runde trækker den ned (svigt-tabellen i KONTRAKT_batterisalg_deye.md)
     b = tal(L.st(BATT))
     luft = afl - b if b is not None and math.isfinite(b) else 0.0
     if forrige is None:
-        return hel(oensket if saelger(L.hass) else min(oensket, luft))  # (programskift midt i et salg: målingen har salget med)
-    if luft < -MARGEN_W:
-        return hel(forrige + luft)
+        sol = max(0.0, pv) if pv is not None and math.isfinite(pv) else 0.0  # (ukendt sol: loftet er 0 – kun MIN_W)
+        return hel(oensket - sol + (_hus(L, True) or 0.0))  # (planens eksport ud over solen + huset = batteriets afladning)
+    # 1.1.3 (f): over fasegrænsen eller eksportloftet under salget – ned med det samme med overskuddet (grund stopper først ved MIN_W)
+    ned = min(luft if luft < -MARGEN_W else 0.0, -_overskud(L)[0])
+    if ned < 0:
+        return hel(forrige + ned)
     maalt = -tal(_net(L, True), 0)
-    if nu - eff_t < REGULER_S or abs(oensket - maalt) < MARGEN_W:
+    if nu - eff_t < (REGULER_S if bekraeftet else FOERSTE_S) or abs(oensket - maalt) < MARGEN_W:
         return int(min(forrige, hel(loft)))  # (aldrig over loftet – fx en lavere plan)
-    return hel(min(forrige + oensket - maalt, forrige + max(0.0, luft)))
+    return hel(min(forrige + oensket - maalt, forrige + max(0.0, luft), forrige + _fase_plads(L)))
 
 
 def _d(hass: HomeAssistant) -> dict:
@@ -330,15 +414,28 @@ def _laas(hass: HomeAssistant) -> asyncio.Lock:
     return _d(hass).setdefault("laas", asyncio.Lock())
 
 
-def _issue(hass: HomeAssistant, noegle: str, til: bool = True) -> bool:
-    """Reparationen til/fra; sand = den er ny."""
+def _issue(hass: HomeAssistant, noegle: str, til: bool = True, tal_: dict[str, str] | None = None) -> bool:
+    """Reparationen til/fra; sand = den er ny. tal_: tallene i teksten."""
     if not til:
         ir.async_delete_issue(hass, DOMAIN, noegle)
         return False
     ny = ir.async_get(hass).async_get_issue(DOMAIN, noegle) is None
     ir.async_create_issue(hass, DOMAIN, noegle, is_fixable=False, is_persistent=noegle == FREMMED,  # (FREMMED: mærket for A3 – også efter genstart)
-                          severity=ir.IssueSeverity.ERROR, translation_key=noegle)
+                          severity=ir.IssueSeverity.ERROR, translation_key=noegle, translation_placeholders=tal_)
     return ny
+
+
+def _salgsloft_vagt(hass: HomeAssistant) -> None:
+    """1.1.3 (e): dør HA midt i et salg, er inverterens eget salgsloft det eneste loft for eksporten. Står salget fra batteriet til, og er
+    inverterens salgsloft (kun hvor kanalen kender det) over hovedsikringen (3 faser × A × 230 V; 0 = ikke sat = intet tjek): en reparation.
+    Wattlas ændrer ikke inverterens indstilling."""
+    L, a = Laeser(hass), navne(hass)
+    inv, sikring = inverter_salgsloft(hass), tal(L.st("number.wattlas_sikring_a"), 0)
+    graense = 3 * sikring * 230
+    if L.st(INDSTILLING) == "on" and a is not None and inv is not None and sikring > 0 and inv > graense:
+        _issue(hass, SALGSLOFT, tal_={"entitet": a.salgsloft, "loft": f"{inv:.0f}", "sikring": f"{sikring:g}", "graense": f"{graense:.0f}"})
+    else:
+        _issue(hass, SALGSLOFT, False)
 
 
 async def _skriv(hass: HomeAssistant, vaerdier: dict[str, float]) -> None:
@@ -567,6 +664,7 @@ async def styr(hass: HomeAssistant, v: dict) -> bool:
 async def _styr(hass: HomeAssistant, v: dict) -> bool:
     L, d, nu = Laeser(hass), _d(hass), Laeser(hass).nu().timestamp()
     per = int(v["periode"])
+    _salgsloft_vagt(hass)
     if (wm := entitet(hass)) is None:
         return not await ud(hass)  # (kanalen kan ikke sælge: flaget ryddes; opsætningen ukendt: intet at gøre)
     if L.st(INDSTILLING) != "on":  # (slået fra: forsøgene tælles forfra, og et mislykket forsøgs reparationer forsvinder – K4 5/12)
@@ -589,20 +687,35 @@ async def _styr(hass: HomeAssistant, v: dict) -> bool:
             g = "et forsøg mislykkedes – venter"
         elif nu - d.get("stop_t", 0) < OPHOLD_S and not nu < d.get("udsat_til", 0):
             g = "hvile efter sidste salg"
+    if g is not None and g != d.get("grund") and L.st(INDSTILLING) == "on":  # (fejlfinding: hvorfor der ikke sælges – kun ved skift)
+        _LOGGER.debug("Wattlas batterisalg: intet salg – %s", g)
+    d["grund"] = g
     if g is not None:
         if saelger(hass):
             _LOGGER.info("Wattlas batterisalg: stop – %s", g)
             # review 1.1.2 fund 4: salget selv kan give eksporten over fasegrænsen (enfaset) – intet nyt forsøg i samme halvtime. Audit 7/12
             # fund 1 (bælte og seler): også ved eksportloftet – en sky-kant (sol 2 → 5 kW) gav ellers et forsøg over loftet hvert 5. min
-            if g in ("fasegrænsen", "eksportloftet"):
-                d["spaerret_til"] = max(d.get("spaerret_til", 0), (nu // 1800 + 1) * 1800)
+            if g in ("fasegrænsen", "eksportloftet", "hovedsikringen"):
+                _spaer(d, nu)
         return not await ud(hass, per=per, udsat_til=_naeste_saelger(L, v) if g == MAAL else None)
     async with _laas(hass):
         try:
-            return await _ind(hass, L, v)
+            styret = await _ind(hass, L, v)
         except Exception:  # S4 5/12: en fejl midt i ind (ikke en afbrydelse) går den samme vej som et mislykket forsøg – ud, eller programmerne tilbage
             _LOGGER.exception("Wattlas batterisalg: fejl under ind – ud")
             return not await _mislykket(hass, per)
+    if (hvorfor := d.pop("ned", None)) is not None:  # 1.1.3 (f): skruet ned – hjalp det ikke inden for NED_S, stoppes (uden låsen: et stop venter ikke)
+        from . import kontrol
+        if not await kontrol.vent(hass, [NET, MK, *FASER], lambda: _overskud(Laeser(hass))[0] <= 0, NED_S) and saelger(hass):
+            _LOGGER.info("Wattlas batterisalg: stop – %s (skruet ned, men stadig over efter %s s)", hvorfor, NED_S)
+            _spaer(d, Laeser(hass).nu().timestamp())
+            return not await ud(hass, per=per)
+    return styret
+
+
+def _spaer(d: dict, nu: float) -> None:
+    """Review 1.1.2 fund 4 + audit 7/12 fund 1: et stop ved fasegrænsen, eksportloftet eller hovedsikringen – intet nyt forsøg i samme halvtime."""
+    d["spaerret_til"] = max(d.get("spaerret_til", 0), (nu // 1800 + 1) * 1800)
 
 
 async def _mislykket(hass: HomeAssistant, per: int) -> bool:
@@ -625,8 +738,12 @@ async def _mislykket(hass: HomeAssistant, per: int) -> bool:
 
 
 def _plan_ok(hass: HomeAssistant, wm: str) -> bool:
-    """S11 5/12: nødstoppets gemte plan sætter tilstanden tilbage FØRST (ellers ingen Export First)."""
-    inv = (getattr(hass.data.get("wattlas_noedstop"), "plan", None) or {}).get("inverter") or []
+    """S11 5/12: nødstoppets gemte plan sætter tilstanden tilbage FØRST (ellers ingen Export First). 1.1.3 kanaler med styring i Python
+    (Growatt, SPH): valget er Wattlas' eget (findes ikke, når resten er død) – kanalens "slip" i planen skal have stop-kaldet."""
+    plan = getattr(hass.data.get("wattlas_noedstop"), "plan", None) or {}
+    if (a := navne(hass)) is not None and a.stop:
+        return any(isinstance(k, list) and len(k) > 2 and (k[2] or {}).get("entity_id") == a.stop for k in plan.get("slip") or [])
+    inv = plan.get("inverter") or []
     return bool(inv) and list(inv[0][:2]) in (["select", "select_option"], ["number", "set_value"]) and (inv[0][2] or {}).get("entity_id") == wm
 
 
@@ -644,8 +761,8 @@ async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
             _issue(hass, IND, False)
             _issue(hass, LOFT, False)
             _LOGGER.info("Wattlas batterisalg: sælger %.0f W fra batteriet (bekræftet)", x)
-        elif nu - d.get("ind_t", nu) > TJEK_S:
-            _LOGGER.warning("Wattlas batterisalg: %s gav intet salg inden for %s s – ud", ef, TJEK_S)
+        elif nu - d.get("ind_t", nu) > BEKRAEFT_S:
+            _LOGGER.warning("Wattlas batterisalg: %s gav intet salg inden for %s s – ud", ef, BEKRAEFT_S)
             _issue(hass, IND)
             return not await _mislykket(hass, per)
         elif "ind_t" not in d:
@@ -667,7 +784,11 @@ async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
             _issue(hass, IND)
             return not await _mislykket(hass, per)
     forrige = tal(L.st(f"number.wattlas_program_{per}_power")) if inde and d.get("per") == per else None
-    w = effekt(L, v, forrige, d.get("eff_t", 0), nu)
+    w = effekt(L, v, forrige, d.get("eff_t", 0), nu, bool(d.get("bekraeftet")))
+    if inde and forrige is not None and w < forrige and (o := _overskud(L))[0] > 0:
+        # 1.1.3 (f): _styr ser efter, at det hjalp – og effekten skrues ikke op over det nedskruede resten af halvtimen (bælte og seler som
+        # spærringen: en sky-kant gav ellers en runde over loftet ved hvert solspring)
+        d.update(ned=o[1], ned_loft=w, ned_til=(nu // 1800 + 1) * 1800)
     oensket = programmer(L, per, smaal, w)
     await _skriv(hass, oensket)
     if forrige is None or w != forrige:
