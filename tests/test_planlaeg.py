@@ -87,6 +87,8 @@ async def ny(scenarie, rnd):
     S('sensor.emhass_udetemperatur_historik', '1', {'data': [[int(x), 5.0] for x in range(int(start - 10 * 86400) // 3600 * 3600, int(start), 3600)]})
     S('sensor.wattlas_udetemperatur', '3'); S('sensor.wattlas_maks_ladestroem', '100'); S('sensor.wattlas_maks_afladestroem', '120')
     S('binary_sensor.wattlas_storm', scenarie.get('storm', 'off'))
+    if 'planvalg' in scenarie:  # (1.1.4: planvalgets række for det igangværende trin)
+        S('sensor.emhass_planvalg', 'Frisk', {'row': [start, scenarie['planvalg'], 0, 80]})
     for i in (1, 2):
         f = f'wattlas_forbruger{i}'
         S(f'switch.{f}_aktiv', 'on' if scenarie.get('forbrugere') else 'off'); S(f'number.{f}_effekt', '2000'); S(f'number.{f}_timer', '2')
@@ -176,6 +178,19 @@ async def main():
         assert bestilt['soc_init'] == bestilt['battery_minimum_state_of_charge'] == 0.05, (navn, bestilt['soc_init'], bestilt['battery_minimum_state_of_charge'])
         assert json.loads(f['hændelser'][0]['input'])['soc_init'] == sc['soc'] / 100, 'planloggen viser den målte SOC'
         print(f'  SOC {sc["soc"]} % – {navn}: planen godkendes: OK')
+    # 1.1.4: 20 min inde i trinnet trækkes soc_init tilbage med det, planvalgets række for trinnet flytter batteriet i den tid (bestilling.soc_trin);
+    # planloggen viser stadig den målte SOC
+    midt = dt_util.as_local(dt_util.utc_from_timestamp((ur().timestamp() // 1800) * 1800 + 1200))
+    dt_util.now = lambda tz=None: midt.astimezone(tz) if tz else midt
+    try:
+        for p0, ventet in ((-4000, 55 - 4000 * .95 * (20 / 60) / 20000 * 100), (3000, 55 + 3000 / .95 * (20 / 60) / 20000 * 100), (None, 55)):
+            f = await koer({'svar': lambda d: 200, **({'planvalg': p0} if p0 is not None else {})}, True, 7)
+            bestilt = json.loads(next(d for h, d in f['kald'] if h == 'naive-mpc-optim'))
+            assert abs(bestilt['soc_init'] * 100 - ventet) < 1e-6 and not f['fejl'], (p0, bestilt['soc_init'], ventet, f['fejl'])
+            assert json.loads(f['hændelser'][0]['input'])['soc_init'] == .55, 'planloggen viser den målte SOC'
+    finally:
+        dt_util.now = ur
+    print('  Midt i trinnet: soc_init trukket tilbage med trinnets plan (ladning, salg, ingen række = målt): OK')
 
 
 asyncio.run(main())
