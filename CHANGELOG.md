@@ -2,6 +2,8 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.3 – under arbejde
+
 ## 1.1.2 – "Sælg batteriet", besked efter en nedgradering, kontakterne i appen
 - **"Sælg batteriet" som manuel tilsidesættelse og som regel (eksperimentel).** Under *Styring → Manuel tilsidesættelse* (30 min til midnat)
   og som regeltype (faste regler og engangsregler): sælg strøm fra batteriet ned til 50 %, 30 % eller reserven (det mål, du vælger – aldrig
