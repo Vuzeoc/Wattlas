@@ -79,16 +79,17 @@ async def kanal_proeve(kanal):
     ww = w(V)
     i_valg = ww.index((f'wattlas_{k}_salg', 'Sælg'))
     per = RG.periode((V.nu - timedelta(seconds=30)).hour)
-    # (2500 W: før salget dækker batteriet huset (500 W) – højst planens afladning 3000 W i alt)
-    assert ww.index((f'wattlas_program_{per}_power', 2500)) < i_valg, ('programmerne før valget', ww)
+    # (1.1.3: planens eksport 2800 + huset 500 = 3300, højst planens afladning 3000 W – raten er batteriets afladning)
+    assert ww.index((f'wattlas_program_{per}_power', 3000)) < i_valg, ('programmerne før valget', ww)
     assert ww.index(('wattlas_batterisalg_brugerens', 'Normal')) < i_valg, 'brugerens valg husket før'
     assert any(c[2].get('entity_id') == M.work_mode({'kanal': kanal, 'prefix': V.p}).stop for c in hass.data['wattlas_noedstop'].plan['slip']), \
         ('nødstoppets slip stopper salget', hass.data['wattlas_noedstop'].plan['slip'])
     assert saelger(V) and V.net < -1500, (kanal, 'sælger', V.tilstand(), V.net, V.reg)
     if kanal == 'growatt_sph':
-        assert V.reg['grid_first_battery_minimum_soc'] == 30 and V.reg['grid_first_discharge_rate'] == 40, ('stop-SOC = målet, rate 2500/6000 → 40 %', V.reg)
+        assert V.reg['grid_first_battery_minimum_soc'] == 30 and V.reg['grid_first_discharge_rate'] == 50, ('stop-SOC = målet, rate 3000/6000 → 50 %', V.reg)
     else:
-        assert V.reg['vpp_power'] == -40 and V.reg['vpp_time'] == 10, ('−40 % (2500/6000 rundet ned til 5 %), nedtælling 10 min', V.reg)
+        assert V.reg['vpp_power'] == -50 and V.reg['vpp_time'] == 10, ('−50 % (3000/6000, trin á 5 %), nedtælling 10 min', V.reg)
+    assert abs(-V.net - 2500) < BS.MARGEN_W, ('eksporten = afladningen − huset', V.net)
     await runde(hass, V)
     assert BS._d(hass).get('bekraeftet') and V.st(BS.AKTIV) == 'on', 'bekræftet på målt eksport'
     # programmets SOC er nået hos inverteren selv: den stopper (SPH: stop-SOC; Growatt: kanalen går i gem)
@@ -116,16 +117,15 @@ async def kanal_proeve(kanal):
     assert not saelger(V), ('valget alene sælger ikke', V.reg)
     # ---- accepteret ≠ udført: inverteren tager imod, men sælger ikke → ud, reparation, nyt forsøg først næste halvtime ----
     hass, V = await ny_salg(kanal, doev=True)
-    for _ in range(4):
+    for _ in range(5):  # (1.1.3: bekræftelsen fejler efter BEKRAEFT_S = 90 s – runden ved 120 s)
         await runde(hass, V)
     assert V.st(WM) == 'Normal' and V.st(BS.AKTIV) == 'off' and issue(hass, BS.IND), ('intet salg målt → ud + reparation', V.st(WM), V.st(BS.AKTIV))
     if kanal == 'growatt_sph':
         assert V.reg['grid_first_time_1'] == 'Disabled', V.reg
     else:
         assert V.reg['vpp_power'] >= 0, V.reg
-    # ---- straks ud: negativ salgspris, solsalg stoppet, eksportloft ----
-    for navn, st in (('pris', {'sensor.emhass_ui_salgspris': -0.1}), ('solsalg', {'binary_sensor.wattlas_solsalg_stoppet': 'on'}),
-                     ('loft', {'number.wattlas_maks_eksport_w': 1000})):
+    # ---- straks ud: negativ salgspris, solsalg stoppet ----
+    for navn, st in (('pris', {'sensor.emhass_ui_salgspris': -0.1}), ('solsalg', {'binary_sensor.wattlas_solsalg_stoppet': 'on'})):
         hass, V = await ny_salg(kanal)
         await runde(hass, V); await runde(hass, V)
         assert saelger(V), navn
@@ -134,6 +134,13 @@ async def kanal_proeve(kanal):
         n = len(V.log)
         await runde(hass, V)
         assert w(V, n)[0] == (f'wattlas_{k}_salg', 'Normal') and not saelger(V), (navn, 'straks ud', w(V, n), V.reg)
+    # ---- 1.1.3 (f): eksportloftet sænket under salget – skruet ned (raten ned straks), ikke stoppet ----
+    hass, V = await ny_salg(kanal)
+    await runde(hass, V); await runde(hass, V)
+    V.S('number.wattlas_maks_eksport_w', 1000)
+    for _ in range(3):
+        await runde(hass, V)
+    assert saelger(V) and V.st(WM) == 'Sælg' and -V.net <= 1000, ('loft: skruet ned, ikke stoppet', V.net, V.reg)
     # ---- nødstoppets plan uden kanalens stop: ingen salg (batterisalg._plan_ok) ----
     hass, V = await ny_salg(kanal)
     ns = hass.data['wattlas_noedstop']

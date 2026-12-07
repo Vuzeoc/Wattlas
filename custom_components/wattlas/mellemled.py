@@ -132,6 +132,7 @@ class Arbejdstilstand(NamedTuple):
     net: str
     vent_s: float  # tilbagelæsningen af valget højst (ESPHome viser først valget efter næste aflæsning)
     stop: str = ""  # 1.1.3 kanaler med styring i Python: valget er Wattlas' eget, og nødstoppets "slip" stopper salget med et kald til denne
+    salgsloft: str = ""  # 1.1.3 inverterens eget loft for salget i alt (W) – kun hvor navnet kendes (Deye Solarman: Max Sell Power); "" = intet
 
 
 # 1.1.0 salg fra batteriet (eksperimentel): arbejdstilstanden er målt på en rigtig Deye via Solarman (december 2026). 1.1.1: Deye via ESPHome
@@ -139,7 +140,8 @@ class Arbejdstilstand(NamedTuple):
 # efter næste aflæsning (det er ikke optimistisk). 1.1.1: SunMate Pulse (ESPHome) – number "pulse_workmode", ANTAGET register 142 som tal
 # (0 = Selling first, 1 = Zero export to load, 2 = Zero export to CT; ikke målt), og ANTAGET samme forsinkede visning som ESPHome. Parallel kan ikke
 WORK_MODE = {"deye_solarman": Arbejdstilstand("select.min_inverter_work_mode", "Export First", "Zero Export To CT",
-                                              "sensor.min_inverter_battery_power", "sensor.min_inverter_grid_power", 15),
+                                              "sensor.min_inverter_battery_power", "sensor.min_inverter_grid_power", 15,
+                                              salgsloft="number.min_inverter_grid_max_export_power"),
              "deye_esphome": Arbejdstilstand("select.min_inverter_limit_control_mode", "Selling first", "Zero export to CT",
                                              "sensor.min_inverter_battery_output_power", "sensor.min_inverter_total_grid_power", 45),
              "sunmate": Arbejdstilstand("number.min_sunmate_workmode", "0", "2", "sensor.min_sunmate_battery_output_w_power",
@@ -161,7 +163,7 @@ def work_mode(data: dict) -> Arbejdstilstand | None:
     if kanal is None or (a := WORK_MODE.get(kanal[0])) is None:
         return None
     p = data.get("prefix") or kanal[1]
-    return a._replace(**{k: installer._erstat(getattr(a, k), kanal[1], p) for k in ("entitet", "batt", "net", "stop")})
+    return a._replace(**{k: installer._erstat(getattr(a, k), kanal[1], p) for k in ("entitet", "batt", "net", "stop", "salgsloft")})
 
 
 def for_opsaetning(data: dict) -> dict | None:

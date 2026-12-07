@@ -34,6 +34,7 @@ def _alder(L: Laeser, e: str) -> float | None:
 
 
 def _valgt(L: Laeser) -> dict:
+    from . import batterisalg  # (1.1.3: eksportloftet aldrig over inverterens salgsloft)
     t = L.nu().timestamp()
     ct = as_timestamp(L.st("sensor.emhass_gemt_plan"), 0)
     age, slot = t - ct, (t // 1800) * 1800
@@ -42,7 +43,7 @@ def _valgt(L: Laeser) -> dict:
         for r in L.attr("sensor.emhass_gemt_plan", "rows") or []:
             if (isinstance(r, (list, tuple)) and len(r) == 4 and tal(r[0], -1) == slot and er_tal(r[1]) and er_tal(r[2]) and er_tal(r[3])
                     and -tal(L.st("number.wattlas_maks_ladeeffekt_w"), 0) <= float(r[1]) <= tal(L.st("number.wattlas_maks_afladeeffekt_w"), 0)
-                    and -tal(L.st("number.wattlas_maks_eksport_w"), 0) <= float(r[2]) <= tal(L.st("number.wattlas_maks_netimport_w"), 0)
+                    and -batterisalg.eksportloft(L, 0) <= float(r[2]) <= tal(L.st("number.wattlas_maks_netimport_w"), 0)
                     and 5 <= float(r[3]) <= 100):
                 rows.append(r)
     valid = len(rows) == 1
@@ -146,7 +147,7 @@ def beslut(L: Laeser) -> dict | None:
     else:
         nb = p_batt
     if ts == "saelg":  # eksport = batteriets afladning + solen, højst eksportloftet (ukendt = 0 = intet salg)
-        ud = min(nb + max(0, tal(st("sensor.emhass_solproduktion_samlet"), 0)), tal(st("number.wattlas_maks_eksport_w"), 0))
+        ud = min(nb + max(0, tal(st("sensor.emhass_solproduktion_samlet"), 0)), batterisalg.eksportloft(L, 0))
         p_net = -max(0, ud) if math.isfinite(ud) else 0
     p_net = _v(netlad_w if ts == "lad" and soc < ts_soc else p_net)
     maal = _v((ts_soc if soc < ts_soc else maal) if ts == "lad" else min(100, max(tal(maal, 15), _ceil5(soc))) if ts == "gem"
