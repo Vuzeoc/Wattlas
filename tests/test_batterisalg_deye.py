@@ -1626,23 +1626,23 @@ async def salgsloft_113():
     SL = f'number.{P}_grid_max_export_power'
     hass, V = await ny()
     kendt = KANAL == 'deye'  # (ESPHome/SunMate: intet kendt navn – intet tjek, intet loft)
-    V.S(SL, 20000); V.S('number.wattlas_sikring_a', 25)
+    V.S(SL, 12000); V.S('number.wattlas_sikring_a', 16)
     await runde(hass, V)
     i = ir.async_get(hass).async_get_issue('wattlas', BS.SALGSLOFT)
-    assert (i is not None) == kendt, ('salgsloft 20000 W > 3 × 25 A × 230 V = 17250 W: reparation', i)
-    assert not kendt or (i.translation_placeholders['loft'], i.translation_placeholders['graense']) == ('20000', '17250'), i.translation_placeholders
+    assert (i is not None) == kendt, ('salgsloft 12000 W > 3 × 16 A × 230 V = 11040 W: reparation', i)
+    assert not kendt or (i.translation_placeholders['loft'], i.translation_placeholders['graense']) == ('12000', '11040'), i.translation_placeholders
     assert not any(x[1] == SL for x in V.log), 'Wattlas ændrer ikke inverterens salgsloft'
-    for st in ({SL: 17000}, {'number.wattlas_sikring_a': 0}, {BS.INDSTILLING: 'off'}, {SL: 'unavailable'}, {'number.wattlas_sikring_a': 'unknown'}):
+    for st in ({SL: 11000}, {'number.wattlas_sikring_a': 0}, {BS.INDSTILLING: 'off'}, {SL: 'unavailable'}, {'number.wattlas_sikring_a': 'unknown'}):
         hass, V = await ny()
-        V.S(SL, 20000); V.S('number.wattlas_sikring_a', 25)
+        V.S(SL, 12000); V.S('number.wattlas_sikring_a', 16)
         for e, x in st.items():
             V.S(e, x)
         await runde(hass, V)
         assert not issue(hass, BS.SALGSLOFT), (st, 'intet tjek / under sikringen: ingen reparation')
     hass, V = await ny()
-    V.S(SL, 20000); V.S('number.wattlas_sikring_a', 25)
+    V.S(SL, 12000); V.S('number.wattlas_sikring_a', 16)
     await runde(hass, V)
-    V.S(SL, 17000)
+    V.S(SL, 10000)
     await runde(hass, V)
     assert not issue(hass, BS.SALGSLOFT), 'sat ned: reparationen forsvinder'
     # eksportloftet: min(Wattlas', inverterens) – i planen (bestillingen, planens tjek, reguleringens valg) og i salget; ukendt = Wattlas' eget
