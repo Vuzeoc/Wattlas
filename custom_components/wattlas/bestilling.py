@@ -180,16 +180,36 @@ def maks_soc(L: Laeser) -> float:
     return max(50, _n(L, "reserve", 15), min(100, _n(L, "maks_soc", 0) or 100))
 
 
-def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: float, discharge_limit: float) -> dict:
+EFF = 0.95  # batteriets virkningsgrad hver vej (som battery_charge/discharge_efficiency nedenfor)
+
+
+def soc_trin(L: Laeser, soc: float, start_ts: float) -> float:
+    """1.1.4: EMHASS (og den lette hjerne) regner trin 0 som en hel halv time fra soc_init – række i er SOC ved trinnets SLUTNING. Midt i
+    trinnet var række 0 derfor for høj (målt: 5 min før trinnets slutning planlagde den 30 min ladning mere og lagde intet i det næste).
+    soc_init trækkes så meget tilbage, som planen for det igangværende trin (planvalgets række, kun for dette trin) flytter batteriet i den
+    forløbne tid: række 0 bliver nuværende SOC + effekten i den tid, der er tilbage. Effekten er EMHASS' P_batt (+ = afladning)."""
+    r = L.attr("sensor.emhass_planvalg", "row") or []
+    gaaet_h, kap_wh = (L.nu().timestamp() - float(start_ts)) / 3600, _n(L, "batteri_kwh", 0) * 1000
+    if not (isinstance(r, (list, tuple)) and len(r) == 4 and tal(r[0], -1) == float(start_ts) and er_tal(r[1]) and kap_wh > 0 and 0 < gaaet_h <= 0.5):
+        return soc
+    # shortcut: den gemte plans effekt er gættet på den nye plans – skifter planen midt i trinnet (fx fra hvile til ladning), er række 0 forkert
+    # som før, til næste plan 5 min senere; ved bunden klipper basis soc_init (række 0 kan stadig være for høj). Opgrader, hvis det ses i drift
+    p = float(r[1])
+    return soc + (p / EFF if p > 0 else p * EFF) * gaaet_h / kap_wh * 100
+
+
+def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: float, discharge_limit: float,
+          soc_init: float | None = None) -> dict:
     """EMHASS' faste felter (horisont, prognoser, batteri, net, slid) – EMHASS' egne standarder (90 %, 9 kW, ingen curtailment) sendes
-    altid eksplicit. Som variablen `beregning_basis`."""
+    altid eksplicit. Som variablen `beregning_basis`. soc_init (1.1.4, soc_trin): startniveauet for trin 0 – klippet til [bund, højeste]
+    (grænserne regnes stadig af den målte SOC)."""
     bund = max(5, min(_n(L, "reserve", 15), soc))
     # under gulvet (SOC < 5 %): planen bestilles fra gulvet – den kan så kun holde eller lade, og hver række består kontrollen (SOC ≥ 5). Før
     # kunne ingen plan godkendes, og Wattlas ladede ikke selv batteriet op igen (fund 26). Reguleringen skriver aldrig under 5 % (_kap).
     return {"prediction_horizon": heltal(prognose_["intervaller"], 0), "optimization_time_step": 30, "method_ts_round": "first",
             "weather_forecast_method": "list", "load_forecast_method": "naive", "load_cost_forecast_method": "list",
             "production_price_forecast_method": "list", "pv_power_forecast": prognose_["pv"], "load_cost_forecast": prognose_["koeb"],
-            "prod_price_forecast": prognose_["salg"], "soc_init": max(soc, bund) / 100, "battery_minimum_state_of_charge": bund / 100,
+            "prod_price_forecast": prognose_["salg"], "soc_init": max(min(soc if soc_init is None else soc_init, max(maks, soc)), bund) / 100, "battery_minimum_state_of_charge": bund / 100,
             "battery_maximum_state_of_charge": max(maks, soc) / 100, "maximum_power_to_grid": int(_eksport(L)),
             "compute_curtailment": max(prognose_["pv"]) > _eksport(L),
             "soc_final": max(min(_n(L, "slut_soc", 30), maks), bund) / 100, "battery_nominal_energy_capacity": int(_n(L, "batteri_kwh", 0) * 1000),
@@ -197,7 +217,7 @@ def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: flo
             "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), _n(L, "max_net_kw", 0) * 1000 or 99999))),
             # salg fra batteriet kun med indstillingen til og en kanal, der kan (1.1.0, batterisalg.py) – ellers som altid låst
             "number_of_deferrable_loads": 0, "set_use_battery": True, "set_nodischarge_to_grid": not tilladt(L), "continual_publish": False,
-            "battery_charge_efficiency": 0.95, "battery_discharge_efficiency": 0.95, "weight_battery_discharge": max(0, min(1, _n(L, "slid", 0.25))),
+            "battery_charge_efficiency": EFF, "battery_discharge_efficiency": EFF, "weight_battery_discharge": max(0, min(1, _n(L, "slid", 0.25))),
             "weight_battery_charge": 0}
 
 
@@ -359,7 +379,7 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
         vejr = None
     maks = maks_soc(L)
     h = hus(L, p, start_ts, vejr)
-    b = basis(L, p, soc, maks, cl, dl)
+    b = basis(L, p, soc, maks, cl, dl, soc_trin(L, soc, start_ts))
     hh = hvadhvis if isinstance(hvadhvis, Mapping) else None
     fb, udeladt = fb_ekstra(L, hh, p, h, b), False
     hhx = hh_ekstra(L, hh, soc, maks)

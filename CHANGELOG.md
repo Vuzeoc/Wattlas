@@ -3,6 +3,18 @@
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
 ## 1.1.4 – under arbejde
+- **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder
+  inverterens *Grid Power* den interne strømtang – salget så ca. 1,4 kW for stort ud, og husets forbrug ca. 1,4 kW for lille (ca. 0,1 kW).
+  Regnskabet, egetforbruget og salgets regulering byggede på det forkerte tal. Nu er nettet summen af de tre faser på Deye (Solarman,
+  parallel, ESPHome), SunMate, Huawei (også EMMA), Sofar, SolaX og Solis, og husets forbrug rettes med samme forskel. Kanalens eget tal står i
+  `net_kanal` på målekilden. Ikke på Growatt, Growatt SPH, SPF og Sonnen (deres fasetal er skøn eller husets forbrug). Er en fase ukendt, er
+  alle tre 0, eller viser faserne tydeligt mindre køb end kanalens total (300 W + 10 %), bruges kanalens total som før. Deyes forbrugstæller
+  (*forbrug i dag*) står stadig stille under salg – den er inverterens egen
+- **Planen midt i en halv time regner kun med den tid, der er tilbage.** EMHASS og den lette hjerne regner den igangværende halve time
+  som en hel halv time fra det målte batteriniveau. Midt i en netladning viste planen derfor batteriet næsten fuldt ved halvtimens slutning og
+  lagde ingen ladning i den næste (målt: med 5 min tilbage planlagde den 30 min ladning mere). Nu trækkes startniveauet tilbage med det,
+  planen for den igangværende halve time flytter batteriet i den forløbne tid, så planens første række er det niveau, batteriet faktisk når.
+  Gælder både ladning og salg; reguleringens grænser er uændrede
 
 ## 1.1.3 – Growatt SPH, salget fra batteriet starter med husforbrug og skrues ned, "Sidste uge"
 - **Ny styrekanal: Growatt SPH (enfaset hybrid, eksperimentel).** Lokalt via solax_modbus. SPH har ingen nedtælling, så Wattlas bruger
