@@ -687,6 +687,9 @@ async def _styr(hass: HomeAssistant, v: dict) -> bool:
             g = "et forsøg mislykkedes – venter"
         elif nu - d.get("stop_t", 0) < OPHOLD_S and not nu < d.get("udsat_til", 0):
             g = "hvile efter sidste salg"
+    if g is not None and g != d.get("grund") and L.st(INDSTILLING) == "on":  # (fejlfinding: hvorfor der ikke sælges – kun ved skift)
+        _LOGGER.debug("Wattlas batterisalg: intet salg – %s", g)
+    d["grund"] = g
     if g is not None:
         if saelger(hass):
             _LOGGER.info("Wattlas batterisalg: stop – %s", g)
