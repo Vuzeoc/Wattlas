@@ -60,18 +60,50 @@ class Indstilling(RestoreEntity):
         v = [s.state, s.last_changed.isoformat()]  # med det rigtige tidspunkt: den nyeste værdi skal stadig vinde
         if lager[1].get(self.entity_id) != v:
             lager[1][self.entity_id] = v
-            # en frist, ikke en ny udsættelse (audit 6/12): hver ændring udskød den ventende skrivning, så en tæller, der skifter oftere end
-            # LAGER_S (laderens "ladet", forbrugerens "kørt"), holdt lageret uskrevet i timevis. Senest LAGER_S efter den første ikke-gemte
-            nu = self.hass.loop.time()
-            if not nu < self.hass.data.get(FRIST, 0):
-                self.hass.data[FRIST] = nu + LAGER_S
-            lager[0].async_delay_save(lambda: lager[1], self.hass.data[FRIST] - nu)
+            _skriv_snart(self.hass, lager)
 
     async def _videre(self, vaerdi) -> None:
         """Vinduet før anden genstart efter en opdatering: de gamle pakker styrer og hører kun den gamle hjælper – en skrivning hertil (panelet,
         egne automationer, fjernelsen) sendes videre til den. Fejler den, rejses fejlen, og Wattlas' egen ændres ikke."""
         if eid(self.hass, self._h.entity_id) != self._h.entity_id:
             await saet(self.hass, self._h.entity_id, vaerdi)
+
+
+def _skriv_snart(hass: HomeAssistant, lager: tuple) -> None:
+    """En frist, ikke en ny udsættelse (audit 6/12): hver ændring udskød den ventende skrivning, så en tæller, der skifter oftere end LAGER_S
+    (laderens "ladet", forbrugerens "kørt"), holdt lageret uskrevet i timevis. Senest LAGER_S efter den første ikke-gemte."""
+    nu = hass.loop.time()
+    if not nu < hass.data.get(FRIST, 0):
+        hass.data[FRIST] = nu + LAGER_S
+    lager[0].async_delay_save(lambda: lager[1], hass.data[FRIST] - nu)
+
+
+# Audit 7/12 fund 6: sensorer med data, der ikke kan regnes igen (dagsloggen med 400 dage og rekorderne, reglerne, regnskabets puljer), gemmes
+# også i lageret – HA glemmer dem 7 dage efter, at entiteten sidst fandtes. Tallet: højst så ofte (s) sætter sensoren en skrivning i gang
+# (regnskabet skifter hvert 30. s – ellers en skrivning af hele lageret hvert minut; det nyeste står i hukommelsen og kommer med næste gang)
+SENSORER_GEMT = {"sensor.energi_dagslog": 0, "sensor.wattlas_regler": 0, "sensor.emhass_besparelse_regnskab": 900}
+SENSOR_T = f"{DOMAIN}_sensorer_gemt_t"  # hass.data: entity_id → loopets tid for sidste skrivning, sensoren satte i gang
+
+
+def gem_sensor(hass: HomeAssistant, e: str) -> None:
+    """Sensorens tilstand og egenskaber i lageret (kun en kendt tilstand – en start, hvor noget mangler, sletter intet)."""
+    if (lager := hass.data.get(LAGER)) is None or (s := hass.states.get(e)) is None or s.state in ("unknown", "unavailable"):
+        return
+    v = {"tilstand": s.state, "egenskaber": dict(s.attributes)}
+    if lager[1].get(e) == v:
+        return
+    lager[1][e] = v
+    t, nu = hass.data.setdefault(SENSOR_T, {}), hass.loop.time()
+    if not nu - t.get(e, -1e12) < SENSORER_GEMT.get(e, 0):
+        t[e] = nu
+        _skriv_snart(hass, lager)
+
+
+def gemt_sensor(hass: HomeAssistant, e: str) -> State | None:
+    """Sensorens tilstand fra lageret – når HA's egen gendannelse er tom."""
+    if (lager := hass.data.get(LAGER)) is None or not isinstance(v := lager[1].get(e), dict) or not isinstance(v.get("egenskaber"), dict):
+        return None
+    return State(e, str(v.get("tilstand")), v["egenskaber"])
 
 
 def _gemt(hass: HomeAssistant, e: str) -> State | None:

@@ -417,6 +417,11 @@ async def spf_tabt():
     ordrer.clear(); sæt('number.wattlas_spf_netladestroem', '20'); sæt('switch.wattlas_spf_netladning', 'on'); await hass.async_block_till_done()
     assert ordrer == [('max_grid_charge_current', '20')] and lader() == GEM, ('laderen tændt på inverterens egen 80 A', ordrer)
     assert await skub() == [('max_grid_charge_current', '20')] and lader() == GEM, ordrer
+    # audit 7/12 fund 9: en strøm, der melder "nan" eller "inf", er ukendt – ikke 0 A (så tændtes laderen på en strøm, ingen kender)
+    for x in ('nan', 'inf', '-inf'):
+        sæt('sensor.min_spf_netstroem', x); await skub()
+        assert lader() == GEM, (x, 'laderen tændt på en ukendt strøm', ordrer)
+    sæt('sensor.min_spf_netstroem', '80')
     # inverteren tager imod strømmen: i den næste kørsel tændes laderen
     tabt.clear()
     assert await skub() == [('max_grid_charge_current', '20')] and hass.states.get('sensor.min_spf_netstroem').state == '20' and lader() == GEM

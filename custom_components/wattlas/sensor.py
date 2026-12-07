@@ -11,7 +11,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 import logging
 
-from .indstilling import med_gamle
+from .indstilling import SENSORER_GEMT, gem_sensor, gemt_sensor, med_gamle
 from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal, kontrol
 from .indstilling import tilfoej
 from .const import DOMAIN
@@ -159,17 +159,31 @@ class BeregnetUdenAttributter(BeregnetSensor):
     _unrecorded_attributes = frozenset({MATCH_ALL})
 
 
+async def _sidste(ent: RestoreEntity):
+    """HA's gemte tilstand – eller Wattlas' eget lager, når den er tom (audit 7/12 fund 6: efter 7 dage uden Wattlas)."""
+    s = await ent.async_get_last_state()
+    if (s is None or s.state in ("unknown", "unavailable")) and ent.entity_id in SENSORER_GEMT:
+        s = gemt_sensor(ent.hass, ent.entity_id)
+    return s
+
+
 class HuskendeSensor(BeregnetSensor, RestoreEntity):
     """Som en trigger-skabelon, der bygger videre på sin egen forrige værdi (`this`): tilstand og egenskaber gendannes ved opstart."""
     # store egenskaber ikke i databasen (gendannes fra HA's restore state, ikke databasen): målekildens målinger og meldetider (hvert 10. s),
     # dagsloggen (over databasens 16 KB efter ca. 4½ måned) og regnskabet (hvert 30. s) – audit 4/12 A4/D6
-    _unrecorded_attributes = frozenset({"values", "raw_reported", "sample_time", "dage", "rekorder", "regnskab", "netmaaler"})
+    _unrecorded_attributes = frozenset({"values", "raw_reported", "sample_time", "dage", "rekorder", "regnskab", "netmaaler", "net_inverter"})
 
     async def async_added_to_hass(self) -> None:
-        if (s := await self.async_get_last_state()) is not None and s.state not in ("unknown", "unavailable"):
+        if (s := await _sidste(self)) is not None and s.state not in ("unknown", "unavailable"):
             self._attr_native_value = s.state
             self._attr_extra_state_attributes = {k: v for k, v in s.attributes.items() if k not in _HA_EGNE}
         await super().async_added_to_hass()
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        super()._async_write_ha_state()
+        if self.entity_id in SENSORER_GEMT:
+            gem_sensor(self.hass, self.entity_id)
 
 
 class HaendelseSensor(SensorEntity, RestoreEntity):
@@ -183,7 +197,7 @@ class HaendelseSensor(SensorEntity, RestoreEntity):
         self.entity_id = f"sensor.{b.noegle}"
 
     async def async_added_to_hass(self) -> None:
-        if (s := await self.async_get_last_state()) is not None and s.state not in ("unknown", "unavailable"):
+        if (s := await _sidste(self)) is not None and s.state not in ("unknown", "unavailable"):
             self._attr_native_value = s.state
             self._attr_extra_state_attributes = {k: v for k, v in s.attributes.items() if k not in _HA_EGNE}
         self.async_on_remove(self.hass.bus.async_listen(self._b.haendelse, self._modtag))
@@ -194,6 +208,12 @@ class HaendelseSensor(SensorEntity, RestoreEntity):
     @callback
     def _ved_start(self, _hass) -> None:
         self._opdater(None)
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        super()._async_write_ha_state()
+        if self.entity_id in SENSORER_GEMT:
+            gem_sensor(self.hass, self.entity_id)
 
     @callback
     def _modtag(self, ev: Event) -> None:

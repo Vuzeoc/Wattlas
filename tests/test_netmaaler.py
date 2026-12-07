@@ -168,6 +168,7 @@ assert CF._maaler_fejl(hass, {'elmaaler_import': 'sensor.a', 'elmaaler_eksport':
     {'elmaaler_import': 'net_enhed', 'elmaaler_eksport': 'net_enhed'}
 assert CF._maaler_fejl(hass, {'elmaaler_import': '', 'elmaaler_eksport': 'sensor.w'}) == {'elmaaler_import': 'net_enhed'}  # salg uden køb
 assert CF._maaler_fejl(hass, {'elmaaler_import': '', 'elmaaler_eksport': ''}) == {}
+assert CF._maaler_fejl(hass, {'elmaaler_import': 'sensor.w', 'elmaaler_eksport': 'sensor.w'}) == {'elmaaler_eksport': 'net_enhed'}  # audit 7/12: samme sensor
 assert {'elmaaler_import', 'elmaaler_eksport'} <= set(CF.MAALER_FELTER)
 assert {f'{h.domaene}.{h.noegle}' for h in HJ.HJAELPERE} >= {FV.NET_IMPORT, FV.NET_EKSPORT}
 print('opsætning og indstillinger: OK')

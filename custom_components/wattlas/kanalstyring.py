@@ -822,7 +822,7 @@ class Spf(Kanal):
         try:
             nu_stroem = int(tal(self.i(self.STROEM), -1))
         except (OverflowError, ValueError):
-            nu_stroem = 0
+            nu_stroem = -1  # (audit 7/12 fund 9: "nan"/"inf" er ukendt – ikke 0 A, som tændte laderen på en strøm, ingen kender)
         sidst, siden = self.st(self.h("tilstand_nu")), self._sidst("tilstand_nu")
         budget = tal(self.st(self.h("skrivninger")), 0) < 40
         if not styrer:

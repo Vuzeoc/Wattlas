@@ -220,5 +220,36 @@ async def main():
     assert not FEJL, FEJL
     print('Eget lager: skrives senest LAGER_S efter en ændring, også mens en tæller skifter: OK')
 
+    # 9) audit 7/12 fund 6: dagsloggen (400 dages "sparet" og rekorderne), reglerne og regnskabets puljer kan ikke regnes igen – de kommer også
+    # fra lageret efter HA's 7 dage. Regnskabet (hvert 30. s) sætter højst en skrivning i gang hvert 15. min
+    from homeassistant.helpers.entity_platform import async_get_platforms
+    cfg = tempfile.mkdtemp()
+    hass = await ny_hass(cfg=cfg)
+    ent = lambda e: next(p.entities[e] for p in async_get_platforms(hass, 'wattlas') if e in p.entities)  # noqa: E731
+    R = [{'aktiv': True, 'type': 'gem', 'dage': 'alle', 'fra': '16:00', 'til': '21:00', 'navn': 'Aften'}]
+    hass.bus.async_fire('wattlas_regler_gem', {'regler': R})
+    for e, v, a in (('sensor.energi_dagslog', '2030-01-01', {'dage': [{'d': '2030-01-01', 'sparet': 12.5}], 'rekorder': {'sparet': {'v': 12.5, 'd': '2030-01-01'}}}),
+                    ('sensor.emhass_besparelse_regnskab', '2030-01-01T12:00:00+01:00', {'regnskab': {'grid_kwh': 3.5, 'grid_cost': 4.2}})):
+        x = ent(e); x._attr_native_value, x._attr_extra_state_attributes = v, a; x.async_write_ha_state()
+    await hass.async_block_till_done()
+    t = dict(hass.data[I.SENSOR_T])
+    x = ent('sensor.emhass_besparelse_regnskab'); x._attr_extra_state_attributes = {'regnskab': {'grid_kwh': 3.6, 'grid_cost': 4.3}}; x.async_write_ha_state()
+    assert hass.data[I.SENSOR_T] == t and hass.data[I.LAGER][1]['sensor.emhass_besparelse_regnskab']['egenskaber']['regnskab']['grid_kwh'] == 3.6, \
+        'regnskabet: det nyeste i hukommelsen, men ingen ny skrivning før 15 min'
+    assert set(t) == {'sensor.energi_dagslog', 'sensor.wattlas_regler', 'sensor.emhass_besparelse_regnskab'}, t
+    await hass.async_stop()
+    glem()
+    hass = await ny_hass(cfg=cfg)
+    s = lambda e: hass.states.get(e)  # noqa: E731
+    assert s('sensor.wattlas_regler').attributes.get('regler') == R, s('sensor.wattlas_regler')
+    assert s('sensor.energi_dagslog').state == '2030-01-01' and s('sensor.energi_dagslog').attributes['dage'][0]['sparet'] == 12.5, s('sensor.energi_dagslog')
+    assert s('sensor.energi_dagslog').attributes['rekorder']['sparet']['v'] == 12.5
+    assert s('sensor.emhass_besparelse_regnskab').attributes['regnskab']['grid_kwh'] == 3.6, s('sensor.emhass_besparelse_regnskab')
+    I.fjern(hass)  # fjernelse: også de gemte sensorer ryddes
+    assert not hass.data[I.LAGER][1]
+    await hass.async_stop(force=True)
+    assert not FEJL, FEJL
+    print("Eget lager: dagsloggen, reglerne og regnskabet efter HA's 7 dage (audit 7/12 fund 6): OK")
+
 
 asyncio.run(main())

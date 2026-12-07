@@ -155,6 +155,14 @@ async def main():
         BSALG.tilladt = lambda L: True
         S('sensor.emhass_m_battery_soc', '40'); S('number.wattlas_reserve', '15')
         assert aktiv([saelg, gentag], 4 * 3600)[0] == 'saelg', 'ved målet: reglen gælder'
+        # audit 7/12 fund 2: et sælg-mål uden for 20–100 (tomt felt = 0, 5, 150, tekst) gælder ikke – klemt til 20 solgte det mest;
+        # "lad" klemmes stadig (20 er dér det forsigtige), og et manglende mål er 80 som før
+        S('sensor.emhass_m_battery_soc', '90')
+        for x in (0, 5, 19, 101, 150, 'x', None):
+            assert aktiv([{**saelg, 'soc': x}, gentag], 4 * 3600)[0] == 'gem', ('sælg-mål uden for 20–100: gælder ikke', x)
+        assert aktiv([{**saelg, 'soc': 20}], 4 * 3600) == ('saelg', 20), 'mål 20 gælder'
+        assert aktiv([{k: v for k, v in saelg.items() if k != 'soc'}], 4 * 3600) == ('saelg', 80), 'uden mål: 80'
+        assert aktiv([{**en, 'soc': 0}], 4 * 3600) == ('lad', 20), 'lad-reglen klemmes stadig'
         kilder = next(b for b in RG.SENSORER if b.noegle == 'wattlas_aktiv_regel').kilder
         assert {'sensor.emhass_m_battery_soc', 'number.wattlas_reserve'} <= set(kilder), ('SOC og reserve genberegner reglen straks', kilder)
     finally:

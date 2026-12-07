@@ -191,7 +191,7 @@ def _kilder(hass, ui: dict) -> dict[str, str]:
         fejl["workday"] = "workday"
     ui["pris"] = ""
     if not ui.get("priser") and hass.states.get("sensor.energi_data_service") is None:
-        ui["priser"] = _platform_entitet(hass, "sensor", "energi_data_service")
+        ui["priser"] = _platform_entitet(hass, "sensor", "energidataservice")  # (audit 7/12 fund 10: integrationens navn, som l. 90)
     if p := ui.get("priser"):
         s = hass.states.get(p)
         r = (s.attributes.get("raw_today") or [None])[0] if s else None
@@ -302,6 +302,8 @@ def _maaler_fejl(hass, valg: dict[str, str]) -> dict[str, str]:
             ("W", "kW") if k in ("elmaaler_import", "elmaaler_eksport") else ("A", "W", "kW")))}
     if valg.get("elmaaler_eksport") and not valg.get("elmaaler_import"):  # (review 7/12: netmålingen kræver køb – salget alene gjorde intet)
         fejl.setdefault("elmaaler_import", "net_enhed")
+    if valg.get("elmaaler_eksport") and valg.get("elmaaler_eksport") == valg.get("elmaaler_import"):  # (audit 7/12: samme sensor = net 0)
+        fejl.setdefault("elmaaler_eksport", "net_enhed")
     return fejl
 
 

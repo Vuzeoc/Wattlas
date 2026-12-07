@@ -988,6 +988,12 @@ async def main():
     assert er_.async_get(hass).async_get_or_create('sensor', 'nordpool', 'np', suggested_object_id='nordpool_x', config_entry=ce).entity_id == 'sensor.nordpool_x'
     hass.states.async_set('sensor.nordpool_x', '1.5', {'raw_today': []})
     assert priser_fejl(hass, 'sensor.nordpool_x') is False
+    # audit 7/12 fund 10: tomt prisfelt og ingen sensor.energi_data_service – Energi Data Service findes under integrationens navn
+    from custom_components.wattlas import config_flow as CF_
+    gl = hass.states.get('sensor.energi_data_service'); hass.states.async_remove('sensor.energi_data_service')
+    ui = {}; CF_._kilder(hass, ui)
+    assert ui.get('priser') == 'sensor.eds_moms', ui
+    hass.states.async_set('sensor.energi_data_service', gl.state, gl.attributes)
     # fund 28: Nordpool i MWh/Wh med opsætningens faktor (|0.001) er rigtig – kun tarifferne kan en faktor ikke rette
     hass.states.async_set('sensor.nordpool_mwh', '1500', {'raw_today': [], 'unit': 'MWh'})
     assert priser_fejl(hass, 'sensor.nordpool_mwh|0.001') is False and priser_fejl(hass, 'sensor.nordpool_mwh') is True

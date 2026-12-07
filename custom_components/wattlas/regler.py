@@ -31,6 +31,8 @@ def _regel(L: Laeser) -> tuple[str, int, str]:
         # 1.1.2 "sælg batteriet": kun med *Må sælge fra batteriet* til og en kanal, der kan – ellers som slået fra, så den næste regel gælder
         if r["type"] == "saelg" and not batterisalg.tilladt(L):
             continue
+        if r["type"] == "saelg" and not 20 <= heltal(r.get("soc", 80), 0) <= 100:  # audit 7/12 fund 2: et mål uden for 20–100 gælder ikke (klemt
+            continue  # til 20 solgte det MEST – en tom celle i appen gav 0); "lad" klemmes stadig (20 er dér det forsigtige)
         if "start" in r or "slut" in r:  # 1.1.1 engangsregel: kun fra start til slut (epoch s) – ugyldig/mangler = aldrig (ikke "altid")
             start, slut = tal(r.get("start"), 0), tal(r.get("slut"), 0)
             dag_ok = tid_ok = 0 < start < slut < float("inf") and start <= nu.timestamp() < slut
