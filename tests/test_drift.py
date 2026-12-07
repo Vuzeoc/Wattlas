@@ -107,11 +107,11 @@ async def betingelser():
     # logbogen; inden for 24 timer (25 rigtige natten til vintertid) røres den ikke
     S(TS_G, 'lad')
     for timer, stoppes in ((2, False), (24, False), (25.1, True), (24 * 30, True), (-1, True)):
-        S(TS_TIL_G, (nu[0] + timedelta(hours=timer)).strftime('%Y-%m-%d %H:%M:%S'))
+        S(TS_TIL_G, (nu[0] + timedelta(hours=timer)).isoformat())  # (med tidszone: en tekst uden læses i maskinens tidszone – UTC på GitHub)
         assert DR._udloebet(DR.Laeser(hass)) is stoppes, (timer, stoppes)
     kald.clear(); await DR.udloeb(hass); await hass.async_block_till_done()
     assert [k[:2] for k in kald] == [('input_select', 'select_option'), ('logbook', 'log')] and 'ingen' in kald[0][2], kald
-    S(TS_G, 'lad'); S(TS_TIL_G, (nu[0] + timedelta(days=30)).strftime('%Y-%m-%d %H:%M:%S'))
+    S(TS_G, 'lad'); S(TS_TIL_G, (nu[0] + timedelta(days=30)).isoformat())
     kald.clear(); await DR.udloeb(hass); await hass.async_block_till_done()
     assert [k[:2] for k in kald] == [('input_select', 'select_option'), ('logbook', 'log')] and 'mere end 24 timer' in kald[1][2], kald
     dt_util.now = ur
