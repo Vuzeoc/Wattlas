@@ -2,6 +2,8 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.4 – under arbejde
+
 ## 1.1.3 – Growatt SPH, salget fra batteriet starter med husforbrug og skrues ned, "Sidste uge"
 - **Ny styrekanal: Growatt SPH (enfaset hybrid, eksperimentel).** Lokalt via solax_modbus. SPH har ingen nedtælling, så Wattlas bruger
   tidsvinduerne *Battery First Time 1* (netladning og "gem batteriet") og *Grid First Time 1* (salg fra batteriet) som korte vinduer
