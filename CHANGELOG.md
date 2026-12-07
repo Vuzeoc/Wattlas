@@ -33,6 +33,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Engangsreglens tider er husets tid** (som feriens), også når du åbner appen fra en anden tidszone – før var det enhedens klokkeslæt
 - Dokumentationen: på SunMate gælder vagten mod en 0, du selv sætter, kun mens *Må sælge fra batteriet* er slået til (SIKKERHED,
   STYREKANALER); BRUG nævner, at batteriet forsyner huset ned til målet, når der ikke kan sælges
+- **Dagens sparemål regner inverterens eget forbrug med.** Planen kender ikke inverterens og batteriets tab (typisk 3–4 kWh i døgnet),
+  så målet var for højt, og "sparet" nåede det sjældent. Nu trækkes det målte tab fra (median af de seneste 7 hele dage i dagsloggen,
+  højst 20 % af husets forbrug; under 3 dage = intet fradrag). Tallet står som `inverter_tab_kwh` på `sensor.wattlas_sparemaal_i_dag`
 - **Efter en gennemgang af hele koden (6/12):**
   - **Growatt SPF:** laderen tændes først, når inverteren selv melder den bedte net-ladestrøm (eller en lavere) – taber Solar Assistant
     strøm-ordren, startede ladningen før på inverterens egen, højere strøm. Og genstartes Home Assistant under en netladning, sendes
