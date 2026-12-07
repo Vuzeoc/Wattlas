@@ -31,11 +31,22 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
 - **Salg fra batteriet** (eksperimentel, Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH, se nedenfor – slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
   inverteren står i *Export First* (på ESPHome *Selling first*, på SunMate tallet 0; det aktive med planens mål og effekt, de andre 0 W). Arbejdstilstanden sættes tilbage *før* noget
   program skrives – også ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet – og salg og stop bekræftes på den målte effekt.
-  Ukendte eller gamle tal, negativ pris, eksportloftet, import og fasegrænsen stopper salget straks. Der sælges kun mindst 600 W (ellers
+  Ukendte eller gamle tal, negativ pris, import og en fase over hovedsikringen stopper salget straks. **Salget skrues ned ved fasegrænsen og
+  eksportloftet i stedet for at stoppe; det stopper kun, hvis det ikke hjælper, eller hvis hovedsikringen nås** (1.1.3): ned med det samme med
+  overskuddet (fasen: overskuddet × 3 – en trefaset inverter fordeler ligeligt, for en enfaset er × 3 det forsigtige – + 300 W), holdt nede
+  resten af halvtimen, og aldrig skruet op over den værste fases plads; er målingen ikke under grænsen inden 20 s, eller står effekten
+  allerede på 600 W, stoppes der, og der prøves først igen næste halve time. Før et salg starter, startes der ikke over grænserne. Står huset
+  selv for planens afladning, forsøges der ikke (1.1.3). Wattlas' eksportloft regnes aldrig højere end inverterens eget salgsloft (Deye via
+  Solarman: *Max Sell Power*). Der sælges kun mindst 600 W (ellers
   kan stoppet ikke skelnes på målingen), netladningen er altid slået fra først, og efter tre mislykkede forsøg i træk sælges der ikke
   resten af programperioden. Står inverteren i Export First, som ikke er Wattlas' salg, skriver Wattlas aldrig sine normale
   programværdier – alle seks får 0 W inden for få sekunder, når den skifter til Export First (mens Wattlas styrer og har overtaget
   inverteren; i skygge skrives intet), og i nødstoppet.
+
+**Inverterens eget salgsloft (1.1.3):** dør Home Assistant midt i et salg, er inverterens *Max Sell Power* det eneste loft for eksporten
+(solens og batteriets). Er salg fra batteriet slået til, og er inverterens salgsloft (Deye via Solarman: `number.<prefix>_grid_max_export_power`)
+over hovedsikringen (3 × `number.wattlas_sikring_a` × 230 V; 0 = ikke sat = intet tjek), får du reparationen *Inverterens salgsloft er over
+hovedsikringen* med forslaget til et lavere tal. Wattlas ændrer ikke inverterens indstilling. Andre kanaler: intet kendt navn – intet tjek.
 
 **Restrisiko ved salg fra batteriet:** dør Home Assistant helt midt i et salg, kan ingen sætte arbejdstilstanden tilbage. Deye sælger så
 videre med programmets effekt – efter alt at dømme ned til programmets SOC (planens mål, mindst din reserve), men **det er ikke målt**.

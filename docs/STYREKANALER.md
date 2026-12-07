@@ -66,7 +66,10 @@ nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 **Salg fra batteriet (eksperimentel, denne kanal og Deye via ESPHome).** Med *Må sælge fra batteriet* slået til skriver Wattlas også
 `select.min_inverter_work_mode`: *Export First* i de halve timer, planen sælger, og ellers din egen tilstand (husket før første skrivning).
 I Export First har det aktive program planens mål og effekt og de andre 0 W; tilstanden skrives altid før programmerne, når der stoppes, og
-programmerne altid før tilstanden, når der startes. Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* fra stoppede
+programmerne altid før tilstanden, når der startes. **Deye bruger programmets effekt i Export First som afladningsloft (målt, 1.1.3)**:
+eksporten er effekten minus husets forbrug, så salget starter på planens eksport plus huset og rettes efter den målte eksport. `grid_max_export_power`
+(*Max Sell Power*) læses: Wattlas' eksportloft regnes aldrig højere, og er det over hovedsikringen, kommer der en reparation (Wattlas skriver det ikke).
+Målt i december 2026 på én Deye (nat): effekten styrer salget, *Solar sell* fra stoppede
 det ikke, `grid_max_export_power` på 20 kW var ikke bindende ved 1,5–3 kW (lavere ikke prøvet), og *Zero Export To CT* stoppede det inden for
 et minut. Ikke målt: at salget stopper ved programmets SOC (dør Home Assistant, er værste fald inverterens egen *Battery → Low Batt* – sæt den, før
 du slår salg fra batteriet til), at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*

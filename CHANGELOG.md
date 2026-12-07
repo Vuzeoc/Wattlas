@@ -11,6 +11,23 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Salg fra batteriet på Growatt (VPP) og Growatt SPH (eksperimentel, slået fra som standard).** Samme vagter som på Deye: bekræftet på
   målt eksport, straks ud ved salgspris ≤ 0, eksportloftet, fasegrænsen, import, målet eller reserven, og nødstoppet slår salget fra i
   inverteren. Growatt: negativ *VPP Power*; SPH: *Grid First* med planens mål som inverterens stop-SOC. Ikke målt på rigtige invertere
+- **Salget fra batteriet starter rigtigt med husforbrug.** Deye bruger programmets effekt i Export First som afladningsloft (målt): eksporten
+  er effekten minus huset. Før startede salget på planens eksport – med et hus på 2,3 kW og et planlagt salg på 0,9 kW købte nettet i stedet,
+  og efter et minut stoppede Wattlas med reparationen *Salget fra batteriet startede ikke*. Nu starter effekten på planens eksport plus
+  husets målte forbrug (højst planens afladning, afladeeffekten og eksportloftet minus solen), rettes efter den målte eksport allerede i næste
+  runde, og salget skal først være bekræftet efter 1½ minut. Bruger huset selv planens afladning, forsøges der ikke (ingen reparation).
+  Gælder alle kanaler med salg fra batteriet
+- **Salget skrues ned ved fasegrænsen og eksportloftet i stedet for at stoppe; det stopper kun, hvis det ikke hjælper, eller hvis
+  hovedsikringen nås.** Effekten sættes ned med det samme og holdes nede resten af halvtimen; er målingen ikke under grænsen inden 20 s, eller
+  står effekten allerede på 600 W, stoppes der som før (og prøves først igen næste halve time)
+- **Inverterens eget salgsloft (Deye via Solarman: *Max Sell Power*).** Wattlas' eksportloft regnes aldrig højere – i planen, den lette hjerne,
+  reguleringen og salget. Er salg fra batteriet slået til, og er inverterens salgsloft over hovedsikringen (3 × A × 230 V), kommer der en
+  reparation med et forslag – dør Home Assistant midt i et salg, er det det eneste loft. Wattlas ændrer ikke inverterens indstilling
+- **Første plan efter en genstart med husets historik.** Kom planen, før husforbrugets historik var hentet, regnedes huset fladt (det
+  nuværende forbrug). Nu regnes planen igen, når historikken kommer (højst én gang pr. start)
+- **Egetforbrug af sol tæller ikke batteriets salg.** Strøm solgt fra batteriet talte som solstrøm sendt ud, så egetforbruget kunne vise 0 %
+  efter et salg. Batteriets del af eksporten (mens Wattlas sælger fra batteriet) tælles nu for sig (`sensor.wattlas_total_batterisalg`,
+  `sensor.wattlas_i_dag_batterisalg`) og trækkes fra. Uden salg som før; totalen gælder fra 1.1.3
 - **"Sidste uge" på Økonomi.** Søndagens ugerapport gemmes (`sensor.wattlas_ugerapport`, også i Wattlas' eget lager) og vises øverst på
   fanen Økonomi, til næste søndag – også når beskeden på telefonen er swipet væk. I Home Assistants beskeder erstatter en ny ugerapport den
   forrige (fast id) i stedet for at hobe sig op. `wattlas.besked` har fået feltet `notification_id` til samme formål.
