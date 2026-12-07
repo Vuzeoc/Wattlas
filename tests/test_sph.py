@@ -214,7 +214,13 @@ async def slip_stub():
     kald, tjek, mild = k.slip()
     assert any(c[2]['entity_id'] == f'select.{P}_{GF}' for c in kald), 'slip slår også Grid First fra'
     assert not Template(tjek, hass).async_render(), 'endnu ikke givet tilbage'
+    V.f['afvis'] = {'battery_first_maximum_soc'}  # (et register tager ikke imod: ikke givet tilbage – stubben prøver igen)
     for dom, tj, data, *hvis in kald:  # (som stubben: kun når "hvis" er sand)
+        if not hvis or Template(hvis[0], hass).async_render():
+            await hass.services.async_call(dom, tj, data, blocking=True)
+    assert not Template(tjek, hass).async_render() and not Template(mild, hass).async_render(), 'stop-SOC ikke din: ikke givet tilbage'
+    V.f['afvis'] = set()
+    for dom, tj, data, *hvis in kald:
         if not hvis or Template(hvis[0], hass).async_render():
             await hass.services.async_call(dom, tj, data, blocking=True)
     assert Template(tjek, hass).async_render() and Template(mild, hass).async_render(), V.reg

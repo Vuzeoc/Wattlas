@@ -109,7 +109,7 @@ andet) og de næste timers priser. Det er kun en beregning – styringen sælger
 batteriet* til. Det betaler sig typisk kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug,
 høj salgspris).
 
-### Salg fra batteriet (eksperimentel, kun Deye via Solarman, ESPHome eller SunMate)
+### Salg fra batteriet (eksperimentel: Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH)
 Slår du **Må sælge fra batteriet** til, må planen sælge strøm fra batteriet til nettet, når salgsprisen efter tab og slid er mere værd end
 strømmen senere i huset. I de halve timer, planen sælger, sætter Wattlas inverterens arbejdstilstand (*Work mode*) til **Export First**:
 det aktive tidsprogram får planens mål (mindst din reserve) og effekt, og de fem andre programmer får 0 W. Bagefter sættes din egen
@@ -134,6 +134,9 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
   stopper den ved programmets SOC, men det er **ikke målt** – i værste fald fortsætter den ned til inverterens egen bundgrænse
   (Deye: *Battery → Low Batt*). **Sæt Low Batt i inverteren til det laveste, du kan acceptere, før du slår salg fra batteriet til.**
   Kører Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand tilbage inden for et par minutter. Se [SIKKERHED.md](SIKKERHED.md).
+- **Growatt og Growatt SPH (1.1.3, ikke prøvet på rigtige invertere):** inverterne har ingen arbejdstilstand. Wattlas' eget valg
+  (`select.wattlas_growatt_salg` / `select.wattlas_sph_salg`, "Normal"/"Sælg") er tilstanden, og kanalens styring oversætter det: negativ
+  *VPP Power* (Growatt) eller *Grid First Time 1* med planens mål som stop-SOC (SPH). Skift ikke valget selv. Se [STYREKANALER.md](STYREKANALER.md).
 - **Deye via ESPHome (klatremis, 1.1.1):** det samme, men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
   **Selling first** i stedet for Export First, og din egen tilstand er typisk *Zero export to CT*. Det er det samme Deye-register (142) som
   Solarmans *Work mode*, men **ESPHome-vejen er ikke prøvet på en rigtig inverter** – kun i test og i en simuleret ESPHome-Deye. ESPHome viser

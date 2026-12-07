@@ -3,6 +3,14 @@
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
 ## 1.1.3 – under arbejde
+- **Ny styrekanal: Growatt SPH (enfaset hybrid, eksperimentel).** Lokalt via solax_modbus. SPH har ingen nedtælling, så Wattlas bruger
+  tidsvinduerne *Battery First Time 1* (netladning og "gem batteriet") og *Grid First Time 1* (salg fra batteriet) som korte vinduer
+  (højst 1½ time, fornyet), der selv udløber. Registrene gemmes i inverterens hukommelse: der skrives kun ved forskel og højst 40 gange i
+  døgnet. Dine egne rater og SOC-grænser huskes og gives tilbage. Kræver sensoren *RTC* (inverterens ur må højst gå 5 min forkert) og
+  *Time 1–6* slået fra. **En ny opsætning med SPH starter i skygge** – intet skrives, før du selv slår skygge fra. Ikke prøvet på en rigtig SPH
+- **Salg fra batteriet på Growatt (VPP) og Growatt SPH (eksperimentel, slået fra som standard).** Samme vagter som på Deye: bekræftet på
+  målt eksport, straks ud ved salgspris ≤ 0, eksportloftet, fasegrænsen, import, målet eller reserven, og nødstoppet slår salget fra i
+  inverteren. Growatt: negativ *VPP Power*; SPH: *Grid First* med planens mål som inverterens stop-SOC. Ikke målt på rigtige invertere
 - **"Sidste uge" på Økonomi.** Søndagens ugerapport gemmes (`sensor.wattlas_ugerapport`, også i Wattlas' eget lager) og vises øverst på
   fanen Økonomi, til næste søndag – også når beskeden på telefonen er swipet væk. I Home Assistants beskeder erstatter en ny ugerapport den
   forrige (fast id) i stedet for at hobe sig op. `wattlas.besked` har fået feltet `notification_id` til samme formål.

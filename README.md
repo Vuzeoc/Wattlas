@@ -45,7 +45,7 @@ Wattlas er open source. Idéer og ønsker er meget velkomne – opret et issue, 
 | | |
 |---|---|
 | **Styring** | EMHASS-plan (MPC) hvert 5. min., netladning i de billige timer, batteri til de dyre, solsalg kun ved positiv salgspris, ugentlig fuldladning (LiFePO4-balancering) |
-| **Salg fra batteriet** | **Eksperimentel og slået fra som standard.** Slået til må planen sælge fra batteriet, når salgsprisen efter tab og slid betaler sig – kun Deye (Solarman eller ESPHome) og SunMate. Målt på én rigtig Deye via Solarman (om natten, uden sol). ESPHome-vejen er kun prøvet i test og mod en simuleret Deye, og SunMates tal er antaget, ikke målt. Læs [SIKKERHED.md](docs/SIKKERHED.md), før du slår det til |
+| **Salg fra batteriet** | **Eksperimentel og slået fra som standard.** Slået til må planen sælge fra batteriet, når salgsprisen efter tab og slid betaler sig – kun Deye (Solarman eller ESPHome), SunMate og fra 1.1.3 Growatt og Growatt SPH (ikke prøvet på rigtige invertere). Målt på én rigtig Deye via Solarman (om natten, uden sol). ESPHome-vejen er kun prøvet i test og mod en simuleret Deye, og SunMates tal er antaget, ikke målt. Læs [SIKKERHED.md](docs/SIKKERHED.md), før du slår det til |
 | **Sikkerhed** | Startspærre til alt er indstillet, fasegrænse pr. fase, importloft, plan-validering, reserveplan hvis EMHASS forsvinder, automatisk selvforbrug ved fejl, besked ved udfald |
 | **Tilsidesættelser** | Lad nu / ingen netladning / gem batteriet / brug batteriet / stop solsalg – altid med udløb |
 | **Regler** | Tidsstyrede regler (fx "hverdage 16–21: gem batteriet" eller "nat: lad fra elnettet til 80 %"), med arbejdsdage via Workday, og engangsregler fra en dato og tid til en anden, der udløber af sig selv |
@@ -126,13 +126,14 @@ Wattlas taler med inverteren gennem en **styrekanal** – den del af integration
 | SolaX X3-Hybrid G4 (3-faset, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Sofar HYD 3-faset (Passive Mode) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Solis hybrid 3-faset (Remote Dispatch, plugin Solis FB00) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift; kræver Remote Dispatch i firmwaren – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Growatt SPH (enfaset hybrid, 48 V, fx SPH 3000–6000) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift; starter i skygge, ingen nedtælling (korte tidsvinduer) – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Growatt SPF off-grid (enfaset, 48 V, fx SPF 5000 ES) via Solar Assistants MQTT | **eksperimentel**, ikke kørt i drift; ingen nedtælling, intet salg – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Sunsynk / Sol-Ark / andre Deye-kloner | brug Deye-kanalen, hvis dine entiteter hedder det samme; ellers skriv din egen ([STYREKANALER.md](docs/STYREKANALER.md)) |
 
 Vi har kun en Deye at teste på. Har du en anden inverter, hjælper vi gerne med at bygge og teste en direkte kobling
 sammen med dig – opret et issue og fortæl, hvilken inverter du har.
 
-Begrænsninger i alpha: 48 V-batterier (spændingsvindue 45–58 V; Huawei-, Growatt-, SolaX-, Sofar- og Solis-kanalen omregner deres højvoltbatteri), 3-faset net (undtagen den enfasede SPF-kanal), dansk nettarif med tre tidsperioder
+Begrænsninger i alpha: 48 V-batterier (spændingsvindue 45–58 V; Huawei-, Growatt-, SolaX-, Sofar- og Solis-kanalen omregner deres højvoltbatteri), 3-faset net (undtagen de enfasede SPF- og SPH-kanaler), dansk nettarif med tre tidsperioder
 (0–6, 6–17/21–24, 17–21), spotpris fra Energi Data Service eller Nordpool og solprognose i kvarterstal (Helios Forecast anbefales; Solcast virker også).
 
 ## Kom i gang
