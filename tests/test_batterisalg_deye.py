@@ -1439,6 +1439,12 @@ async def audit_0712():
             # sol uden tal: intet salg (måling mangler), intet skift
             eksport, skift, V = await forloeb(manuel, afladning, lambda i: 'nan', runder=6)
             assert not skift and V.st(WM) == CT, (navn, 'sol ukendt: intet salg', skift)
+    # bælte og seler: en sky-kant (sol 2 ↔ 5 kW hver 4. runde, 1 time) – salget regnet på 2 kW sol går over loftet, når solen springer.
+    # Stoppet ved "eksportloftet" spærrer resten af halvtimen (som fasegrænsen): højst ét forsøg pr. halvtime (før 8 og 8 runder over loftet)
+    for manuel in (False, True):
+        eksport, skift, V = await forloeb(manuel, False, lambda i: 5000 if (i // 4) % 2 else 2000, runder=120)
+        forsoeg = [x for x in skift if x[2] == EF]
+        assert len(forsoeg) <= 2 and sum(e > 8000 for e in eksport) <= 2, (manuel, 'sky-kant: højst ét forsøg pr. halvtime', len(forsoeg), sum(e > 8000 for e in eksport))
     # effekt() alene: loftet er eksportloftet minus den målte sol (også midt i en runde, hvor solen er steget siden grund)
     hass, V = await ny(pv=5000)
     L = Laeser(hass)

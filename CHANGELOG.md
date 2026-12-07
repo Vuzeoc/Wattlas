@@ -80,7 +80,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Efter endnu en gennemgang (7/12):**
   - **Salg fra batteriet i solskin holder eksportloftet.** Solen kommer oven i batteriets salg, men programmets effekt kunne gå helt op til
     eksportloftet – så salget gik over loftet og ind og ud hvert 5.–6. minut. Nu er effekten højst eksportloftet minus den målte sol (og
-    op til 300 W luft til en sol, der stiger), og er der ikke plads til 600 W, sælges der ikke. Gælder også planens salg fra batteriet
+    op til 300 W luft til en sol, der stiger), og er der ikke plads til 600 W, sælges der ikke. Springer solen alligevel (en sky-kant),
+    stopper salget ved eksportloftet og prøves først igen næste halve time (som ved fasegrænsen). Gælder også planens salg fra batteriet
     (1.1.0 og 1.1.1) og *Sælg batteriet*
   - **Elmåleren som netmåling og salget fra batteriet:** eksportloftet, bekræftelsen af et stop og effekten bruger det største salg af
     elmålerens og inverterens tal, bekræftelsen af et start og import under salget det mindste. En elmåler, der viser for lidt salg (fx

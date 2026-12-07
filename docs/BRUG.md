@@ -117,7 +117,8 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 `switch.wattlas_batterisalg_aktiv` er tændt, til salget er bekræftet stoppet.
 
 - **Kun når alt passer:** frisk plan og målinger, positiv salgspris, solsalget ikke stoppet, ingen tilsidesættelse eller regel (undtagen *Sælg batteriet*), storm, elbil-hold
-  eller fuldladning, batteriet over planens mål og reserven, under eksportloftet (solen regnes med) og fasegrænsen og ingen import. Ellers stoppes salget straks.
+  eller fuldladning, batteriet over planens mål og reserven, under eksportloftet (solen regnes med) og fasegrænsen og ingen import. Ellers stoppes salget straks – ved eksportloftet og fasegrænsen
+  prøves der først igen næste halve time.
 - **Bekræftet på målt effekt:** der sælges kun mindst 600 W. Sælger batteriet ikke inden for et minut, sættes din tilstand tilbage, de andre
   programmer får selvforbrugets værdier igen, du får en reparation, og der prøves igen i næste halvtime – efter tre mislykkede forsøg i træk
   først i næste programperiode (eller når du slår indstillingen fra og til). Er stoppet ikke målt inden for to minutter, sættes alle

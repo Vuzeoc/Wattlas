@@ -592,7 +592,9 @@ async def _styr(hass: HomeAssistant, v: dict) -> bool:
     if g is not None:
         if saelger(hass):
             _LOGGER.info("Wattlas batterisalg: stop – %s", g)
-            if g == "fasegrænsen":  # review 1.1.2 fund 4: salget selv kan give eksporten over fasegrænsen (enfaset) – intet nyt forsøg i samme halvtime
+            # review 1.1.2 fund 4: salget selv kan give eksporten over fasegrænsen (enfaset) – intet nyt forsøg i samme halvtime. Audit 7/12
+            # fund 1 (bælte og seler): også ved eksportloftet – en sky-kant (sol 2 → 5 kW) gav ellers et forsøg over loftet hvert 5. min
+            if g in ("fasegrænsen", "eksportloftet"):
                 d["spaerret_til"] = max(d.get("spaerret_til", 0), (nu // 1800 + 1) * 1800)
         return not await ud(hass, per=per, udsat_til=_naeste_saelger(L, v) if g == MAAL else None)
     async with _laas(hass):
