@@ -90,6 +90,22 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   - **Dagens sparemål trækker ikke batteriets omformningstab fra to gange.** Planen regner allerede med 95 % virkningsgrad hver vej
     gennem batteriet; den del trækkes nu fra det målte tab pr. dag, før medianen tages (før kunne målet ligge 1–2 kWh for lavt pr. døgn
     ved stor brug af batteriet)
+  - **Dagsloggen, reglerne og regnskabet glemmes ikke, når Wattlas har været væk i over 7 dage** (deaktiveret, eller kunne ikke starte).
+    Home Assistant glemmer så den gemte tilstand – nu gemmes de også i Wattlas' eget lager, som indstillingerne. Dagens række ligger på
+    disken inden for et minut (før: op til et kvarter)
+  - **En *Sælg batteriet*-regel med et mål uden for 20–100 % gælder ikke.** Før blev 0 (et tomt felt i appen) til 20 % – den retning,
+    der sælger mest – mens appen viste 80 %. Appen klemmer nu feltet til 20–100 (tomt = 80)
+  - **Reglerne i appen:** *Gem regler* afvises med en besked, hvis en anden enhed har gemt imens, eller reglerne ikke er indlæst endnu
+    (fx mens Home Assistant starter) – før kunne en anden enheds regler forsvinde. *Slet* og kontakten rammer den viste regel
+  - **Hvad-hvis:** "Beregner …" låser kun knappen i 3 minutter (en beregning, der stoppede tidligt, eller en genstart låste den for altid).
+    *Brug disse indstillinger* sammenligner med de tal, der gælder nu (før: dem, da fanen blev åbnet – en anden brug sendte intet)
+  - **Kontakterne i appen** (styring, skygge, salg fra batteriet m.fl.) sender tænd eller sluk efter det, du sagde ja til – ikke "skift"
+    (en anden enheds skift imens gav det modsatte). En rulleliste opdaterer resten af fanen med det samme
+  - **Højeste batteriniveau** vises, som planen bruger det: 0 som 100 %, og under 50 % som 50 %
+  - **Growatt SPF:** en net-ladestrøm, der melder "nan" eller "inf", er ukendt – før talte den som 0 A, og laderen kunne tændes
+  - **Opsætningen** finder igen Energi Data Service, når prisfeltet er tomt (den ledte under et forkert navn), og afviser samme sensor
+    som elmålerens køb og salg
+  - "Mest sparet på en dag" viser "–" uden data (før minus en milliard kr. de første sekunder)
 
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant

@@ -264,12 +264,14 @@ Faste regler for bestemte tidsrum, fx "hverdage 16–21: gem batteriet".
 
 1. Tryk **+ Ny regel**, giv den et navn, og vælg type, dage og tidsrum.
 2. Slå den til med kontakten til venstre.
-3. Tryk **Gem regler**. Intet ændres, før du har gemt.
+3. Tryk **Gem regler**. Intet ændres, før du har gemt. Har en anden enhed gemt regler, siden du begyndte, afvises gemningen med en
+   besked (tryk *Fortryd*, og lav ændringen igen) – ellers kunne den anden enheds regler forsvinde.
 
 Typerne er de samme som de manuelle tilsidesættelser, plus **Lad fra elnettet til …** med et valgfrit niveau. **Sælg batteriet ned til …**
 (1.1.2) findes kun med *Må sælge fra batteriet* slået til; slås indstillingen fra, gælder sådan en regel ikke (den næste aktive regel gælder).
 Står batteriet under reglens mål, gælder den næste regel i samme tidsrum; findes der ingen, holder reglen batteriet (intet salg, ingen
-opladning fra nettet), til dens tidsrum slutter. Stormvarslet går forud for en regel.
+opladning fra nettet), til dens tidsrum slutter. Målet er 20–100 % (et tomt felt bliver 80 %); en sælg-regel med et mål uden for det gælder
+ikke. Stormvarslet går forud for en regel.
 Dagene kan være alle, hverdage (arbejdsdage), fridage/helligdage eller weekend; hverdage og fridage kommer fra Workday,
 så helligdage tæller med. Går tidsrummet hen over midnat (fx 22–06), afgøres dagen af klokkeslættet lige nu: tiden efter midnat hører
 til den nye dag (en hverdagsregel stopper altså fredag ved midnat og gælder mandag fra kl. 00).

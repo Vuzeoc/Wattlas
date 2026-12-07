@@ -1,6 +1,6 @@
 // EMHASS-planens logik – hvad planen bygger på, hvorfor den gør som den gør, og automatiske tjek.
 // Læser kun: sensor.p_batt/p_load/p_pv/p_grid_forecast, soc_batt_forecast, unit_load_cost, unit_prod_price, planvalg.
-// Parametrene nedenfor er de samme, som script.emhass_test_helios sender til EMHASS (emhass_forbindelse.yaml).
+// Parametrene nedenfor er de samme, som Wattlas sender til EMHASS (integrationens bestilling.py).
 (() => {
   const VERSION = '1.2.0';
   // Tab er faste; batteri, reserve, slut-SOC, slid og net-loft læses fra Wattlas-indstillingerne (wattlas_styring.yaml)

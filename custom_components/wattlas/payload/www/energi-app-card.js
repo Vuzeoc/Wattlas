@@ -166,11 +166,12 @@ class EnergiAppCard extends HTMLElement {
       this._dage = null; this._idag = null; this._sol = null; this._last = 0; this._loading = false; this._dur = '120'; this._tsoc = 80; this._ssoc = 30; this._log = null; this._hh = null;
       this.shadowRoot.addEventListener('click', e => this._klik(e));
       this.shadowRoot.addEventListener('change', e => { const el = e.target;
-        if (el.dataset.r) { const [i, k] = el.dataset.r.split('|'); const r = this._reglerUdkast()[Number(i)]; r[k] = k === 'soc' ? Number(el.value) : k === 'start' || k === 'slut' ? this.fraHusTid(el.value) : el.value; this._rDirty = true; this._last = 0; this._render(); return; }
+        if (el.dataset.r) { const [i, k] = el.dataset.r.split('|'); this._rDirty = true; const r = this._reglerUdkast()[Number(i)];  // (audit 7/12: kladden låses før opslaget – rækken er den viste)
+          r[k] = k === 'soc' ? Math.max(20, Math.min(100, Math.round(Number(el.value)) || 80)) : k === 'start' || k === 'slut' ? this.fraHusTid(el.value) : el.value; this._last = 0; this._render(); return; }  // (målet som styringen: 20–100, tomt = 80)
         if (!el.dataset.set) return;
         const [dom, id] = el.dataset.set.split('|');
         if (dom === 'text') this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: id === 'text.wattlas_varmtvand_boost' ? el.value : el.value.trim()});  // et valg gemmes ordret
-        if (dom === 'sel') this._hass.callService('select', 'select_option', {entity_id: id, option: el.value});
+        if (dom === 'sel') { this._hass.callService('select', 'select_option', {entity_id: id, option: el.value}); this._handling(); }
         if (dom === 'num' && el.value.trim() !== '' && !isNaN(Number(el.value.replace(',', '.')))) this._hass.callService('number', 'set_value', {entity_id: id, value: Number(el.value.replace(',', '.'))});
         if (dom === 'time') this._hass.callService(...(id.startsWith('time.') ? ['time', 'set_value'] : ['input_datetime', 'set_datetime']), {entity_id: id, time: el.value + ':00'});
         if (dom === 'dt' && el.value) this._hass.callService(...(id.startsWith('datetime.') ? ['datetime', 'set_value'] : ['input_datetime', 'set_datetime']), {entity_id: id, datetime: el.value.replace('T', ' ').slice(0, 16) + ':00'}); });
@@ -270,16 +271,19 @@ class EnergiAppCard extends HTMLElement {
       else if (a === 'rny' && this._reglerUdkast().length < 8) { this._reglerUdkast().push({navn: 'Ny regel', aktiv: false, type: 'gem', dage: 'hverdage', fra: '16:00', til: '21:00', soc: 80}); this._rDirty = true; }
       else if (a === 'rny1' && this._reglerUdkast().length < 8) { const t = Math.ceil(Date.now() / 900000) * 900;  // engangsregel (1.1.1): øverst – den første aktive gælder
         this._reglerUdkast().unshift({navn: 'Engangsregel', aktiv: false, type: 'lad', dage: 'engang', start: t, slut: t + 7200, soc: 80}); this._rDirty = true; }
-      else if (a === 'rdel') { this._reglerUdkast().splice(Number(v), 1); this._rDirty = true; }
-      else if (a === 'rtog') { const r = this._reglerUdkast()[Number(v)]; r.aktiv = !r.aktiv; this._rDirty = true; }
-      else if (a === 'rgem') { this._hass.callWS({type: 'fire_event', event_type: 'wattlas_regler_gem', event_data: {regler: this._reglerUdkast().filter(r => !(r.slut > 0 && r.slut * 1000 <= Date.now()))}})
+      else if (a === 'rdel') { this._rDirty = true; this._reglerUdkast().splice(Number(v), 1); }
+      else if (a === 'rtog') { this._rDirty = true; const r = this._reglerUdkast()[Number(v)]; r.aktiv = !r.aktiv; }
+      else if (a === 'rgem') { const s = this.st('sensor.wattlas_regler');  // audit 7/12: hele listen erstattes – kun oven på den, kladden blev lavet af
+        if (!s || s.state === 'unavailable' || JSON.stringify(s.attributes.regler || []) !== this._rGrund) {
+          alert(!s || s.state === 'unavailable' ? 'Reglerne er ikke indlæst endnu – prøv igen om lidt.' : 'Reglerne er ændret et andet sted, siden du begyndte. Tryk Fortryd, og lav din ændring igen.'); return; }
+        this._hass.callWS({type: 'fire_event', event_type: 'wattlas_regler_gem', event_data: {regler: this._reglerUdkast().filter(r => !(r.slut > 0 && r.slut * 1000 <= Date.now()))}})
         .then(() => { this._rDirty = false; this._last = 0; this._render(); }, e => alert('Reglerne blev ikke gemt: ' + (e?.message || e))); return; }
       else if (a === 'rfortryd') { this._rUdkast = null; this._rDirty = false; }
       else if (a === 'systest') { if (!confirm('Batteriet lader et par minutter fra elnettet og bruger sig derefter selv til huset (højst ca. 10 minutter). Start?')) return;
         this._hass.callService('wattlas', 'systemtest', {}); return; }
       else if (a === 'hhrun') { this._hass.callService('wattlas', 'hvadhvis', {...this._hh}); this._hhKoert = true; this._hhKoertMed = {...this._hh}; return; }
-      else if (a === 'hhapply') { const B = this._hhKoertMed, S0 = this._hhStart || {}; if (!B || !this._hhKoert || !confirm('Brug disse indstillinger i den rigtige styring?')) return;
-        [['reserve', 'wattlas_reserve'], ['slut_soc', 'wattlas_slut_soc'], ['max_net_kw', 'wattlas_max_net_kw'], ['slid', 'wattlas_slid']].filter(([k]) => B[k] !== S0[k])
+      else if (a === 'hhapply') { const B = this._hhKoertMed; if (!B || !this._hhKoert || !confirm('Brug disse indstillinger i den rigtige styring?')) return;
+        [['reserve', 'wattlas_reserve'], ['slut_soc', 'wattlas_slut_soc'], ['max_net_kw', 'wattlas_max_net_kw'], ['slid', 'wattlas_slid']].filter(([k, id]) => B[k] !== this.n('number.' + id))  // (audit 7/12: mod HA's tal nu, ikke fanens første)
           .forEach(([k, id]) => this._hass.callService('number', 'set_value', {entity_id: 'number.' + id, value: B[k]})); return; }
       else if (a === 'lt') { this._hass.callService('select', 'select_option', {entity_id: 'select.wattlas_lader_tilstand', option: v}); this._handling(); return; }
       else if (a === 'ln') { const e = this.st('number.wattlas_lader_ladet')?.entity_id || 'number.wattlas_lader_ladet'; this._hass.callService(e.split('.')[0], 'set_value', {entity_id: e, value: 0}); this._handling(); return; }  // (den gamle hjælper, til HA er genstartet efter opdateringen)
@@ -290,7 +294,7 @@ class EnergiAppCard extends HTMLElement {
         if (v === 'switch.wattlas_skygge' && !confirm(s.state === 'on' ? 'Slå skygge fra? Wattlas begynder at styre inverteren.' : 'Slå skygge til? Wattlas giver inverteren tilbage (selvforbrug) og viser derefter kun, hvad den ville gøre.')) return;
         if (v === 'switch.wattlas_batterisalg' && s.state !== 'on' && !confirm(`Slå salg fra batteriet til? Det er eksperimentelt og kun prøvet på én Deye via Solarman – via ESPHome og SunMate slet ikke på en rigtig inverter (tallene for SunMate er antaget). Wattlas sætter inverteren i ${this.bsNavn()}, når planen sælger, og tilbage bagefter. Dør Home Assistant midt i et salg, sælger inverteren videre, til du selv stopper den – efter alt at dømme ned til programmets SOC, men det er ikke målt: i værste fald til inverterens egen bundgrænse (Battery → Low Batt). Sæt Low Batt i inverteren, før du slår det til.`)) return;
         if (v === 'switch.emhass_styring_aktiv' && !confirm(s.state === 'on' ? 'Stop Wattlas-styringen? Batteriet går i selvforbrug med din reserve.' : 'Start Wattlas-styringen? EMHASS overtager inverterens tidsprogrammer.')) return;
-        this._hass.callService(v.split('.')[0], 'toggle', {entity_id: v}); this._handling(); return; }
+        this._hass.callService(v.split('.')[0], s.state === 'on' ? 'turn_off' : 'turn_on', {entity_id: v}); this._handling(); return; }  // (audit 7/12: ikke toggle – en anden enheds skift imens)
       this._last = 0; this._html = null; this._render();
       if (a === 'tab') window.scrollTo({top: 0}); // kun ved faneskift: tilbage til toppen (HA's topbjælke dækker ellers)
     }
@@ -527,8 +531,9 @@ class EnergiAppCard extends HTMLElement {
       const v = id => parseFloat(this.st(id)?.state);
       const slid = Number.isFinite(v('number.wattlas_slid')) ? v('number.wattlas_slid') : 0.25;  // 0 er et gyldigt valg (som i den rigtige plan)
       if (!this._hh) { this._hh = {reserve: v('number.wattlas_reserve') || 15, slut_soc: v('number.wattlas_slut_soc') || 30,
-        max_net_kw: v('number.wattlas_max_net_kw') || (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batterisalg: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; this._hhStart = {...this._hh}; }
-      const H = this._hh, status = (this.st('text.wattlas_hvadhvis_status')?.state || '').replace(/^(unknown|unavailable)$/, ''), koerer = status.startsWith('beregner');
+        max_net_kw: v('number.wattlas_max_net_kw') || (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batterisalg: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; }
+      const hs = this.st('text.wattlas_hvadhvis_status'), H = this._hh, status = (hs?.state || '').replace(/^(unknown|unavailable)$/, '');
+      const koerer = status.startsWith('beregner') && Date.now() - new Date(hs.last_changed) < 180000;  // (audit 7/12: en plan, der stoppede tidligt, eller en genstart, låser ikke knappen)
       const base = this.planKr('', slid), alt = this.planKr('hh_', H.slid);
       const frisk = alt && status.startsWith('ok') && this._hhKoert;
       // andet batteri: procenter kan ikke sammenlignes, så batteriet vises i kWh
@@ -627,7 +632,9 @@ class EnergiAppCard extends HTMLElement {
     }
 
     // ---------- REGLER (tidsstyrede begrænsninger) ----------
-    _reglerUdkast() { if (!this._rDirty) this._rUdkast = null; if (!this._rUdkast) this._rUdkast = JSON.parse(JSON.stringify(this.a('sensor.wattlas_regler', 'regler') || [])); return this._rUdkast; }
+    _reglerUdkast() { if (!this._rDirty) this._rUdkast = null;
+      if (!this._rUdkast) { this._rGrund = JSON.stringify(this.a('sensor.wattlas_regler', 'regler') || []); this._rUdkast = JSON.parse(this._rGrund); }  // (_rGrund: gem kun oven på den)
+      return this._rUdkast; }
     regler() {
       const R = this._reglerUdkast(), aktiv = this.st('sensor.wattlas_aktiv_regel'), ov = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv')?.state === 'on';
       const TYPER = [['gem', 'Gem batteriet (ingen afladning)'], ['ingen_netladning', 'Ingen netopladning'], ['lad', 'Lad fra elnettet til …'], ['brug', 'Brug batteriet til huset'], ['solsalg_stop', 'Stop solsalg'],
@@ -870,7 +877,8 @@ class EnergiAppCard extends HTMLElement {
       const salgStop = this.st('binary_sensor.wattlas_solsalg_stoppet')?.state === 'on';
       const knap = (k, ic, c, t, d) => `<div class="ovc ${aktivMode === k ? 'on' : ''}" style="--c:${c}"><div class="ovh"><ha-icon icon="${ic}"></ha-icon><b>${t}</b></div><p>${d}</p>
         <button data-a="ts" data-v="${aktivMode === k ? 'ingen' : k}">${aktivMode === k ? 'Stop' : 'Start'}</button></div>`;
-      const num = (id, t, u, step, d) => { const s = this.st(id); const v = s ? parseFloat(s.state) : null;
+      const num = (id, t, u, step, d) => { const s = this.st(id); let v = s ? parseFloat(s.state) : null;
+        if (id === 'number.wattlas_maks_soc' && v !== null) v = v === 0 ? 100 : Math.max(50, v);  // (audit 7/12: som planen bruger den – bestilling.maks_soc)
         return `<div class="set"><div><b>${t}</b><span>${d}</span></div><div class="stp"><button data-a="num" data-v="${id}|-${step}">−</button><em>${v === null ? '–' : v === 0 && id.endsWith('max_net_kw') ? 'ingen grænse' : id.endsWith('max_net_kw') ? nf(v, 1) + ' kW · ' + nf(v * 1000 / 690) + ' A' : nf(v, step < 1 ? 2 : (step < 1 ? 1 : 0)) + ' ' + u}</em><button data-a="num" data-v="${id}|${step}">+</button></div></div>`; };
       const tog = (id, t, d) => { const s = this.st(id)?.state === 'on'; return `<div class="set"><div><b>${t}</b><span>${d}</span></div><button class="sw ${s ? 'on' : ''}" data-a="tog" data-v="${id}"><i></i></button></div>`; };
       const log = (this._log || []).map(e => { const d = new Date(e.when * 1000); return `<li><span>${String(d.getDate())}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</span>${esc(e.message)}</li>`; }).join('') || '<li><span></span>Ingen tilsidesættelser de sidste 7 dage</li>';
@@ -1055,13 +1063,13 @@ class EnergiAppCard extends HTMLElement {
       // rekorder + placeringer + måneder
       const ok = alle.filter(r => r.s <= r.pv + r.dis + 0.5 && r.ch <= r.pv + r.b + 0.5); // datafejl i importeret historik (fx 10/7) tæller ikke
       const top = (k, f = r => r[k]) => ok.reduce((a, r) => f(r) > f(a) ? r : a, ok[0] || {});
-      const Sd = this.sparetDage(), spMax = Object.entries(Sd).reduce((a, b) => b[1] > a[1] ? b : a, ['', -1e9]);
+      const Sd = this.sparetDage(), spMax = Object.entries(Sd).reduce((a, b) => a[1] === null || b[1] > a[1] ? b : a, ['', null]);  // (uden dage: "–", ikke minus en milliard kr.)
       const fd = d => d ? `${Number(d.slice(8))}. ${MDK[Number(d.slice(5, 7)) - 1]}. ${d.slice(0, 4)}` : '–';
       const rek = [['mdi:arrow-up-circle', C.bat, 'Mest solgt på en dag', top('s'), 's', 'kWh'], ['mdi:arrow-down-circle', C.err, 'Mest købt på en dag', top('b'), 'b', 'kWh'],
         ['mdi:home', C.hus, 'Højeste forbrug på en dag', top('x', last), null, 'kWh'], ['mdi:battery-charging', C.warn, 'Største batteridag (ladet)', top('ch'), 'ch', 'kWh'],
         ['mdi:white-balance-sunny', C.sol, 'Mest produceret på en dag', top('pv'), 'pv', 'kWh']];
       const rekHtml = `<ul class="rek">${rek.map(([ic, c, t, r, k, u]) => `<li><div class="ki sm" style="background:${c}22;color:${c}"><ha-icon icon="${ic}"></ha-icon></div><div><b>${t}</b><span>${fd(r.d)}</span></div><em>${nf(k ? r[k] : last(r), 1)} ${u}</em></li>`).join('')}
-        <li><div class="ki sm" style="background:${C.ok}22;color:${C.ok}"><ha-icon icon="mdi:piggy-bank"></ha-icon></div><div><b>Mest sparet på en dag</b><span>${fd(spMax[0])}</span></div><em>${kr(spMax[1], 2)}</em></li></ul>`;
+        <li><div class="ki sm" style="background:${C.ok}22;color:${C.ok}"><ha-icon icon="mdi:piggy-bank"></ha-icon></div><div><b>Mest sparet på en dag</b><span>${fd(spMax[0])}</span></div><em>${spMax[1] === null ? '–' : kr(spMax[1], 2)}</em></li></ul>`;
       const mList = [...new Set(alle.map(r => r.d.slice(0, 7)))].map(m => { const rr = alle.filter(r => r.d.startsWith(m)); return {m, n: rr.length, pv: rr.reduce((a, r) => a + r.pv, 0)}; });
       const hele = mList.filter(x => x.m < idag.slice(0, 7));
       const top3 = [...hele].sort((a, b) => b.pv - a.pv).slice(0, 3), top5 = [...ok].sort((a, b) => b.pv - a.pv).slice(0, 5), lav = [...hele].filter(x => x.m > START.slice(0, 7)).sort((a, b) => a.pv - b.pv)[0];

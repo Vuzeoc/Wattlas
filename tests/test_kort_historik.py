@@ -201,6 +201,58 @@ const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice
 { const r0 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: 0, slut: nuS + 7200, soc: 80, navn: 'E'})}, 'regler', S);
   const r3 = await kort({...g, ...rg({aktiv: true, type: 'lad', start: nuS + 7200, slut: nuS + 3600, soc: 80, navn: 'E'})}, 'regler', S);  // (review 1.1.1 F3: "til" før "fra")
   ud.r0 = [r0.includes('reglen gælder ellers aldrig'), r1.includes('reglen gælder ellers aldrig'), r3.includes('reglen gælder ellers aldrig')]; }
+// Audit 7/12 fund 2, 5, 7, 8, 11, 12, 13: regler (mål, kladden, gem), hvad-hvis, kontakter, rullelister, højeste batteriniveau
+{ globalThis.alert = m => ud.alerts.push(m); ud.alerts = [];
+  const RA = {aktiv: true, type: 'gem', dage: 'alle', fra: '16:00', til: '21:00', navn: 'A'}, RB = {aktiv: false, type: 'saelg', dage: 'alle', fra: '17:00', til: '20:00', soc: 40, navn: 'B'};
+  const ws = [], mk = async (st, x = {}) => { globalThis.location.hash = '#regler'; const k = new App(); k.setConfig({tabs: S});
+    k.hass = hass({...g, ...ef, ...st}, {callWS: async m => { ws.push(m); return m.type === 'call_service' ? {response: {dage: []}} : {}; }, ...x}); await vent(10); k._last = 0; k._render(); return k; };
+  const gem = async k => { const n = ws.length; k._klik({target: {closest: () => ({dataset: {a: 'rgem'}})}}); await vent(10); return ws.slice(n).filter(m => m.event_type === 'wattlas_regler_gem').map(m => m.event_data.regler.map(r => r.navn + ':' + r.soc)); };
+  // fund 2: målet klemmes ved indtastning – tomt felt = 80 (ikke 0, som styringen gjorde til 20), 5 → 20, 150 → 100
+  let k = await mk(rg(RB));
+  const vist = k.shadowRoot.innerHTML.includes('data-r="0|soc" value="40"');
+  const soc = v => { k.shadowRoot._l.change({target: {dataset: {r: '0|soc'}, value: v}}); return k._reglerUdkast()[0].soc; };
+  ud.f2 = [soc(''), soc('5'), soc('150'), soc('37'), vist];
+  // fund 5a: en anden enhed har gemt imens – gem afvises med en besked, intet sendes
+  k = await mk(rg(RB)); k._klik({target: {closest: () => ({dataset: {a: 'rny'}})}});
+  k._hass = hass({...g, ...ef, 'sensor.wattlas_regler': {state: '2', attributes: {regler: [RB, RA]}}}, {callWS: async m => { ws.push(m); return {}; }});
+  ud.f5a = [await gem(k), ud.alerts.length];
+  // fund 5b: reglerne ikke indlæst (HA starter) – gem afvises; men en ny installation (sensoren findes, ingen regler endnu) kan gemme
+  k = await mk({}); k._klik({target: {closest: () => ({dataset: {a: 'rny'}})}});
+  const tom = await mk({'sensor.wattlas_regler': 'unknown'}); tom._klik({target: {closest: () => ({dataset: {a: 'rny'}})}});
+  ud.f5b = [await gem(k), ud.alerts.length, await gem(tom)];
+  // fund 5c: slet og kontakten rammer den viste række – også når en frisk kopi (anden enhed) er kommet uden ny tegning
+  k = await mk({'sensor.wattlas_regler': {state: '2', attributes: {regler: [RA, RB]}}});
+  k._hass = hass({...g, ...ef, 'sensor.wattlas_regler': {state: '1', attributes: {regler: [RB]}}});  // (A slettet et andet sted – ikke tegnet endnu)
+  k._klik({target: {closest: () => ({dataset: {a: 'rtog', v: '1'}})}});
+  ud.f5c = k._reglerUdkast().map(r => r.navn + ':' + r.aktiv);
+  k = await mk({'sensor.wattlas_regler': {state: '2', attributes: {regler: [RA, RB]}}});
+  k._hass = hass({...g, ...ef, 'sensor.wattlas_regler': {state: '1', attributes: {regler: [RB]}}});
+  k._klik({target: {closest: () => ({dataset: {a: 'rdel', v: '0'}})}});
+  ud.f5d = k._reglerUdkast().map(r => r.navn); }
+// fund 7: "beregner" låser kun knappen i 3 minutter
+{ const hh = min => ({'text.wattlas_hvadhvis_status': {state: 'beregner 12:00', last_changed: new Date(Date.now() - min * 60000).toISOString()}});
+  const kn = h => /data-a="hhrun" disabled/.test(h);
+  ud.f7 = [kn(await kort({...g, ...hh(1)}, 'styring', S)), kn(await kort({...g, ...hh(4)}, 'styring', S))]; }
+// fund 8: Brug disse indstillinger sammenligner med Home Assistants tal nu – anden gang sendes også (reserven står på 30, afprøvet 20)
+{ const kald = [], k = new App(); globalThis.location.hash = '#styring'; k.setConfig({tabs: S});
+  k.hass = hass({...g, 'number.wattlas_reserve': 30, 'number.wattlas_slut_soc': 30, 'number.wattlas_max_net_kw': 11, 'number.wattlas_slid': 0.25},
+    {callService: async (d, t, x) => { kald.push([t, x.entity_id, x.value]); }}); await vent(10); k._last = 0; k._render();
+  k._hhKoert = true; k._hhKoertMed = {reserve: 20, slut_soc: 30, max_net_kw: 11, slid: 0.25};
+  k._klik({target: {closest: () => ({dataset: {a: 'hhapply'}})}});
+  ud.f8 = kald; }
+// fund 11: kontakterne sender tænd/sluk efter det, der blev spurgt om – ikke "skift"; fund 12: en rulleliste opdaterer straks
+{ const kald = [], k = new App(); globalThis.location.hash = '#styring'; k.setConfig({tabs: S});
+  k.hass = hass({...g, 'switch.emhass_styring_aktiv': 'on', 'switch.wattlas_skygge': 'off'}, {callService: async (d, t, x) => { kald.push([d, t, x.entity_id || x.option]); }}); await vent(10);
+  k._klik({target: {closest: () => ({dataset: {a: 'tog', v: 'switch.emhass_styring_aktiv'}})}});
+  k._klik({target: {closest: () => ({dataset: {a: 'tog', v: 'switch.wattlas_skygge'}})}});
+  k._frisk = 0; k.shadowRoot._l.change({target: {dataset: {set: 'sel|select.wattlas_lader_ved_salg'}, value: 'vagt'}});
+  ud.f11 = [kald, k._frisk > Date.now()]; }
+// fund 13: Højeste batteriniveau vises, som planen bruger det (0 = 100 %, under 50 = 50 %)
+{ const m = async v => /Højeste batteriniveau.*?<em>([^<]*)<\/em>/s.exec(await kort({...g, 'number.wattlas_maks_soc': v}, 'styring', S))?.[1].trim();
+  ud.f13 = [await m(0), await m(30), await m(90)]; }
+// udeladt: "Mest sparet på en dag" uden dage viser "–", ikke minus en milliard kr.
+{ globalThis.location.hash = '#historik'; const k = new App(); k.setConfig({tabs: E}); k.sparetDage = () => ({}); k.hass = hass(g); await vent(30); k._last = 0; k._render();
+  ud.rek = /Mest sparet på en dag.*?<em>([^<]*)<\/em>/s.exec(k.shadowRoot.innerHTML)?.[1].trim(); }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
 import os  # noqa: E402
@@ -233,4 +285,12 @@ assert ud['eng'] == ['engang', True, False, ['Engangsregel']], ('review 1.1.1 F1
 assert ud['hustid'] == [True, True, 0, True, '2030-03-31T03:30', True, 0], ('beslutning E: engangsreglens tider i husets tidszone', ud['hustid'])
 assert ud['r0'] == [True, False, True], ('engangsregel uden fra eller med til før fra: advarsel', ud['r0'])
 assert ud['vedSalg'] == [True, True, True, True, False], ('valgt 6/12 B: valget ved salg fra batteriet vises kun med batterisalget til', ud['vedSalg'])
+assert ud['f2'] == [80, 20, 100, 37, True], ('audit 7/12 fund 2: sælg-målet klemmes ved indtastning – tomt = 80', ud['f2'])
+assert ud['f5a'] == [[], 1] and ud['f5b'][:2] == [[], 2] and ud['f5b'][2] == [['Ny regel:80']], ('audit 7/12 fund 5: gem kun oven på den liste, kladden blev lavet af', ud)
+assert ud['f5c'] == ['A:true', 'B:true'] and ud['f5d'] == ['B'], ('audit 7/12 fund 5: kontakten og slet rammer den viste række', ud['f5c'], ud['f5d'])
+assert ud['f7'] == [True, False], ('audit 7/12 fund 7: "beregner" låser kun knappen i 3 min', ud['f7'])
+assert ud['f8'] == [['set_value', 'number.wattlas_reserve', 20]], ('audit 7/12 fund 8: mod HA\'s tal nu', ud['f8'])
+assert ud['f11'] == [[['switch', 'turn_off', 'switch.emhass_styring_aktiv'], ['switch', 'turn_on', 'switch.wattlas_skygge'],
+                      ['select', 'select_option', 'select.wattlas_lader_ved_salg']], True], ('audit 7/12 fund 11/12: tænd/sluk, ikke skift; rullelisten straks', ud['f11'])
+assert ud['f13'] == ['100 %', '50 %', '90 %'] and ud['rek'] == '–', ('audit 7/12 fund 13 + rekorden uden dage', ud['f13'], ud['rek'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')
