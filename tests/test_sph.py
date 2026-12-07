@@ -149,7 +149,7 @@ async def skygge_og_budget():
     # skygge (overtaget fra): intet skrives til inverteren, heller ikke med netladning og salg bestilt
     hass, V = await lad_klar()
     V.S('switch.wattlas_skygge', 'on'); V.S('switch.emhass_har_overtaget', 'off')
-    V.S('switch.wattlas_sph_netladning', 'on'); V.S('select.wattlas_sph_salg', 'Sælg')
+    V.S('switch.wattlas_sph_netladning', 'on'); V.S('switch.wattlas_batterisalg_aktiv', 'on'); V.S('select.wattlas_sph_salg', 'Sælg')
     for _ in range(3):
         await koer(hass, V, 60)
     assert skriv(V) == [] and V.st('switch.wattlas_sph_styret') == 'off', ('skygge: ingen kald', V.log)
@@ -189,7 +189,10 @@ async def salg_og_langsom():
     # salg: Grid First 1 med raten (i hele 10 % af din afladeeffekt) og stop-SOC = programmets mål – kun når Wattlas styrer
     hass, V = await lad_klar()
     program(V, soc=30, power=2500, net=False)  # 2500 W = 41 % → 40 %
-    V.S('select.wattlas_sph_salg', 'Sælg')
+    V.S('select.wattlas_sph_salg', 'Sælg')  # (uden batterisalgets flag: et valg sat i hånden sælger ikke)
+    await hass.async_block_till_done()
+    assert V.reg[GF] == 'Disabled', 'valget alene sælger ikke'
+    V.S('switch.wattlas_batterisalg_aktiv', 'on'); V.S('select.wattlas_sph_salg', 'Normal'); V.S('select.wattlas_sph_salg', 'Sælg')
     await hass.async_block_till_done()  # (valget er en udløser)
     w = skriv(V)
     assert ('grid_first_discharge_rate', 40) in w and ('grid_first_battery_minimum_soc', 30) in w and w[-1] == (GF, 'Enabled'), w
@@ -202,6 +205,7 @@ async def salg_og_langsom():
     # langsom inverter: salget startes og stoppes hurtigt efter hinanden – en forældet salgsordre må aldrig komme sidst
     hass, V = await lad_klar(svartid=0.3)
     program(V, soc=30, power=2500, net=False)
+    V.S('switch.wattlas_batterisalg_aktiv', 'on')
     V.S('select.wattlas_sph_salg', 'Sælg')
     await asyncio.sleep(0.5)
     V.S('select.wattlas_sph_salg', 'Normal')
@@ -211,6 +215,7 @@ async def salg_og_langsom():
     # ved programmets mål: intet salg (gem)
     hass, V = await lad_klar()
     program(V, soc=60, power=2500, net=False)
+    V.S('switch.wattlas_batterisalg_aktiv', 'on')
     V.S('select.wattlas_sph_salg', 'Sælg')
     await hass.async_block_till_done()
     assert V.reg[GF] == 'Disabled', 'SOC ved målet: intet salg'

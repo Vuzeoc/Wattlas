@@ -195,8 +195,10 @@ class Kanal:
         raise NotImplementedError
 
     def saelg(self) -> bool:
-        """1.1.3 salg fra batteriet: batterisalget har sat kanalens salgsvalg ("Sælg", mellemled.WORK_MODE) – kun kanaler med valget."""
-        return self.st(self.h("salg")) == "Sælg"
+        """1.1.3 salg fra batteriet: batterisalget har sat kanalens salgsvalg ("Sælg", mellemled.WORK_MODE) – kun kanaler med valget. Også
+        batterisalgets flag (sat før valget, slukket først når ud er bekræftet): et valg sat i hånden sælger ikke med programmernes normale
+        værdier (review 7/12 – ellers op til fuld afladning, til batterisalgets vagt mod en fremmed "Sælg" har sat programmerne til 0 W)."""
+        return self.st(self.h("salg")) == "Sælg" and self.st("switch.wattlas_batterisalg_aktiv") == "on"
 
     def _salg_udloesere(self) -> list[str]:
         """Batterisalgets valg og programmernes effekt (salgets regulering – ned med det samme, ikke først næste minut): en ny kørsel afbryder en

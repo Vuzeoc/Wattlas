@@ -104,10 +104,15 @@ async def kanal_proeve(kanal):
     for _ in range(4):
         await runde(hass, V)
     assert inverter(V) == [] and V.st(WM) == 'Normal', ('skygge: ingen kald', V.log)
-    # valget alene (fx sat i hånden) sælger ikke, når Wattlas ikke styrer
-    V.S(WM, 'Sælg')
+    # valget (og flaget) sat i hånden sælger ikke, når Wattlas ikke styrer
+    V.S(BS.AKTIV, 'on'); V.S(WM, 'Sælg')
     await koer(hass, V, 30)
     assert inverter(V) == [], ('skygge: kanalen sælger ikke', V.log)
+    # … og med Wattlas styrende sælger et valg uden batterisalgets flag heller ikke (review 7/12: ellers med programmernes normale værdier)
+    hass, V = await ny_salg(kanal)
+    V.S(WM, 'Sælg')
+    await koer(hass, V, 30)
+    assert not saelger(V), ('valget alene sælger ikke', V.reg)
     # ---- accepteret ≠ udført: inverteren tager imod, men sælger ikke → ud, reparation, nyt forsøg først næste halvtime ----
     hass, V = await ny_salg(kanal, doev=True)
     for _ in range(4):
@@ -147,7 +152,7 @@ async def kanal_proeve(kanal):
     # ---- kanalen selv: ved programmets mål sælges der ikke (også hvis valget står på "Sælg") ----
     hass, V = await ny_salg(kanal)
     program(V, soc=60, power=2500)
-    V.S(WM, 'Sælg')
+    V.S(BS.AKTIV, 'on'); V.S(WM, 'Sælg')
     await koer(hass, V, 30)
     assert not saelger(V), ('ved målet: intet salg', V.reg)
     program(V, soc=40)
