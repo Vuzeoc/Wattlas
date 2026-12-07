@@ -549,11 +549,11 @@ async def main():
     print('Inv. 7: varmtvandets sol-krav og sol-ur under batterisalg (laderen: test_lader_ha): OK')
 
     # ---- inv. 8: kun med indstillingen, kun Deye via Solarman, kun når planen sælger; planen låst ellers ---------------------------------
-    for kanal in ('deye', 'deye_parallel', 'deye_esphome', 'sunmate', 'growatt'):  # (kun Deye via Solarman, ESPHome og SunMate har arbejdstilstanden)
-        hass, V = await ny()
+    for kanal in ('deye', 'deye_parallel', 'deye_esphome', 'sunmate', 'growatt', 'huawei'):  # (Deye via Solarman, ESPHome, SunMate – og 1.1.3 Growatt/SPH –
+        hass, V = await ny()                                                        #  har en arbejdstilstand; deres valg findes ikke her)
         hass.data['wattlas_opsaetning'] = {'kanal': kanal, 'prefix': P}
         kan = kanal == KANAL  # (de falske entiteter er denne kørsels kanals)
-        assert (BS.entitet(hass) is not None) == (kanal in ('deye', 'deye_esphome', 'sunmate')) and BS.tilladt(Laeser(hass)) == kan, kanal
+        assert (BS.entitet(hass) is not None) == (kanal in ('deye', 'deye_esphome', 'sunmate', 'growatt')) and BS.tilladt(Laeser(hass)) == kan, kanal
         for _ in range(3):
             await runde(hass, V)
         assert (('valg', WM, EF) in V.log) == kan, (kanal, V.log[-3:])
@@ -603,7 +603,7 @@ async def main():
 async def fable_0512():
     # ---- Fable-review 5/12 (FABLE_REVIEW_05-12_sikkerhed.md S1–S13, _korrekthed.md K1–K16) ------------------------------------------------
     # S1/K1: flaget tændt på en kanal uden arbejdstilstand – reguleringen og selvforbruget skriver som før, flaget ryddes
-    for kanal in ('growatt', 'deye_parallel'):
+    for kanal in ('huawei', 'deye_parallel'):  # (1.1.3: Growatt har nu et salgsvalg)
         hass, V = await ny()
         hass.data['wattlas_opsaetning'] = {'kanal': kanal, 'prefix': P}
         V.S(BS.AKTIV, 'on'); V.S('switch.wattlas_netladning', 'on'); V.S('switch.emhass_netladning_p6', 'on')
@@ -900,7 +900,7 @@ async def fable_0512():
                     HI.NET: [{'start': t0, 'mean': -1400}, {'start': t0 + 300, 'mean': 200}, {'start': t0 + 1800, 'mean': -100}]}) == [t0]
     hass, V = await ny()
     assert HI.salg_serier(hass, 'emhass_husforbrug_historik') == (HI.NET, HI.BATT) and HI.salg_serier(hass, 'wattlas_husforbrug_lang') == ()
-    hass.data['wattlas_opsaetning'] = {'kanal': 'growatt', 'prefix': P}
+    hass.data['wattlas_opsaetning'] = {'kanal': 'huawei', 'prefix': P}
     assert HI.salg_serier(hass, 'emhass_husforbrug_historik') == (), 'B3: en kanal uden arbejdstilstand henter ikke salgets serier'
     hass.data['wattlas_opsaetning'] = {'kanal': KANAL, 'prefix': P}
     start = V.nu.timestamp() // 1800 * 1800

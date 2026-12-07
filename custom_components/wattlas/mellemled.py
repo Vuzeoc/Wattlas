@@ -131,6 +131,7 @@ class Arbejdstilstand(NamedTuple):
     batt: str      # batteriets effekt (+ = afladning) og nettets (+ = køb) – kanalens egne sensorer: stubbens tjek virker uden kernen
     net: str
     vent_s: float  # tilbagelæsningen af valget højst (ESPHome viser først valget efter næste aflæsning)
+    stop: str = ""  # 1.1.3 kanaler med styring i Python: valget er Wattlas' eget, og nødstoppets "slip" stopper salget med et kald til denne
 
 
 # 1.1.0 salg fra batteriet (eksperimentel): arbejdstilstanden er målt på en rigtig Deye via Solarman (december 2026). 1.1.1: Deye via ESPHome
@@ -142,7 +143,12 @@ WORK_MODE = {"deye_solarman": Arbejdstilstand("select.min_inverter_work_mode", "
              "deye_esphome": Arbejdstilstand("select.min_inverter_limit_control_mode", "Selling first", "Zero export to CT",
                                              "sensor.min_inverter_battery_output_power", "sensor.min_inverter_total_grid_power", 45),
              "sunmate": Arbejdstilstand("number.min_sunmate_workmode", "0", "2", "sensor.min_sunmate_battery_output_w_power",
-                                        "sensor.min_sunmate_grid_out_total_power", 45)}
+                                        "sensor.min_sunmate_grid_out_total_power", 45),
+             # 1.1.3 (eksperimentel, ikke målt): Growatt (VPP) og Growatt SPH har ingen arbejdstilstand – valget er kanalens hukommelse
+             # (hjaelpere._salg), og kanalens styring (kanalstyring.py) oversætter "Sælg" til inverteren: negativ VPP Power / Grid First 1.
+             # Stubbens tjek bruger kanalens "slip" (ingen batt/net her)
+             "growatt": Arbejdstilstand("select.wattlas_growatt_salg", "Sælg", "Normal", "", "", 2, "select.min_growatt_vpp_remote_control"),
+             "growatt_sph": Arbejdstilstand("select.wattlas_sph_salg", "Sælg", "Normal", "", "", 2, "select.min_sph_grid_first_time_1")}
 
 
 def work_mode(data: dict) -> Arbejdstilstand | None:
@@ -155,7 +161,7 @@ def work_mode(data: dict) -> Arbejdstilstand | None:
     if kanal is None or (a := WORK_MODE.get(kanal[0])) is None:
         return None
     p = data.get("prefix") or kanal[1]
-    return a._replace(**{k: installer._erstat(getattr(a, k), kanal[1], p) for k in ("entitet", "batt", "net")})
+    return a._replace(**{k: installer._erstat(getattr(a, k), kanal[1], p) for k in ("entitet", "batt", "net", "stop")})
 
 
 def for_opsaetning(data: dict) -> dict | None:

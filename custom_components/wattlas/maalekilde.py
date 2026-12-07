@@ -324,6 +324,29 @@ def growatt(L: Laeser):
     return _en_kilde(L, N, t, "Growatt", "sensor.min_growatt_machine_status", kanaldata.KILDER["growatt"], m, balance_ok, spaerre=True)
 
 
+SPH_NORMAL = ("Normal Mode", "PV Bat Online", "Bat Online")  # (solax_modbus' "Machine Status" for GEN3)
+
+
+def sph(L: Laeser):
+    """1.1.3 Growatt SPH (enfaset, W, køb og salg hver for sig – kilden hedder "Growatt"). Enfaset: hvordan husets forbrug fordeler sig på faserne,
+    kendes ikke – alle tre faser får den værste fase, der kan opstå (hele nettet, hele huset eller hele inverterens AC-effekt på én fase), og den
+    ene netspænding. Kommando-tjekket, mens Wattlas lader i Battery First med ladning fra nettet (som Growatt)."""
+    N, st, f, t = _navne(L, "sensor.min_sph_")
+    status = st("machine_status")
+    imp, exp, load = f("ac_power_to_user_total"), f("ac_power_to_grid_total"), f("total_house_load")
+    chg, dis, pv = f("battery_charge_power"), f("battery_discharge_power"), f("pv_power_total")
+    fase = _r(max(abs(imp - exp), load, abs(f("output_power"))))
+    m = {"load_w_totalpower": load, "grid_out_total_power": imp - exp, "battery_output_w_power": dis - chg, "battery_soc": st("battery_soc"),
+         "battery_voltage": 50, "inverter_status": "Normal" if status in SPH_NORMAL else status, "battery_temperature": st("battery_temperature"),
+         "inverter_temperature": st("inverter_temperature"), **{f"external_ct_w_l{i}": fase for i in (1, 2, 3)},
+         **{f"grid_current_v_l{i}": st("grid_voltage") for i in (1, 2, 3)}}
+    lader = (_husk(L, "switch.wattlas_sph_styret") == "on" and L.st(N("select.min_sph_battery_first_time_1")) == "Enabled"
+             and L.st(N("select.min_sph_battery_first_charge_from_grid")) == "Enabled")
+    bedt = tal(_husk(L, "number.wattlas_sph_netladestroem"), 0) * 50
+    balance_ok = not (lader and _kommandofejl(chg, dis, pv, load, imp, bedt))
+    return _en_kilde(L, N, t, "Growatt", "sensor.min_sph_machine_status", kanaldata.KILDER["growatt_sph"], m, balance_ok, spaerre=True)
+
+
 def spf(L: Laeser):
     """Growatt SPF via Solar Assistant (W, kernens fortegn; én fase): regnestykket, og at inverteren tog imod ordren (output/lader og
     net-indgangens strøm) – ellers bruges målingerne ikke."""
@@ -370,9 +393,9 @@ def sonnen(L: Laeser):
 
 
 BEREGN = {**{k: (lambda L, c=c: to_kilder(L, c)) for k, c in KANALER.items()}, "huawei": lambda L: huawei(L, False), "huawei_emma": lambda L: huawei(L, True),
-          "sofar": sofar, "solax": solax, "solis": solis, "growatt": growatt, "growatt_spf": spf, "sonnen": sonnen}
+          "sofar": sofar, "solax": solax, "solis": solis, "growatt": growatt, "growatt_sph": sph, "growatt_spf": spf, "sonnen": sonnen}
 FLYTTET = ("deye_solarman", "deye_esphome", "deye_parallel", "sunmate", "huawei", "huawei_emma", "sofar", "solax", "solis", "growatt", "growatt_spf",
-           "sonnen")  # (bygget fjerner trigger-skabelonen fra netop disse)
+           "sonnen", "growatt_sph")  # (bygget fjerner trigger-skabelonen fra netop disse)
 assert set(FLYTTET) == set(BEREGN)
 
 

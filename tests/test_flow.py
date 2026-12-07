@@ -409,6 +409,35 @@ async def main():
     print('G Growatt opdatering: OK')
     await hass.async_stop(force=True)
 
+    # G2 (1.1.3): Growatt SPH – valgt via batteriets SOC, A fra W, tidsvinduerne med i opsætningens tjek, og en ny opsætning starter i skygge
+    hass, cfg = await ny_hass('default_config:\n')
+    fm = hass.config_entries.flow
+    hass.states.async_set('sensor.sph5k_battery_soc', '50')
+    r = await fm.async_init('wattlas', context={'source': 'user'})
+    r = await fm.async_configure(r['flow_id'], {'kanal': 'growatt_sph'})
+    r = await fm.async_configure(r['flow_id'], {'inverter': 'sensor.sph5k_battery_soc', 'inverter2': False})
+    assert r['step_id'] == 'tjek', r
+    r = await fm.async_configure(r['flow_id'], {'forstaaet': True})
+    r = await fm.async_configure(r['flow_id'], {'emhass_adresse': 'http://emhass:5000', 'emhass_noegle': 'hemmelig123',
+                                               'solprognose': 'sensor.helios_power_now', 'vejr': 'weather.test'})
+    assert r['step_id'] == 'batteri' and not any(str(k).endswith('_a') for k in r['data_schema'].schema), 'SPH spørges ikke om A'
+    r = await fm.async_configure(r['flow_id'], {k: v for k, v in TAL['batteri'].items() if not k.endswith('_a')})
+    for t in ('elnet', 'netselskab', 'priser'):
+        r = await fm.async_configure(r['flow_id'], TAL[t])
+    assert r['type'] == 'create_entry', r
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries('wattlas')[0]
+    assert entry.data['kanal'] == 'growatt_sph' and entry.data['prefix'] == 'sph5k', entry.data
+    alle = INST.entiteter_i_kanal('growatt_sph', entry.data['prefix'])
+    assert {'time.sph5k_grid_first_time_1_begin', 'select.sph5k_battery_first_time_1', 'sensor.sph5k_rtc', 'number.sph5k_grid_first_discharge_rate'} <= set(alle), alle
+    entry = await genindlaes(hass, genstart=True)  # (opsætningens tal overføres efter genstarten – også skygge)
+    assert hass.states.is_state('switch.wattlas_skygge', 'on') and 'ny' not in entry.data, ('SPH: en ny opsætning starter i skygge', hass.states.get('switch.wattlas_skygge'))
+    await hass.services.async_call('switch', 'turn_off', {'entity_id': 'switch.wattlas_skygge'}, blocking=True)
+    entry = await genindlaes(hass, genstart=True)
+    assert hass.states.is_state('switch.wattlas_skygge', 'off'), 'kun én gang: du slår selv skygge fra, og det huskes efter en genstart'
+    print('G2 Growatt SPH: opsætning, tjek og skygge først (én gang): OK')
+    await hass.async_stop(force=True)
+
     # X: SolaX (solax_modbus, X3-Hybrid G4) – valgt via batteriets SOC ("Battery Capacity"), A-grænser fra W (højvolt),
     #    og opdateringen består HA's konfigurationstjek
     hass, cfg = await ny_hass('default_config:\n')

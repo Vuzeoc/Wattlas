@@ -43,7 +43,7 @@ async def main():
     n = {}
     GODE = {'working_mode': ('maximise_self_consumption',), 'ess_control_mode': ('maximum_self_consumption', 'third_party_dispatch'),
             'vpp_status': ('Enabled',), 'time_of_use': ('on', 'Enabled'), 'timeofuse': ('on',)}
-    for kanal, k in SK.KANALER.items():
+    for kanal, k in ((m, x) for m, x in SK.KANALER.items() if m != 'growatt_sph'):  # (1.1.3 SPH: ingen YAML-facit – tests/test_sph.py)
         s = skabelon(kanal)
         assert set(s) == {'name', 'unique_id', 'default_entity_id', 'state'}, s  # (ingen forsinkelse, tilgængelighed eller egenskaber)
         tpl = T.Template(s['state'], hass)

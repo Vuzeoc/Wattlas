@@ -9,7 +9,10 @@ from unittest import mock
 import yaml
 from tvillingtest import REPO, ny_hass
 from custom_components.wattlas import indstilling, kanalstyring as KS, mellemled as M
-from custom_components.wattlas.hjaelpere import KANAL_HJAELPERE
+from custom_components.wattlas.hjaelpere import KANAL_HJAELPERE as _KH
+
+# (1.1.3: hukommelse, der aldrig har været YAML – salgsvalget – er ikke med i tvillingen; Growatt SPH har aldrig haft YAML: tests/test_sph.py)
+KANAL_HJAELPERE = {m: tuple(h for h in hs if not h.ny) for m, hs in _KH.items()}
 from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.setup import async_setup_component
@@ -396,7 +399,7 @@ async def kanal(mappe, runder):
 
 async def main():
     runder = int(sys.argv[1]) if len(sys.argv) > 1 else 120
-    for mappe in (sys.argv[2].split(',') if len(sys.argv) > 2 else KS.KANALER):
+    for mappe in (sys.argv[2].split(',') if len(sys.argv) > 2 else [m for m in KS.KANALER if m != 'growatt_sph']):
         await kanal(mappe, runder)
 
 

@@ -225,11 +225,28 @@ def _kanal(k: str, navn: str, kontakter: tuple, tal: tuple, andre: tuple = (), s
                                                Hjaelper("number", f"{f}p{i}_power", f"{pt} program {i} effekt (husket)", None, 0, 50000, 10, "box", "W"))))
 
 
+def _salg(k: str, navn: str) -> Hjaelper:
+    """1.1.3: salg fra batteriet på en kanal uden arbejdstilstand – Wattlas' eget valg (mellemled.WORK_MODE): batterisalget skriver det, kanalens
+    styring oversætter "Sælg" til inverteren."""
+    return Hjaelper("select", f"wattlas_{k}_salg", f"Wattlas {navn} salg fra batteriet (styres af Wattlas)", "mdi:battery-arrow-down",
+                    valg=("Normal", "Sælg"), ny=True)
+
+
 _FJERN = (("fjern_styret", "har slået fjernstyring til"), ("salg_stoppet", "har stoppet solsalget"))
 # kanalens mappe → dens hukommelse (oprettes kun for den installerede kanal)
 KANAL_HJAELPERE: dict[str, tuple[Hjaelper, ...]] = {
     "growatt": _kanal("growatt", "Growatt", (("vpp_styret", "har slået fjernstyring til"), ("salg_stoppet", "har stoppet solsalget")),
-                      (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),)),
+                      (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),), (_salg("growatt", "Growatt"),)),
+    # 1.1.3 Growatt SPH (enfaset, GEN3): tidsvinduerne Battery/Grid First 1 – dine egne fem værdier huskes, skrivningerne tælles (flash)
+    "growatt_sph": _kanal("sph", "SPH", (("styret", "har overtaget indstillingerne"), ("salg_stoppet", "har stoppet solsalget")),
+                          (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),
+                           *((f"egen_{k}", f"– din egen {n} (husket)", 0, 100, 1, "%") for k, n in (
+                               ("bf_rate", "Battery First Charge Rate"), ("bf_soc", "Battery First Maximum SOC"),
+                               ("gf_rate", "Grid First Discharge Rate"), ("gf_soc", "Grid First Battery Minimum SOC"))),
+                           ("egen_ac", "– din egen Battery First Charge From Grid (1 = Enabled, husket)", 0, 1, 1, None),
+                           ("skrivninger", "skrivninger i dag", 0, 100000, 1, None)),
+                          (Hjaelper("date", "wattlas_sph_skrivninger_dato", "Wattlas SPH skrivninger nulstillet"), _salg("sph", "SPH")),
+                          stroem_max=200),
     "solax": _kanal("solax", "SolaX", _FJERN, (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 60000, 10, "W"),), pnavn="Solax"),
     "solis": _kanal("solis", "Solis", (("fjern_styret", "har slået Remote Dispatch til"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 9900, 100, "W"),)),
     **{m: _kanal("huawei", "Huawei", (("salg_stoppet", "har stoppet solsalget"), ("tvangsladning", "har startet tvungen ladning"),

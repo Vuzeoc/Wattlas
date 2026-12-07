@@ -50,10 +50,16 @@ KILDER["solis"] = ("sensor.min_solis_meter_active_power_total", "sensor.min_soli
 KILDER["growatt"] = ("sensor.min_growatt_total_import_power", "sensor.min_growatt_total_export_power", "sensor.min_growatt_total_load_power", "sensor.min_growatt_battery_charge_power",
     "sensor.min_growatt_battery_discharge_power", "sensor.min_growatt_battery_soc", "sensor.min_growatt_pv_power_total", "sensor.min_growatt_grid_voltage_l1",
     "sensor.min_growatt_grid_voltage_l2", "sensor.min_growatt_grid_voltage_l3")
+# 1.1.3 Growatt SPH (enfaset GEN3 via solax_modbus): køb og salg hver for sig (AC Power to User/Grid Total), én netspænding
+KILDER["growatt_sph"] = ("sensor.min_sph_ac_power_to_user_total", "sensor.min_sph_ac_power_to_grid_total", "sensor.min_sph_total_house_load",
+    "sensor.min_sph_battery_charge_power", "sensor.min_sph_battery_discharge_power", "sensor.min_sph_battery_soc", "sensor.min_sph_pv_power_total",
+    "sensor.min_sph_grid_voltage")
 KILDER["growatt_spf"] = ("sensor.min_spf_net", "sensor.min_spf_forbrug", "sensor.min_spf_batteri", "sensor.min_spf_soc",
     "sensor.min_spf_sol", "sensor.min_spf_netspaending", "sensor.min_spf_batterispaending")
 LAESER["sofar"] = KILDER["sofar"] + ("sensor.min_sofar_system_state", "sensor.min_sofar_battery_temperature_1", "sensor.min_sofar_inverter_temperature_1")
 LAESER["solax"] = KILDER["solax"] + ("sensor.min_solax_run_mode", "sensor.min_solax_battery_temperature", "sensor.min_solax_inverter_temperature", "select.min_solax_remotecontrol_power_control_mode_1", "number.min_solax_remotecontrol_active_power_mode_1")
 LAESER["solis"] = KILDER["solis"] + ("sensor.min_solis_inverter_status", "sensor.min_solis_bypass_load", "sensor.min_solis_inverter_temperature", "select.min_solis_dispatch_control_mode", "number.min_solis_dispatch_power")
 LAESER["growatt"] = KILDER["growatt"] + ("sensor.min_growatt_machine_status", "sensor.min_growatt_inverter_temperature", "number.min_growatt_vpp_power")
+LAESER["growatt_sph"] = KILDER["growatt_sph"] + ("sensor.min_sph_machine_status", "sensor.min_sph_inverter_temperature", "sensor.min_sph_battery_temperature",
+    "sensor.min_sph_output_power", "sensor.min_sph_rtc")
 LAESER["growatt_spf"] = KILDER["growatt_spf"] + ("sensor.min_spf_tilstand", "sensor.min_spf_temperatur", "sensor.min_spf_output", "sensor.min_spf_lader", "sensor.min_spf_netstroem")

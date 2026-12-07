@@ -360,6 +360,22 @@ def _growatt():
     }
 
 
+def _sph():
+    """1.1.3 Growatt SPH (GEN3): som Growatt; "tidsprogrammer aktive" = Wattlas' to vinduer kan læses (Battery/Grid First 1)."""
+    G = "min_sph"
+    sen = lambda k: f"sensor.{G}_{k}"  # noqa: E731
+    return {
+        "wattlas_maks_ladestroem": _fra_effekt("number.wattlas_maks_ladeeffekt_w"),
+        "wattlas_maks_afladestroem": _fra_effekt("number.wattlas_maks_afladeeffekt_w"),
+        "emhass_solproduktion_samlet": _effekt(sen("pv_power_total")),
+        "wattlas_i_dag_ladet": _sum((sen("today_s_battery_input_energy"),), som_tal=True),
+        "wattlas_i_dag_afladet": _sum((sen("today_s_battery_output_energy"),), som_tal=True),
+        "wattlas_tidsprogram_aktiv": _alle((f"select.{G}_battery_first_time_1", None), (f"select.{G}_grid_first_time_1", None)),
+        "wattlas_forbindelse": _frisk(sen("machine_status")),
+        "wattlas_pv_maaling_ok": _pv_ok((sen("pv_power_total"),)),
+    }
+
+
 def _sonnen():
     """SonnenBatterie: alt læses af statussensorens og konfigurationens egenskaber (batteriets API)."""
     st, kf = "sensor.min_sonnen_status", "sensor.min_sonnen_konfiguration"
@@ -394,7 +410,7 @@ def _sonnen():
 
 
 INV2 = ("deye_solarman", "deye_parallel")  # kanalerne, hvor en AC-koblet inverter 2 lægges til solproduktionen (de andre afviser den)
-SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate(), "growatt": _growatt(), "huawei": _huawei(False),
+SPEC = {"deye_solarman": _solarman(False), "deye_parallel": _solarman(True), "deye_esphome": _esphome(), "sunmate": _sunmate(), "growatt": _growatt(), "growatt_sph": _sph(), "huawei": _huawei(False),
         "huawei_emma": _huawei(True), "growatt_spf": _spf(), "sonnen": _sonnen(),
         "sofar": _modbus("sofar", "pv_power_total", True, "active_power_pcc_total", True, "battery_input_energy_today", "battery_output_energy_today",
                          "system_state", (("select.{P}_energy_storage_mode", None), ("button.{P}_passive_update_battery_charge_discharge", FINDES)),
@@ -453,6 +469,10 @@ TAELLERE = {"deye_esphome": {"wattlas_i_dag_forbrug": ("dag", "sensor.wattlas_to
                    **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt")}}
                for m, forbrug in (("sofar", "sensor.wattlas_sofar_husforbrug"), ("solax", "sensor.min_solax_house_load"),
                                   ("solis", "sensor.wattlas_solis_husforbrug"))}}
+TAELLERE["growatt_sph"] = {
+    "wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"), "wattlas_total_forbrug": ("energi", "sensor.min_sph_total_house_load"),
+    "wattlas_total_koebt": ("energi", "sensor.min_sph_ac_power_to_user_total"), "wattlas_total_solgt": ("energi", "sensor.min_sph_ac_power_to_grid_total"),
+    **{f"wattlas_i_dag_{k}": ("dag", f"sensor.wattlas_total_{k}") for k in ("produktion", "forbrug", "koebt", "solgt")}}
 TAELLERE["growatt_spf"] = {
     "wattlas_total_produktion": ("energi", "sensor.emhass_solproduktion_samlet"), "wattlas_total_forbrug": ("energi", "sensor.min_spf_forbrug"),
     "wattlas_total_koebt": ("energi", "sensor.wattlas_spf_netkoeb"), "wattlas_total_solgt": ("energi", "sensor.wattlas_spf_solgt"),
