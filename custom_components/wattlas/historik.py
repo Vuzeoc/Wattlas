@@ -122,7 +122,8 @@ def efter_hentning(hass, noegle: str, foer, data: list) -> bool:
     if noegle != "emhass_husforbrug_historik" or foer or not data or hass.data.get(GENBEREGNET):
         return False
     hass.data[GENBEREGNET] = True
-    hass.async_create_task(_ny_plan(hass), "wattlas_historik_plan")
+    from . import kontrol  # (_job: en fejl logges – ikke "Task exception was never retrieved")
+    hass.async_create_task(kontrol._job(_ny_plan(hass), "den ekstra plan efter historikken"), "wattlas_historik_plan")
     return True
 
 

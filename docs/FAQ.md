@@ -20,7 +20,7 @@ med det aktive programs effekt (at slå *Solar sell* fra stoppede det ikke, og e
 en lavere grænse er ikke prøvet); *Zero Export To CT* stoppede salget inden for et minut; husets måling viste ca. 50 W under salget.
 Målt på et anlæg med husforbrug (1.1.3): **Deye bruger programmets effekt i Export First som loft for batteriets afladning** – eksporten er
 effekten minus huset (fx effekt 9000 W → batteri ca. 9,3 kW, eksport ca. 8,9 kW med et hus på ca. 300 W). Wattlas starter derfor på planens
-eksport plus husets forbrug og retter effekten efter den målte eksport i næste runde – også rigtigt for en inverter, der læser effekten som
+eksport (ud over solen) plus husets forbrug og retter effekten efter den målte eksport i næste runde – også rigtigt for en inverter, der læser effekten som
 eksport (så trækkes batteriets afladning ned i næste runde).
 **Antaget, ikke målt:** at Deye selv stopper ved programmets SOC, hvis Home Assistant dør midt i et salg (ellers er bunden inverterens
 egen *Battery → Low Batt* – sæt den, før du slår salget til); at et program med 0 W ikke sælger i Export First (det

@@ -262,7 +262,7 @@ def _fase_plads(L: Laeser) -> float:
         p, u = tal(L.st(f"sensor.emhass_m_external_ct_w_l{i}")), tal(L.st(f"sensor.emhass_m_grid_current_v_l{i}"))
         if g is None or p is None or u is None:
             return 0.0
-        x = min(x, g * u - max(0.0, -p) - MARGEN_W)
+        x = min(x, g * u - abs(p) - MARGEN_W)  # (abs: også en kanal, der melder fasen positiv – SPH: værste fase)
     return max(0.0, x) if math.isfinite(x) else 0.0
 
 

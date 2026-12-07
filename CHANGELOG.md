@@ -13,9 +13,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   inverteren. Growatt: negativ *VPP Power*; SPH: *Grid First* med planens mål som inverterens stop-SOC. Ikke målt på rigtige invertere
 - **Salget fra batteriet starter rigtigt med husforbrug.** Deye bruger programmets effekt i Export First som afladningsloft (målt): eksporten
   er effekten minus huset. Før startede salget på planens eksport – med et hus på 2,3 kW og et planlagt salg på 0,9 kW købte nettet i stedet,
-  og efter et minut stoppede Wattlas med reparationen *Salget fra batteriet startede ikke*. Nu starter effekten på planens eksport plus
+  og efter et minut stoppede Wattlas med reparationen *Salget fra batteriet startede ikke*. Nu starter effekten på planens eksport (ud over solen) plus
   husets målte forbrug (højst planens afladning, afladeeffekten og eksportloftet minus solen), rettes efter den målte eksport allerede i næste
-  runde, og salget skal først være bekræftet efter 1½ minut. Bruger huset selv planens afladning, forsøges der ikke (ingen reparation).
+  runde, og salget skal først være bekræftet efter 1½–2 minutter. Bruger huset selv planens afladning, forsøges der ikke (ingen reparation).
   Gælder alle kanaler med salg fra batteriet
 - **Salget skrues ned ved fasegrænsen og eksportloftet i stedet for at stoppe; det stopper kun, hvis det ikke hjælper, eller hvis
   hovedsikringen nås.** Effekten sættes ned med det samme og holdes nede resten af halvtimen; er målingen ikke under grænsen inden 20 s, eller

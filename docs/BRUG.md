@@ -122,11 +122,11 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
   at stoppe (1.1.3)** og holdes nede resten af halvtimen; det stopper kun, hvis det ikke hjælper inden for 20 s, hvis effekten allerede står
   på 600 W, eller hvis en fase når hovedsikringen – så prøves der først igen næste halve time.
 - **Effekten (1.1.3):** Deye bruger programmets effekt i Export First som loft for batteriets afladning (målt) – eksporten er effekten minus
-  husets forbrug. Salget starter derfor på planens eksport plus husets målte forbrug (højst planens afladning, din afladeeffekt og eksportloftet
+  husets forbrug. Salget starter derfor på planens eksport (ud over solen) plus husets målte forbrug (højst planens afladning, din afladeeffekt og eksportloftet
   minus solen), og effekten rettes efter den målte eksport allerede i næste runde. Eksportloftet regnes aldrig højere end inverterens eget
   salgsloft (Deye via Solarman: *Max Sell Power*), og er inverterens salgsloft over hovedsikringen, får du en reparation – sæt det ned i
   inverterens app (Wattlas ændrer det ikke).
-- **Bekræftet på målt effekt:** der sælges kun mindst 600 W. Sælger batteriet ikke inden for 1½ minut, sættes din tilstand tilbage, de andre
+- **Bekræftet på målt effekt:** der sælges kun mindst 600 W. Sælger batteriet ikke inden for 1½–2 minutter, sættes din tilstand tilbage, de andre
   programmer får selvforbrugets værdier igen, du får en reparation, og der prøves igen i næste halvtime – efter tre mislykkede forsøg i træk
   først i næste programperiode (eller når du slår indstillingen fra og til). Er stoppet ikke målt inden for to minutter, sættes alle
   programmer til 0 W, du får en reparation og en besked, og Wattlas prøver igen efter 5 og derefter hvert 15. minut.
