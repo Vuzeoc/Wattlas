@@ -18,21 +18,26 @@ def skriv(V, fra=0):
     return [(n, v) for s, n, v in V.log[fra:] if s not in ('gem', 'w')]
 
 
-async def lad_klar(**f):
+async def lad_klar(netlad=False, overtag=True, **f):
     hass, V = await ny('growatt_sph', **f)
     # dine egne værdier (huskes ved overtagelsen og gives tilbage)
     V.reg.update(battery_first_charge_rate=70.0, battery_first_maximum_soc=95.0, grid_first_discharge_rate=50.0, grid_first_battery_minimum_soc=20.0)
     V.reg[AC] = 'Enabled'
     V.vis(); V.fysik()
-    program(V, soc=80, power=0, net=True)
+    program(V, soc=80, power=17000, net=True)  # (afladning tilladt: uden netladning kører inverteren selv – fri)
     V.S('number.wattlas_sph_netladestroem', 48.0)  # 48 A × 50 V = 2400 W = 40 % af 6000 W (rundet ned til hele 10 %)
+    if netlad:  # (netladningen bestilt, før Wattlas overtager: den første kørsel lader – loggen viser hele overtagelsen)
+        V.S('switch.wattlas_sph_netladning', 'on')
+    if overtag:
+        V.S('switch.emhass_har_overtaget', 'on')
+    await hass.async_block_till_done()
+    if not netlad:
+        V.log.clear()
     return hass, V
 
 
 async def kaede():
-    hass, V = await lad_klar()
-    V.S('switch.wattlas_sph_netladning', 'on')  # (en udløser: styringen kører straks)
-    await hass.async_block_till_done()
+    hass, V = await lad_klar(netlad=True)
     V.frem(60)
     w = skriv(V)
     assert V.st('switch.wattlas_sph_styret') == 'on', 'overtaget'
@@ -138,17 +143,25 @@ async def ekstra():
     hass, V = await lad_klar()
     V.S('switch.wattlas_sph_netladning', 'on'); await hass.async_block_till_done()
     assert V.reg[AC] == 'Enabled' and V.reg[BF] == 'Enabled'
-    program(V, net=False)
+    program(V, power=0, net=False)
     await koer(hass, V, 60)
     assert V.reg[AC] == 'Disabled' and V.reg[BF] == 'Enabled' and V.batt <= 0, ('gem: ingen ladning fra nettet', V.reg[AC], V.batt)
     await hass.async_stop(force=True)
-    print('SPH gammelt døgnvindue, register der ikke tager imod, lad → gem: OK')
+    # VM 7/12: lige efter en genstart (inverterens entiteter har ny last_changed) holdes batteriet straks – skift-ventetiden er Wattlas' egne skift
+    hass, V = await lad_klar(overtag=False)
+    program(V, soc=80, power=0, net=False)
+    V.S(f'select.{P}_{BF}', 'Disabled', {'options': ['Disabled', 'Enabled']})  # (som efter en genstart: tilstanden er lige meldt)
+    V.S('switch.emhass_har_overtaget', 'on')
+    await hass.async_block_till_done()
+    assert V.reg[BF] == 'Enabled' and V.reg[AC] == 'Disabled', ('gem straks efter start', V.reg[BF])
+    await hass.async_stop(force=True)
+    print('SPH gammelt døgnvindue, register der ikke tager imod, lad → gem, gem straks efter start: OK')
 
 
 async def skygge_og_budget():
     # skygge (overtaget fra): intet skrives til inverteren, heller ikke med netladning og salg bestilt
-    hass, V = await lad_klar()
-    V.S('switch.wattlas_skygge', 'on'); V.S('switch.emhass_har_overtaget', 'off')
+    hass, V = await lad_klar(overtag=False)
+    V.S('switch.wattlas_skygge', 'on')
     V.S('switch.wattlas_sph_netladning', 'on'); V.S('switch.wattlas_batterisalg_aktiv', 'on'); V.S('select.wattlas_sph_salg', 'Sælg')
     for _ in range(3):
         await koer(hass, V, 60)
@@ -181,7 +194,7 @@ async def skygge_og_budget():
     V.S('switch.wattlas_sph_netladning', 'on')
     V.f['frys'] = True; V.S(f'sensor.{P}_battery_soc', 'unavailable')
     await koer(hass, V, 60)
-    assert V.reg[BF] == 'Disabled', 'ukendt SOC: ingen ladning'
+    assert V.reg[AC] == 'Disabled', 'ukendt SOC: ingen ladning fra nettet (et hold må gerne stå)'
     print('SPH skygge, døgnloft, nulstilling, ukendt SOC: OK')
 
 
@@ -256,7 +269,7 @@ async def slip_stub():
 
 
 async def klar_og_maaling():
-    hass, V = await lad_klar()
+    hass, V = await lad_klar(overtag=False)
     L = Laeser(hass)
     N = lambda e: e.replace('min_sph_', f'{P}_')  # noqa: E731
     assert SK._sph(L, N), 'klar'
@@ -289,6 +302,7 @@ async def klar_og_maaling():
     assert kilde == 'Growatt' and m['external_ct_w_l1'] == m['external_ct_w_l2'] == m['external_ct_w_l3'] >= 800, m
     assert m['grid_current_v_l2'] == m['grid_current_v_l3'] == 230 or str(m['grid_current_v_l3']) == '230', m
     V.S('switch.wattlas_sph_netladning', 'on'); V.S('switch.wattlas_sph_styret', 'off'); V.reg[BF] = 'Disabled'; V.vis()
+    V.S('switch.emhass_har_overtaget', 'on')
     await koer(hass, V, 60)
     assert MK.sph(Laeser(hass))[1]['balance_ok'], ('lader som bedt', V.reg, V.batt, V.net, MK.sph(Laeser(hass))[1])
     V.S(f'sensor.{P}_battery_discharge_power', 2000); V.S(f'sensor.{P}_battery_charge_power', 0)

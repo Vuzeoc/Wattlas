@@ -39,6 +39,7 @@ async def ny_salg(kanal, **f):
         V.S(f'sensor.emhass_m_grid_current_v_l{i}', 230); V.S(f'sensor.emhass_m_external_ct_w_l{i}', 300)
     V.f['soc'] = 60.0
     V.fysik()
+    V.S('switch.emhass_har_overtaget', 'on')
     await hass.async_block_till_done()
     V.log.clear()
     return hass, V

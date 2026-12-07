@@ -403,6 +403,8 @@ class GrowattSph(_Eksport):
     async def _valg(self, e: str, v: str) -> None:
         if self.i(e) != v:
             await self._skriv("select", "select_option", e, {"option": v})
+            if e == self.BF:  # (Wattlas' eget skift – ikke entitetens last_changed, som en genstart nulstiller: VM 7/12)
+                self.hass.data[f"{DOMAIN}_sph_skift"] = self.L.nu().timestamp()
 
     async def _tal(self, e: str, v: float) -> None:
         if tal(self.i(e), -1) != v:
@@ -491,7 +493,7 @@ class GrowattSph(_Eksport):
         nu = self._nu()
         if oensket != "slip" and not self._budget():
             oensket = "fri"  # (døgnets skrivninger er brugt: intet startes eller fornyes før midnat – vinduerne slås fra)
-        elif {oensket, nu} == {"gem", "fri"} and self._siden(self.BF) < self.SKIFT_S:
+        elif {oensket, nu} == {"gem", "fri"} and self.L.nu().timestamp() - self.hass.data.get(f"{DOMAIN}_sph_skift", 0) < self.SKIFT_S:
             oensket = nu  # (højst hvert SKIFT_S mellem gem og fri – sol og sky skifter ofte)
         return {"tilstand": oensket, "lad": lad, "salg": salg, "maal": int(min(100, max(0, maal))), "styrer": styrer}
 

@@ -144,7 +144,8 @@ async def ny(kanal, **f):
     for h in KANAL_HJAELPERE[kanal]:
         V.S(h.entity_id, {'switch': 'off', 'number': str(float(h.standard if h.standard is not None else h.min)), 'text': '',
                           'select': h.valg[0] if h.valg else ''}.get(h.domaene, '2030-01-15'), {'options': list(h.valg)} if h.domaene == 'select' else None)
-    for e, x in (('switch.emhass_styring_aktiv', 'on'), ('switch.emhass_har_overtaget', 'on'), ('switch.wattlas_skygge', 'off'),
+    # (overtaget fra: testen sætter inverterens og dine værdier først og slår den så til – ellers overtager kanalen ved start)
+    for e, x in (('switch.emhass_styring_aktiv', 'on'), ('switch.emhass_har_overtaget', 'off'), ('switch.wattlas_skygge', 'off'),
                  ('number.wattlas_maks_ladeeffekt_w', PN), ('number.wattlas_maks_afladeeffekt_w', PN), ('number.wattlas_fase_graense_a', 25)):
         V.S(e, x)
 
