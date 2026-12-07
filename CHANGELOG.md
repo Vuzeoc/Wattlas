@@ -77,6 +77,19 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
     strømtang) afviser stadig målingerne efter 2 minutter og holder dem ude i 15, men de 2 minutter starter først ved den anden negative
     måling i træk (ca. 10 sekunder senere end før; negative målinger, der aldrig kommer to i træk, afviser altså ikke længere målingerne).
     De øvrige kanaler er uændrede
+- **Efter endnu en gennemgang (7/12):**
+  - **Salg fra batteriet i solskin holder eksportloftet.** Solen kommer oven i batteriets salg, men programmets effekt kunne gå helt op til
+    eksportloftet – så salget gik over loftet og ind og ud hvert 5.–6. minut. Nu er effekten højst eksportloftet minus den målte sol (og
+    op til 300 W luft til en sol, der stiger), og er der ikke plads til 600 W, sælges der ikke. Gælder også planens salg fra batteriet
+    (1.1.0 og 1.1.1) og *Sælg batteriet*
+  - **Elmåleren som netmåling og salget fra batteriet:** eksportloftet, bekræftelsen af et stop og effekten bruger det største salg af
+    elmålerens og inverterens tal, bekræftelsen af et start og import under salget det mindste. En elmåler, der viser for lidt salg (fx
+    en forkert valgt sensor), kunne før melde et salg stoppet, der ikke var stoppet
+  - **Elmåleren som netmåling og økonomien:** køb, som elmåleren ser ud over inverterens strømtang (fx en lader foran den), regnes nu
+    også som husets forbrug. Før blev det trukket fra *sparet* og bogført i *sparet i alt* og tilbagebetalingen
+  - **Dagens sparemål trækker ikke batteriets omformningstab fra to gange.** Planen regner allerede med 95 % virkningsgrad hver vej
+    gennem batteriet; den del trækkes nu fra det målte tab pr. dag, før medianen tages (før kunne målet ligge 1–2 kWh for lavt pr. døgn
+    ved stor brug af batteriet)
 
 ## 1.1.1 – salg fra batteriet også på Deye via ESPHome og SunMate (eksperimentel)
 - **Deye via ESPHome: "Inverteren svarer ikke", selv om tallene kommer.** Forbindelsen fulgte kun *Running Status*, og Home Assistant

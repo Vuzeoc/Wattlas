@@ -78,17 +78,22 @@ def sparemaal_i_dag(L: Laeser) -> Resultat:
     return v, {"inverter_tab_kwh": tab}, v is not None
 
 
+ETA = 0.95  # planens virkningsgrad gennem batteriet hver vej (bestilling.py: EMHASS, lethjerne.py)
+
+
 def tab_kwh(L: Laeser) -> float:
     """Inverterens eget forbrug pr. døgn (tomgang + omformning), målt: medianen af de sidste 7 dage i dagsloggen af
-    købt − solgt + sol + afladet − ladet − forbrug (dage før 1.1.2 uden "afl": uden batteriet – medianen tager en dag med stor lagerændring).
+    købt − solgt + sol + afladet − ladet − forbrug (dage før 1.1.2 uden "afl": uden batteriet – medianen tager en dag med stor lagerændring),
+    minus den del af batteriets omformningstab, planen selv regner med (ETA hver vej – audit 7/12 fund 4: ellers trukket fra to gange).
     0 ved færre end 3 dage, og når kanalen selv regner forbruget som resten (så er forskellen 0). Højst 20 % af forbruget (en fejl i en tæller
     må ikke gøre målet urimeligt lavt)."""
     dag, t = L.nu().date().isoformat(), []
     for x in (L.attr(DAGSLOG, "dage") or [])[-8:]:
         try:
             if x["d"] != dag and float(x["last"]) > 0:
-                t.append((float(x["ind"]) - float(x["ud"]) + float(x["pv"]) + float(x.get("afl", x["bat"])) - float(x["bat"]) - float(x["last"]),
-                          float(x["last"])))
+                ladet, afladet = float(x["bat"]), float(x.get("afl", x["bat"]))
+                t.append((float(x["ind"]) - float(x["ud"]) + float(x["pv"]) + afladet - ladet - float(x["last"])
+                          - (ladet * (1 / ETA - 1) + afladet * (1 - ETA)), float(x["last"])))
         except (KeyError, TypeError, ValueError):
             continue
     t = t[-7:]
@@ -171,6 +176,8 @@ def regnskab(L: Laeser) -> Resultat:
               if (rt := as_timestamp(r.get("hour"), 0)) <= t < rt + 3600 and er_tal(r.get("price"))]
     ok = ok and bool(priser)
     l, g, pv, b, soc = (tal(L.st(e), 0) for e in _MAAL)
+    if er_tal(inv := L.attr("sensor.emhass_maalekilde", "net_inverter")):  # audit 7/12 fund 3: elmåleren som netmåling – det køb, inverterens
+        l += max(0.0, g - float(inv))  # strømtang ikke ser (fx en lader foran den), er også husets forbrug, ellers trækkes det fra "sparet"
     ok = ok and not (l < 0 or pv < 0 or not 0 <= soc <= 100)
     spot = sorted(priser, key=lambda x: x[0])[-1][1] if priser else 0
     T = {k: tal(L.st(e), 0) for k, e in _TARIF.items()}

@@ -120,6 +120,12 @@ stadig på sin egen strømtang – det kan Wattlas ikke ændre. Til faseværnet 
 | intet nyt tal i 90 sekunder (køb og salg hver for sig, når de er over 0), ikke et tal på 0 eller mere, eller en ukendt enhed | inverterens måling, og efter 2 minutter advarslen *Elmåleren svarer ikke* |
 | mindre køb (eller mere salg) end inverteren – mere end 300 W + 10 % af inverterens tal | inverterens måling (den forsigtige), og efter 2 minutter samme advarsel: er køb og salg byttet om? |
 
+Salget fra batteriet bruger det **største salg** af elmålerens og inverterens tal til eksportloftet, til at bekræfte, at et salg er
+stoppet, og til at rette effekten – og det **mindste** til at bekræfte, at et salg er startet, og til at se import under salget. En
+elmåler, der viser for lidt (eller for meget) salg, gør altså aldrig salget mindre forsigtigt. Økonomien lægger det køb, elmåleren ser ud
+over inverterens strømtang (fx en lader foran den), til husets forbrug, så det ikke trækkes fra *sparet*. Mens elmåleren bruges, står
+inverterens eget tal som egenskaben `net_inverter` på `sensor.emhass_maalekilde`.
+
 Mangler din inverter en strømtang, ser Wattlas aldrig salg gennem elmåleren (den viser så mere salg end inverteren) – den bruges kun, mens
 du køber. Bruges elmåleren, står der *Måling: Deye + elmåler* i appen (egenskaben `netmaaler` på `sensor.emhass_maalekilde`). Netmålingen er
 **ikke prøvet med en rigtig AMS-læser** endnu – meld gerne tilbage, hvordan den virker hos dig.

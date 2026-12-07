@@ -46,6 +46,7 @@ AKTIV = "switch.wattlas_batterisalg_aktiv"            # Wattlas kan have sat Exp
 BRUGERENS = "text.wattlas_batterisalg_brugerens"      # brugerens egen arbejdstilstand (husket før første skrivning, glemt når givet tilbage)
 NET, BATT, PV, SOC = ("sensor.emhass_m_grid_out_total_power", "sensor.emhass_m_battery_output_w_power", "sensor.emhass_solproduktion_samlet",
                       "sensor.emhass_m_battery_soc")
+MK = "sensor.emhass_maalekilde"  # net_inverter: inverterens eget nettal – kun når elmåleren bruges som netmåling
 VED_SALG = "select.wattlas_lader_ved_salg"  # "bil" (standard): bilen går forud – salget holder pause · "vagt": laderens vagt venter under salg
 BIL_W = 1000      # bilen "lader", når laderen måler mere end dette (samme tal som laderens vagt "uden for målingen")
 DATA = f"{DOMAIN}_batterisalg"  # hass.data: ind_t, bekraeftet, ud_t, ud_n, stop_t, eff_t, per, genstart, fejl, spaerret_til, udsat_til, tilbage_igen, fremmed(_igen), laas
@@ -178,12 +179,30 @@ def maal_soc(L: Laeser, v: dict) -> int:
     return int(_kap(max(tal(v["maal"], 100), tal(L.st("number.wattlas_reserve"), 100)), True))
 
 
-def _eksport_fra_batteri(L: Laeser) -> float | None:
-    """W ud på nettet ud over solen – højst det, batteriet afgiver (husets måling bruges ikke: upålidelig under salg). None = ukendt."""
-    net, b, pv = tal(L.st(NET)), tal(L.st(BATT)), tal(L.st(PV))
+def _net(L: Laeser, salg: bool) -> float | None:
+    """Nettet (+ = køb). Bruges elmåleren som netmåling, står inverterens eget tal ved siden af: salg=True giver det største salg af de to
+    (eksportloftet, stoppet bekræftet, effektens regulering), salg=False det mindste (ind bekræftet, import under salget) – en elmåler, der
+    viser for lidt salg, gør aldrig salget mindre forsigtigt (review 7/12 fund 5). Uden elmåler: som før."""
+    net, inv = tal(L.st(NET)), tal(L.attr(MK, "net_inverter"))
+    if net is None or not er_tal(inv):
+        return net
+    return min(net, inv) if salg else max(net, inv)
+
+
+def _eksport_fra_batteri(L: Laeser, salg: bool = True) -> float | None:
+    """W ud på nettet ud over solen – højst det, batteriet afgiver (husets måling bruges ikke: upålidelig under salg). None = ukendt.
+    salg: som _net."""
+    net, b, pv = _net(L, salg), tal(L.st(BATT)), tal(L.st(PV))
     if net is None or b is None or pv is None or not all(map(math.isfinite, (net, b, pv))):
         return None
     return min(b, -net - max(0.0, pv))
+
+
+def _plads(maks: float, pv: float) -> float:
+    """Audit 7/12 fund 1: plads til salget under eksportloftet – den målte sol kommer oven i programmets effekt. Op til MARGEN_W luft (højst
+    solen selv), så en sol, der stiger mellem to runder, ikke når over loftet; uden sol hele loftet."""
+    sol = max(0.0, pv)
+    return maks - sol - min(sol, MARGEN_W)
 
 
 def grund(L: Laeser, v: dict) -> str | None:
@@ -211,7 +230,7 @@ def grund(L: Laeser, v: dict) -> str | None:
         return "salgsprisen er ikke positiv"
     if st("binary_sensor.wattlas_solsalg_stoppet") != "off" or st("sensor.wattlas_aktiv_regel") == "solsalg_stop":
         return "solsalget er stoppet"
-    soc, net, pv = tal(st(SOC)), tal(st(NET)), tal(st(PV))
+    soc, net, pv = tal(st(SOC)), _net(L, True), tal(st(PV))
     if soc is None or _eksport_fra_batteri(L) is None:
         return "måling mangler"
     if not soc > maal_soc(L, v) + (1 if saelger(L.hass) else 2):  # (A5 5/12: ind først 2 % over – ellers ind/ud hvert minut ved 1 % udsving)
@@ -226,6 +245,8 @@ def grund(L: Laeser, v: dict) -> str | None:
     afl = tal(st("number.wattlas_maks_afladeeffekt_w"), 0)
     if not min(pb, maks, afl) >= MIN_W:
         return f"afladeeffekten er under {MIN_W} W"
+    if not _plads(maks, pv) >= MIN_W:  # audit 7/12 fund 1: ingen plads til MIN_W under eksportloftet, når solen er trukket fra
+        return "eksportloftet"
     # A2 5/12: læser Deye effekten som eksport, dækker batteriet huset oveni. Står effekten allerede på MIN_W (effekt() sætter den ned efter den
     # målte afladning), og aflader batteriet stadig over planens afladning eller afladeeffekten: ud
     b = tal(st(BATT))
@@ -233,7 +254,7 @@ def grund(L: Laeser, v: dict) -> str | None:
         return "batteriets afladning er over grænsen"
     if saelger(L.hass) and b is not None and b > min(pb, afl) + MARGEN_W and tal(st(f"number.wattlas_program_{v.get('periode')}_power"), 0) <= MIN_W:
         return "batteriets afladning er over grænsen"
-    if net > MARGEN_W and saelger(L.hass) and _d(L.hass).get("bekraeftet"):  # (før salget kan huset købe – det er ikke salgets import; VM 5/12)
+    if _net(L, False) > MARGEN_W and saelger(L.hass) and _d(L.hass).get("bekraeftet"):  # (før salget kan huset købe – det er ikke salgets import; VM 5/12)
         return "salget giver import"
     g = tal(st("number.wattlas_fase_graense_a"))
     for i in (1, 2, 3):
@@ -280,7 +301,8 @@ def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float) -
     den målte eksport mod planens – så den er rigtig, både hvis Deye læser den som eksport og som afladning (b). Hele 100 W, mindst MIN_W;
     højst hvert REGULER_S."""
     afl = min(tal(v["p_batt"], 0), tal(L.st("number.wattlas_maks_afladeeffekt_w"), 0))  # batteriets grænse: planens afladning og afladeeffekten
-    loft = min(afl, tal(L.st("number.wattlas_maks_eksport_w"), 0))
+    pv = tal(L.st(PV))  # (audit 7/12 fund 1: ukendt sol = intet over MIN_W)
+    loft = min(afl, _plads(tal(L.st("number.wattlas_maks_eksport_w"), 0), pv)) if pv is not None and math.isfinite(pv) else 0.0
     oensket = min(-tal(v["p_net"], 0), tal(L.st("number.wattlas_maks_eksport_w"), 0))
 
     def hel(x: float) -> int:
@@ -294,7 +316,7 @@ def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float) -
         return hel(oensket if saelger(L.hass) else min(oensket, luft))  # (programskift midt i et salg: målingen har salget med)
     if luft < -MARGEN_W:
         return hel(forrige + luft)
-    maalt = -tal(L.st(NET), 0)
+    maalt = -tal(_net(L, True), 0)
     if nu - eff_t < REGULER_S or abs(oensket - maalt) < MARGEN_W:
         return int(min(forrige, hel(loft)))  # (aldrig over loftet – fx en lavere plan)
     return hel(min(forrige + oensket - maalt, forrige + max(0.0, luft)))
@@ -613,7 +635,7 @@ async def _ind(hass: HomeAssistant, L: Laeser, v: dict) -> bool:
     ef = _ef(hass)
     inde = saelger(hass) and _norm(wm, L.st(wm)) == ef
     if inde and not d.get("bekraeftet"):  # inv. 4: ind bekræftes på målt eksport fra batteriet
-        x, w = _eksport_fra_batteri(L), tal(L.st(f"number.wattlas_program_{per}_power"), 0)
+        x, w = _eksport_fra_batteri(L, False), tal(L.st(f"number.wattlas_program_{per}_power"), 0)
         if x is not None and x > MARGEN_W and x >= min(500, w / 2):
             d["bekraeftet"] = True
             d.pop("fejl", None)

@@ -87,7 +87,12 @@ class Verden:
             # (b: effekt = afladning / a: = eksport som målt – oveni (audit 5/12 A2): batteriet dækker også huset, det målte "hus" er stadig ca. 50 W)
         else:
             batt, net = f['hus'], 0  # Zero Export To CT: batteriet dækker huset
-        self.S(BS.BATT, round(batt)); self.S(BS.NET, round(net - f['pv'] + f['net_ekstra'])); self.S(BS.PV, f['pv'])
+        n_inv = round(net - (f['pv'] if isinstance(f['pv'], (int, float)) else 0) + f['net_ekstra'])
+        if f.get('elmaaler'):  # (audit 7/12: elmåleren som netmåling – målekilden har inverterens eget tal ved siden af)
+            self.S(BS.MK, 'Deye', {'net_inverter': n_inv}); self.S(BS.NET, round(f['elmaaler'](n_inv)))
+        else:
+            self.S(BS.NET, n_inv)
+        self.S(BS.BATT, round(batt)); self.S(BS.PV, f['pv'])
         self.S(BS.SOC, f['soc']); self.S('sensor.emhass_m_load_w_totalpower', 50 if saelger else f['hus'])  # (målt: huset 46–69 W under salg)
 
     def inv1(self, hvad):
@@ -1392,6 +1397,91 @@ async def saelg_112():
           'der kan, ikke ved storm/fuldladning/elbil/pris ≤ 0/ukendte tal; ud ved stop, udløb, indstilling fra, genstart: OK')
 
 
+async def audit_0712():
+    """Audit 7/12 fund 1: salg fra batteriet i sol – den målte sol kommer oven i programmets effekt. Manuel "Sælg batteriet" (afladegrænsen
+    6 kW) og planens eget salg (6 kW batteri / 8 kW net, prognosen ventede 2 kW sol), begge tolkninger af effekten (eksport og afladning),
+    eksportloft 8 kW og målt sol 5 kW: aldrig over loftet, højst ét skift af arbejdstilstanden på 20 min – og der sælges. Også med solen, der
+    stiger 200 W pr. runde, og med en sol, der ikke er et tal."""
+    from custom_components.wattlas.strompris import tal
+
+    async def forloeb(manuel, afladning, sol, runder=40):
+        hass, V = await ny(afladning=afladning, pv=sol(0))
+        for e, x in (('number.wattlas_maks_ladeeffekt_w', 8000), ('number.wattlas_maks_netimport_w', 11000), ('binary_sensor.emhass_ui_data_frisk', 'on'),
+                     ('binary_sensor.emhass_styrekanal_ok', 'on'), ('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'on' if manuel else 'off'),
+                     ('select.wattlas_tilsidesaettelse', 'saelg' if manuel else 'ingen'), ('number.wattlas_tilsidesaet_soc', 30),
+                     ('binary_sensor.wattlas_elbil_hold', 'off'), ('switch.emhass_fuld_opladning', 'off'), ('sensor.emhass_ui_afladegraense_w', 6000),
+                     ('number.wattlas_maks_eksport_w', 8000)):
+            V.S(e, x)
+        V.fysik()
+        eksport = []
+        for i in range(runder):
+            V.f['pv'] = sol(i); V.fysik()
+            eksport.append(-tal(V.st(BS.NET), 0))  # (solen har ændret sig, programmet endnu ikke – sådan står det til næste runde)
+            V.S('datetime.emhass_plan_tid', (V.nu - timedelta(minutes=1)).isoformat())
+            slot = V.nu.timestamp() // 1800 * 1800
+            V.S('sensor.emhass_gemt_plan', (V.nu - timedelta(minutes=1)).isoformat(),
+                {'schema': 1, 'rows': [[slot, 0, 0, 30] if manuel else [slot, 6000, -8000, 30]]})
+            await runde(hass, V, v=RG.beslut(Laeser(hass)))
+            eksport.append(-tal(V.st(BS.NET), 0))
+        skift = [x for x in V.log if x[0] == 'valg' and x[1] == WM]
+        return eksport, skift, V
+    for manuel in (False, True):
+        for afladning in (False, True):
+            navn = ('manuel' if manuel else 'plan', 'afladning' if afladning else 'eksport')
+            eksport, skift, V = await forloeb(manuel, afladning, lambda i: 5000)
+            assert max(eksport) <= 8000, (navn, 'aldrig over eksportloftet', eksport)
+            assert len(skift) <= 1 and V.st(WM) == EF and max(eksport) >= 7000, (navn, 'ét skift, og der sælges', skift, eksport)
+            assert not V.brud, (navn, V.brud)
+            # solen stiger 200 W pr. runde (5 → 7,8 kW): effekten følger ned, aldrig over loftet; når der ikke er plads til MIN_W, er salget ude
+            eksport, skift, V = await forloeb(manuel, afladning, lambda i: min(7800, 5000 + 200 * i))
+            assert max(eksport) <= 8000, (navn, 'stigende sol: aldrig over eksportloftet', eksport)
+            assert V.st(WM) == CT and len(skift) == 2, (navn, 'stigende sol: ude, når der ikke er plads', skift)
+            # sol uden tal: intet salg (måling mangler), intet skift
+            eksport, skift, V = await forloeb(manuel, afladning, lambda i: 'nan', runder=6)
+            assert not skift and V.st(WM) == CT, (navn, 'sol ukendt: intet salg', skift)
+    # effekt() alene: loftet er eksportloftet minus den målte sol (også midt i en runde, hvor solen er steget siden grund)
+    hass, V = await ny(pv=5000)
+    L = Laeser(hass)
+    v = v_(V, p_batt=6000, p_net=-8000)
+    V.S('number.wattlas_maks_eksport_w', 8000); V.S('number.wattlas_maks_afladeeffekt_w', 6000); V.S(BS.PV, 5000); V.S(BS.BATT, 0)
+    assert BS.effekt(Laeser(hass), v, None, 0, 0) <= 3000, ('loft = eksportloft − sol', BS.effekt(Laeser(hass), v, None, 0, 0))
+    assert BS.effekt(Laeser(hass), v, 5800, 0, 10) <= 3000, 'også en tidligere højere effekt sættes ned straks'
+    for x in ('nan', 'unknown', 'inf'):
+        V.S(BS.PV, x)
+        assert BS.effekt(Laeser(hass), v, None, 0, 0) == BS.MIN_W, (x, 'sol ukendt: kun det mindste')
+    print('Audit 7/12 fund 1: salg i sol – aldrig over eksportloftet, ét skift, stigende sol, ukendt sol: OK')
+
+    # review 7/12 fund 5: elmåleren som netmåling må aldrig gøre salget mindre forsigtigt – en elmåler, der viser for lidt salg (fx én fase),
+    # eller for meget. Eksportloftet, stoppet og effekten bruger det største salg af elmålerens og inverterens tal; ind og import det mindste
+    hass, V = await ny()
+    await ind(hass, V)
+    V.f['lyver'] = True; V.f['elmaaler'] = lambda n: n / 10 if n < 0 else n  # (tilstanden siger ude, batteriet sælger videre; elmåleren viser 10 %)
+    for _ in range(3):
+        await runde(hass, V, p_batt=0, p_net=500)
+    assert V.st(BS.AKTIV) == 'on', 'for lidt salg på elmåleren: et salg, der ikke stoppede, meldes ikke stoppet'
+    hass, V = await ny()
+    await ind(hass, V)
+    V.f['elmaaler'] = lambda n: n / 2 if n < 0 else n; V.fysik()
+    V.S('number.wattlas_maks_eksport_w', 2600)
+    assert BS.grund(Laeser(hass), v_(V)) == 'eksportloftet', ('for lidt salg på elmåleren: eksportloftet ses stadig', V.st(BS.NET))
+    V.S('number.wattlas_maks_eksport_w', 10000)
+    V.f['net_ekstra'] = 3500; V.f['elmaaler'] = lambda n: n - 4000; V.fysik()  # (inverteren måler import under salget, elmåleren salg)
+    await runde(hass, V)
+    assert V.st(WM) == CT, ('import på inverterens tal: ud, selv om elmåleren viser salg', V.st(BS.NET))
+    hass, V = await ny(doev=True, hus=4000, elmaaler=lambda n: n - 1000)  # (intet salg – elmåleren viser 1 kW mere salg end inverteren)
+    for _ in range(2):
+        await runde(hass, V, p_batt=6000, p_net=-5000)
+    assert V.st(BS.AKTIV) == 'on' and not BS._d(hass).get('bekraeftet'), 'ind bekræftes kun på det mindste salg af de to'
+    hass, V = await ny()
+    V.S('number.wattlas_maks_afladeeffekt_w', 8000); V.S(BS.BATT, 3000); V.S(BS.PV, 0)
+    V.S(BS.NET, -1000); V.S(BS.MK, 'Deye', {'net_inverter': -4000})
+    assert BS.effekt(Laeser(hass), v_(V, p_batt=6000, p_net=-4000), 3000, 0, 100) == 3000, 'effekten reguleres efter det største salg af de to'
+    V.S(BS.MK, 'Deye', {})
+    assert BS.effekt(Laeser(hass), v_(V, p_batt=6000, p_net=-4000), 3000, 0, 100) == 6000, 'uden elmåler: som før (NET)'
+    print('Review 7/12 fund 5: elmåleren gør aldrig salget mindre forsigtigt (stop, eksportloft, import, ind, effekt): OK')
+
+
 asyncio.run(main())
 asyncio.run(saelg_112())
+asyncio.run(audit_0712())
 print(f'Batterisalg {KANAL} ({EF}/{CT}): alt OK')

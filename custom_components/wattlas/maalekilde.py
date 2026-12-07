@@ -432,6 +432,8 @@ def _beregn(L: Laeser):
             net, attr["netmaaler"] = netmaaler(L, L.nu().timestamp(), tal(v.get("grid_out_total_power"), 0))
             if net is not None:
                 attr["values"] = {**v, "grid_out_total_power": _r(net)}
+                # audit 7/12: inverterens eget tal ved siden af – salget fra batteriet bruger det største salg af de to, regnskabet forskellen
+                attr["net_inverter"] = _r(tal(v.get("grid_out_total_power"), 0))
         return kilde, attr, ok
     except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError) as e:
         # En uventet værdi (fx "nan" i en kilde): ingen kilde – målingerne bliver utilgængelige, og styrekanalen er ikke klar. Skabelonen lod
@@ -439,6 +441,7 @@ def _beregn(L: Laeser):
         _LOGGER.warning("Wattlas: målekilden kunne ikke regnes (%s) – ingen kilde", e)
         f = dict(L.forrige or {})
         f.pop("netmaaler", None)  # (ingen kilde: elmålerens status gælder ikke – den gamle må ikke give en besked)
+        f.pop("net_inverter", None)
         return "Ingen", {**f, **{k: False for k in f if k.endswith("_ok")}, **{k: 0 for k in f if k.endswith("_heartbeat")},
                          **({"deye_siden": 0} if "deye_siden" in f else {}), "values": {}, "raw_reported": {}, "sample_time": L.nu().timestamp()}, True
 

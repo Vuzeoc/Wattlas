@@ -100,18 +100,19 @@ k, a, ok = beregn(L({}))
 assert (k, a, ok) == ('Deye', {'values': VAL, 'sample_time': T}, True), a                # intet valgt: ingen ny egenskab
 k, a, _ = beregn(m(('1100', W)))
 assert a['values'] == {**VAL, 'grid_out_total_power': 1100} and a['netmaaler'] == 'elmåler', a
+assert a['net_inverter'] == 1000, a                                                      # audit 7/12: inverterens eget tal ved siden af
 k, a, _ = beregn(m(('0', W)))
-assert a['values'] == VAL and a['netmaaler'] == 'ukendt', a
+assert a['values'] == VAL and a['netmaaler'] == 'ukendt' and 'net_inverter' not in a, a
 k, a, _ = beregn(m(('0', W), ('900', W)))
-assert a['values'] == VAL and a['netmaaler'] == 'fejl', a                                # salg 900 mod køb 1000: inverterens
+assert a['values'] == VAL and a['netmaaler'] == 'fejl' and 'net_inverter' not in a, a    # salg 900 mod køb 1000: inverterens
 k, a, _ = beregn(m(('1100', W)), kilde='Ingen', val={})
 assert k == 'Ingen' and 'netmaaler' not in a and a['values'] == {}                        # ingen kilde: elmåleren alene giver ingen
 k, a, _ = beregn(m(('1100.4', W)))
 assert a['values']['grid_out_total_power'] == 1100 and a['values']['load_w_totalpower'] == 1200 and a['values']['external_ct_w_l1'] == 333
 # fejl i kanalen: ingen kilde, og en gammel elmåler-status hænger ikke ved (ellers en falsk besked)
 MK.BEREGN['test'] = lambda _: 1 / 0
-k, a, _ = MK._beregn(L({FV.NET_IMPORT: IMP}, forrige={'netmaaler': 'fejl', 'deye_ok': True}))
-assert k == 'Ingen' and 'netmaaler' not in a, a
+k, a, _ = MK._beregn(L({FV.NET_IMPORT: IMP}, forrige={'netmaaler': 'fejl', 'deye_ok': True, 'net_inverter': 500}))
+assert k == 'Ingen' and 'netmaaler' not in a and 'net_inverter' not in a, a
 del MK.BEREGN['test']
 print('_beregn (kun nettet, fra = uændret, ingen kilde, fejl): OK')
 
@@ -127,6 +128,38 @@ assert fejl({FV.NET_IMPORT: IMP, MK.MK: ('Deye', {'netmaaler': 'elmåler'})})[0]
 assert fejl({MK.MK: ('Deye', {'netmaaler': 'fejl'})})[0] is False                         # ikke valgt (længere): ingen besked
 assert F.til_s == 120 and {FV.NET_IMPORT, MK.MK} <= set(F.kilder(L({})))                  # 2 min – en uenighed, der varer
 print('elmåler-fejlen (netmålingen, ukendt er normalt, 2 min): OK')
+
+# audit 7/12 fund 3: regnskabet – det køb, elmåleren ser ud over inverterens strømtang (fx en lader foran den), er også husets forbrug.
+# Hus 500 W i 5 timer, inverterens net 500 W, elmåleren 2500 W: "sparet" som uden elmåleren (før: 10 kWh × købsprisen for lidt)
+from custom_components.wattlas import okonomi as OK  # noqa: E402
+
+
+def sparet(net_w, inv_w=None, last_w=500, timer=5.0):
+    t0 = NU.replace(hour=10, minute=0, second=0, microsecond=0)
+    forrige = None
+    for i in range(int(timer * 120) + 1):  # hvert 30. s
+        nu = t0 + timedelta(seconds=30 * i)
+        d = {'sensor.emhass_m_load_w_totalpower': str(last_w), 'sensor.emhass_m_grid_out_total_power': str(net_w),
+             'sensor.emhass_solproduktion_samlet': '0', 'sensor.emhass_m_battery_output_w_power': '0', 'sensor.emhass_m_battery_soc': '50',
+             'binary_sensor.emhass_ui_netdata_ok': 'on', 'number.wattlas_reserve': '15', 'number.wattlas_batteri_kwh': '30',
+             'sensor.wattlas_spotpris': ('1', {'raw_today': [{'hour': nu.replace(minute=0, second=0).isoformat(), 'price': 1.0}], 'raw_tomorrow': []}),
+             **{f'number.wattlas_{k}': '0.5' if k.startswith('nettarif') else '0' for k in
+                ('nettarif_lav', 'nettarif_hoej', 'nettarif_spids', 'elafgift', 'tillaeg', 'salg_nettarif', 'salg_gebyr')}}
+        if inv_w is not None:
+            d[MK.MK] = ('Deye', {'net_inverter': inv_w})
+        l = L(d, forrige)
+        l.nu = lambda nu=nu: nu
+        forrige = OK.regnskab(l)[1]
+    g = forrige['regnskab']
+    return round(g['current']['base'] - g['current']['actual'] + g['grid_cost'] - g['current'].get('stock_start', 0), 2)
+
+
+uden = sparet(500)
+assert uden == 0 and sparet(2500, 500) == uden, (uden, sparet(2500, 500))               # elmåleren ser 2 kW mere: også forbrug
+assert sparet(500, 500) == uden and sparet(2500) == -16.25, sparet(2500)                 # fra = som før (ingen egenskab: som i 1.1.1)
+assert sparet(300, 500) == uden + 1.63, sparet(300, 500)                                 # mindre køb (inden for tolerancen): forbruget uændret
+assert sparet(2500, 'x') == -16.25                                                       # en egenskab, der ikke er et tal: som før
+print('regnskabet med elmåleren: forbrug foran strømtangen trækkes ikke fra "sparet": OK')
 
 # opsætningen og indstillingerne
 hass = types.SimpleNamespace(states=Tilstande({'sensor.w': ('1', W), 'sensor.kw': ('1', KW), 'sensor.a': ('1', {'unit_of_measurement': 'A'})}))

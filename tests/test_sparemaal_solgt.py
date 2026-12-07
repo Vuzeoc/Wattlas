@@ -59,25 +59,27 @@ assert OK.plan_maal(rows(48), tab_w=100) == 43.2, OK.plan_maal(rows(48), tab_w=1
 assert OK.plan_maal(rows(48, net=-1000), tab_w=100) == 117.6                         # under salg: 100 W mindre salg à 1 kr.
 
 
-def dl(n, ind=80.0, ud=0.0, pv=4.0, afl=25.0, bat=25.0, last=81.6, d0=1, **ekstra):
+def dl(n, ind=82.6, ud=0.0, pv=4.0, afl=25.0, bat=25.0, last=81.6, d0=1, **ekstra):
     return [{"d": (nu.date() - timedelta(days=d0 + i)).isoformat(), "ind": ind, "ud": ud, "pv": pv, "afl": afl, "bat": bat, "last": last, **ekstra}
             for i in range(n)][::-1]
 
 
 T = lambda log: OK.tab_kwh(L({OK.DAGSLOG: ("x", {"dage": log})}))  # noqa: E731
-assert T(dl(7)) == 2.4, T(dl(7))                                       # 80 + 4 + 25 − 25 − 81,6
+assert T(dl(7)) == 2.4, T(dl(7))                                       # 82,6 + 4 + 25 − 25 − 81,6 − planens 25 × (1/0,95 − 1) + 25 × 0,05
 assert T(dl(2)) == 0.0 and T([]) == 0.0                                # for få dage
 assert T(dl(7, last=80.0, ind=76.0)) == 0.0                           # forbruget regnet som resten: intet tab, aldrig negativt
 assert T(dl(7, ind=200.0)) == 16.3                                     # højst 20 % af forbruget
-gl = [{k: v for k, v in x.items() if k != "afl"} for x in dl(7, bat=30.0)]  # dage før 1.1.2: uden batteriet
-assert T(gl) == 2.4, T(gl)
+gl = [{k: v for k, v in x.items() if k != "afl"} for x in dl(7, bat=30.0)]  # dage før 1.1.2: uden batteriet (ladet for begge)
+assert T(gl) == 1.9, T(gl)
 assert T(dl(3) + [dict(dl(1)[0], ind=110.0)] + dl(3)) == 2.4                  # én skæv dag rykker ikke medianen
 assert T(dl(7) + [dict(dl(1, d0=0)[0], ind=0.0)]) == 2.4               # i dag tæller ikke med
 assert T(dl(5) + [{"d": "x"}, {"d": "y", "ind": "nan?"}]) == 2.4       # ødelagte rækker springes over
 assert T(dl(7, ind=70.0)) == 0.0                                       # negativt (fx lager fyldt op) giver 0, ikke et højere mål
 assert T(dl(2) + [dict(dl(1, d0=0)[0], ind=0.0)]) == 0.0               # i dag tæller heller ikke som 3. dag
-assert T(dl(4, ind=87.6, d0=5) + dl(4)) == 2.4                         # kun de sidste 7 dage (4 nye à 2,4 mod 3 gamle à 10)
-assert T(dl(7, afl=27.0)) == 4.4                                       # afladet ≠ ladet: batteriets ændring tæller med
+assert T(dl(4, ind=87.6, d0=5) + dl(4)) == 2.4                         # kun de sidste 7 dage (4 nye à 2,4 mod 3 gamle à 7,4)
+assert T(dl(7, afl=27.0)) == 4.3                                       # afladet ≠ ladet: batteriets ændring tæller med
+# audit 7/12 fund 4: 15 kWh ind og ud af batteriet, tomgang 1,5 kWh – planen har allerede 0,95 hver vej med, kun tomgangen er tabet
+assert T(dl(7, ind=23.0, pv=0.0, afl=15.0, bat=15.0, last=20.0)) == 1.5, T(dl(7, ind=23.0, pv=0.0, afl=15.0, bat=15.0, last=20.0))
 v = OK.sparemaal_i_dag(L({D: (dag, {"plan": rows(48)}), OK.DAGSLOG: ("x", {"dage": dl(7)})}))
 assert v[0] == 43.2 and v[1]["inverter_tab_kwh"] == 2.4, v
 assert "afl" in OK._I_DAG and OK._I_DAG["afl"] == "sensor.wattlas_i_dag_afladet"
