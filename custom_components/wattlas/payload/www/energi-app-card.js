@@ -668,13 +668,14 @@ class EnergiAppCard extends HTMLElement {
       const ALARM = [['planfejl', 'Mangler aktuel plan'], ['datafejl', 'Mangler friske målinger'], ['styrekanalfejl', 'Styrekanal til inverteren'], ['inverterfejl', 'Inverterstatus'],
         ['netbelastning', 'Høj netbelastning'], ['temperatur', 'Batteritemperatur'], ['lav_soc', 'Batteri under reserve'], ['indstillingsfejl', 'Periode følger ikke planen'],
         ['lader_ikke', 'Netopladning uden ladeeffekt'], ['soc_afvigelse', 'SOC-afvigelse'], ['ikke_givet_tilbage', 'Inverteren ikke givet tilbage']];
-      if ([1, 2, 3].some(i => (s('text.wattlas_elmaaler_l' + i)?.state || '').includes('.')))  // faseværnet: kun med en valgt elmåler
-        ALARM.push(['fase_advarsel', 'Faser tæt på grænsen (elmåler)'], ['elmaaler_fejl', 'Elmåleren svarer ikke']);
+      const fv = [1, 2, 3].some(i => (s('text.wattlas_elmaaler_l' + i)?.state || '').includes('.'));  // faseværnet: kun med en valgt elmåler
+      if (fv) ALARM.push(['fase_advarsel', 'Faser tæt på grænsen (elmåler)']);
+      if (fv || (s('text.wattlas_elmaaler_import')?.state || '').includes('.')) ALARM.push(['elmaaler_fejl', 'Elmåleren svarer ikke']);  // (+ netmålingen)
       const al = ALARM.map(([k, n]) => { const e = s('binary_sensor.emhass_ui_' + k), a = e?.state === 'on';
         return `<li class="${a ? 'bad' : ''}"><ha-icon icon="${a ? 'mdi:alert-circle' : 'mdi:check-circle'}" style="color:${a ? C.err : C.ok}"></ha-icon><div><b>${n}</b>${a ? `<span>${esc(e.attributes.forklaring || '')}</span>` : ''}</div></li>`; }).join('');
       const nAl = ALARM.filter(([k]) => on('binary_sensor.emhass_ui_' + k)).length;
       const chip = (ok, t) => `<span class="pill ${ok ? 'ok' : 'err'}">● ${esc(t)}</span>`;  // teksten kan rumme en entitets tilstand
-      const forb = `<div class="chips">${chip(['Deye', 'Solarman', 'SunMate', 'Huawei', 'Growatt', 'ESPHome', 'Sonnen', 'SolaX', 'Sofar', 'Solis', 'SPF'].includes(s('sensor.emhass_maalekilde')?.state), 'Måling: ' + (s('sensor.emhass_maalekilde')?.state || '–'))}${chip(on('binary_sensor.emhass_ui_data_frisk'), 'Målekontrol')}
+      const forb = `<div class="chips">${chip(['Deye', 'Solarman', 'SunMate', 'Huawei', 'Growatt', 'ESPHome', 'Sonnen', 'SolaX', 'Sofar', 'Solis', 'SPF'].includes(s('sensor.emhass_maalekilde')?.state), 'Måling: ' + (s('sensor.emhass_maalekilde')?.state || '–') + (s('sensor.emhass_maalekilde')?.attributes?.netmaaler === 'elmåler' ? ' + elmåler' : ''))}${chip(on('binary_sensor.emhass_ui_data_frisk'), 'Målekontrol')}
         ${chip(on('binary_sensor.emhass_styrekanal_ok'), 'Inverterstyring')}${chip(['Frisk', 'Reserve'].includes(s('sensor.emhass_planvalg')?.state), 'Plan: ' + (s('sensor.emhass_planvalg')?.state || '–'))}
         ${chip(s('sensor.optim_status')?.state === 'Optimal', 'EMHASS: ' + (s('sensor.optim_status')?.state || '–'))}${chip(on('binary_sensor.wattlas_forbindelse'), 'Inverterforbindelse')}
         ${chip(on('switch.emhass_har_overtaget'), 'Har overtaget')}${chip(on('switch.emhass_opstart_klar'), 'Opstart klar')}</div>`;

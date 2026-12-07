@@ -376,7 +376,44 @@ FLYTTET = ("deye_solarman", "deye_esphome", "deye_parallel", "sunmate", "huawei"
 assert set(FLYTTET) == set(BEREGN)
 
 
+# ---- Elmåleren som netmåling (1.1.2, eksperimentel – fx en AMS-læser/Pow-K på Kamstrup eller Aidon over MQTT) ----
+# Kun nettet (`grid_out_total_power`: importloft, salgets bekræftelse, økonomi) – fasetal, husforbrug og kanalens egne tjek (regnestykke,
+# omvendt strømtang) er stadig inverterens. Køb og salg som to sensorer ≥ 0 i W/kW (AMS-læseren opretter salgs-sensoren først ved første
+# salg). Ukendt, gammel eller uenig = inverterens egen måling, som uden elmåler – så den kan aldrig give mindre styring end i dag.
+NET_ALDER_S = 90   # nyeste ændring af køb/salg – et tal, der står stille i 90 s, er frosset (AMS-læseren melder hvert 2,5.–10. s)
+NET_TOL_W = 300    # + 10 % af inverterens tal: viser elmåleren mere køb, eller højst så meget mindre, bruges den
+
+
+def _effekt(L: Laeser, e: str | None) -> tuple[float | None, float]:
+    """(W, seneste ændring) for en valgt sensor – W eller kW, et endeligt tal ≥ 0; ellers (None, 0)."""
+    s = L.hass.states.get(e) if e else None
+    if s is None or not er_tal(s.state) or (enhed := s.attributes.get("unit_of_measurement")) not in ("W", "kW"):
+        return None, 0
+    x = float(s.state) * (1000 if enhed == "kW" else 1)
+    return (x, s.last_changed.timestamp()) if x >= 0 else (None, 0)
+
+
+def netmaaler(L: Laeser, t: float, net_inv: float) -> tuple[float | None, str]:
+    """(net i W, positiv = køb, eller None; status): "elmåler" = bruges; "ukendt" = køb 0 og salget ukendt (normalt – inverterens tal bruges);
+    "fejl" = gammel, ikke et tal ≥ 0, ukendt enhed, eller viser tydeligt mindre køb end inverteren (byttet om?) – inverterens tal bruges, og
+    `emhass_ui_elmaaler_fejl` melder det efter 2 min."""
+    from .fasevagt import NET_EKSPORT, NET_IMPORT, valgt
+    imp, ti = _effekt(L, valgt(L, NET_IMPORT))
+    eks, te = _effekt(L, valgt(L, NET_EKSPORT))
+    if imp is None:
+        return None, "fejl"
+    if imp == 0 and eks is None:
+        return None, "ukendt"  # (før alderen: køb står på 0 i timevis, mens batteriet dækker huset – VM 7/12)
+    if not 0 <= t - max(ti, te) <= NET_ALDER_S:
+        return None, "ukendt" if imp == 0 and eks == 0 else "fejl"  # 0 og 0 uden ændring: inverterens tal, ingen besked
+    net = imp - (eks or 0)
+    if net < net_inv - NET_TOL_W - 0.1 * abs(net_inv):  # mindre køb end inverteren: det forsigtige tal (aldrig mere plads, end tolerancen giver)
+        return None, "fejl"
+    return net, "elmåler"
+
+
 def _beregn(L: Laeser):
+    from .fasevagt import NET_IMPORT, valgt
     from .maalinger import _mappe
     try:
         kilde, attr, ok = BEREGN[_mappe(L.hass)](L)
@@ -385,12 +422,17 @@ def _beregn(L: Laeser):
             # et tal, der ikke er endeligt (fx en hjælpesensor, der melder 1e400), gør målingerne til tekst (som_skabelon kan ikke læse inf/nan),
             # som i skabelonen – her ingen kilde ad samme vej som andre fejl (bevidst forskel, sikker retning; test_fuzz_kanal)
             raise ValueError("et tal i målingerne er ikke endeligt")
+        if kilde != "Ingen" and valgt(L, NET_IMPORT) is not None:  # (fra = præcis som før: ingen ny egenskab)
+            net, attr["netmaaler"] = netmaaler(L, L.nu().timestamp(), tal(v.get("grid_out_total_power"), 0))
+            if net is not None:
+                attr["values"] = {**v, "grid_out_total_power": _r(net)}
         return kilde, attr, ok
     except (TypeError, ValueError, ZeroDivisionError, KeyError, OverflowError, AttributeError) as e:
         # En uventet værdi (fx "nan" i en kilde): ingen kilde – målingerne bliver utilgængelige, og styrekanalen er ikke klar. Skabelonen lod
         # den gamle kilde stå (scriptet stoppede); fejl skal give mindre styring. Fejl- og spærretider beholdes, så en kendt fejl ikke glemmes.
         _LOGGER.warning("Wattlas: målekilden kunne ikke regnes (%s) – ingen kilde", e)
         f = dict(L.forrige or {})
+        f.pop("netmaaler", None)  # (ingen kilde: elmålerens status gælder ikke – den gamle må ikke give en besked)
         return "Ingen", {**f, **{k: False for k in f if k.endswith("_ok")}, **{k: 0 for k in f if k.endswith("_heartbeat")},
                          **({"deye_siden": 0} if "deye_siden" in f else {}), "values": {}, "raw_reported": {}, "sample_time": L.nu().timestamp()}, True
 

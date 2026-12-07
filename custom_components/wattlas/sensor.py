@@ -163,7 +163,7 @@ class HuskendeSensor(BeregnetSensor, RestoreEntity):
     """Som en trigger-skabelon, der bygger videre på sin egen forrige værdi (`this`): tilstand og egenskaber gendannes ved opstart."""
     # store egenskaber ikke i databasen (gendannes fra HA's restore state, ikke databasen): målekildens målinger og meldetider (hvert 10. s),
     # dagsloggen (over databasens 16 KB efter ca. 4½ måned) og regnskabet (hvert 30. s) – audit 4/12 A4/D6
-    _unrecorded_attributes = frozenset({"values", "raw_reported", "sample_time", "dage", "rekorder", "regnskab"})
+    _unrecorded_attributes = frozenset({"values", "raw_reported", "sample_time", "dage", "rekorder", "regnskab", "netmaaler"})
 
     async def async_added_to_hass(self) -> None:
         if (s := await self.async_get_last_state()) is not None and s.state not in ("unknown", "unavailable"):

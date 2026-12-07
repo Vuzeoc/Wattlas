@@ -14,6 +14,10 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
 - **Plan-validering:** en plan bruges kun, hvis den er optimal, frisk, har rigtig længde og ligger inden for grænserne.
   Ellers bruges den gemte reserveplan (højst 2 timer gammel) eller selvforbrug.
 - **Friske målinger:** målinger ældre end 90 sekunder eller uden for gyldigt område stopper styringen.
+- **Elmåleren som netmåling** (1.1.2, eksperimentel, slået fra som standard): en valgt elmåler bruges kun til nettet og kun, når den er
+  frisk (et nyt tal inden for 90 sekunder), melder W/kW på 0 eller mere og ikke viser tydeligt mindre køb end inverterens egen måling
+  (mere end 300 W + 10 %). Ellers gælder inverterens måling som uden elmåler. Fasegrænsen, hovedsikringen og nødstoppet regner stadig med
+  inverterens tal (og faseværnets elmåler) – se [KONFIGURATION.md](KONFIGURATION.md).
 - **Fejl → selvforbrug:** mistes målinger, plan eller styrekanal, stoppes netladning, og inverteren sættes til selvforbrug.
   Der kommer en besked, og Wattlas prøver automatisk igen. Det kræver, at Home Assistant kører: går HA selv ned, afhænger det af
   inverteren. Huawei, Growatt, SolaX, Sofar og Solis har en nedtælling og går selv tilbage – det gælder fjernstyringen (ladeordren).

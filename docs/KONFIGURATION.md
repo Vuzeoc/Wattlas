@@ -101,6 +101,29 @@ Strømmen regnes uden fortegn (salg belaster også sikringen). Melder en fase ik
 advarslen *Elmåleren svarer ikke*; Wattlas' egen beregning af faserne gælder hele tiden. Effekt i W omregnes med fasens spænding og
 undervurderer strømmen lidt ved motorlast (varmepumpe) – vælg strøm, hvis måleren har den. Idé: hornbech.
 
+### Elmåleren som netmåling (valgfrit, eksperimentel)
+
+Har du en elmåler, der melder køb og salg lige nu – fx en AMS-læser (Pow-K på Kamstrup, en anden model på Aidon) over MQTT – kan du
+vælge den under *Konfigurer → Elnet og sikringer*: **Elmåler køb fra nettet** og **Elmåler salg til nettet**, effekt i W eller kW, begge
+0 eller mere. AMS-læserens sensorer hedder typisk `sensor.ams_reader_active_import` og `sensor.ams_reader_active_export`. Salgs-sensoren
+oprettes først, når måleren har vist salg: kom tilbage og vælg den bagefter.
+
+Elmåleren erstatter kun inverterens måling af **nettet**: importloftet under netladning, bekræftelsen af salg fra batteriet, økonomien og
+historikken. Fasetallene, husforbruget og kanalens egne tjek er stadig inverterens, og inverteren selv (fx Deyes nuleksport) regulerer
+stadig på sin egen strømtang – det kan Wattlas ikke ændre. Til faseværnet ovenfor vælger du AMS-læserens strøm pr. fase (`…_l1_current` osv.).
+
+| Elmåleren viser | Wattlas bruger |
+|---|---|
+| køb over 0 | elmåleren |
+| køb 0 og salg (sensoren valgt) | elmåleren |
+| køb 0, og salget er ukendt (ikke valgt eller ikke meldt) | inverterens måling – det er normalt, ingen besked |
+| intet nyt tal i 90 sekunder, ikke et tal på 0 eller mere, eller en ukendt enhed | inverterens måling, og efter 2 minutter advarslen *Elmåleren svarer ikke* |
+| mindre køb (eller mere salg) end inverteren – mere end 300 W + 10 % af inverterens tal | inverterens måling (den forsigtige), og efter 2 minutter samme advarsel: er køb og salg byttet om? |
+
+Mangler din inverter en strømtang, ser Wattlas aldrig salg gennem elmåleren (den viser så mere salg end inverteren) – den bruges kun, mens
+du køber. Bruges elmåleren, står der *Måling: Deye + elmåler* i appen (egenskaben `netmaaler` på `sensor.emhass_maalekilde`). Netmålingen er
+**ikke prøvet med en rigtig AMS-læser** endnu – meld gerne tilbage, hvordan den virker hos dig.
+
 ## Styring (sættes i appen)
 
 > Efter installationen står skyderne på deres laveste værdi (fx net-loft 1 kW). **Sæt dem, før du slår styringen til**,

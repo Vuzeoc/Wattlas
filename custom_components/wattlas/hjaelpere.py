@@ -93,6 +93,11 @@ ANDRE: tuple[Hjaelper, ...] = (
     _t("wattlas_vejr_entitet", "Wattlas · vejr-entitet (weather.…)"),
     *(Hjaelper("text", f"wattlas_elmaaler_l{i}", f"Wattlas · elmåler fase {i} (valgfri – strøm i A eller effekt i W)", "mdi:meter-electric",
                max=255, ny=True) for i in (1, 2, 3)),
+    # 1.1.2 (eksperimentel): elmåleren som netmåling – fx en AMS-læser (Pow-K) på Kamstrup eller Aidon. Tom = fra (inverterens egen måling)
+    Hjaelper("text", "wattlas_elmaaler_import", "Wattlas · elmåler køb fra nettet (valgfri – effekt i W)", "mdi:transmission-tower-import",
+             max=255, ny=True),
+    Hjaelper("text", "wattlas_elmaaler_eksport", "Wattlas · elmåler salg til nettet (valgfri – effekt i W)", "mdi:transmission-tower-export",
+             max=255, ny=True),
     # varmtvandets hukommelse (fase 8: sættes kun af varmtvand.py; værdien overtages fra de gamle input_*-hjælpere, som ingen bygget YAML har)
     Hjaelper("number", "wattlas_varmtvand_brugerens", "Wattlas · varmt vand brugerens mål", None, 0, 100, 0.5, "box", "°C", ny=True),
     Hjaelper("number", "wattlas_varmtvand_sat", "Wattlas · varmt vand hævet til", None, 0, 100, 0.5, "box", "°C", ny=True),

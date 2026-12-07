@@ -287,7 +287,7 @@ def _tal_skema(felter: list[str], std: dict) -> vol.Schema:
     return vol.Schema(skema)
 
 
-MAALER_FELTER = ("elmaaler_l1", "elmaaler_l2", "elmaaler_l3")
+MAALER_FELTER = ("elmaaler_l1", "elmaaler_l2", "elmaaler_l3", "elmaaler_import", "elmaaler_eksport")  # (de to sidste: netmålingen, kun W/kW)
 
 
 def _tekst(hass, e: str) -> str | None:
@@ -296,9 +296,10 @@ def _tekst(hass, e: str) -> str | None:
 
 
 def _maaler_fejl(hass, valg: dict[str, str]) -> dict[str, str]:
-    """Elmåleren til faseværnet: hver valgt sensor skal findes og måle strøm (A) eller effekt (W/kW)."""
-    return {k: "maaler_enhed" for k, e in valg.items() if e and ((s := hass.states.get(e)) is None
-                                                                 or s.attributes.get("unit_of_measurement") not in ("A", "W", "kW"))}
+    """Elmåleren: hver valgt sensor skal findes og måle strøm (A) eller effekt (W/kW) – netmålingen (køb/salg) kun effekt."""
+    return {k: "net_enhed" if k in ("elmaaler_import", "elmaaler_eksport") else "maaler_enhed" for k, e in valg.items() if e and (
+        (s := hass.states.get(e)) is None or s.attributes.get("unit_of_measurement") not in (
+            ("W", "kW") if k in ("elmaaler_import", "elmaaler_eksport") else ("A", "W", "kW")))}
 
 
 def _tal_fejl(felter: list[str], ui: dict) -> dict[str, str]:

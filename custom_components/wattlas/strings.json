@@ -596,7 +596,9 @@
           "maks_eksport_w": "Plan-grænse eksport til nettet",
           "elmaaler_l1": "Elmåler fase 1 (valgfri)",
           "elmaaler_l2": "Elmåler fase 2 (valgfri)",
-          "elmaaler_l3": "Elmåler fase 3 (valgfri)"
+          "elmaaler_l3": "Elmåler fase 3 (valgfri)",
+          "elmaaler_import": "Elmåler køb fra nettet (valgfri, eksperimentel)",
+          "elmaaler_eksport": "Elmåler salg til nettet (valgfri, eksperimentel)"
         },
         "data_description": {
           "sikring_a": "Hovedsikringens størrelse (valgfri). Så skrues der roligt ned ved grænsen nedenfor, og først hovedsikringen stopper noget og giver alarm. Uden den er grænsen nedenfor begge dele.",
@@ -606,7 +608,9 @@
           "maks_eksport_w": "Den eksport, du har lov til.",
           "elmaaler_l1": "Faseværn: en elmåler ved hovedtavlen pr. fase – vælg strøm (A), hvis måleren har det (effekt i W undervurderer strømmen ved motorlast). Den kan kun gøre Wattlas mere forsigtig: advarsel efter 30 sekunder over grænsen ovenfor, og netladningen stoppes efter 1 minut over hovedsikringen (10 minutter over grænsen, hvis hovedsikringen er sat højere). Lad felterne stå tomme, hvis du ikke har en.",
           "elmaaler_l2": "Samme måler, fase 2.",
-          "elmaaler_l3": "Samme måler, fase 3."
+          "elmaaler_l3": "Samme måler, fase 3.",
+          "elmaaler_import": "Netmåling: elmålerens køb fra nettet lige nu i W eller kW (fx en AMS-læser på Kamstrup eller Aidon). Så bruger Wattlas elmåleren i stedet for inverterens egen måling af nettet til importloftet, salgets bekræftelse og økonomien. Viser elmåleren tydeligt mindre køb end inverteren, eller melder den ikke, bruges inverterens. Fasetal og husforbrug er stadig inverterens.",
+          "elmaaler_eksport": "Elmålerens salg til nettet (W eller kW). Uden den bruges elmåleren kun, mens du køber. AMS-læseren opretter sensoren først, når måleren har vist salg – kom tilbage og vælg den bagefter."
         }
       },
       "elbil": {
@@ -712,7 +716,8 @@
       "lader_ingen_styring": "Vælg en kontakt, to knapper (start og stop) eller et strøm-tal, der kan sættes til 0 A.",
       "bil_kwh": "Skriv bilens batteristørrelse (5–250 kWh), eller ryd bilens batteri.",
       "lader_valg": "Wattlas kender ikke valgene i den liste. Brug en kontakt eller knapper.",
-      "maaler_enhed": "Vælg en sensor, der måler strøm (A) eller effekt (W eller kW)."
+      "maaler_enhed": "Vælg en sensor, der måler strøm (A) eller effekt (W eller kW).",
+      "net_enhed": "Vælg en sensor, der måler effekt (W eller kW) – køb og salg hver for sig, begge 0 eller mere."
     },
     "progress": {
       "lader_proev": "Prøver laderen: start, strøm og stop. Det tager 2–5 minutter …"

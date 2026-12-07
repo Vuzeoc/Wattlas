@@ -61,6 +61,12 @@ SENSORER = tuple(x for n in (1, 2, 3) for x in (
 MAALER = tuple(f"text.wattlas_elmaaler_l{i}" for i in (1, 2, 3))
 MAALER_ALDER_S = 180  # en fase, der ikke har meldt i 3 min, giver en advarsel; dens sidste tal bruges stadig (det kan kun stoppe, aldrig give mere)
 STOP = ("binary_sensor.wattlas_elmaaler_overbelaster", "binary_sensor.wattlas_elmaaler_over_regulering")  # reguleringen: ingen netladning
+NET_IMPORT, NET_EKSPORT = "text.wattlas_elmaaler_import", "text.wattlas_elmaaler_eksport"  # elmåleren som netmåling (maalekilde.netmaaler)
+MK = "sensor.emhass_maalekilde"
+
+
+def valgt(L: Laeser, t: str) -> str | None:
+    return e if (e := L.st(t)) not in ("", "unknown", "unavailable") else None
 
 
 def _valgt(L: Laeser):
@@ -91,11 +97,19 @@ def maaler_a(L: Laeser) -> dict[int, float] | None:
     return ud if ud or not valgt else None
 
 
+_FASE_TEKST = ("Elmåleren til faseværnet melder ikke (eller med en enhed, Wattlas ikke kender). Wattlas bruger så sin egen beregning af "
+               "faserne. Kontrollér måleren under Konfigurer → Elnet og sikringer.")
+_NET_TEKST = ("Elmåleren som netmåling melder ikke (eller med en enhed, Wattlas ikke kender), eller den viser tydeligt mindre køb end "
+              "inverteren (er køb og salg byttet om?). Wattlas bruger så inverterens egen måling af nettet. Kontrollér måleren under "
+              "Konfigurer → Elnet og sikringer.")
+
+
 def maaler_fejl(L: Laeser) -> Resultat:
     gammel = any((s := L.hass.states.get(e)) is not None and (L.nu() - s.last_reported).total_seconds() > MAALER_ALDER_S for _, e in _valgt(L))
     m = maaler_a(L)
-    return m is None or len(m) < sum(1 for _ in _valgt(L)) or gammel, {"forklaring": "Elmåleren til faseværnet melder ikke (eller med en enhed, Wattlas ikke kender). Wattlas "
-                                                         "bruger så sin egen beregning af faserne. Kontrollér måleren under Konfigurer → Elnet og sikringer."}, True
+    faser = m is None or len(m) < sum(1 for _ in _valgt(L)) or gammel
+    net = valgt(L, NET_IMPORT) is not None and L.attr(MK, "netmaaler") == "fejl"  # (maalekilde.netmaaler – "ukendt" er normalt)
+    return faser or net, {"forklaring": " ".join(x for b, x in ((faser, _FASE_TEKST), (net, _NET_TEKST)) if b) or _FASE_TEKST}, True
 
 
 def _over_maaler(L: Laeser, graense_a: float) -> bool:
@@ -127,7 +141,8 @@ def _maaler_kilder(L: Laeser) -> tuple[str, ...]:
 
 
 SENSORER += (
-    Beskrivelse("emhass_ui_elmaaler_fejl", "Wattlas elmåler svarer ikke", None, maaler_fejl, _maaler_kilder, **_B, minut=True, til_s=120),
+    Beskrivelse("emhass_ui_elmaaler_fejl", "Wattlas elmåler svarer ikke", None, maaler_fejl, lambda L: (*_maaler_kilder(L), NET_IMPORT, MK), **_B,
+                minut=True, til_s=120),
     Beskrivelse("emhass_ui_fase_advarsel", "Wattlas fase over grænsen (elmåler)", None, maaler_advarsel, _maaler_kilder, **_B, til_s=30, fra_s=120),
     Beskrivelse("wattlas_elmaaler_overbelaster", "Wattlas elmåler over hovedsikringen", None, maaler_overbelaster, _maaler_kilder, **_B,
                 til_s=60, fra_s=600),
