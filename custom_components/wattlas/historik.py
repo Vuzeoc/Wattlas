@@ -127,10 +127,13 @@ def efter_hentning(hass, noegle: str, foer, data: list) -> bool:
 
 async def _ny_plan(hass) -> None:
     """Efter starten og en plan, der kører: genberegningen (kun når opstarten er klar – ellers regnes den første plan med historikken)."""
-    from . import drift, kontrol
+    from . import drift, indstilling, kontrol
+    from .noedstop_plan import noedstop_aktiv
     for navn in ("emhass_start", "emhass_test_helios"):
         await kontrol.vent_faerdig(hass, navn, 120)
-    await drift.genberegn(hass)
+    # (review 1.1.3: samme vagt som driftens udløsere – HA lukker, en halvt opsat kerne (nødstoppet) eller fjernet: ingen plan og ingen regulering)
+    if not (hass.is_stopping or noedstop_aktiv(hass) or hass.data.get(indstilling.FJERNET)):
+        await drift.genberegn(hass)
 
 
 _HENT = {"emhass_husforbrug_historik": (10, "5minute", (LAST, ELBIL, FORBRUGERE)), "emhass_udetemperatur_historik": (10, "hour", (UDE,)),

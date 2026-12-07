@@ -38,6 +38,19 @@ async def main():
     assert not H.efter_hentning(hass, 'emhass_husforbrug_historik', None, data), 'højst én ekstra gang pr. start'
     await hass.async_block_till_done()
     assert len(log) == 1
+    # nødstoppet aktivt (halvt opsat kerne) eller fjernet: ingen plan, ingen regulering (review 1.1.3 – som driftens udløsere)
+    import types as _t
+    from custom_components.wattlas import indstilling as I
+    for spaer in ('noedstop', 'fjernet'):
+        hass.data.pop(H.GENBEREGNET)
+        if spaer == 'noedstop':
+            hass.data['wattlas_noedstop'] = _t.SimpleNamespace(doed=True)
+        else:
+            hass.data.pop('wattlas_noedstop'); hass.data[I.FJERNET] = True
+        assert H.efter_hentning(hass, 'emhass_husforbrug_historik', 0, data)
+        await hass.async_block_till_done()
+        assert len(log) == 1, (spaer, 'ingen plan imod nødstoppet / efter fjernelse')
+    hass.data.pop(I.FJERNET)
     # hele vejen gennem sensoren (recorderens svar falsk): tom → data sætter planen i gang, i en ny start (nyt flag)
     import types
     import homeassistant.components.recorder as R
