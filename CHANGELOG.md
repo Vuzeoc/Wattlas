@@ -36,8 +36,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Elmåleren som netmåling (eksperimentel, slået fra som standard).** Under *Konfigurer → Elnet og sikringer* kan du vælge en elmålers køb
   og salg (W eller kW) – fx en AMS-læser (Pow-K på Kamstrup, en anden model på Aidon) over MQTT. Så bruger Wattlas elmåleren i stedet for
   inverterens egen måling af nettet: importloftet, bekræftelsen af salg fra batteriet, økonomien og historikken. Er den gammel (90 s uden nyt
-  tal), ukendt, eller viser den tydeligt mindre køb end inverteren, bruges inverterens som før, og *Elmåleren svarer ikke* kommer efter 2 min.
-  Fasetal og husforbrug er stadig inverterens, og inverteren regulerer stadig på sin egen strømtang. Ikke prøvet med en rigtig AMS-læser
+  tal – køb og salg hver for sig, når de er over 0), ukendt, eller viser den tydeligt mindre køb end inverteren, bruges inverterens som før, og *Elmåleren svarer ikke* kommer efter 2 min.
+  Fasetal og husforbrug er stadig inverterens, og inverteren regulerer stadig på sin egen strømtang. Vælger du kun salget, beder
+  opsætningen også om købet. Ikke prøvet med en rigtig AMS-læser
 - **Dagens sparemål regner inverterens eget forbrug med.** Planen kender ikke inverterens og batteriets tab (typisk 3–4 kWh i døgnet),
   så målet var for højt, og "sparet" nåede det sjældent. Nu trækkes det målte tab fra (median af de seneste 7 hele dage i dagsloggen,
   højst 20 % af husets forbrug; under 3 dage = intet fradrag). Tallet står som `inverter_tab_kwh` på `sensor.wattlas_sparemaal_i_dag`

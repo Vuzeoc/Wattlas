@@ -297,9 +297,12 @@ def _tekst(hass, e: str) -> str | None:
 
 def _maaler_fejl(hass, valg: dict[str, str]) -> dict[str, str]:
     """Elmåleren: hver valgt sensor skal findes og måle strøm (A) eller effekt (W/kW) – netmålingen (køb/salg) kun effekt."""
-    return {k: "net_enhed" if k in ("elmaaler_import", "elmaaler_eksport") else "maaler_enhed" for k, e in valg.items() if e and (
+    fejl = {k: "net_enhed" if k in ("elmaaler_import", "elmaaler_eksport") else "maaler_enhed" for k, e in valg.items() if e and (
         (s := hass.states.get(e)) is None or s.attributes.get("unit_of_measurement") not in (
             ("W", "kW") if k in ("elmaaler_import", "elmaaler_eksport") else ("A", "W", "kW")))}
+    if valg.get("elmaaler_eksport") and not valg.get("elmaaler_import"):  # (review 7/12: netmålingen kræver køb – salget alene gjorde intet)
+        fejl.setdefault("elmaaler_import", "net_enhed")
+    return fejl
 
 
 def _tal_fejl(felter: list[str], ui: dict) -> dict[str, str]:

@@ -404,8 +404,14 @@ def netmaaler(L: Laeser, t: float, net_inv: float) -> tuple[float | None, str]:
         return None, "fejl"
     if imp == 0 and eks is None:
         return None, "ukendt"  # (før alderen: køb står på 0 i timevis, mens batteriet dækker huset – VM 7/12)
-    if not 0 <= t - max(ti, te) <= NET_ALDER_S:
-        return None, "ukendt" if imp == 0 and eks == 0 else "fejl"  # 0 og 0 uden ændring: inverterens tal, ingen besked
+    frisk = lambda tx: 0 <= t - tx <= NET_ALDER_S  # noqa: E731
+    if imp == 0 and eks == 0:
+        if not frisk(max(ti, te)):
+            return None, "ukendt"  # 0 og 0 uden ændring: inverterens tal, ingen besked
+    # hvert ben over 0 skal selv være ændret inden for 90 s (review 7/12: et hængende emne blev holdt "frisk" af det andet ben); et ben på 0
+    # må stå stille – køb står på 0, mens der sælges. En måler, der ikke udligner faserne, melder begge ben: begge skal være friske
+    elif not all(frisk(tx) for x, tx in ((imp, ti), (eks or 0, te)) if x > 0):
+        return None, "fejl"
     net = imp - (eks or 0)
     if net < net_inv - NET_TOL_W - 0.1 * abs(net_inv):  # mindre køb end inverteren: det forsigtige tal (aldrig mere plads, end tolerancen giver)
         return None, "fejl"

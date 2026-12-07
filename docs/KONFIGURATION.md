@@ -117,7 +117,7 @@ stadig på sin egen strømtang – det kan Wattlas ikke ændre. Til faseværnet 
 | køb over 0 | elmåleren |
 | køb 0 og salg (sensoren valgt) | elmåleren |
 | køb 0, og salget er ukendt (ikke valgt eller ikke meldt) | inverterens måling – det er normalt, ingen besked |
-| intet nyt tal i 90 sekunder, ikke et tal på 0 eller mere, eller en ukendt enhed | inverterens måling, og efter 2 minutter advarslen *Elmåleren svarer ikke* |
+| intet nyt tal i 90 sekunder (køb og salg hver for sig, når de er over 0), ikke et tal på 0 eller mere, eller en ukendt enhed | inverterens måling, og efter 2 minutter advarslen *Elmåleren svarer ikke* |
 | mindre køb (eller mere salg) end inverteren – mere end 300 W + 10 % af inverterens tal | inverterens måling (den forsigtige), og efter 2 minutter samme advarsel: er køb og salg byttet om? |
 
 Mangler din inverter en strømtang, ser Wattlas aldrig salg gennem elmåleren (den viser så mere salg end inverteren) – den bruges kun, mens

@@ -66,6 +66,11 @@ assert nm(m(('0', W, 3600), ('2000', W, 95)), -2000) == (None, 'fejl')          
 assert nm(m(('0', W, 3600)), 600) == (None, 'ukendt')                                    # køb 0 i en time uden salg: ukendt, ingen besked (VM 7/12)
 assert nm(m(('0', W, 3600), ('0', W, 3600)), 30) == (None, 'ukendt')                     # 0 og 0 uden ændring: ukendt
 assert nm(m(('0', W, 3600), ('50', W, 3600)), -50) == (None, 'fejl')                     # et salg, der står stille: fejl
+assert nm(m(('0', W, 3600), ('0', W, 5)), 30) == (0, 'elmåler')                          # 0 og 0: et nyt salgstal holder parret frisk
+# review 7/12: hvert ben over 0 for sig – et hængende emne holdes ikke "frisk" af det andet ben
+assert nm(m(('1500', W, 200), ('0', W, 5)), 1500) == (None, 'fejl')                      # køb frosset, salget lige gået til 0
+assert nm(m(('1500', W, 5), ('300', W, 200)), 1500) == (None, 'fejl')                    # salg frosset på 300 (gav 300 W mere importplads)
+assert nm(m(('1500', W, 5), ('300', W, 5)), 1200) == (1200, 'elmåler')                   # en måler, der ikke udligner faserne: begge friske
 # ikke brugbar: fejl (inverterens tal)
 for daarlig in (('unknown', W), ('unavailable', W), ('', W), ('x', W), ('nan', W), ('inf', W), ('True', W), ('-5', W),
                 ('1500', {'unit_of_measurement': 'A'}), ('1500', {}), ('1500', {'unit_of_measurement': 'mW'})):
@@ -128,6 +133,8 @@ hass = types.SimpleNamespace(states=Tilstande({'sensor.w': ('1', W), 'sensor.kw'
 assert CF._maaler_fejl(hass, {'elmaaler_import': 'sensor.w', 'elmaaler_eksport': 'sensor.kw'}) == {}
 assert CF._maaler_fejl(hass, {'elmaaler_import': 'sensor.a', 'elmaaler_eksport': 'sensor.findes_ikke', 'elmaaler_l1': 'sensor.a'}) == \
     {'elmaaler_import': 'net_enhed', 'elmaaler_eksport': 'net_enhed'}
+assert CF._maaler_fejl(hass, {'elmaaler_import': '', 'elmaaler_eksport': 'sensor.w'}) == {'elmaaler_import': 'net_enhed'}  # salg uden køb
+assert CF._maaler_fejl(hass, {'elmaaler_import': '', 'elmaaler_eksport': ''}) == {}
 assert {'elmaaler_import', 'elmaaler_eksport'} <= set(CF.MAALER_FELTER)
 assert {f'{h.domaene}.{h.noegle}' for h in HJ.HJAELPERE} >= {FV.NET_IMPORT, FV.NET_EKSPORT}
 print('opsætning og indstillinger: OK')
