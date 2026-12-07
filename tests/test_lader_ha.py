@@ -869,8 +869,8 @@ async def main():
     await ny(); await til('lad_nu'); await trin(8); assert fysik['til'] and sat_i_gang == []
     S(AKTIV, 'on'); await trin(1, maal=False)
     assert sat_i_gang == ['emhass_reguler'], ('bilen går forud: reguleringen sættes i gang, når bilen lader under et salg', sat_i_gang)
-    await trin(3, maal=False)  # review 7/12: ved hvert trin, til salget er ude (en kørende regulering startes ikke igen – kontrol.saet_i_gang)
-    assert sat_i_gang == ['emhass_reguler'] * 4 and fysik['til'], ('ved hvert trin, så længe der sælges', sat_i_gang)
+    await trin(3, maal=False)  # review 7/12: igen hvert 30. s, til salget er ude (en kørende regulering startes ikke igen) – ikke oftere (+10 A pr. kørsel)
+    assert sat_i_gang == ['emhass_reguler'] * 2 and fysik['til'], ('igen efter 30 s (4 trin à 10 s), ikke ved hvert trin', sat_i_gang)
     st = await trin(4, maal=False)
     assert not fysik['til'] and problem('lader_udenfor'), ('bilen går forud: vagten er uændret (stopper salget ikke, stopper den som før)', st)
     S(AKTIV, 'off'); sat_i_gang.clear()

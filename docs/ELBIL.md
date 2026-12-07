@@ -42,7 +42,7 @@ tilskuddet kommer fra nettet alene eller også fra husbatteriet.
 viser husets måling næsten intet forbrug, så Wattlas kan ikke se bilens strøm i den. Du vælger, hvem der viger:
 - **Bilen går forud** (standard): lader bilen over 1 kW, holder salget fra batteriet pause, til den er færdig. Starter bilen midt i et salg,
   stoppes salget med det samme. Alle laderens vagter er som ellers – tager inverteren over et minut om at stoppe salget, kan vagten
-  *Elbil-laderen ses ikke i husets måling* stadig nå at stoppe bilen (en halv time, til en ny prøve).
+  *Elbil-laderen ses ikke i husets måling* stadig nå at stoppe bilen – så lader den først igen, når laderen er prøvet igen (*Konfigurer*).
 - **Vagten venter under salg**: salget fortsætter, mens bilen lader. Vagten *Elbil-laderen ses ikke i husets måling* tæller ikke, mens
   salget er bekræftet på den målte eksport, og begynder forfra bagefter. Fasegrænsen, hovedsikringen og importloftet gælder stadig – de måles ved elnettet, ikke i husets
   forbrug.

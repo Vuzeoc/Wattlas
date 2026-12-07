@@ -32,6 +32,7 @@ PROEV_IGEN_S = 1800
 MAALER_S = 100       # så længe ventes der på en måling, der er nyere end ordren
 SVAR_S = 8           # bilens reaktionstid
 UDENFOR_S = 60       # så længe må laderen trække, uden at husets måling viser det
+REGULER_S = 30       # "Bilen går forud": reguleringen sættes højst så ofte i gang (som dens eget ur – +10 A pr. kørsel)
 LANGSOM_S = 900      # sky-ladere hæves højst hvert kvarter (sænkes altid straks)
 PLAN_S = 720         # planens højeste alder
 TUR = "switch.wattlas_lader_tur"  # "100 % til næste tur"
@@ -201,6 +202,7 @@ class Styring:
         self.sendt: int | None = None       # det, laderen sidst fik besked om (None = Wattlas styrer den ikke)
         self.fejl, self.tom, self.pause, self.udenfor, self.uden_effekt = 0, None, None, None, None
         self.rest, self.foer, self.tilstand, self.meldt = 0.0, None, None, None
+        self.reguler_t = -REGULER_S  # sidst "Bilen går forud" satte reguleringen i gang
         self.tilsluttet_foer: bool | None = None
         self.af: list = []
         self.soc: tuple = (None, 0.0)  # bilens seneste procent og det, der var ladet, da den kom
@@ -407,9 +409,11 @@ class Styring:
         if ude and batterisalg.vagt_venter(self.hass):
             self.udenfor = None
         elif ude:
-            if batterisalg.saelger(self.hass) and batterisalg.bil_forud(Laeser(self.hass)):
+            if batterisalg.saelger(self.hass) and batterisalg.bil_forud(Laeser(self.hass)) and nu - self.reguler_t >= REGULER_S:
                 # "Bilen går forud" (standard): salget skal ud nu, ikke først ved næste regulering – ellers kan uret nå at løbe ud imens.
-                # Ved hvert trin, til salget er ude (review 7/12: en kørende regulering startes ikke igen, så ét forsøg kunne vente en hel runde)
+                # Igen hvert 30. s, til salget er ude (review 7/12: en kørende regulering startes ikke igen, så ét forsøg kunne vente en hel
+                # runde) – ikke oftere: reguleringen hæver netladestrømmen højst 10 A pr. kørsel
+                self.reguler_t = nu
                 kontrol.saet_i_gang(self.hass, "emhass_reguler")
             self.udenfor = nu if self.udenfor is None else self.udenfor
             if nu - self.udenfor >= UDENFOR_S:  # faserne passes ikke: strømmen ses ikke i husets måling
