@@ -867,13 +867,14 @@ async def main():
     # sættes reguleringen i gang straks, så salget stoppes nu (batterisalg.grund: "elbilen lader") og ikke først ved næste runde
     await saet('select', VS, option='bil')
     await ny(); await til('lad_nu'); await trin(8); assert fysik['til'] and sat_i_gang == []
+    M.batterisalg._d(hass)['bekraeftet'] = True  # (review 7/12: et BEKRÆFTET salg – ellers kunne vagten vente i "bil", uden at testen så det)
     S(AKTIV, 'on'); await trin(1, maal=False)
     assert sat_i_gang == ['emhass_reguler'], ('bilen går forud: reguleringen sættes i gang, når bilen lader under et salg', sat_i_gang)
     await trin(3, maal=False)  # review 7/12: igen hvert 30. s, til salget er ude (en kørende regulering startes ikke igen) – ikke oftere (+10 A pr. kørsel)
     assert sat_i_gang == ['emhass_reguler'] * 2 and fysik['til'], ('igen efter 30 s (4 trin à 10 s), ikke ved hvert trin', sat_i_gang)
     st = await trin(4, maal=False)
     assert not fysik['til'] and problem('lader_udenfor'), ('bilen går forud: vagten er uændret (stopper salget ikke, stopper den som før)', st)
-    S(AKTIV, 'off'); sat_i_gang.clear()
+    S(AKTIV, 'off'); sat_i_gang.clear(); M.batterisalg._d(hass)['bekraeftet'] = False
     await ny(); await til('lad_nu'); await trin(10, maal=False)
     assert sat_i_gang == [], 'uden salg sættes reguleringen ikke i gang'
     M.kontrol.saet_i_gang = gl_start
