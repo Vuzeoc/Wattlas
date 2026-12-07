@@ -1513,6 +1513,10 @@ async def salgsstart_113():
     hass, V = await ny(afladning=True, hus=2300)
     await runde(hass, V, **k)
     assert V.prog(RG.periode(V.nu.hour))[1] == 3200, ('første effekt = planens eksport + huset (918 + 2300), hele 100 W', V.prog(RG.periode(V.nu.hour)))
+    # med sol: huset er batteri + net + SOLEN (sol 2 kW sender ud før salget, batteriet dækker huset på 300 W) – første effekt 3000 + 300
+    hass, V = await ny(afladning=True, hus=300, pv=2000)
+    await runde(hass, V, p_batt=5000, p_net=-5000)
+    assert V.prog(RG.periode(V.nu.hour))[1] == 3300, ('planens eksport ud over solen + huset (med solen i balancen)', V.prog(RG.periode(V.nu.hour)))
     # morgenens tilfælde (hus ca. 300 W, effekt ≈ planens eksport + huset) – uændret: bekræftet straks, ingen regulering bagefter
     for afladning in (True, False):
         hass, V = await ny(afladning=afladning, oveni=not afladning, hus=300)

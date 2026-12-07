@@ -394,7 +394,8 @@ def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float, b
     b = tal(L.st(BATT))
     luft = afl - b if b is not None and math.isfinite(b) else 0.0
     if forrige is None:
-        return hel(oensket + (_hus(L, True) or 0.0))
+        sol = max(0.0, pv) if pv is not None and math.isfinite(pv) else 0.0  # (ukendt sol: loftet er 0 – kun MIN_W)
+        return hel(oensket - sol + (_hus(L, True) or 0.0))  # (planens eksport ud over solen + huset = batteriets afladning)
     # 1.1.3 (f): over fasegrænsen eller eksportloftet under salget – ned med det samme med overskuddet (grund stopper først ved MIN_W)
     ned = min(luft if luft < -MARGEN_W else 0.0, -_overskud(L)[0])
     if ned < 0:
