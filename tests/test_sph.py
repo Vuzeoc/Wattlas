@@ -77,6 +77,10 @@ async def kaede():
     # netladningen fra: ladning fra nettet stoppes med det samme i kontaktens kald (styringen afbrydes ikke af en hængende kørsel)
     k = KS.kanal(hass)
     n = len(V.log)
+    await k.stop_nu()  # (selve stoppet – uden at styringen kører)
+    assert skriv(V, n) == [(AC, 'Disabled')], skriv(V, n)
+    V.reg[AC] = 'Enabled'; V.vis()
+    n = len(V.log)
     await k.saet_netladning(False)
     assert skriv(V, n)[0] == (AC, 'Disabled'), skriv(V, n)
     await hass.async_block_till_done()
@@ -130,7 +134,15 @@ async def ekstra():
     await koer(hass, V, 60)
     assert V.st('switch.wattlas_sph_styret') == 'off' and V.reg['battery_first_maximum_soc'] == 95
     await hass.async_stop(force=True)
-    print('SPH gammelt døgnvindue, register der ikke tager imod: OK')
+    # fra lad direkte til gem (programmet uden netladning): ladning fra nettet slås fra, før vinduet bruges til at holde batteriet
+    hass, V = await lad_klar()
+    V.S('switch.wattlas_sph_netladning', 'on'); await hass.async_block_till_done()
+    assert V.reg[AC] == 'Enabled' and V.reg[BF] == 'Enabled'
+    program(V, net=False)
+    await koer(hass, V, 60)
+    assert V.reg[AC] == 'Disabled' and V.reg[BF] == 'Enabled' and V.batt <= 0, ('gem: ingen ladning fra nettet', V.reg[AC], V.batt)
+    await hass.async_stop(force=True)
+    print('SPH gammelt døgnvindue, register der ikke tager imod, lad → gem: OK')
 
 
 async def skygge_og_budget():
