@@ -142,6 +142,7 @@ async def main():
     # … og platformen opretter ikke en sensor, hvis navn en kørende skabelon har (ellers "_2")
     from custom_components.wattlas import sensor as SEN
     tilfoejet = SEN._nye(hass)
+    tilfoejet = [x for x in tilfoejet if hasattr(x, '_b')]  # (1.1.3: batterisalgets tællere har ingen beskrivelse)
     assert 'hus_strompris_kontant' not in [x._b.noegle for x in tilfoejet] and 'hus_strompris_nu' in [x._b.noegle for x in tilfoejet], [x._b.noegle for x in tilfoejet]
     print('Sensorerne overtager skabelonernes entity_id og genberegnes: OK')
     await hass.async_stop(force=True)

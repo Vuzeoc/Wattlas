@@ -148,6 +148,8 @@ async def main():
     assert reg.async_get_entity_id('sensor', 'template', 'wattlas_maks_ladestroem') == 'sensor.wattlas_maks_ladestroem', 'anden kanal: skabelonen beholder sin registrering'
     assert reg.async_get(um.entity_id).platform == 'utility_meter' and reg.async_get(ig.entity_id).platform == 'integration', 'anden kanal: tællerne røres ikke'
     assert not {uid(x) for x in SEN._nye(hass) + SEN._nye(hass, 'binary_sensor')} & set(KS.META), 'anden kanal: ingen af kanalens sensorer i Python'
+    bs = {x.entity_id: x._kilde for x in SEN._nye(hass) if uid(x) in ('wattlas_total_batterisalg', 'wattlas_i_dag_batterisalg')}
+    assert bs == {'sensor.wattlas_total_batterisalg': 'sensor.wattlas_batterisalg_effekt', 'sensor.wattlas_i_dag_batterisalg': 'sensor.wattlas_total_batterisalg'},         ('1.1.3: batteriets salg tælles på alle kanaler (egetforbruget af sol)', bs)
     KS._mappe = lambda h: 'deye_esphome'
     _fra_skabeloner(hass)
     for dom, u in (('sensor', 'wattlas_maks_ladestroem'), ('binary_sensor', 'wattlas_forbindelse')):

@@ -3,6 +3,7 @@ omskrivningen fase 3). Rene beregninger som skabelonerne – tests/test_okonomi.
 Bogføringen kører her (bogfoer, fase 5 – tests/test_bogfoering.py); dens to hjælpere og de andre automationer ligger stadig i YAML."""
 from __future__ import annotations
 
+import math
 from datetime import datetime, timedelta
 
 from collections.abc import Mapping
@@ -131,11 +132,15 @@ def tilbagebetaling(L: Laeser) -> Resultat:
     }, True
 
 
-def _andel(L: Laeser, del_: str, hel: str, min_hel: float, klip: bool) -> Resultat:
-    """100 × (1 − del/hel) afrundet; tilgængelig, når helheden er over min_hel og delen er et tal."""
+def _andel(L: Laeser, del_: str, hel: str, min_hel: float, klip: bool, minus: str | None = None) -> Resultat:
+    """100 × (1 − del/hel) afrundet; tilgængelig, når helheden er over min_hel og delen er et tal. minus (1.1.3): trækkes fra delen, når den
+    er et tal (ellers som før)."""
     if not (tal(L.st(hel), 0) > min_hel and er_tal(L.st(del_))):
         return None, {}, False
-    v = 100 * (1 - float(L.st(del_)) / float(L.st(hel)))
+    d = float(L.st(del_))
+    if minus and er_tal(L.st(minus)):
+        d = max(0.0, d - float(L.st(minus)))
+    v = 100 * (1 - d / float(L.st(hel)))
     return round(max(0, v) if klip else v, 0), {}, True
 
 
@@ -147,12 +152,34 @@ def selvforsyning_i_alt(L: Laeser) -> Resultat:
     return _andel(L, "sensor.wattlas_total_koebt", "sensor.wattlas_total_forbrug", 0, True)
 
 
+# 1.1.3: batteriets salg er ikke solstrøm sendt ud – egetforbruget af sol regnes uden det (før: 0 % efter et salg på 10 kWh mod 2 kWh sol)
+BS_W, BS_TOTAL, BS_I_DAG = "sensor.wattlas_batterisalg_effekt", "sensor.wattlas_total_batterisalg", "sensor.wattlas_i_dag_batterisalg"
+
+
+def bs_taellere() -> list:
+    """Tællerne (taellere.py – gemt som kanalernes): energi i alt fra effekten, dagstæller fra totalen. Alle kanaler (sensor.py)."""
+    from .taellere import DagsTaeller, EnergiTaeller
+    return [EnergiTaeller(BS_TOTAL.split(".")[1], "Wattlas batterisalg i alt", BS_W), DagsTaeller(BS_I_DAG.split(".")[1], "Wattlas batterisalg i dag", BS_TOTAL)]
+
+
+def batterisalg_effekt(L: Laeser) -> Resultat:
+    """Batteriets del af eksporten (W): min(eksport, batteriets afladning), kun mens Wattlas sælger fra batteriet (switch.wattlas_batterisalg_aktiv
+    on) – ellers 0. Ukendt måling under salget = ukendt (tælleren tæller ikke)."""
+    from .batterisalg import AKTIV, BATT, NET
+    if L.st(AKTIV) != "on":
+        return 0, {}, True
+    n, b = tal(L.st(NET)), tal(L.st(BATT))
+    if n is None or b is None or not (math.isfinite(n) and math.isfinite(b)):
+        return None, {}, True
+    return round(max(0.0, min(-n, b)), 0), {}, True
+
+
 def egetforbrug_i_dag(L: Laeser) -> Resultat:
-    return _andel(L, "sensor.wattlas_i_dag_solgt", "sensor.wattlas_i_dag_produktion", 0.5, True)
+    return _andel(L, "sensor.wattlas_i_dag_solgt", "sensor.wattlas_i_dag_produktion", 0.5, True, BS_I_DAG)
 
 
 def egetforbrug_i_alt(L: Laeser) -> Resultat:
-    return _andel(L, "sensor.wattlas_total_solgt", "sensor.wattlas_total_produktion", 0, False)
+    return _andel(L, "sensor.wattlas_total_solgt", "sensor.wattlas_total_produktion", 0, False, BS_TOTAL)
 
 
 _MAAL = ("sensor.emhass_m_load_w_totalpower", "sensor.emhass_m_grid_out_total_power", "sensor.emhass_solproduktion_samlet",
@@ -290,9 +317,12 @@ SENSORER = (
     Beskrivelse("selvforsyning_i_alt", "Selvforsyning i alt", "mdi:home-lightning-bolt-outline", selvforsyning_i_alt,
                 ("sensor.wattlas_total_koebt", "sensor.wattlas_total_forbrug"), **_PCT),
     Beskrivelse("egetforbrug_i_dag", "Egetforbrug af solstrøm i dag", "mdi:solar-power-variant", egetforbrug_i_dag,
-                ("sensor.wattlas_i_dag_solgt", "sensor.wattlas_i_dag_produktion"), **_PCT, state_class="measurement"),
+                ("sensor.wattlas_i_dag_solgt", "sensor.wattlas_i_dag_produktion", BS_I_DAG), **_PCT, state_class="measurement"),
     Beskrivelse("egetforbrug_i_alt", "Egetforbrug af solstrøm i alt", "mdi:solar-power", egetforbrug_i_alt,
-                ("sensor.wattlas_total_solgt", "sensor.wattlas_total_produktion"), **_PCT),
+                ("sensor.wattlas_total_solgt", "sensor.wattlas_total_produktion", BS_TOTAL), **_PCT),
+    Beskrivelse("wattlas_batterisalg_effekt", "Wattlas batterisalg effekt", "mdi:battery-arrow-up", batterisalg_effekt,
+                ("switch.wattlas_batterisalg_aktiv", "sensor.emhass_m_grid_out_total_power", "sensor.emhass_m_battery_output_w_power"),
+                enhed="W", device_class="power", state_class="measurement"),
 )
 
 

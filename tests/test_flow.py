@@ -958,7 +958,7 @@ async def main():
     from custom_components.wattlas.sensor import SENSORER
     from custom_components.wattlas import kanal_sensorer as KS  # (kanalens sensorer: kun den installerede kanals – og dens tællere)
     alle = {h.entity_id for h in HJAELPERE} | {f'{b.domaene}.{b.noegle}' for b in SENSORER if b.kun is None or b.kun(hass)} | {
-        t.entity_id for t in KS.taellere(hass)}
+        t.entity_id for t in KS.taellere(hass)} | {'sensor.wattlas_total_batterisalg', 'sensor.wattlas_i_dag_batterisalg'}  # (1.1.3: alle kanaler)
     from custom_components.wattlas import mellemled as ML, mellemled_entitet as ME  # (fase 7: styrekanalens mellemled – også uden for opsætningen)
     if ML.for_opsaetning(dict(entry.data)):
         alle |= {f'{ME.domaene(u)}.{u}' for u in ML.NAVNE}

@@ -38,6 +38,29 @@ async def main():
     assert not H.efter_hentning(hass, 'emhass_husforbrug_historik', None, data), 'højst én ekstra gang pr. start'
     await hass.async_block_till_done()
     assert len(log) == 1
+    # hele vejen gennem sensoren (recorderens svar falsk): tom → data sætter planen i gang, i en ny start (nyt flag)
+    import types
+    import homeassistant.components.recorder as R
+    hass.data.pop(H.GENBEREGNET)
+    rows = {'svar': {}}
+
+    async def job(_fn, *_a):
+        return rows['svar']
+    R.get_instance = lambda _h: types.SimpleNamespace(async_add_executor_job=job)
+    hass.config.components.add('recorder')
+    sensor = H.HistorikSensor(next(b for b in H.SENSORER if b.noegle == 'emhass_husforbrug_historik'))
+    sensor.hass = hass
+    await sensor.async_update()
+    await hass.async_block_till_done()
+    assert sensor.native_value == 0 and len(log) == 1, 'tom historik: ingen ekstra plan'
+    t0 = 1893456000
+    rows['svar'] = {H.LAST: [{'start': t0 + 300 * i, 'mean': 800.0} for i in range(6)]}
+    await sensor.async_update()
+    await hass.async_block_till_done()
+    assert sensor.native_value == 1 and len(log) == 2, ('tom → data: ny plan', sensor.native_value, log)
+    await sensor.async_update()
+    await hass.async_block_till_done()
+    assert len(log) == 2, 'højst én gang'
     print('1.1.3 (g): ny plan, når husforbrugets historik kommer efter den første plan (højst én gang, efter en kørende plan): OK')
 
 

@@ -235,6 +235,8 @@ def fjern(hass: HomeAssistant) -> None:
     from .sonnen import MAALINGER
     kanaler = [(h.domaene, h.noegle) for hs in KANAL_HJAELPERE.values() for h in hs] + [("sensor", f"min_spf_{m[0]}") for m in SPF_MAALINGER]
     kanaler += [("sensor", f"min_sonnen_{m[0]}") for _sti, _s, maal in MAALINGER for m in maal]
+    from .okonomi import BS_I_DAG, BS_TOTAL
+    kanaler += [("sensor", e.split(".")[1]) for e in (BS_TOTAL, BS_I_DAG)]  # (1.1.3: batterisalgets tællere)
     for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + kanaler + [(b.domaene, b.noegle) for b in SENSORER] + [(domaene(u), u) for u in NAVNE]:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
