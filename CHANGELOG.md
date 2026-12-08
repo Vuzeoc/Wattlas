@@ -3,6 +3,13 @@
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
 ## 1.1.5 – under arbejde
+- **Skånsom ladning (ny, slået fra som standard).** Planen lader fra nettet med fuld kraft, hvis én halv time er billigst. Med
+  *Skånsom ladning* sat (W) regnes planen én gang til med ladeeffekten begrænset, og den bruges kun, når den aldrig har mindre i batteriet,
+  før batteriet aflader eller sælger, når samme højeste og slut-niveau (± 0,5 %) og højst koster 1 kr. mere over planen. Ellers bruges planen
+  med fuld kraft – også når den ekstra beregning fejler. Den ekstra beregning sker kun, når planen ellers lader fra nettet hårdere end
+  grænsen, og en afvist plan regnes ikke igen i samme halve time. Reguleringen og alle grænser er uændrede; solen lader som før. Valget står
+  på den gemte plan (`skaansom`). Med den lette hjerne vælges planen med fuld kraft oftere: dens SOC-trin følger ladeeffekten og giver små
+  forskelle mellem de to planer
 
 ## 1.1.4 – nettet måles som summen af faserne, planen midt i en halv time
 - **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder

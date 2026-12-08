@@ -116,7 +116,7 @@ def _elbil_fejl(hass, entity_id: str, d) -> bool:
     """Kan sensoren ikke bruges som laderens effekt? Husets forbrug (Wattlas' egne, EMHASS' prognoser og inverterens) ville holde batteriet hele tiden."""
     s = hass.states.get(entity_id)
     prefixer = tuple(f"sensor.{p.partition('|')[0]}_" for p in (d.get("prefix"), *(d.get("ekstra") or {}).values()) if p)
-    if entity_id.startswith(("sensor.wattlas_", "sensor.emhass_", "sensor.p_", "sensor.hh_", *prefixer)):
+    if entity_id.startswith(("sensor.wattlas_", "sensor.emhass_", "sensor.p_", "sensor.hh_", "sensor.skaansom_", *prefixer)):
         return True
     reg = er.async_get(hass)
     e = reg.async_get(entity_id)

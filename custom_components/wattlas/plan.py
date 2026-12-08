@@ -52,8 +52,10 @@ def gemt_plan(d: Mapping, L: Laeser, tilstand) -> Resultat:
     ok, rows = kandidat(d, L)
     gl = L.forrige or {}
     if ok:
-        return str(d["time"]), {"schema": 1, "rows": rows, "seneste_afvisning": gl.get("seneste_afvisning", ""), "maks_alder_timer": 2}, True
-    return tilstand, {"schema": gl.get("schema", 0), "rows": gl.get("rows", []), "seneste_afvisning": dt_util.now().isoformat(), "maks_alder_timer": 2}, True
+        return str(d["time"]), {"schema": 1, "rows": rows, "seneste_afvisning": gl.get("seneste_afvisning", ""), "maks_alder_timer": 2,
+                                **({"skaansom": str(d["skaansom"])} if "skaansom" in d else {})}, True  # (1.1.5: kun med skånsom ladning sat)
+    return tilstand, {"schema": gl.get("schema", 0), "rows": gl.get("rows", []), "seneste_afvisning": dt_util.now().isoformat(), "maks_alder_timer": 2,
+                      **({"skaansom": gl["skaansom"]} if "skaansom" in gl else {})}, True
 
 
 def planvalg(L: Laeser) -> Resultat:

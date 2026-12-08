@@ -127,6 +127,9 @@ ANDRE: tuple[Hjaelper, ...] = (
     # 1.1.2 (valgt 6/12): bilen og salget fra batteriet. "bil" (standard): lader bilen over 1 kW, holder salget pause · "vagt": salget
     # fortsætter, og laderens vagt "uden for målingen" venter imens (husets måling viser ca. 50 W under et salg) – batterisalg.py, lader.py
     Hjaelper("select", "wattlas_lader_ved_salg", "Wattlas · elbil-lader ved salg fra batteriet", "mdi:car-electric", valg=("bil", "vagt"), ny=True),
+    # 1.1.5: skånsom ladning – planen lader højst med denne effekt, når det næsten ikke koster noget (bestilling.skaansom); 0 = fra (som før)
+    Hjaelper("number", "wattlas_skaansom_ladeeffekt_w", "Wattlas · skånsom ladning (0 = fra)", "mdi:battery-heart-variant", 0, 50000, 500, "box", "W",
+             ny=True),
 )
 
 _KR = ("kr./kWh", None, "box")

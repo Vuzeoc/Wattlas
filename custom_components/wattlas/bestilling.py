@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import time
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
@@ -314,15 +315,15 @@ def uden_laveste(fb: dict) -> dict:
     return {"number_of_deferrable_loads": n - 1, **{k: v[:r] + v[r + 1:] for k, v in fb.items() if k != "number_of_deferrable_loads"}}
 
 
-def resultater_ok(L: Laeser, publiceret_fra: float, status: Any, charge_limit: float, discharge_limit: float, start_ts: float) -> bool:
+def resultater_ok(L: Laeser, publiceret_fra: float, status: Any, charge_limit: float, discharge_limit: float, start_ts: float, pre: str = "") -> bool:
     """EMHASS' publicerede tal er nye (efter publiceringen), Optimal, tal, inden for grænserne og for den halvtime, planen blev bestilt
-    i. Som variablen `resultater_ok`."""
-    for e in ("sensor.optim_status", "sensor.p_batt_forecast", "sensor.soc_batt_forecast", "sensor.p_grid_forecast"):
-        s = L.hass.states.get(e)
+    i. Som variablen `resultater_ok`. pre: publiceringens præfiks (1.1.5: den skånsomme plan)."""
+    for e in ("optim_status", "p_batt_forecast", "soc_batt_forecast", "p_grid_forecast"):
+        s = L.hass.states.get(f"sensor.{pre}{e}")
         if s is None or s.state in ("unknown", "unavailable") or s.last_reported.timestamp() < float(publiceret_fra):
             return False
-    b, soc, g = (L.st(f"sensor.{x}") for x in ("p_batt_forecast", "soc_batt_forecast", "p_grid_forecast"))
-    return (heltal(status, 0) == 200 and L.st("sensor.optim_status").lower() == "optimal" and er_tal(b) and er_tal(soc) and er_tal(g)
+    b, soc, g = (L.st(f"sensor.{pre}{x}") for x in ("p_batt_forecast", "soc_batt_forecast", "p_grid_forecast"))
+    return (heltal(status, 0) == 200 and L.st(f"sensor.{pre}optim_status").lower() == "optimal" and er_tal(b) and er_tal(soc) and er_tal(g)
             and -charge_limit <= tal(b, 99999) <= discharge_limit and 5 <= tal(soc, -1) <= 100
             and -_eksport(L) <= tal(g, 99999) <= _n(L, "maks_netimport_w", 0)
             and (L.nu().timestamp() // 1800) * 1800 == float(start_ts))
@@ -333,11 +334,92 @@ _UD = (("sensor.p_batt_forecast", "battery_scheduled_power", "p_batt_forecast"),
        ("sensor.soc_batt_forecast", "battery_scheduled_soc", "soc_batt_forecast"))
 
 
-def plan_ud(L: Laeser) -> dict:
+def plan_ud(L: Laeser, pre: str = "") -> dict:
     """EMHASS' publicerede plan (højst 48 halvtimer) som [[tidspunkt, værdi], …] pr. serie – kandidaten til den gemte plan. Som
-    `candidate_event.output`."""
-    return {k: [[int(as_timestamp(_g(p, "date"), 0)), tal(_g(p, k) if isinstance(p, Mapping) else None, None)] for p in (L.attr(e, a) or [])[:48]]
-            for e, a, k in _UD}
+    `candidate_event.output`. pre: publiceringens præfiks (EMHASS sætter det foran både sensoren og rækkens nøgle)."""
+    return {k: [[int(as_timestamp(_g(p, "date"), 0)), tal(_g(p, pre + k) if isinstance(p, Mapping) else None, None)]
+                for p in (L.attr(f"sensor.{pre}{k}", a) or [])[:48]] for _, a, k in _UD}
+
+
+# ---------------- 1.1.5 skånsom ladning: et planvalg, reguleringens grænser er uændrede ----------------
+SKAANSOM = "number.wattlas_skaansom_ladeeffekt_w"
+SKAANSOM_PRE = "skaansom_"  # den bløde plan publiceres kun til sammenligningen (sensor.skaansom_*); valgt → publiceres igen uden præfiks
+# shortcut: fast loft (kr. over planens horisont, ikke pr. døgn og ikke et valg) – gør det til en indstilling, hvis brugerne beder om det
+SKAANSOM_KR = 1.0
+SKAANSOM_SOC = 0.5  # procentpoint: EMHASS' afrunding og den lette hjernes SOC-gitter (det følger ladeeffekten) må ikke afgøre valget
+_HUSK = f"{DOMAIN}_skaansom"  # hass.data: en afvist blød plan beregnes ikke igen i samme halvtime (samme grænser) – Yellow regner ikke dobbelt
+
+
+def skaansom_bandt(H: dict, graense: float) -> bool:
+    """(a) Lader den hårde plan fra nettet hårdere end den bløde grænse? Kun da kan planerne være forskellige på en måde, der betyder noget:
+    reguleringen styrer kun netladningens effekt efter planen – solen lader, som inverteren selv vil (EMHASS har kun én ladegrænse)."""
+    return any(-tal(b[1], 0) > graense + 50 and tal(g[1], 0) > 150 for b, g in zip(H["p_batt_forecast"], H["p_grid_forecast"]))
+
+
+def skaansom_grund(H: dict, S: dict, koeb_: list, salg_: list, slid: float) -> str:
+    """Den bløde plan S mod den hårde H (begge plan_ud, godkendt af kandidat): "" = brug den bløde, ellers grunden til den hårde.
+    (b) højst SKAANSOM_KR dyrere (net + slid) · (c) aldrig mindre i batteriet før et trin, hvor den hårde aflader/sælger, samme højeste og
+    samme slut-SOC (± SKAANSOM_SOC). Række i er SOC ved trinnets SLUTNING – før trin i er række i−1 (trin 0: begge fra soc_init)."""
+    hb, hg, hs = ([tal(x[1], 0) for x in H[k]] for k in ("p_batt_forecast", "p_grid_forecast", "soc_batt_forecast"))
+    sb, sg, ss = ([tal(x[1], 0) for x in S[k]] for k in ("p_batt_forecast", "p_grid_forecast", "soc_batt_forecast"))
+    if [x[0] for x in H["soc_batt_forecast"]] != [x[0] for x in S["soc_batt_forecast"]] or not hs:
+        return "planerne dækker ikke de samme halve timer"
+    for i in range(1, len(hs)):
+        if hb[i] > 50 and ss[i - 1] < hs[i - 1] - SKAANSOM_SOC:
+            return f"mindre i batteriet før afladningen kl. {_lokal(H['soc_batt_forecast'][i][0], '%H:%M')}"
+    if max(ss) < max(hs) - SKAANSOM_SOC:
+        return "når ikke samme højeste batteriniveau"
+    if ss[-1] < hs[-1] - SKAANSOM_SOC:
+        return "mindre i batteriet ved planens slutning"
+
+    def kr(b: list, g: list) -> float:
+        return sum((max(gi, 0) * k - max(-gi, 0) * s + slid * max(bi, 0)) / 2000 for bi, gi, k, s in zip(b, g, koeb_, salg_))
+    ekstra = kr(sb, sg) - kr(hb, hg)
+    return f"{ekstra:.2f}".replace(".", ",") + " kr. dyrere" if ekstra > SKAANSOM_KR else ""
+
+
+def _sek(t0: float) -> str:
+    return f"{time.monotonic() - t0:.1f}".replace(".", ",")  # den ekstra beregningstid (på en Yellow kan den kun ses her)
+
+
+async def skaansom(hass: HomeAssistant, L: Laeser, emhass, bestilt: dict, H: dict, start_ts: float, p: dict, publ: dict, laster: dict,
+                   cl: float, dl: float) -> tuple[dict, str]:
+    """Den hårde plan H er publiceret og godkendt. Er den bløde grænse sat og bandt den, regnes planen én gang til med ladeeffekten = grænsen
+    og bruges kun, hvis den er gyldig og skaansom_grund siger ja (så publiceres den igen uden præfiks). Alt andet – fejl, timeout, ugyldig,
+    forældet – giver H (aldrig ingen plan). Returnerer (planen, teksten til planens egenskab `skaansom`)."""
+    g = _n(L, "skaansom_ladeeffekt_w", 0)
+    noegle = (start_ts, g, cl)
+    husk = hass.data.get(_HUSK)
+    if husk and husk[0] == noegle:
+        return H, husk[1]
+    if not skaansom_bandt(H, g):
+        return H, "ikke nødvendig"
+    t0, grund = time.monotonic(), ""
+    try:
+        svar = await emhass("naive-mpc-optim", {**bestilt, "battery_charge_power_max": int(g)})
+        if _status(svar) != 200:
+            grund = f"blød beregning fejlede ({_status(svar)})"
+        else:
+            fra = L.nu().timestamp()
+            pub = await emhass("publish-data", {**publ, "publish_prefix": SKAANSOM_PRE, "number_of_deferrable_loads": 0, **laster})
+            await asyncio.sleep(2)
+            S = plan_ud(L, SKAANSOM_PRE)
+            if not (resultater_ok(L, fra, _status(pub), g, dl, start_ts, SKAANSOM_PRE)
+                    and kandidat({"input": {"start_ts": start_ts}, "output": S, "time": L.nu().isoformat()}, L)[0]):
+                grund = "blød plan ugyldig eller forældet"
+            elif not (grund := skaansom_grund(H, S, p["koeb"], p["salg"], max(0, min(1, _n(L, "slid", 0.25))))):
+                fra = L.nu().timestamp()
+                pub = await emhass("publish-data", {**publ, "number_of_deferrable_loads": 0, **laster})
+                await asyncio.sleep(2)
+                # (EMHASS udgiver sin seneste beregning = den bløde; er det noget andet, står den hårde stadig som den gemte plan)
+                if resultater_ok(L, fra, _status(pub), g, dl, start_ts) and plan_ud(L) == S:
+                    return S, f"brugt (+{_sek(t0)} s)"
+                grund = "blød plan kunne ikke udgives"
+    except Exception as e:  # noqa: BLE001 – den hårde plan er godkendt: en fejl i forsøget må ikke koste planen (fx timeout 120 s)
+        grund = f"blød beregning fejlede ({type(e).__name__})"
+    tekst = f"hård: {grund} (+{_sek(t0)} s)"
+    hass.data[_HUSK] = (noegle, tekst)
+    return H, tekst
 
 
 # ---------------- forløbet (før: script.emhass_test_helios; scriptet kalder nu wattlas.planlaeg) ----------------
@@ -435,6 +517,11 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     ud = plan_ud(L)
     if not kandidat({"input": {"start_ts": start_ts}, "output": ud, "time": L.nu().isoformat()}, L)[0]:
         raise Stop("Den publicerede tidsplan er ufuldstændig eller ugyldig. Den gemte plan bevares.")
+    sk = {}
+    if _n(L, "skaansom_ladeeffekt_w", 0) > 0:  # 1.1.5 (0 = fra: intet ekstra kald, ingen ny nøgle i hændelsen – som før)
+        ud, sk["skaansom"] = await skaansom(hass, L, emhass, bestilling(se), ud, start_ts, p, publ, laster, cl, dl)
+    # (1.1.5: kunne den valgte bløde plan ikke udgives, kan sensorerne vise en anden plan end den gemte – reguleringen skriver tallene igen
+    # fra den gemte plan inden for 30 s)
     for e, kilde in (("number.emhass_plan_batteri_w", "sensor.p_batt_forecast"), ("number.emhass_plan_soc", "sensor.soc_batt_forecast"),
                      ("number.emhass_plan_net_w", "sensor.p_grid_forecast")):
         await indstilling.saet(hass, e, float(L.st(kilde)))
@@ -450,7 +537,7 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
                      "grid_charge": L.st("number.wattlas_netladestroem"), "minimum_soc": max(5, _n(L, "reserve", 15)), "capacity_wh": int(_n(L, "batteri_kwh", 0) * 1000),
                      "efficiency": 0.95, "grid_limit_w": _n(L, "maks_netimport_w", 0), "phase_estimate_limit_a": _n(L, "fase_graense_a", 0),
                      "version": "wattlas-0.1.0"},
-        "time": L.nu().isoformat()})
+        "time": L.nu().isoformat(), **sk})
     for _ in range(60):  # den gemte plan har taget den (og den er brugbar) – ellers en fejl, som scriptets wait_template
         if as_timestamp(L.st("sensor.emhass_gemt_plan"), 0) >= publiceret_fra and L.st("binary_sensor.emhass_plan_brugbar") == "on":
             return
