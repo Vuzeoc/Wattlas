@@ -18,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from . import indstilling
+from . import indstilling, ladekurve
 from .batterisalg import tilladt
 from .inddata import heltal
 from .kilder import as_timestamp, rund
@@ -217,7 +217,7 @@ def basis(L: Laeser, prognose_: dict, soc: float, maks: float, charge_limit: flo
             "compute_curtailment": max(prognose_["pv"]) > _eksport(L),
             "soc_final": max(min(_n(L, "slut_soc", 30), maks), bund) / 100, "battery_nominal_energy_capacity": int(_n(L, "batteri_kwh", 0) * 1000),
             "battery_charge_power_max": int(charge_limit), "battery_discharge_power_max": int(discharge_limit),
-            "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), _n(L, "max_net_kw", 0) * 1000 or 99999))),
+            "maximum_power_from_grid": int(max(1000, _n(L, "maks_netimport_w", 0))),  # (1.1.5: én importgrænse – før også min() med max_net_kw)
             # salg fra batteriet kun med indstillingen til og en kanal, der kan (1.1.0, batterisalg.py) – ellers som altid låst
             "number_of_deferrable_loads": 0, "set_use_battery": True, "set_nodischarge_to_grid": not tilladt(L), "continual_publish": False,
             "battery_charge_efficiency": EFF, "battery_discharge_efficiency": EFF, "weight_battery_discharge": max(0, min(1, _n(L, "slid", 0.25))),
@@ -398,7 +398,10 @@ async def skaansom(hass: HomeAssistant, L: Laeser, emhass, bestilt: dict, H: dic
         return H, "ikke nødvendig"
     t0, grund = time.monotonic(), ""
     try:
-        svar = await emhass("naive-mpc-optim", {**bestilt, "battery_charge_power_max": int(g)})
+        bloed = {**bestilt, "battery_charge_power_max": int(g)}
+        if ladekurve.FELT in bestilt:  # (ladekurvens brøker er af ladeeffekten: regnet igen for den bløde – ellers to gange)
+            bloed = {k: v for k, v in bloed.items() if k != ladekurve.FELT} | ladekurve.felt(L, g)
+        svar = await emhass("naive-mpc-optim", bloed)
         if _status(svar) != 200:
             grund = f"blød beregning fejlede ({_status(svar)})"
         else:
@@ -470,15 +473,20 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     fb, udeladt = fb_ekstra(L, hh, p, h, b), False
     hhx = hh_ekstra(L, hh, soc, maks, st)
     se = storm_ekstra(L, hh, soc, maks, cl, b, h, p)
+    # 1.1.5 batteriets ladekurve (ladekurve.py): {} uden kurve – og i hvad-hvis med et andet batteri (kurven er dette batteris)
+    dk = ladekurve.felt(L, cl) if not {"battery_nominal_energy_capacity", "battery_charge_power_max"} & hhx.keys() else {}
 
     async def emhass(handling: str, data: dict) -> Any:
         return await hass.services.async_call(DOMAIN, "emhass", {"handling": handling, "data": data}, blocking=True, return_response=True)
 
     def bestilling(se_: dict) -> dict:
         bb = {**b, "load_forecast_method": "list", "load_power_forecast": h["liste"]} if h["ok"] else b
-        return {**bb, **fb, **se_, **hhx}
+        return {**bb, **dk, **fb, **se_, **hhx}
 
     svar = await emhass("naive-mpc-optim", bestilling(se))
+    if _status(svar) != 200 and dk:  # (1.1.5: uløselig med ladekurven, eller en EMHASS før 0.20 afviser feltet) – så som før, uden den
+        dk = {}
+        svar = await emhass("naive-mpc-optim", bestilling(se))
     if _status(svar) != 200 and se:  # stormen: først med målet = bunden
         se = {**se, "soc_final": se["battery_minimum_state_of_charge"]}
         svar = await emhass("naive-mpc-optim", bestilling(se))
@@ -539,7 +547,7 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
                      "grid_charge": L.st("number.wattlas_netladestroem"), "minimum_soc": max(5, _n(L, "reserve", 15)), "capacity_wh": int(_n(L, "batteri_kwh", 0) * 1000),
                      "efficiency": 0.95, "grid_limit_w": _n(L, "maks_netimport_w", 0), "phase_estimate_limit_a": _n(L, "fase_graense_a", 0),
                      "version": "wattlas-0.1.0"},
-        "time": L.nu().isoformat(), **sk})
+        "time": L.nu().isoformat(), **sk, **({"ladekurve": dk[ladekurve.FELT]} if dk else {})})
     for _ in range(60):  # den gemte plan har taget den (og den er brugbar) – ellers en fejl, som scriptets wait_template
         if as_timestamp(L.st("sensor.emhass_gemt_plan"), 0) >= publiceret_fra and L.st("binary_sensor.emhass_plan_brugbar") == "on":
             return

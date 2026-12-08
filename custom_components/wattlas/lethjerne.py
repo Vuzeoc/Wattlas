@@ -82,6 +82,19 @@ def _laster(d: dict, n: int, h: float, last: list[float], pv: list[float], koeb:
     return []
 
 
+def _brok(rader, soc: float) -> float:
+    """1.1.5 batteriets ladekurve (battery_charge_power_derating, samme felt som EMHASS 0.20): brøken af ladeeffekten for et trin, der starter
+    ved soc (0–1) – rækken med den højeste SOC ≤ soc, ellers 1. Som EMHASS 0.20 (målt i VM'en): brøk × ladeeffekten ind i batteriet. En ugyldig
+    tabel (ikke stigende, uden for 0–1, ikke tal) ignoreres som i EMHASS: fuld ladeeffekt (som før)."""
+    try:
+        r = [(float(a), float(b)) for a, b in rader or []]
+    except (TypeError, ValueError):
+        return 1.0
+    if any(not (0 < a < 1 and 0 < b <= 1) for a, b in r) or any(r[i][0] >= r[i + 1][0] for i in range(len(r) - 1)):
+        return 1.0
+    return min((b for a, b in r if soc >= a - 1e-9), default=1.0)
+
+
 def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
     """d: EMHASS' runtime-parametre (som Wattlas sender dem). start_ts: begyndelsen af det første tidstrin (sekunder).
     last_reserve: forbruget (W), hvis bestillingen ikke har en forbrugsprognose (ny installation uden historik).
@@ -138,6 +151,9 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
     if sslut <= s0 + 1e-9:
         s_slut = min(s_slut, max(s_start, lo))
     op, ned = int(lad_wh / G + 1e-9), int(aflad_wh / G + 1e-9)
+    # 1.1.5: ladekurven – højst brøk × ladeeffekt ind i batteriet fra hvert niveau (SOC ved trinnets start, som EMHASS); uden kurve = op overalt
+    kurve = d.get("battery_charge_power_derating")
+    op_s = [min(op, int(pch * h * _brok(kurve, s * G / kap) / G + 1e-9)) if kurve else op for s in range(M + 1)]
 
     def flyt(i: int, e_wh: float, loes: bool = False) -> tuple[float, float, float] | None:
         """Ét trin med e_wh ind i (+) eller ud af (-) batteriet: (net W, batteri W (+ = afladning), pris) – eller None, hvis det ikke må.
@@ -168,7 +184,7 @@ def optimer(d: dict, start_ts: float, last_reserve: float = 1000.0) -> dict:
         pris = {dd: r[2] for dd in range(-ned, op + 1) if (r := flyt(i, dd * G)) is not None}  # afhænger ikke af SOC: én gang pr. trin
         W, A = [INF] * (M + 1), [0] * (M + 1)
         for s in range(M + 1):
-            for dd in range(-min(ned, max(0, s - lo)), min(op, max(0, hi - s)) + 1):
+            for dd in range(-min(ned, max(0, s - lo)), min(op_s[s], max(0, hi - s)) + 1):
                 fv = V[s + dd]
                 if fv == INF or dd not in pris:
                     continue

@@ -74,7 +74,11 @@ def beslut(L: Laeser) -> dict | None:
     s = as_datetime(st("date.emhass_sidst_fuld"))
     v["fuld_kraevet"] = fk = st("switch.emhass_fuld_opladning") == "on" and s is not None and s.year > 2000 and (nu.date() - s.date()).days >= 7
     netlad_w = tal(st("number.wattlas_maks_netladeeffekt_w"), 0)
-    v["fuld_minutter"] = fm = _v(max(100 - soc, 0) * tal(st("number.wattlas_batteri_kwh"), 0) / 100 / 0.95 / max(netlad_w / 1000, 1) * 60)
+    fm = max(100 - soc, 0) * tal(st("number.wattlas_batteri_kwh"), 0) / 100 / 0.95 / max(netlad_w / 1000, 1) * 60
+    from . import ladekurve
+    if k := ladekurve.kurve(L.hass, t):  # 1.1.5: langs batteriets lærte ladekurve (toppen er langsommere) – uden kurve som før
+        fm = ladekurve.minutter(k, soc, tal(st("number.wattlas_batteri_kwh"), 0), netlad_w)
+    v["fuld_minutter"] = fm = _v(fm)
     v["fuld_aktiv"] = fa = fk and sel["valid"] and h < 6 and (h * 60 + nu.minute) >= 300 - tal(fm, 0)
     f = L.hass.states.get("binary_sensor.emhass_batteri_fuldt")
     v["fuld_hvile"] = fh = (fk and f is not None and f.state == "on" and (nu - f.last_changed).total_seconds() < 3600
@@ -262,6 +266,11 @@ async def koer(hass, vente: dict | None = None) -> str | None:
         raise
     if v is None:
         return "betingelse"
+    try:  # 1.1.5: batteriets ladekurve læres af målingen (læser kun, skriver intet til udstyret – en fejl må aldrig stoppe reguleringen)
+        from . import ladekurve
+        ladekurve.laer(hass, L)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Wattlas: ladekurven kunne ikke læres", exc_info=True)
     if v.get("storm_tilsidesat"):
         _storm_besked(hass, L)
 

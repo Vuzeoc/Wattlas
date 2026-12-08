@@ -30,7 +30,7 @@ altid den laveste af de to.
 | `wattlas_sikring_a` (valgfri) | hovedsikringens størrelse. Er den sat, er fasegrænsen kun *reguleringsgrænsen*; først sikringen stopper noget og giver alarm | 25 A |
 | `wattlas_fase_graense_a` | strøm pr. fase, som Wattlas regulerer netladningen efter (husets forbrug + netladning) | 25 A sikring → 23 A, 20 A → 18 A |
 | `wattlas_import_graense_w` | samlet import under netladning | 3 × 16 A × 230 V ≈ 11 000 W |
-| `wattlas_maks_netimport_w` | højeste import i EMHASS-planen | ≤ importgrænsen, fx 9 000 W |
+| `wattlas_maks_netimport_w` | højeste import i planen (EMHASS og den lette hjerne) – samme tal som *Maks. køb fra elnettet* i appen (1.1.5: én grænse) | ≤ importgrænsen, fx 9 000 W |
 | `wattlas_maks_eksport_w` | højeste eksport i EMHASS-planen | din tilladte eksport, fx 6 000 W |
 
 **To grænser:** netladning skrues ned, så hver fase holder sig under *fasegrænsen*, også når komfuret og varmepumpen kører. En sikring tåler

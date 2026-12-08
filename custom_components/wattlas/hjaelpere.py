@@ -148,7 +148,6 @@ GRAENSER: tuple[Hjaelper, ...] = (
     _n("wattlas_maks_netimport_w", "Wattlas · plan-grænse import fra nettet", 0, 100000, 100, "W"),
     _n("wattlas_maks_eksport_w", "Wattlas · plan-grænse eksport til nettet", 0, 100000, 100, "W"),
     _n("wattlas_maks_soc", "Wattlas · højeste batteriniveau i planen (0 = 100 %)", 0, 100, 5, "%", "mdi:battery-high", "slider"),
-    _n("wattlas_max_net_kw", "Wattlas · maks. køb fra elnettet", 0, 50, 0.5, "kW", "mdi:transmission-tower-import", "slider"),
     # ny installation: 15 % som i 0.8.0 og vejledningen (mindsteværdien 5 er et valg efter databladet) – gemte tal røres ikke (fund 23/24/27)
     _n("wattlas_reserve", "Wattlas · reserve (laveste batteriniveau)", 5, 80, 5, "%", "mdi:battery-lock", "slider", standard=15),
     _n("wattlas_slut_soc", "Wattlas · batteriniveau ved planens slutning", 5, 100, 5, "%", "mdi:battery-clock", "slider", standard=15),

@@ -239,12 +239,15 @@ const n9 = k9.shadowRoot.innerHTML; ud.c9 = [n9.includes(`${Number(dag(-1).slice
   const kn = h => /data-a="hhrun" disabled/.test(h);
   ud.f7 = [kn(await kort({...g, ...hh(1)}, 'styring', S)), kn(await kort({...g, ...hh(4)}, 'styring', S))]; }
 // fund 8: Brug disse indstillinger sammenligner med Home Assistants tal nu – anden gang sendes også (reserven står på 30, afprøvet 20)
-{ const kald = [], k = new App(); globalThis.location.hash = '#styring'; k.setConfig({tabs: S});
-  k.hass = hass({...g, 'number.wattlas_reserve': 30, 'number.wattlas_slut_soc': 30, 'number.wattlas_max_net_kw': 11, 'number.wattlas_slid': 0.25},
+// 1.1.5: "Maks. fra elnettet" (kW) sættes i planens ene importgrænse (W); 0 kW (ingen ekstra grænse i hvad-hvis) sættes ikke
+for (const [n, kw] of [['f8', 17], ['f8b', 11], ['f8c', 0]]) { const kald = [], k = new App(); globalThis.location.hash = '#styring'; k.setConfig({tabs: S});
+  k.hass = hass({...g, 'number.wattlas_reserve': 30, 'number.wattlas_slut_soc': 30, 'number.wattlas_maks_netimport_w': 17000, 'number.wattlas_slid': 0.25},
     {callService: async (d, t, x) => { kald.push([t, x.entity_id, x.value]); }}); await vent(10); k._last = 0; k._render();
-  k._hhKoert = true; k._hhKoertMed = {reserve: 20, slut_soc: 30, max_net_kw: 11, slid: 0.25};
+  k._hhKoert = true; k._hhKoertMed = {reserve: 20, slut_soc: 30, max_net_kw: kw, slid: 0.25};
   k._klik({target: {closest: () => ({dataset: {a: 'hhapply'}})}});
-  ud.f8 = kald; }
+  ud[n] = kald; }
+{ const m = async v => /Maks. køb fra elnettet.*?<em>([^<]*)<\/em>/s.exec(await kort({...g, 'number.wattlas_maks_netimport_w': v}, 'styring', S))?.[1].trim();
+  ud.imp = [await m(17000), await m(11000)]; }
 // fund 11: kontakterne sender tænd/sluk efter det, der blev spurgt om – ikke "skift"; fund 12: en rulleliste opdaterer straks
 { const kald = [], k = new App(); globalThis.location.hash = '#styring'; k.setConfig({tabs: S});
   k.hass = hass({...g, 'switch.emhass_styring_aktiv': 'on', 'switch.wattlas_skygge': 'off'}, {callService: async (d, t, x) => { kald.push([d, t, x.entity_id || x.option]); }}); await vent(10);
@@ -301,6 +304,9 @@ assert ud['f5a'] == [[], 1] and ud['f5b'][:2] == [[], 2] and ud['f5b'][2] == [['
 assert ud['f5c'] == ['A:true', 'B:true'] and ud['f5d'] == ['B'], ('audit 7/12 fund 5: kontakten og slet rammer den viste række', ud['f5c'], ud['f5d'])
 assert ud['f7'] == [True, False], ('audit 7/12 fund 7: "beregner" låser kun knappen i 3 min', ud['f7'])
 assert ud['f8'] == [['set_value', 'number.wattlas_reserve', 20]], ('audit 7/12 fund 8: mod HA\'s tal nu', ud['f8'])
+assert ud['f8b'] == [['set_value', 'number.wattlas_reserve', 20], ['set_value', 'number.wattlas_maks_netimport_w', 11000]] and ud['f8c'] == ud['f8'], \
+    ('1.1.5: hvad-hvis kW i den ene importgrænse (W), 0 sættes ikke', ud['f8b'], ud['f8c'])
+assert ud['imp'] == ['17,0 kW · 25 A', '11,0 kW · 16 A'], ('1.1.5: Maks. køb fra elnettet = planens importgrænse', ud['imp'])
 assert ud['f11'] == [[['switch', 'turn_off', 'switch.emhass_styring_aktiv'], ['switch', 'turn_on', 'switch.wattlas_skygge'],
                       ['select', 'select_option', 'select.wattlas_lader_ved_salg']], True], ('audit 7/12 fund 11/12: tænd/sluk, ikke skift; rullelisten straks', ud['f11'])
 assert ud['f13'] == ['100 %', '50 %', '90 %'] and ud['rek'] == '–', ('audit 7/12 fund 13 + rekorden uden dage', ud['f13'], ud['rek'])

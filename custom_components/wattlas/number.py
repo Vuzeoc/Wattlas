@@ -5,7 +5,7 @@ from homeassistant.components.number import NumberEntity, NumberMode
 
 from . import kanalstyring, mellemled_entitet
 from .hjaelpere import Hjaelper
-from .indstilling import Indstilling, alle, tilfoej
+from .indstilling import Indstilling, alle, flet_importgraense, tilfoej
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
@@ -29,6 +29,8 @@ class Tal(Indstilling, NumberEntity):
             v = None
         # som input_number: en gemt værdi uden for grænserne (eller ingen) giver mindsteværdien – eller indstillingens standard
         self._attr_native_value = v if v is not None and self._h.min <= v <= self._h.max else float(self._h.min if self._h.standard is None else self._h.standard)
+        if self.entity_id == "number.wattlas_maks_netimport_w":  # 1.1.5: én importgrænse (indstilling.flet_importgraense)
+            self._attr_native_value = float(flet_importgraense(self.hass, self._attr_native_value))
         if self._h.initial is not None:  # som input_number med `initial:` – altid denne værdi efter en genstart (fx "venter på plads" = 0)
             self._attr_native_value = float(self._h.initial)
 

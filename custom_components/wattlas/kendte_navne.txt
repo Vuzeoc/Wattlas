@@ -36,6 +36,7 @@
   wattlas_hvadhvis_status:
   wattlas_lader_ladet:
   wattlas_lader_reserve:
+  wattlas_max_net_kw:
   wattlas_solsalg_stop_til:
   wattlas_systemtest:
   wattlas_tarif_hentet:

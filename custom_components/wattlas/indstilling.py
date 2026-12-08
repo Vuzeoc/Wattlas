@@ -7,6 +7,7 @@ shortcut: oprettes via discovery i async_setup; skift til config entry-platforme
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant, State, callback
@@ -20,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .hjaelpere import DRIFT, GAMMEL, HJAELPERE, KANAL_HJAELPERE, Hjaelper
 
+_LOGGER = logging.getLogger(__name__)
 TILFOEJ = f"{DOMAIN}_indstillinger"   # hass.data: domæne → (add_entities, klasse)
 FJERNET = f"{DOMAIN}_indstillinger_fjernet"
 # Wattlas' eget lager med indstillingernes værdier: HA glemmer en gendannet tilstand 7 dage efter, at entiteten sidst fandtes (Wattlas deaktiveret
@@ -248,12 +250,43 @@ def fjern(hass: HomeAssistant) -> None:
     hass.data.pop(OPSAETNING, None)  # (kopien fra fjernelsen: uden den styrer kanalen ikke videre)
 
 
+# 1.1.5: én importgrænse – "maks. køb fra elnettet" (kW) er lagt sammen med planens importgrænse (number.wattlas_maks_netimport_w)
+FLETTET = Hjaelper("number", "wattlas_max_net_kw", "")
+FLETTET_MAERKE = "wattlas_importgraense_flettet"  # i lageret: sammenlægningen er sket (HA husker den gamles tilstand i 7 dage endnu)
+
+
+def flet_importgraense(hass: HomeAssistant, v: float) -> float:
+    """Ved gendannelsen af number.wattlas_maks_netimport_w – før første plan: den laveste af de to (sikker retning). Den gamle læses som
+    værdierne ellers (Wattlas' lager, HA's gemte tilstand, den endnu ældre input_number – den nyeste); 0 kW var "ingen ekstra grænse". Én gang."""
+    if (lager := hass.data.get(LAGER)) is None or lager[1].get(FLETTET_MAERKE):
+        return v
+    gemt = restore_state.async_get(hass).async_get_stored_state(FLETTET.entity_id)
+    k = []
+    for s in (_gemt(hass, FLETTET.entity_id), gemt.state if gemt else None, _gammel(hass, FLETTET)):
+        try:
+            k.append((s.last_changed, float(s.state)))
+        except (AttributeError, TypeError, ValueError):
+            pass
+    kw = max(k)[1] if k else 0.0
+    lager[1].pop(FLETTET.entity_id, None)
+    lager[1][FLETTET_MAERKE] = True
+    _skriv_snart(hass, lager)
+    if 0 < kw * 1000 < v:
+        _LOGGER.warning("Wattlas: planens importgrænse er nu én – %s W (før %s W og maks. køb fra elnettet %s kW)", kw * 1000, v, kw)
+        return kw * 1000
+    return v
+
+
 def ryd_gamle(hass: HomeAssistant) -> list[str]:
     """De gamle hjælperes registreringer (YAML-hjælpere med samme nøgle), når de ikke længere findes – værdien er flyttet ved opstart."""
     reg, ryddet = er.async_get(hass), []
     for h in HJAELPERE + tuple(h for hs in KANAL_HJAELPERE.values() for h in hs):
         gl = GAMMEL[h.domaene]
         if (e := reg.async_get_entity_id(gl, gl, h.noegle)) and ((s := hass.states.get(e)) is None or s.attributes.get("restored")):
+            reg.async_remove(e)
+            ryddet.append(e)
+    for dom, platform in (("number", DOMAIN), ("input_number", "input_number")):  # 1.1.5: lagt sammen med maks_netimport_w (flet_importgraense)
+        if (e := reg.async_get_entity_id(dom, platform, FLETTET.noegle)) and ((s := hass.states.get(e)) is None or s.attributes.get("restored")):
             reg.async_remove(e)
             ryddet.append(e)
     return ryddet

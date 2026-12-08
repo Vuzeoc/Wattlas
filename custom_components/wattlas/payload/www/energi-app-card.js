@@ -283,8 +283,10 @@ class EnergiAppCard extends HTMLElement {
         this._hass.callService('wattlas', 'systemtest', {}); return; }
       else if (a === 'hhrun') { this._hass.callService('wattlas', 'hvadhvis', {...this._hh}); this._hhKoert = true; this._hhKoertMed = {...this._hh}; return; }
       else if (a === 'hhapply') { const B = this._hhKoertMed; if (!B || !this._hhKoert || !confirm('Brug disse indstillinger i den rigtige styring?')) return;
-        [['reserve', 'wattlas_reserve'], ['slut_soc', 'wattlas_slut_soc'], ['max_net_kw', 'wattlas_max_net_kw'], ['slid', 'wattlas_slid']].filter(([k, id]) => B[k] !== this.n('number.' + id))  // (audit 7/12: mod HA's tal nu, ikke fanens første)
-          .forEach(([k, id]) => this._hass.callService('number', 'set_value', {entity_id: 'number.' + id, value: B[k]})); return; }
+        // (1.1.5: "maks. fra elnettet" er planens importgrænse i W; 0 = ingen ekstra grænse i hvad-hvis – sættes ikke)
+        [['reserve', 'wattlas_reserve', 1], ['slut_soc', 'wattlas_slut_soc', 1], ['max_net_kw', 'wattlas_maks_netimport_w', 1000], ['slid', 'wattlas_slid', 1]]
+          .filter(([k, id, f]) => (k !== 'max_net_kw' || B[k] > 0) && B[k] * f !== this.n('number.' + id))  // (audit 7/12: mod HA's tal nu, ikke fanens første)
+          .forEach(([k, id, f]) => this._hass.callService('number', 'set_value', {entity_id: 'number.' + id, value: B[k] * f})); return; }
       else if (a === 'lt') { this._hass.callService('select', 'select_option', {entity_id: 'select.wattlas_lader_tilstand', option: v}); this._handling(); return; }
       else if (a === 'ln') { const e = this.st('number.wattlas_lader_ladet')?.entity_id || 'number.wattlas_lader_ladet'; this._hass.callService(e.split('.')[0], 'set_value', {entity_id: e, value: 0}); this._handling(); return; }  // (den gamle hjælper, til HA er genstartet efter opdateringen)
       else if (a === 'num') { const [id, d, loft] = v.split('|'), s = this.st(id); if (!s) return;  // loft: fx laderens grænse fra opsætningen
@@ -531,7 +533,7 @@ class EnergiAppCard extends HTMLElement {
       const v = id => parseFloat(this.st(id)?.state);
       const slid = Number.isFinite(v('number.wattlas_slid')) ? v('number.wattlas_slid') : 0.25;  // 0 er et gyldigt valg (som i den rigtige plan)
       if (!this._hh) { this._hh = {reserve: v('number.wattlas_reserve') || 15, slut_soc: v('number.wattlas_slut_soc') || 30,
-        max_net_kw: v('number.wattlas_max_net_kw') || (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batterisalg: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; }
+        max_net_kw: (v('number.wattlas_maks_netimport_w') || 0) / 1000, slid, forbruger: false, batterisalg: false, batteri_kwh: v('number.wattlas_batteri_kwh') || 0}; }
       const hs = this.st('text.wattlas_hvadhvis_status'), H = this._hh, status = (hs?.state || '').replace(/^(unknown|unavailable)$/, '');
       const koerer = status.startsWith('beregner') && Date.now() - new Date(hs.last_changed) < 180000;  // (audit 7/12: en plan, der stoppede tidligt, eller en genstart, låser ikke knappen)
       const base = this.planKr('', slid), alt = this.planKr('hh_', H.slid);
@@ -879,7 +881,7 @@ class EnergiAppCard extends HTMLElement {
         <button data-a="ts" data-v="${aktivMode === k ? 'ingen' : k}">${aktivMode === k ? 'Stop' : 'Start'}</button></div>`;
       const num = (id, t, u, step, d) => { const s = this.st(id); let v = s ? parseFloat(s.state) : null;
         if (id === 'number.wattlas_maks_soc' && v !== null) v = v === 0 ? 100 : Math.max(50, v);  // (audit 7/12: som planen bruger den – bestilling.maks_soc)
-        return `<div class="set"><div><b>${t}</b><span>${d}</span></div><div class="stp"><button data-a="num" data-v="${id}|-${step}">−</button><em>${v === null ? '–' : v === 0 && id.endsWith('max_net_kw') ? 'ingen grænse' : id.endsWith('max_net_kw') ? nf(v, 1) + ' kW · ' + nf(v * 1000 / 690) + ' A' : nf(v, step < 1 ? 2 : (step < 1 ? 1 : 0)) + ' ' + u}</em><button data-a="num" data-v="${id}|${step}">+</button></div></div>`; };
+        return `<div class="set"><div><b>${t}</b><span>${d}</span></div><div class="stp"><button data-a="num" data-v="${id}|-${step}">−</button><em>${v === null ? '–' : id.endsWith('maks_netimport_w') ? nf(v / 1000, 1) + ' kW · ' + nf(v / 690) + ' A' : nf(v, step < 1 ? 2 : (step < 1 ? 1 : 0)) + ' ' + u}</em><button data-a="num" data-v="${id}|${step}">+</button></div></div>`; };
       const tog = (id, t, d) => { const s = this.st(id)?.state === 'on'; return `<div class="set"><div><b>${t}</b><span>${d}</span></div><button class="sw ${s ? 'on' : ''}" data-a="tog" data-v="${id}"><i></i></button></div>`; };
       const log = (this._log || []).map(e => { const d = new Date(e.when * 1000); return `<li><span>${String(d.getDate())}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</span>${esc(e.message)}</li>`; }).join('') || '<li><span></span>Ingen tilsidesættelser de sidste 7 dage</li>';
       return `<div class="hero ${on ? '' : 'off'}"><img src="${LOGO}" alt=""><div><small>${on && skygge ? 'WATTLAS I SKYGGE – STYRER IKKE INVERTEREN' : `WATTLAS STYRER ${on ? '' : 'IKKE'}`}</small><h2>${on && skygge ? 'Planen: ' + handling.charAt(0).toLowerCase() + handling.slice(1) : handling}</h2>
@@ -906,7 +908,7 @@ class EnergiAppCard extends HTMLElement {
             ${num('number.wattlas_reserve', 'Reserve', '%', 5, 'Laveste batteriniveau i planen (fx højere om vinteren eller ved stormvarsel)')}
             ${this.avanceret() ? num('number.wattlas_slut_soc', 'Batteri ved planens slutning', '%', 5, 'Hvor meget der skal være tilbage, når horisonten slutter') : ''}
             ${num('number.wattlas_maks_soc', 'Højeste batteriniveau', '%', 5, 'Så højt lader planen fra nettet. Solen kan stadig fylde batteriet, og den ugentlige fuldladning går til 100 %')}
-            ${num('number.wattlas_max_net_kw', 'Maks. køb fra elnettet', 'kW', 0.5, 'Sikringsgrænse for opladning (A = pr. fase ved 230 V). 0 = kun importloftet fra opsætningen')}
+            ${num('number.wattlas_maks_netimport_w', 'Maks. køb fra elnettet', 'W', 500, 'Højeste import, planen må bruge – under importloftet fra opsætningen')}
             ${this.st('number.wattlas_skaansom_ladeeffekt_w') && (this.avanceret() || this.n('number.wattlas_skaansom_ladeeffekt_w') > 0) ? num('number.wattlas_skaansom_ladeeffekt_w', 'Skånsom ladning', 'W', 500, `Netladningen fordeles med højst denne effekt, når batteriet alligevel er lige så fuldt, når strømmen skal bruges, og det koster højst 1 kr. mere over planen – ellers fuld kraft. Solen lader som før. 0 = fra${this.a('sensor.emhass_gemt_plan', 'skaansom') ? ' · seneste plan: ' + esc(this.a('sensor.emhass_gemt_plan', 'skaansom')) : ''}`) : ''}
             ${this.avanceret() ? num('number.wattlas_slid', 'Batterislid', 'kr./kWh', 0.01, 'Pris pr. afladet kWh – højere = færre små runder') : ''}
             ${tog('switch.emhass_fuld_opladning', 'Ugentlig fuldladning', 'Lad til 100 % mindst én gang om ugen (cellebalancering)')}

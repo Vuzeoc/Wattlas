@@ -251,5 +251,37 @@ async def main():
     assert not FEJL, FEJL
     print("Eget lager: dagsloggen, reglerne og regnskabet efter HA's 7 dage (audit 7/12 fund 6): OK")
 
+    # 10) 1.1.5: én importgrænse – "maks. køb fra elnettet" (number.wattlas_max_net_kw, kW) lægges sammen med planens importgrænse
+    # (number.wattlas_maks_netimport_w) ved første start: den laveste (sikker retning), 0 kW = ingen ekstra grænse; én gang; registreringen ryddes
+    assert 'number.wattlas_max_net_kw' not in {h.entity_id for h in HJAELPERE}
+    N = 'number.wattlas_max_net_kw'
+    tilfaelde = [([(N, '11', 10)], '11000.0'), ([(N, '0')], '17000.0'), ([(N, '20')], '17000.0'), ([], '17000.0'), ([(N, 'unknown')], '17000.0'),
+                 ([('input_number.wattlas_max_net_kw', '9', 99), (N, '12', 5)], '12000.0'),  # den nyeste
+                 ([('input_number.wattlas_max_net_kw', '9', 5), (N, '12', 99)], '9000.0')]
+    for gl, ventet in tilfaelde:
+        hass = await ny_hass(gemt=[('number.wattlas_maks_netimport_w', '17000'), *gl])
+        assert st(hass, 'number.wattlas_maks_netimport_w') == ventet and hass.states.get('number.wattlas_max_net_kw') is None, (gl, st(hass, 'number.wattlas_maks_netimport_w'))
+        lager = hass.data[I.LAGER][1]
+        assert lager.get(I.FLETTET_MAERKE) is True and 'number.wattlas_max_net_kw' not in lager, gl
+        assert I.flet_importgraense(hass, 17000.0) == 17000.0, 'kun én gang: en senere hævet grænse sænkes ikke igen'
+        await hass.async_stop(force=True)
+    # Wattlas' eget lager (også efter HA's 7 dage) – og uden lageret: intet
+    hass = await ny_hass(gemt=[('number.wattlas_maks_netimport_w', '17000')])
+    lager = hass.data[I.LAGER][1]
+    lager.pop(I.FLETTET_MAERKE); lager['number.wattlas_max_net_kw'] = ['8', dt_util.utcnow().isoformat()]
+    assert I.flet_importgraense(hass, 17000.0) == 8000.0 and 'number.wattlas_max_net_kw' not in lager and lager[I.FLETTET_MAERKE]
+    gemt_lager = hass.data.pop(I.LAGER)
+    assert I.flet_importgraense(hass, 17000.0) == 17000.0
+    hass.data[I.LAGER] = gemt_lager
+    # registreringerne (integrationens og 0.9.x' input_number) ryddes, når de ikke lever
+    reg = er.async_get(hass)
+    reg.async_get_or_create('number', 'wattlas', 'wattlas_max_net_kw', suggested_object_id='wattlas_max_net_kw')
+    reg.async_get_or_create('input_number', 'input_number', 'wattlas_max_net_kw', suggested_object_id='wattlas_max_net_kw')
+    assert sorted(I.ryd_gamle(hass)) == ['input_number.wattlas_max_net_kw', 'number.wattlas_max_net_kw'], 'ryddet'
+    assert I.ryd_gamle(hass) == [], 'kun én gang'
+    await hass.async_stop(force=True)
+    assert not FEJL, FEJL
+    print('1.1.5 én importgrænse: den laveste af de to, 0 = ingen ekstra grænse, én gang, registreringerne ryddet: OK')
+
 
 asyncio.run(main())

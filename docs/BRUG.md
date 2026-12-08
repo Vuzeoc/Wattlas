@@ -74,13 +74,21 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 | **Højeste batteriniveau** | så højt lader planen fra nettet. Solen kan stadig fylde batteriet, og den ugentlige fuldladning går til 100 % | 100 % |
 | **Reserve** | laveste batteriniveau i planen | 15–20 % til daglig; hæv den om vinteren eller ved stormvarsel. Kan sættes ned til 5 %: hvor lavt dit batteri må gå, ved din installatør eller batteriets datablad – lavere giver mere slid |
 | **Batteri ved planens slutning** | hvor meget der skal være tilbage, når planens horisont slutter | 20–30 %, så planen ikke tømmer batteriet lige før en dyr morgen |
-| **Maks. køb fra elnettet** | højeste import, planen må bruge (kW) | under din sikringsgrænse; kan ikke sættes over `wattlas_maks_netimport_w`. **0 = ingen ekstra grænse** (standard) |
+| **Maks. køb fra elnettet** | højeste import, planen må bruge – samme tal som *planens importgrænse* i opsætningen (`number.wattlas_maks_netimport_w`, W; vist i kW og A pr. fase). Fra 1.1.5 er det én grænse | under importloftet fra opsætningen (som reguleringen altid holder) |
 | **Batterislid** | hvad en afladet kWh koster i slid | batteriets pris / (kapacitet × cykler). Højere = færre små runder |
 | **Skånsom ladning** (avanceret, 1.1.5) | netladningen fordeles med højst denne effekt (W), i stedet for fuld kraft i den billigste halve time – men kun når planen med den lavere effekt aldrig har mindre i batteriet, før det aflader eller sælger, når samme højeste og slut-niveau (± 0,5 %) og højst koster 1 kr. mere over planen. Ellers bruges planen med fuld kraft. Solen lader som før (reguleringen styrer kun netladningens effekt), og alle grænser gælder uændret | fx en tredjedel af din ladeeffekt. **0 = fra** (standard). Valget og den ekstra beregningstid står i `sensor.emhass_gemt_plan`, egenskaben `skaansom` (*brugt*, *hård: grund* eller *ikke nødvendig*) |
 | **Ugentlig fuldladning** | lader til 100 % mindst én gang om ugen | lad den være slået til; LiFePO4-celler skal balanceres |
 | **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | Deye via Solarman, ESPHome eller SunMate (på ESPHome *Selling first*, på SunMate tallet 0), Growatt, Growatt SPH, SolaX, Sofar, Solis og Huawei (1.1.5) – ikke Deye parallel, SPF og Sonnen; slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
 | **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med din reserve |
 | **Skygge (vis kun)** | Wattlas planlægger og regulerer som normalt, men skriver intet til inverteren | til et nyt anlæg, en eksperimentel styrekanal eller ved siden af den styring, du bruger i dag. Slå både styringen og skyggen til |
+
+**Batteriets ladekurve (1.1.5, automatisk):** de fleste batterier (BMS) skruer selv ladestrømmen ned, når de er næsten fulde. Wattlas lærer det
+af sine egne målinger under netladning over 85 % – kun når batteriet tog tydeligt mindre, end Wattlas bad om (mindst 15 A og 15 % mindre) – og
+planen regner så med en langsommere top: den lader tidligere eller længere, når den billige tid er kort. Kurven gælder også *fuld kl.* og den
+ugentlige fuldladnings start. Indtil der er nok målinger (6 pr. SOC-bånd: 85, 90, 95 og 98 %), og når målingerne er mere end 14 dage gamle, regner
+planen som før med fuld ladeeffekt helt op. Kurven gør aldrig en grænse højere, og reguleringen er uændret. Den kurve, planen brugte, står i
+`sensor.emhass_gemt_plan`, egenskaben `ladekurve` (SOC og brøkdel af ladeeffekten for en halv time fra den SOC). Kræver EMHASS 0.20 eller den
+lette hjerne; en ældre EMHASS regner planen igen uden kurven
 
 **Skygge:** øverst på siden står så *Wattlas i skygge* og fx *Ville lade fra nettet med ca. 40 A*. Den fulde liste over,
 hvad Wattlas ville have skrevet (ladestrøm, mål-SOC og effekt pr. tidsprogram, netladning og solsalg), står i

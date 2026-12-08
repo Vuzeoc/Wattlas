@@ -27,6 +27,20 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   off-grid, og Sonnen har ingen nedtælling og en ikke-bekræftet eksport – se STYREKANALER.md
 - **Et kald til EMHASS prøves én gang til, når EMHASS har lukket forbindelsen.** Set i testen med EMHASS 0.20: et kald 2 sekunder
   efter det forrige fik en forbindelse, EMHASS allerede havde lukket, og nåede aldrig frem. Kun ved den fejl – ikke ved timeout
+- **Planen kender batteriets ladekurve.** Batteriets BMS skruer selv ladestrømmen ned, når batteriet er næsten fuldt (målt hos udvikleren:
+  planen bad om 8,7 kW ved 92 %, batteriet tog 4,9 kW). Planen regnede med fuld ladeeffekt helt op og nåede ikke sit mål i den billige tid.
+  Nu lærer Wattlas den største ladeeffekt over 85 % (bånd ved 85, 90, 95 og 98 %) af sine egne målinger under netladning – kun når batteriet
+  tog tydeligt mindre, end Wattlas bad om – og planen regner med den: den gemmer mere i batteriet før en kort billig periode eller lader
+  over flere halve timer. Med EMHASS 0.20 (`battery_charge_power_derating`) og den lette hjerne; *fuld kl.* og den ugentlige fuldladnings
+  start følger også kurven. Uden målinger (6 pr. bånd, højst 14 dage gamle) regner planen som før. Fejler beregningen med kurven (eller
+  kender en ældre EMHASS ikke feltet), regnes planen igen uden. Kurven gør aldrig en grænse højere; reguleringen er uændret. Den kurve,
+  planen brugte, står på `sensor.emhass_gemt_plan` (egenskaben `ladekurve`). Hvad-hvis med et andet batteri regner uden kurven
+- **Én importgrænse for planen.** *Maks. køb fra elnettet* (appen, kW) og *planens importgrænse* (opsætningen, W) var to tal, og planen
+  brugte det laveste – sat til 11 og 17 kW, købte planen højst 11 kW. Nu er det ét tal: `number.wattlas_maks_netimport_w` (W), som appen
+  viser som *Maks. køb fra elnettet* (kW og A pr. fase). Ved opdateringen får den **den laveste af de to** (0 kW var "ingen ekstra grænse"
+  og tæller ikke med); loggen skriver, hvad den blev. `number.wattlas_max_net_kw` er fjernet – læser dine egne automationer den, så brug
+  `number.wattlas_maks_netimport_w` (W) i stedet. Hvad-hvis har stadig sit eget felt *Maks. fra elnettet* (kW), og *Brug disse
+  indstillinger* sætter det i den ene grænse
 
 ## 1.1.4 – nettet måles som summen af faserne, planen midt i en halv time
 - **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder
