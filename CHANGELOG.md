@@ -53,6 +53,13 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   *Nettarif C* i dag passer time for time, og kun når netop ét selskab passer (ellers intet forslag, som før). Det er kun et forslag:
   intet ændres hos dem, der allerede kører, før de selv vælger. Intet nyt sendes ud af huset – kun Energinets åbne liste hentes, nu for
   alle selskaber på én gang (ca. 0,7 MB), og kun når der er tariffer at sammenligne med
+- **Kortet: husets kr/t er det, strømmen faktisk koster** (husets kontantpris, sol = 0 kr.). Mens der blev solgt, viste kortet før
+  salgsprisen ("kunne være solgt"), så huset så dyrt ud, selv om solen dækkede det
+- **Kortet: salget på strømlinjerne er nettets måling.** Batteriets del af salget vises først, solen resten, så linjen og cirklen viser
+  samme tal (før kunne de afvige med et par hundrede watt)
+- **Planens graf viser, når elnettet dækker en del af en halv time, hvor batteriet forsyner.** Rækker batteriet ikke til hele den dyre
+  periode, køber planen en lille smule der, hvor det er billigst. Søjlen får en lilla top med nettets andel, og forklaringen siger hvor meget
+  og hvornår
 
 ## 1.1.4 – nettet måles som summen af faserne, planen midt i en halv time
 - **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder
