@@ -20,6 +20,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import selector as sel
 from homeassistant.helpers.check_config import async_check_ha_config_file
 from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
 
 from . import indstilling, installer, lader, lader_find, tariffer
 from .hjaelpere import nyt
@@ -275,6 +276,24 @@ def _netselskab_skema(valgt: str | None) -> vol.Schema:
                        sel.SelectSelector(sel.SelectSelectorConfig(options=valg, mode=sel.SelectSelectorMode.DROPDOWN))})
 
 
+async def _netselskab_forslag(hass, ekstra: list) -> tuple[str | None, Any, str]:
+    """1.1.5: (forslag, Energinets svar, tekst) – netselskabet, hvis dets Nettarif C passer time for time med tariffer, Home Assistant
+    allerede kender (Energi Data Service med tariffer, ekstra: fx brugerens egne tal). Ingen tariffer, intet svar eller ikke entydigt: intet
+    forslag (som før) – og så hentes intet."""
+    profiler = [p for p in (*ekstra, *(tariffer.profil_eds(hass.states.get(e.entity_id)) for e in er.async_get(hass).entities.values()
+                                      if e.domain == "sensor" and e.platform == "energidataservice")) if p]
+    if not profiler:
+        return None, None, ""
+    try:
+        data = await tariffer.liste(hass, list(tariffer.SELSKABER))
+    except tariffer.TarifFejl:
+        return None, None, ""
+    if (gln := tariffer.foreslaa(data, profiler, dt_util.now().date().isoformat())) is None:
+        return None, data, ""
+    return gln, data, (f"**Forslag: {tariffer.SELSKABER[gln][0]}** – dets *Nettarif C* passer time for time med de tariffer, Home Assistant "
+                       "allerede kender. Tjek det på din elregning.")
+
+
 def _tal_skema(felter: list[str], std: dict) -> vol.Schema:
     skema = {}
     for k in felter:
@@ -470,6 +489,7 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self.d: dict[str, Any] = {}
+        self._profil = self._forslag = self._liste = None  # 1.1.5: netselskabet foreslås (tariffer fra prisen, Energinets svar)
 
     @staticmethod
     @callback
@@ -679,6 +699,9 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
         fejl: dict[str, str] = {}
         if user_input is not None:
             fejl = _forbindelse_fejl(self.hass, user_input, kraev_noegle=True, emhass=self.d.get("hjerne") != "let")
+            # 1.1.5: afvises Energi Data Service, fordi tarifferne er slået til, huskes de til forslaget om netselskab (de er væk, når brugeren
+            # har slået dem fra)
+            self._profil = tariffer.profil_eds(self.hass.states.get(user_input.get("priser") or "")) or self._profil
             if not fejl:
                 self.d.update(user_input)
                 return await self.async_step_batteri()
@@ -718,12 +741,14 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
             if (gln := user_input["netselskab"]) == tariffer.MANUEL:
                 return await self.async_step_priser()
             try:
-                self.d["tal"] = {**self.d.get("tal", {}), **await tariffer.hent(self.hass, gln)}
+                self.d["tal"] = {**self.d.get("tal", {}), **await tariffer.hent(self.hass, gln, self._liste)}
                 self.d["netselskab"] = gln
                 return await self.async_step_priser()
             except tariffer.TarifFejl as e:
                 fejl, grund = {"base": "tarif"}, str(e)
-        return self.async_show_form(step_id="netselskab", errors=fejl, data_schema=_netselskab_skema((user_input or {}).get("netselskab")),
+        else:
+            self._forslag, self._liste, grund = await _netselskab_forslag(self.hass, [self._profil] if self._profil else [])
+        return self.async_show_form(step_id="netselskab", errors=fejl, data_schema=_netselskab_skema((user_input or {}).get("netselskab") or self._forslag),
                                     description_placeholders={"grund": grund})
 
     async def async_step_priser(self, user_input=None) -> ConfigFlowResult:
@@ -892,12 +917,16 @@ class WattlasOptionsFlow(OptionsFlow):
                 self.hass.config_entries.async_update_entry(self.config_entry, data={k: v for k, v in self.config_entry.data.items() if k != "netselskab"})
                 return self.async_create_entry(data={})
             try:
-                self._valgt = gln, await tariffer.hent(self.hass, gln)
+                self._valgt = gln, await tariffer.hent(self.hass, gln, getattr(self, "_liste", None))
                 return await self.async_step_netselskab_vis()
             except tariffer.TarifFejl as e:
                 fejl, grund = {"base": "tarif"}, str(e)
+        forslag = None
+        if user_input is None and not d.get("netselskab"):  # 1.1.5: kun et forslag (forvalgt) til den, der taster selv – intet ændres stille
+            p = tariffer.profil_tastet(self._tariffer())
+            forslag, self._liste, grund = await _netselskab_forslag(self.hass, [p] if p else [])
         return self.async_show_form(step_id="netselskab", errors=fejl, description_placeholders={"grund": grund},
-                                    data_schema=_netselskab_skema((user_input or d).get("netselskab")))
+                                    data_schema=_netselskab_skema((user_input or d).get("netselskab") or forslag))
 
     async def async_step_elbil(self, user_input=None) -> ConfigFlowResult:
         """Laderens måling, når Wattlas ikke selv styrer laderen. "Kun fra elnettet" (holdet) slås til og fra i appen."""

@@ -1,6 +1,6 @@
 # Nettariffer fra Energinets åbne liste: beregning, hentning, opdatering og opsætning – uden netværk (listen efterlignes).
 # Kør: python tests/test_tariffer.py   (kræver: pip install homeassistant)
-import asyncio, json
+import asyncio, json, types
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -95,6 +95,31 @@ async def main():
     for gln, s in T.SELSKABER.items():
         assert len(gln) == 13 and gln.isdigit() and gln != EN and len(s) in (2, 3) and all(s), (gln, s)
     print('Beregning af dagens tariffer: OK')
+
+    # --- 1.1.5: forslaget om netselskab (Nettarif C time for time; kun ét må passe) ---
+    B, NUL = '5790000705184', '5790001095239'  # Cerius (kode + rabat) og et selskab med 0 kr. i dag (afvises af beregn)
+    andre = [række(B, '30TR_C_ET', [v + .1 for v in TID]), række(B, '30RE_C_ET', 0), række(NUL, 'C-Tarif', 0)]
+    liste = {'records': [*LISTE, *andre]}
+    f = lambda *p, data=liste: T.foreslaa(data, list(p), D)  # noqa: E731
+    assert f(TID) == A and f([v + .1 for v in TID]) == B, 'entydigt match'
+    assert f([round(v * 1.25, 3) for v in TID]) == A, 'med moms, rundet til 3 decimaler (Energi Data Service)'
+    assert f([v + .0005 for v in TID]) == A and f([v + .0007 for v in TID]) is None, 'tolerancen'
+    assert f([v + .2 for v in TID]) is None and f() is None and f([]) is None and f(TID[:23]) is None, 'intet passer / ingen data'
+    naesten = {'records': [*LISTE, række(B, '30TR_C_ET', [v + .0008 for v in TID]), række(B, '30RE_C_ET', 0)]}
+    assert f([v + .0004 for v in TID], data=naesten) is None, 'to næsten ens: intet forslag'
+    assert f(TID, data=naesten) == A, '… men passer kun det ene: forslag'
+    assert f([0.0] * 24) is None, 'et selskab med 0 kr. i dag passer aldrig (beregn afviser det)'
+    assert f(TID, data={'records': [*LISTE, LISTE[0]]}) is None and f(TID, data={}) is None and f(TID, data=None) is None, 'ubrugeligt svar'
+    eds = lambda t: T.profil_eds(types.SimpleNamespace(attributes={'tariffs': t}))  # noqa: E731
+    assert eds({'additional_tariffs': {}, 'tariffs': {str(h): v for h, v in enumerate(TID)}}) == TID
+    assert eds({'tariffs': {str(h): str(v) for h, v in enumerate(TID)}}) == TID
+    for d in (None, {}, {'tariffs': {}}, {'tariffs': {str(h): v for h, v in enumerate(TID) if h}}, {'tariffs': {str(h): 'unknown' for h in range(24)}},
+              {'tariffs': {str(h): 0 for h in range(24)}}, {'tariffs': {str(h): float('nan') for h in range(24)}}, {'tariffs': [1] * 24}):
+        assert eds(d) is None, d
+    assert T.profil_eds(None) is None and T.profil_eds(types.SimpleNamespace(attributes={})) is None
+    assert T.profil_tastet({'nettarif_lav': .1, 'nettarif_hoej': .3, 'nettarif_spids': .9}) == TID
+    assert T.profil_tastet({'nettarif_lav': .1, 'nettarif_hoej': 0.0, 'nettarif_spids': .9}) is None and T.profil_tastet({}) is None
+    print('Forslag om netselskab (entydigt, næsten ens, ingen data, moms og afrunding): OK')
 
     # --- hentning ---
     rigtig_dag = T.dt_util.now
@@ -293,6 +318,26 @@ async def main():
     assert r['type'] == 'create_entry' and 'netselskab' not in data() and not issue(hass, 'tarif_fejl')
     assert ('input_text', 'set_value', HENTET, '') in kald, 'ellers tier påmindelsen i tre døgn'
     assert set(NAVNE) <= felter(await menu('priser'))
+    # 1.1.5: den, der taster selv, får netselskabet forvalgt, når de tastede nettariffer passer med netop ét selskabs Nettarif C i dag –
+    # intet gemmes, før brugeren har set tallene; Energinets svar fra forslaget bruges igen (ingen ny hentning)
+    std = lambda r: next(k for k in r['data_schema'].schema).default()  # noqa: E731
+    vælg(A); nu(.1, .3, .9, .123); s = svar(data={'records': LISTE})
+    assert std(await menu('netselskab')) == A and not s.kald, 'har netselskab: intet forslag, intet hentet'
+    vælg(None)
+    r = await menu('netselskab')
+    assert std(r) == A and 'Forslag: Radius' in r['description_placeholders']['grund'] and len(s.kald) == 1, r
+    assert len(json.loads(s.kald[0][1]['filter'])['GLN_Number']) == len(T.SELSKABER) + 1 and s.kald[0][1]['limit'] == '0'
+    r = await om.async_configure(r['flow_id'], {'netselskab': A})
+    assert r['step_id'] == 'netselskab_vis' and len(s.kald) == 1 and 'netselskab' not in data(), r
+    nu(.2, .3, .9, .123); s = svar(data={'records': LISTE})
+    r = await menu('netselskab')
+    assert std(r) == 'manuel' and r['description_placeholders']['grund'] == '', 'passer ikke: intet forslag (som før)'
+    nu(0, 0, 0, .123); s = svar(data={'records': LISTE})
+    r = await menu('netselskab')
+    assert std(r) == 'manuel' and not s.kald, 'ingen tal: intet hentes'
+    nu(.1, .3, .9, .123); s = svar(status=429)
+    r = await menu('netselskab')
+    assert std(r) == 'manuel' and r['description_placeholders']['grund'] == '', 'listen svarer ikke: intet forslag, ingen fejl'
     # diagnostik: hverken selskab eller de præcise tal (de kan slås op)
     from custom_components.wattlas import diagnostics
     vælg(A); nu(.106175, .318524, .955573, .123)
@@ -312,17 +357,30 @@ async def main():
     hass, _ = await ny_hass('default_config:\n')
     svar(data={'records': LISTE}); idag(D)
     hass.states.async_set('sensor.deye_pv_power', '0')
+    # 1.1.5: Energi Data Service med tariffer (med moms, 3 decimaler) afvises som pris – tarifferne huskes til forslaget om netselskab, også
+    # når brugeren har slået dem fra
+    from homeassistant.helpers import entity_registry as er
+    er.async_get(hass).async_get_or_create('sensor', 'energidataservice', 'eds1', suggested_object_id='eds')
+    raa = {'raw_today': [{'hour': '2031-01-15T00:00:00+01:00', 'price': 1.0}], 'unit': 'kWh'}
+    hass.states.async_set('sensor.eds', '1.0', {**raa, 'tariffs': {'additional_tariffs': {}, 'tariffs': {str(h): round(v * 1.25, 3) for h, v in enumerate(TID)}}})
     fm = hass.config_entries.flow
     r = await fm.async_init('wattlas', context={'source': 'user'})
-    for svar_ in ({'kanal': 'deye'}, {'inverter': 'sensor.deye_pv_power', 'inverter2': False}, {'forstaaet': True},
-                  {'emhass_adresse': 'http://emhass:5000', 'emhass_noegle': 'hemmelig123', 'solprognose': 'sensor.helios_power_now', 'vejr': 'weather.test'},
-                  TAL['batteri'], TAL['elnet']):
+    forb = {'emhass_adresse': 'http://emhass:5000', 'emhass_noegle': 'hemmelig123', 'solprognose': 'sensor.helios_power_now', 'vejr': 'weather.test',
+            'priser': 'sensor.eds'}
+    for svar_ in ({'kanal': 'deye'}, {'inverter': 'sensor.deye_pv_power', 'inverter2': False}, {'forstaaet': True}, forb):
+        r = await fm.async_configure(r['flow_id'], svar_)
+    assert r['errors'].get('priser') == 'priser_tillaeg', r
+    hass.states.async_set('sensor.eds', '1.0', raa)  # brugeren slår tarifferne fra i Energi Data Service
+    s = svar(data={'records': LISTE})
+    for svar_ in (forb, TAL['batteri'], TAL['elnet']):
         r = await fm.async_configure(r['flow_id'], svar_)
     assert r['step_id'] == 'netselskab', r
+    assert next(k for k in r['data_schema'].schema).default() == A and 'Forslag: Radius' in r['description_placeholders']['grund'] and len(s.kald) == 1, r
     fejl = await fm.async_configure(r['flow_id'], {'netselskab': K})  # findes ikke på listen i dag
     assert fejl['errors'] == {'base': 'tarif'} and '0 priser' in fejl['description_placeholders']['grund'], fejl
     r = await fm.async_configure(r['flow_id'], {'netselskab': A})
     assert r['step_id'] == 'priser' and not felter(r) & set(NAVNE) and '0,9000' in r['description_placeholders']['tariffer'], r
+    assert len(s.kald) == 1, 'forslagets svar bruges igen (ingen ny hentning)'
     r = await fm.async_configure(r['flow_id'], {})
     d = r['result'].data
     assert d['netselskab'] == A and {k: d['tal'][k] for k in NAVNE} == {'nettarif_lav': .1, 'nettarif_hoej': .3, 'nettarif_spids': .9, 'elafgift': .123}, d['tal']

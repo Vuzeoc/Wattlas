@@ -41,6 +41,18 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   og tæller ikke med); loggen skriver, hvad den blev. `number.wattlas_max_net_kw` er fjernet – læser dine egne automationer den, så brug
   `number.wattlas_maks_netimport_w` (W) i stedet. Hvad-hvis har stadig sit eget felt *Maks. fra elnettet* (kW), og *Brug disse
   indstillinger* sætter det i den ene grænse
+- **Vagt mod en frossen fasemåler.** En måler, der fryser og bliver ved med at melde det samme tal, så frisk ud, og fasevagten regnede
+  på det gamle tal. Nu: viser alle tre faser nøjagtig de samme tal i 15 minutter, mens Wattlas styrer strøm (netladning, salg, en
+  forbruger eller elbilen), er fasemålingen ukendt – ingen netladning, intet salg fra batteriet, forbrugerne, laderen og varmtvandet
+  stopper (som ved en manglende måling), og der kommer en besked (`binary_sensor.emhass_ui_fase_frossen`, også i *Wattlas problem*).
+  Det holder, til et tal ændrer sig, og så kører alt som før. Uden styring meldes intet (målt hos udvikleren: faserne stod aldrig mere
+  end 2½ minut stille, heller ikke ved få watt om natten), og 0 W på alle tre (ingen strømtænger) meldes ikke. En elmåler til
+  faseværnet, der står stille under styring, giver advarslen *Elmåleren svarer ikke*
+- **Netselskabet foreslås i opsætningen.** Kender Home Assistant allerede dine nettariffer – Energi Data Service med tariffer slået til
+  (også dem, Wattlas beder dig slå fra under opsætningen) eller de tal, du selv har tastet – står netselskabet forvalgt, når dets
+  *Nettarif C* i dag passer time for time, og kun når netop ét selskab passer (ellers intet forslag, som før). Det er kun et forslag:
+  intet ændres hos dem, der allerede kører, før de selv vælger. Intet nyt sendes ud af huset – kun Energinets åbne liste hentes, nu for
+  alle selskaber på én gang (ca. 0,7 MB), og kun når der er tariffer at sammenligne med
 
 ## 1.1.4 – nettet måles som summen af faserne, planen midt i en halv time
 - **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder

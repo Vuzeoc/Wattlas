@@ -56,6 +56,11 @@ Købspris = spot (inkl. moms) + (nettarif + elafgift) × 1,25 + tillæg. Salgspr
 skifter. Passer en pris ikke (0, mangler, dobbelt, andre tidsrum eller en forkert rabat), beholdes de gamle tal. `text.wattlas_tarif_hentet` viser,
 hvornår de sidst blev hentet. Elselskabets tillæg, indfødningstarif og gebyr taster du altid selv.
 
+**Forslag (1.1.5):** kender Home Assistant allerede dine nettariffer – fra Energi Data Service med tariffer slået til (også hvis Wattlas har
+bedt dig slå dem fra under opsætningen), eller fra de tal, du selv har tastet – foreslår Wattlas netselskabet: det står forvalgt, når dets
+*Nettarif C* i dag passer time for time, og kun hvis netop ét selskab passer. Nogle netområder har samme tarif (fx N1 og Konstant), og så
+kommer der intet forslag. Det er kun et forslag: intet ændres, før du har valgt og set tallene.
+
 **Manuelt:** tallene står på din elregning eller netselskabets hjemmeside, og du skifter selv sommer- og vintertarif.
 
 ## Forbindelser og prognoser (påkrævet)

@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import timedelta
+from typing import Any
 
 import aiohttp
 
@@ -102,24 +104,72 @@ def beregn(raekker: list[dict], gln: str, dato: str) -> dict[str, float]:
     return tal
 
 
-async def hent(hass: HomeAssistant, gln: str) -> dict[str, float]:
-    """Dagens tal for netselskabet."""
-    if gln not in SELSKABER:
-        raise TarifFejl("netselskabet findes ikke længere på Wattlas' liste")
-    param = {"filter": json.dumps({"GLN_Number": [gln, ENERGINET], "ChargeType": ["D03"], "ChargeTypeCode": [*SELSKABER[gln][1:], *FAELLES]}),
+async def liste(hass: HomeAssistant, glns: list[str]) -> Any:
+    """Energinets svar for netselskaberne (og Energinets egne tariffer). Alle selskaber (forslaget i opsætningen): ca. 0,7 MB."""
+    param = {"filter": json.dumps({"GLN_Number": [*glns, ENERGINET], "ChargeType": ["D03"],
+                                   "ChargeTypeCode": [*dict.fromkeys(k for g in glns for k in SELSKABER[g][1:]), *FAELLES]}),
              "columns": ",".join(["GLN_Number", "ChargeTypeCode", "ValidFrom", "ValidTo", *(f"Price{i}" for i in range(1, 25))]),
-             "sort": "ValidFrom DESC", "limit": "500"}
+             "sort": "ValidFrom DESC", "limit": "500" if len(glns) == 1 else "0"}
     try:
         async with async_get_clientsession(hass).get(URL, params=param, timeout=aiohttp.ClientTimeout(total=30)) as r:
             if r.status != 200:
                 raise TarifFejl(f"Energinets liste svarede {r.status}", svar=True)
-            data = await r.json(content_type=None)
+            return await r.json(content_type=None)
     except (TimeoutError, aiohttp.ClientError, ValueError) as e:
         raise TarifFejl(f"Energinets liste svarede ikke ({type(e).__name__})", svar=True) from None
+
+
+async def hent(hass: HomeAssistant, gln: str, data: Any = None) -> dict[str, float]:
+    """Dagens tal for netselskabet (data: et svar, der allerede er hentet – forslaget i opsætningen; ellers hentes det)."""
+    if gln not in SELSKABER:
+        raise TarifFejl("netselskabet findes ikke længere på Wattlas' liste")
+    if data is None:
+        data = await liste(hass, [gln])
     try:
         return beregn(data["records"], gln, dt_util.now().date().isoformat())
     except (AttributeError, KeyError, TypeError, ValueError) as e:
         raise TarifFejl(f"Energinets liste har et ukendt format ({type(e).__name__})") from None
+
+
+# ---- 1.1.5: netselskabet foreslås i opsætningen ----
+# Ud fra tariffer, Home Assistant allerede kender: Energi Data Service med tariffer slået til (egenskaben tariffs → tariffs: kr./kWh pr. time
+# "0"–"23", evt. med moms), eller de tal, brugeren selv har tastet. Hvert selskabs Nettarif C i dag (Energinets liste, som ovenfor) skal passe
+# time for time; kun ét selskab må passe, ellers intet forslag. Intet sendes ud af huset ud over Energinets liste (samme kald som før).
+# Ingen geografisk kilde: Energi Data Service har ingen kobling fra adresse/postnummer til netselskab (set 8/12), og adressen må ikke ud.
+TOL = 0.0006  # kr./kWh pr. time: Energi Data Service runder til 3 decimaler (med moms: ± 0,0004 uden)
+
+
+def profil_eds(s) -> list[float] | None:
+    """Energi Data Service med tariffer: netselskabets tarif pr. time (24 tal), ellers None."""
+    t = (s.attributes.get("tariffs") or {}) if s is not None else {}
+    try:
+        p = [float(t["tariffs"][str(h)]) for h in range(24)]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    return p if all(math.isfinite(x) for x in p) and any(x > 0 for x in p) else None
+
+
+def profil_tastet(tal_: dict) -> list[float] | None:
+    """Brugerens egne tre nettariffer som 24 timer (alle tre skal være sat)."""
+    t = [tal_.get(f"nettarif_{k}") for k in ("lav", "hoej", "spids")]
+    if not all(isinstance(x, (int, float)) and math.isfinite(x) and x > 0 for x in t):
+        return None
+    return [tal_[f"nettarif_{tarif(h)}"] for h in range(24)]
+
+
+def foreslaa(data: Any, profiler: list[list[float]], dato: str) -> str | None:
+    """Det ene netselskab, hvis Nettarif C på datoen passer med en af profilerne (± TOL hver time, med eller uden moms). Passer ingen eller
+    flere (N1's og Konstants netområder har samme tarif), eller kan et selskabs tal ikke bruges i dag: None."""
+    fundet = set()
+    for gln in SELSKABER:
+        try:
+            t = beregn(data["records"], gln, dato)
+        except (TarifFejl, AttributeError, KeyError, TypeError, ValueError):
+            continue
+        c = [t[f"nettarif_{tarif(h)}"] for h in range(24)]
+        if any(len(p) == 24 and all(abs(x / m - y) <= TOL for x, y in zip(p, c)) for p in profiler for m in (1, 1.25)):
+            fundet.add(gln)
+    return next(iter(fundet)) if len(fundet) == 1 else None
 
 
 def vis(tal: dict[str, float]) -> str:
