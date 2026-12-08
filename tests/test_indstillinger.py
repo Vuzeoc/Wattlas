@@ -271,6 +271,8 @@ async def main():
     lager = hass.data[I.LAGER][1]
     lager.pop(I.FLETTET_MAERKE); lager['number.wattlas_max_net_kw'] = ['8', dt_util.utcnow().isoformat()]
     assert I.flet_importgraense(hass, 17000.0) == 8000.0 and 'number.wattlas_max_net_kw' not in lager and lager[I.FLETTET_MAERKE]
+    lager.pop(I.FLETTET_MAERKE); lager['number.wattlas_max_net_kw'] = ['0.5', dt_util.utcnow().isoformat()]
+    assert I.flet_importgraense(hass, 800.0) == 800.0, 'gulvet på 1000 W hæver aldrig en lavere grænse'
     gemt_lager = hass.data.pop(I.LAGER)
     assert I.flet_importgraense(hass, 17000.0) == 17000.0
     hass.data[I.LAGER] = gemt_lager
