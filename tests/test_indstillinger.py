@@ -257,7 +257,8 @@ async def main():
     N = 'number.wattlas_max_net_kw'
     tilfaelde = [([(N, '11', 10)], '11000.0'), ([(N, '0')], '17000.0'), ([(N, '20')], '17000.0'), ([], '17000.0'), ([(N, 'unknown')], '17000.0'),
                  ([('input_number.wattlas_max_net_kw', '9', 99), (N, '12', 5)], '12000.0'),  # den nyeste
-                 ([('input_number.wattlas_max_net_kw', '9', 5), (N, '12', 99)], '9000.0')]
+                 ([('input_number.wattlas_max_net_kw', '9', 5), (N, '12', 99)], '9000.0'),
+                 ([(N, '0.5')], '1000.0')]  # (aldrig under 1000 W, som planen selv bruger)
     for gl, ventet in tilfaelde:
         hass = await ny_hass(gemt=[('number.wattlas_maks_netimport_w', '17000'), *gl])
         assert st(hass, 'number.wattlas_maks_netimport_w') == ventet and hass.states.get('number.wattlas_max_net_kw') is None, (gl, st(hass, 'number.wattlas_maks_netimport_w'))

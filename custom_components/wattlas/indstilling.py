@@ -271,9 +271,10 @@ def flet_importgraense(hass: HomeAssistant, v: float) -> float:
     lager[1].pop(FLETTET.entity_id, None)
     lager[1][FLETTET_MAERKE] = True
     _skriv_snart(hass, lager)
-    if 0 < kw * 1000 < v:
-        _LOGGER.warning("Wattlas: planens importgrænse er nu én – %s W (før %s W og maks. køb fra elnettet %s kW)", kw * 1000, v, kw)
-        return kw * 1000
+    if 0 < kw * 1000 < v:  # (aldrig under 1000 W, som planen selv bruger – men heller aldrig højere end før)
+        ny = min(v, max(1000.0, kw * 1000))
+        _LOGGER.warning("Wattlas: planens importgrænse er nu én – %s W (før %s W og maks. køb fra elnettet %s kW)", ny, v, kw)
+        return ny
     return v
 
 

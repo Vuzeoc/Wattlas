@@ -89,6 +89,8 @@ def tabel(k: dict, cl_w: float, kap_wh: float, h: float = 0.5) -> list[list[floa
     nederste (lidt for hurtig = som før). Kun rækker, hvor kurven begrænser: under den er planen uændret."""
     if not k or not cl_w > 0 or not kap_wh > 0:
         return []
+    # shortcut: regnet med fuld kraft under båndkanten; reguleringen beder om planens gennemsnit hele halvtimen, så et trin fra fx 82 % når lidt
+    # mindre (skønnet 3,4 i stedet for 4,0 kWh). Næste plan (5 min) retter det – opgrader, hvis planen live stadig ikke når målet
     rader = []
     for s in range(50, 100, 2):
         soc, t, e = float(s), h, 0.0
