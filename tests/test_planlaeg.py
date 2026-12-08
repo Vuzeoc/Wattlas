@@ -188,9 +188,13 @@ async def main():
             bestilt = json.loads(next(d for h, d in f['kald'] if h == 'naive-mpc-optim'))
             assert abs(bestilt['soc_init'] * 100 - ventet) < 1e-6 and not f['fejl'], (p0, bestilt['soc_init'], ventet, f['fejl'])
             assert json.loads(f['hændelser'][0]['input'])['soc_init'] == .55, 'planloggen viser den målte SOC'
+        # hvad-hvis med et andet batteri (20 → 40 kWh): samme tilbagetrækning, omregnet til det andet batteri
+        f = await koer({'svar': lambda d: 200, 'planvalg': -4000, 'hvadhvis': {'batteri_kwh': 40}}, True, 7)
+        bestilt = json.loads(next(d for h, d in f['kald'] if h == 'naive-mpc-optim'))
+        assert abs(bestilt['soc_init'] * 100 - (55 - 4000 * .95 * (20 / 60) / 20000 * 100) * .5) < 1e-6, bestilt['soc_init']
     finally:
         dt_util.now = ur
-    print('  Midt i trinnet: soc_init trukket tilbage med trinnets plan (ladning, salg, ingen række = målt): OK')
+    print('  Midt i trinnet: soc_init trukket tilbage med trinnets plan (ladning, salg, ingen række = målt, hvad-hvis): OK')
 
 
 asyncio.run(main())

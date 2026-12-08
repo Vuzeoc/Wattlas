@@ -284,9 +284,9 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
             "custom_deferrable_forecast_id": [{"entity_id": f"sensor.{x[3]}", "unit_of_measurement": "W", "friendly_name": x[4]} for x in laster]}
 
 
-def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float) -> dict:
+def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float, soc_init: float | None = None) -> dict:
     """Hvad-hvis (et andet batteri, reserve, importloft, slid): felterne, der afviger fra den rigtige plan; resultatet publiceres som hh_*.
-    Som variablen `hh_ekstra`."""
+    Som variablen `hh_ekstra`. soc_init (1.1.4): som i basis – midt i trinnet (soc_trin), omregnet til det andet batteri."""
     if hh is None:
         return {}
     r = max(5, min(tal(hh.get("reserve", 15), 15), tal(soc, 15)))
@@ -296,7 +296,7 @@ def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float) -> dict:
     slut = max(min(tal(hh.get("slut_soc", 30), 30), maks), r)
     s = max(tal(soc, 15), r)  # under 5 %: fra gulvet som den rigtige plan (ellers kan EMHASS ikke løse den – audit 3/12 C8)
     batt = ({"battery_charge_power_max": 0, "battery_discharge_power_max": 0, "soc_final": s / 100} if kn < 1
-            else {"battery_nominal_energy_capacity": int(kn * 1000), "soc_init": min(tal(maks, 100), s * f) / 100,
+            else {"battery_nominal_energy_capacity": int(kn * 1000), "soc_init": min(tal(maks, 100), max(tal(soc if soc_init is None else soc_init, 15), r) * f) / 100,
                   "battery_minimum_state_of_charge": min(tal(maks, 100) - 5, r * f) / 100, "soc_final": min(tal(maks, 100), slut * f) / 100} if f != 1 else {})
     return {"battery_minimum_state_of_charge": r / 100, "soc_final": slut / 100,
             "maximum_power_from_grid": int(max(1000, min(_n(L, "maks_netimport_w", 0), tal(hh.get("max_net_kw", 0), 0) * 1000 or 99999))),
@@ -379,10 +379,11 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
         vejr = None
     maks = maks_soc(L)
     h = hus(L, p, start_ts, vejr)
-    b = basis(L, p, soc, maks, cl, dl, soc_trin(L, soc, start_ts))
+    st = soc_trin(L, soc, start_ts)
+    b = basis(L, p, soc, maks, cl, dl, st)
     hh = hvadhvis if isinstance(hvadhvis, Mapping) else None
     fb, udeladt = fb_ekstra(L, hh, p, h, b), False
-    hhx = hh_ekstra(L, hh, soc, maks)
+    hhx = hh_ekstra(L, hh, soc, maks, st)
     se = storm_ekstra(L, hh, soc, maks, cl, b, h, p)
 
     async def emhass(handling: str, data: dict) -> Any:
