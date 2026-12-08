@@ -124,6 +124,11 @@ ud.c8 = /Batteri → elnet/.test(await kort({...g, ...m}, 'live', E));
   ud.vedSalg = [med.includes('data-set="sel|select.wattlas_lader_ved_salg"'), /<option value="vagt" selected>Vagten venter under salg/.test(med),
     /<option value="bil" selected>Bilen går forud/.test(std), tekst(std).includes('holder salget fra batteriet pause'), uden.includes('wattlas_lader_ved_salg')]; }
 const tog = async x => tekst(await kort({...g, ...x}, 'styring', S));
+// 1.1.5 skånsom ladning: vises i avanceret eller når den er sat (med seneste valg fra den gemte plan); uden entiteten (ældre integration) ikke
+ud.sk = [(await tog({'number.wattlas_skaansom_ladeeffekt_w': '0'})).includes('Skånsom ladning'),
+  (await tog({'switch.wattlas_avanceret': 'off', 'number.wattlas_skaansom_ladeeffekt_w': '0'})).includes('Skånsom ladning'),
+  (await tog({'switch.wattlas_avanceret': 'off', 'number.wattlas_skaansom_ladeeffekt_w': '5000', 'sensor.emhass_gemt_plan': {state: 'x', attributes: {skaansom: 'brugt (+4,4 s)'}}})).includes('seneste plan: brugt (+4,4 s)'),
+  (await tog({})).includes('Skånsom ladning')];
 ud.k10 = [(await tog(ef)).includes('Må sælge fra batteriet (eksperimentel)'), (await tog(esp)).includes('Må sælge fra batteriet (eksperimentel)'),
   (await tog({...esp, 'switch.wattlas_batterisalg': {state: 'on', attributes: {arbejdstilstand: 'select.inv_limit_control_mode'}}})).includes('Må sælge fra batteriet (eksperimentel)')];
 ud.k10sm = [(await tog(sm)).includes('Må sælge fra batteriet (eksperimentel)'), (await tog(smUden)).includes('Må sælge fra batteriet (eksperimentel)'),
@@ -289,6 +294,7 @@ assert ud['storm'] == [True, False, True, False, True], ('stormbanneret under en
 assert ud['eng'] == ['engang', True, False, ['Engangsregel']], ('review 1.1.1 F1: dage engang, og en udløbet gemmes ikke', ud['eng'])
 assert ud['hustid'] == [True, True, 0, True, '2030-03-31T03:30', True, 0], ('beslutning E: engangsreglens tider i husets tidszone', ud['hustid'])
 assert ud['r0'] == [True, False, True], ('engangsregel uden fra eller med til før fra: advarsel', ud['r0'])
+assert ud['sk'] == [True, False, True, False], ('1.1.5: skånsom ladning i avanceret eller når sat, med seneste valg', ud['sk'])
 assert ud['vedSalg'] == [True, True, True, True, False], ('valgt 6/12 B: valget ved salg fra batteriet vises kun med batterisalget til', ud['vedSalg'])
 assert ud['f2'] == [80, 20, 100, 37, True], ('audit 7/12 fund 2: sælg-målet klemmes ved indtastning – tomt = 80', ud['f2'])
 assert ud['f5a'] == [[], 1] and ud['f5b'][:2] == [[], 2] and ud['f5b'][2] == [['Ny regel:80']], ('audit 7/12 fund 5: gem kun oven på den liste, kladden blev lavet af', ud)
