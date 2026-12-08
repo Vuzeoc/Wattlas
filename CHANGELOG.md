@@ -19,7 +19,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   Wattlas ikke kan indlæses. Netladningens "fra" stopper ikke længere et salg på Solis og Huawei (det ville ske hver runde). Nødstoppets "fri"
   på Sofar sendes også, når kun det største af de tre tal er forkert
 - **SolaX: under salg sættes *Remotecontrol Duration* til 20 s** (så længe SolaX selv holder hver kommando – et lokalt tal i solax_modbus,
-  der kan stå på op til 8 timer). Uden tallet (ældre solax_modbus) sælges der ikke
+  der kan stå på op til 8 timer). Uden tallet (ældre solax_modbus) sælges der ikke. Kendt: tallet bliver stående på 20 s efter salget
+  (også når Wattlas fjernes) – din egen værdi sættes ikke tilbage endnu. 20 s er solax_modbus' standard, og netladningen virker med det
 - **Nødstoppets plan gemmes altid færdig på disken.** Fundet i testen med en simuleret Sofar: blev kanalens styring afbrudt (en ny
   udløsning) midt i gemningen, stod den nye plan kun i hukommelsen, og diskens plan manglede kanalens stop – så længe intet ændrede sig,
   blev den ikke gemt igen. Gælder alle kanaler med styring i Python (også Growatt, SPH, SPF og Sonnen) og var der før 1.1.5
@@ -37,10 +38,10 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   planen brugte, står på `sensor.emhass_gemt_plan` (egenskaben `ladekurve`). Hvad-hvis med et andet batteri regner uden kurven
 - **Én importgrænse for planen.** *Maks. køb fra elnettet* (appen, kW) og *planens importgrænse* (opsætningen, W) var to tal, og planen
   brugte det laveste – sat til 11 og 17 kW, købte planen højst 11 kW. Nu er det ét tal: `number.wattlas_maks_netimport_w` (W), som appen
-  viser som *Maks. køb fra elnettet* (kW og A pr. fase). Ved opdateringen får den **den laveste af de to** (0 kW var "ingen ekstra grænse"
+  viser som *Maks. køb fra elnettet* (kW og A pr. fase) – og som ikke kan sættes over importloftet fra opsætningen. Ved opdateringen får den **den laveste af de to** (0 kW var "ingen ekstra grænse"
   og tæller ikke med); loggen skriver, hvad den blev. `number.wattlas_max_net_kw` er fjernet – læser dine egne automationer den, så brug
   `number.wattlas_maks_netimport_w` (W) i stedet. Hvad-hvis har stadig sit eget felt *Maks. fra elnettet* (kW), og *Brug disse
-  indstillinger* sætter det i den ene grænse
+  indstillinger* sætter det i den ene grænse. Kaldes `wattlas.hvadhvis` uden feltet, bruges den ene grænse (før 11 kW)
 - **Vagt mod en frossen fasemåler.** En måler, der fryser og bliver ved med at melde det samme tal, så frisk ud, og fasevagten regnede
   på det gamle tal. Nu: viser alle tre faser nøjagtig de samme tal i 15 minutter, mens Wattlas styrer strøm (netladning, salg, en
   forbruger eller elbilen), er fasemålingen ukendt – ingen netladning, intet salg fra batteriet, forbrugerne, laderen og varmtvandet

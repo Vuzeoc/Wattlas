@@ -132,6 +132,8 @@ async def main():
         y, p = await koer('yaml', seed), await koer('python', seed)  # (efter hinanden: uret er fælles)
         # bevidst forskel (1.1.0): hvad-hvis sender også 'batterisalg' (standard False – salg fra batteriet kun i beregningen); scriptet kendte det ikke
         p = [(h, [tuple(x.replace(", 'batterisalg': False", '') if isinstance(x, str) else x for x in e) for e in L]) for h, L in p]
+        # bevidst forskel (1.1.5): uden felt er max_net_kw 0 (= planens ene importgrænse), ikke scriptets 11 kW (11 sendes aldrig i testen)
+        y = [(h, [tuple(x.replace("'max_net_kw': 11,", "'max_net_kw': 0,") if isinstance(x, str) else x for x in e) for e in L]) for h, L in y]
         for i, (a, b) in enumerate(zip(y, p)):
             assert a == b, (seed, i, next(((c, d) for c, d in zip(a[1], b[1]) if c != d), (len(a[1]), len(b[1]))))
         assert len(y) == len(p)
