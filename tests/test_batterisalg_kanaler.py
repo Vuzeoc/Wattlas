@@ -124,6 +124,8 @@ async def kanal_proeve(kanal):
     assert BS._d(hass).get('bekraeftet') and V.st(BS.AKTIV) == 'on', 'bekræftet på målt eksport'
     if kanal.startswith('huawei'):
         assert V.st('number.min_luna_maximum_discharging_power') == '3000.0', ('afladeeffekten følger salget', V.reg)
+    if kanal == 'solax':  # SolaX holder hver kommando i Remotecontrol Duration: under salg 20 s (din egen var 600 s)
+        assert V.reg[f'number.{V.p}_remotecontrol_duration_mode_1_8'] == 20, V.reg
     # ---- ud: planen sælger ikke mere → valget først, så stopper kanalen; bekræftet på målt effekt ----
     n = len(V.log)
     await runde(hass, V, p_batt=500, p_net=0)
@@ -241,6 +243,13 @@ async def kanal_proeve(kanal):
         V.f['stop_fejler'] = False
         await koer(hass, V, 30)
         assert not V.saelger() and V.st('switch.wattlas_huawei_tvangsafladning') == 'off', ('stoppet prøvet igen', V.ordre)
+    # ---- SolaX uden Remotecontrol Duration (ældre solax_modbus): intet salg – kommandoens varighed i inverteren kendes ikke ----
+    if kanal == 'solax':
+        hass, V = await ny_salg(kanal)
+        hass.states.async_remove(f'number.{V.p}_remotecontrol_duration_mode_1_8')
+        for _ in range(2):
+            await runde(hass, V)
+        assert not V.saelger() and V.reg[f'select.{V.p}_remotecontrol_power_control_mode_1'] != 'Enabled Battery Control', ('uden varighed: intet salg', V.ordre)
     # ---- genstart midt i salget: ud før noget andet ----
     hass, V = await ny_salg(kanal)
     await runde(hass, V); await runde(hass, V)
@@ -252,7 +261,32 @@ async def kanal_proeve(kanal):
           f'tilbagelevering, genstart: OK')
 
 
+async def stub_gemmer_faerdigt():
+    """Fundet i VM (Sofar): kanalens styring (mode restart) blev afbrudt midt i stubbens gem – planen stod i hukommelsen, men aldrig på disken,
+    og næste gem så ingen forskel. Gemningen skal gøres færdig, også når kalderen afbrydes."""
+    from custom_components.wattlas import Noedstop
+    from tvillingtest import ny_hass
+    hass = await ny_hass()
+    gemt, slip = [], asyncio.Event()
+
+    class Lager:
+        async def async_save(self, plan):
+            await slip.wait()
+            gemt.append(plan)
+    ns = Noedstop(hass, Lager(), {})
+    t = asyncio.ensure_future(ns.gem({'slip': ['stop']}))
+    await asyncio.sleep(0)
+    t.cancel()
+    await asyncio.gather(t, return_exceptions=True)
+    slip.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert gemt == [{'slip': ['stop']}] and ns.plan == {'slip': ['stop']}, ('afbrudt gem: planen alligevel på disken', gemt)
+    print('Stubbens gem gøres færdig, også når kanalens styring afbrydes: OK')
+
+
 async def main():
+    await stub_gemmer_faerdigt()
     # SPF (off-grid), Sonnen (ingen nedtælling, eksport ikke bekræftet) og Deye parallel kan ikke sælge fra batteriet: ingen salgsvalg, indstillingen virker ikke
     for k in ('spf', 'sonnen', 'deye_parallel'):  # (Deye parallel: slavens Work Mode ikke bekræftet – docs)
         assert M.work_mode({'kanal': k}) is None, k

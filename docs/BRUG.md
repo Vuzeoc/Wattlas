@@ -148,7 +148,8 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 - **SolaX, Sofar, Solis og Huawei (1.1.5, ikke prøvet på rigtige invertere):** som Growatt – Wattlas' eget valg (`select.wattlas_<kanal>_salg`;
   Huawei med og uden EMMA: `select.wattlas_huawei_salg`), som kanalen oversætter til *Enabled Battery Control* (SolaX), Passive Mode med
   batteriet låst på effekten (Sofar), *Battery Charge* med negativ effekt (Solis) eller en tvungen afladning (Huawei). Alle har en nedtælling
-  i inverteren: dør Home Assistant, stopper salget selv (SolaX straks, Solis 5 min, Sofar og Huawei 10 min). Ikke Deye parallel, SPF
+  i inverteren: dør Home Assistant, stopper salget selv (SolaX efter ca. 20 s – Wattlas sætter *Remotecontrol Duration* til 20 s under salg,
+  Solis 5 min, Sofar og Huawei 10 min). Ikke Deye parallel, SPF
   (off-grid) og Sonnen (ingen nedtælling) – se [STYREKANALER.md](STYREKANALER.md).
 - **Deye via ESPHome (klatremis, 1.1.1):** det samme, men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
   **Selling first** i stedet for Export First, og din egen tilstand er typisk *Zero export to CT*. Det er det samme Deye-register (142) som

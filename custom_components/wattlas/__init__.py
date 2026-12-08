@@ -105,7 +105,9 @@ class Noedstop:
     # --- kaldes af den levende kode ---
     async def gem(self, plan: dict) -> None:
         self.plan = plan
-        await self.lager.async_save(plan)
+        # (1.1.5, fundet i VM: kanalens styring er "restart" – afbrydes den midt i gemningen, stod planen kun i hukommelsen, og næste gem så
+        # ingen forskel: disken beholdt en plan uden kanalens stop. Gemningen gøres færdig, også når kalderen afbrydes)
+        await asyncio.shield(self.lager.async_save(plan))
 
     def runde(self) -> None:
         self.runde_t, self.vagt_udloest = tid.monotonic(), False

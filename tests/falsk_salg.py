@@ -35,6 +35,7 @@ class Verden:
         if k == 'solax':
             self.reg = {f'select.{p}_remotecontrol_power_control_mode_1': 'Disabled', f'number.{p}_remotecontrol_active_power_mode_1': 0.0,
                         f'number.{p}_remotecontrol_autorepeat_duration_mode_1_9': 0.0, f'number.{p}_export_control_user_limit': 10000.0,
+                        f'number.{p}_remotecontrol_duration_mode_1_8': 600.0,  # (din egen: SolaX holder kommandoen 10 min)
                         f'button.{p}_remotecontrol_trigger_mode_1_7': 'unknown'}
         elif k == 'sofar':
             self.reg = {f'select.{p}_energy_storage_mode': 'Self Use', f'number.{p}_passive_maximum_battery_power': 0.0,

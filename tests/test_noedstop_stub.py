@@ -17,7 +17,7 @@ KALD = [[]]  # (den aktuelle opsætnings kaldliste – stubbens pause skrives in
 
 async def _pause(s):  # (stubbens asyncio.sleep: testens ur står stille, så pausen optages i stedet – audit 3/12 A2)
     KALD[0].append(('pause', s, '', None))
-S.asyncio = __import__('types').SimpleNamespace(sleep=_pause)
+S.asyncio = __import__('types').SimpleNamespace(sleep=_pause, shield=__import__('asyncio').shield)  # (1.1.5: stubbens gem skærmes)
 PLAN = {'overtaget': True,
         'forbrugere': [['homeassistant', 'turn_off', {'entity_id': 'switch.forbruger'}, "{{ is_state('switch.forbruger', 'on') }}"]],
         'varmtvand': [['number', 'set_value', {'entity_id': 'number.vvb', 'value': "{{ states('input_number.vvb_bruger') | float }}"},

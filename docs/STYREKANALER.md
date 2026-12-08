@@ -378,8 +378,9 @@ Sådan styres:
 - **Salg fra batteriet (1.1.5, eksperimentel, slået fra som standard):** Wattlas' eget valg `select.wattlas_solax_salg` ("Normal"/"Sælg")
   er tilstanden; kanalen oversætter "Sælg" til *Enabled Battery Control* med *Remotecontrol Active Power* = −programmets effekt (hele 100 W,
   højst din maks. afladeeffekt). I solax_modbus' kode er det batteriets effekt (inverterens effekt = målet − solen); den klemmer selv eksporten
-  ved *Export Control User Limit* og afladningen ved *Selfuse Discharge Min SOC*. Samme 10 minutters autorepeat som netladningen, og SolaX
-  holder selv kun hver kommando i ca. 20 s – dør Home Assistant, går den tilbage til egen drift. Antaget, ikke målt: at afladningen går ud på
+  ved *Export Control User Limit* og afladningen ved *Selfuse Discharge Min SOC*. Samme 10 minutters autorepeat som netladningen; under salg
+  sætter Wattlas *Remotecontrol Duration* (så længe SolaX selv holder hver kommando – et lokalt tal i solax_modbus, standard 20 s, op til 8 t)
+  til 20 s, så et salg stopper ca. 20 s efter, at Home Assistant er død. Findes tallet ikke (ældre solax_modbus), sælges der ikke. Antaget, ikke målt: at afladningen går ud på
   nettet, og at *Enabled Battery Control* virker på din model. *Export Control User Limit* er Wattlas' solsalg, ikke et selvstændigt salgsloft
   (står den lavt, fanges det af bekræftelsen på målt eksport). **Ikke prøvet på rigtig hardware** – kun i test (en falsk inverter efter integrationens kode) og i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter.
 

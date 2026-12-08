@@ -47,7 +47,7 @@ at ringe til. Wattlas kræver, at du selv sætter dine grænser og holder øje d
   regne planen i stedet – uden EMHASS-app'en og næsten lige så godt (ca. 0,4 kr. pr. døgn fra EMHASS i en sammenligning på 12 døgn).
 - **Lader billigt, bruger dyrt.** Batteriet lades fra nettet i de billigste timer og dækker huset i de dyre. Overskydende
   sol gemmes, og sælges kun, når salgsprisen efter gebyrer er positiv. Salg fra batteriet er eksperimentelt og slået fra som
-  standard (kun Deye og SunMate – se [SIKKERHED.md](SIKKERHED.md)).
+  standard (Deye, SunMate, Growatt, SolaX, Sofar, Solis og Huawei – kun prøvet på én rigtig Deye; se [SIKKERHED.md](SIKKERHED.md)).
 - **Deler huset mellem batteri og elnet.** Batteriet behøver ikke dække hele huset. Rækker det ikke til alle de dyre timer,
   lader planen det dække en del af forbruget (en grænse i watt), mens nettet tager resten, når strømmen er nogenlunde
   billig. Så er der strøm tilbage til de dyreste timer, fx kl. 17–21, i stedet for at batteriet er tomt, før de kommer.

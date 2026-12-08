@@ -12,7 +12,8 @@ slider (`number.wattlas_slid`). Salg fra batteriet kan derfor kun betale sig, n�
 fyldes igen – fx et stort batteri, et lille forbrug og en meget høj salgspris. *Planens logik* viser dagens tal under *Salg fra batteri*.
 Med Deye via Solarman kan du slå salg fra batteriet til (eksperimentelt, se *Salg fra batteriet* i [BRUG.md](BRUG.md)) – og fra 1.1.1 også med
 Deye via ESPHome (samme Deye-register, men ESPHome-vejen er ikke prøvet på en rigtig inverter endnu) og SunMate Pulse (tallet *workmode*,
-hvis betydning er antaget, ikke målt). De andre styrekanaler kan ikke endnu.
+hvis betydning er antaget, ikke målt), fra 1.1.3 Growatt og Growatt SPH og fra 1.1.5 SolaX, Sofar, Solis og Huawei (ingen af dem prøvet på
+rigtige invertere). Deye parallel, Growatt SPF og Sonnen kan ikke – se [STYREKANALER.md](STYREKANALER.md).
 
 **Hvad er målt, og hvad er antaget ved salg fra batteriet (Deye)?**
 Målt på én Deye via Solarman (nat, uden sol): arbejdstilstanden skrives og læses tilbage med det samme; i *Export First* sælger batteriet

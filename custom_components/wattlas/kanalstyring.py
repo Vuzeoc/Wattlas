@@ -594,8 +594,11 @@ class SolaX(_Eksport):
     EFFEKT = "number.min_solax_remotecontrol_active_power_mode_1"
     GENTAG = "number.min_solax_remotecontrol_autorepeat_duration_mode_1_9"
     UDLOES = "button.min_solax_remotecontrol_trigger_mode_1_7"
+    # 1.1.5: så længe SolaX selv holder hver kommando (solax_modbus: lokalt tal, standard 20 s, op til 8 t) – under salg altid 20 s, så et salg
+    # stopper kort efter, at HA er død (din egen værdi gælder for netladningen som før)
+    VARIGHED, VARIGHED_S = "number.min_solax_remotecontrol_duration_mode_1_8", 20
     EKSPORT = "number.min_solax_export_control_user_limit"
-    SKRIVER = (VALG, EFFEKT, GENTAG, UDLOES, EKSPORT)
+    SKRIVER = (VALG, EFFEKT, GENTAG, UDLOES, EKSPORT, VARIGHED)
     KILDER = (VALG, EKSPORT)
 
     def tilg_netladning(self) -> bool:
@@ -619,7 +622,7 @@ class SolaX(_Eksport):
         overskud = tal(self.i("sensor.min_solax_pv_power_total"), 0) - tal(self.i("sensor.min_solax_house_load"), 0)
         # 1.1.5 salg: programmets effekt = batteriets afladning (hele 100 W, højst din maks. afladeeffekt og 30000 W)
         salg = _floor(min(effekt, tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0), 30000) / 100) * 100
-        if styrer and self.saelg() and salg >= 100 and soc > maal:
+        if styrer and self.saelg() and salg >= 100 and soc > maal and er_tal(self.i(self.VARIGHED)):  # (uden varigheden: intet salg)
             tilstand = "salg"  # (kun når Wattlas styrer: aldrig i skygge, med styringen fra eller imod nødstoppet)
         elif styrer and self.til("netladning") and prog and watt >= 100 and 0 <= soc < maal:
             tilstand = "lad"
@@ -639,6 +642,8 @@ class SolaX(_Eksport):
         if tilstand in ("lad", "gem", "salg"):
             if tilstand in ("lad", "salg") and abs(tal(self.i(self.EFFEKT), -1) - watt) >= 1:
                 await self.kald("number", "set_value", self.EFFEKT, {"value": watt})
+            if tilstand == "salg" and tal(self.i(self.VARIGHED), -1) != self.VARIGHED_S:
+                await self.kald("number", "set_value", self.VARIGHED, {"value": self.VARIGHED_S})
             if self.i(self.VALG) != valg:
                 await self.kald("select", "select_option", self.VALG, {"option": valg})
             # gentagelsen fornyes hvert minut i 10 min ad gangen; går HA ned, holder den op, og SolaX går tilbage til egen drift
