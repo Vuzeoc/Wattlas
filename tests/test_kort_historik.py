@@ -103,6 +103,10 @@ const smUden = {...sm, 'number.inv_workmode': {state: '2.0', attributes: {min: 1
 ud.c7sm = [tekst(plan(salg, sm)).includes('Salg fra batteri Ja'), tekst(plan(salg, smUden)).includes('Salg fra batteri Nej')];
 const lille = [...Array(8)].map((_, i) => ({b: 500, g: -400, pv: 0, l: 100, soc: 60 - i, buy: 3, sell: 3}));  // under styringens 600 W
 ud.b6 = plan(lille, ef).includes('Batteriet sælger</b>');
+// 1.1.5: batteriet forsyner, men nettet dækker en del – lilla top på søjlen + forklaring; en halvtime uden netdel får ingen top
+const delt = [...Array(4)].map((_, i) => ({b: 2900, g: i ? 0 : 200, pv: 0, l: i ? 2900 : 3100, soc: 80 - 8 * i, buy: 4, sell: 1}));
+const hd = plan(delt);
+ud.netdel = [(hd.match(/elnettet 0,2 kW<\/title>/g) || []).length, tekst(hd).includes('Elnettet dækker en del af huset (0,1 kWh kl.'), (tekst(plan(hvile)).match(/Elnettet dækker en del/g) || []).length];
 // ---- app-kortet
 const App = reg.get('energi-app-card');
 const kort = async (st, tab, tabs) => { globalThis.location.hash = '#' + tab; const k = new App(); k.setConfig({tabs}); k.hass = hass(st); await vent(30); k._last = 0; k._render(); return k.shadowRoot.innerHTML; };
@@ -284,6 +288,7 @@ assert ud['c1'] == '7/7' and ud['c1b'], ('C1: slut-SOC fra indstillingen, ikke a
 assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og netladning, der sælges senere', ud['c6'])
 assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
 assert ud['r11'] == [2, False, False, True, True], ('1.1.1: engangsregelens fra/til og udløbet', ud['r11'])
+assert ud['netdel'] == [2, True, 1], ('1.1.5: del fra elnettet i en halvtime, hvor batteriet forsyner', ud)
 assert ud['c7sm'] == [True, True] and ud['k10sm'] == [True, False, True], ('1.1.1: SunMate – tallet 0 mellem min og max', ud)
 assert ud['c7esp'] == [True, True] and ud['k10'] == [True, True, False] and ud['k10live'], ('1.1.1: ESPHome – kanalens salgsvalg (Selling first)', ud)
 assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] and ud['faneS'] == ['styring', 'lader', 'regler', 'overvaagning', 'teknik'], ('fanerne', ud)

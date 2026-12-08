@@ -48,6 +48,8 @@
         // 600 W afladning og eksport ud over solen), ellers sker salget ikke (audit 5/12 B6/C7)
         s.bs = b >= 600 && -g >= Math.max(0, s.pv || 0) + 600 ? Math.max(0, Math.min(b, -g - Math.max(0, (s.pv || 0) - (s.l || 0)))) : 0;
         s.akt = b < -150 ? (g > 150 && g > (s.l || 0) + 150 ? 'netlad' : 'sollad') : s.bs > 150 ? 'bsalg' : b > 150 ? 'aflad' : 'hvile';
+        // batteriet forsyner, men nettet dækker en del af huset (batteriet rækker ikke til hele den dyre periode, eller afladningsgrænsen)
+        s.netdel = s.akt === 'aflad' && g > 150 ? g / (g + b) : 0;
         if (g < -150) s.salg = true;
         return s; });
     }
@@ -104,8 +106,10 @@
         }
         if (x.akt === 'aflad') {
           const kilde = tidl.length ? ladePris(tidl[tidl.length - 1]) / RT + P.slid : null;
+          const delt = x.s.filter(s => s.netdel), netK = delt.reduce((a, s) => a + kwh(s.g), 0);
           return `Strømmen koster gns. <b>${kr(p)}</b> fra elnettet. Batteriet leverer ${nf(e, 1)} kWh i stedet` +
-            (kilde !== null ? ` til ca. <b>${kr(kilde)}</b> pr. kWh (netladet strøm inkl. tab og slid) → sparer <b style="color:${C.ok}">${kr(p - kilde)}</b> pr. kWh.` : ` – strømmen i batteriet er allerede betalt (eller sol), så kun slid på ${kr(P.slid)} tæller.`);
+            (kilde !== null ? ` til ca. <b>${kr(kilde)}</b> pr. kWh (netladet strøm inkl. tab og slid) → sparer <b style="color:${C.ok}">${kr(p - kilde)}</b> pr. kWh.` : ` – strømmen i batteriet er allerede betalt (eller sol), så kun slid på ${kr(P.slid)} tæller.`) +
+            (delt.length ? ` Elnettet dækker en del af huset (${nf(netK, 1)} kWh kl. ${delt.map(s => hm(s.t)).join(', ')}): batteriet rækker ikke til hele perioden (eller må ikke aflade mere), så strømmen købes, hvor den er billigst.` : '');
         }
         const næste = senere[0];
         return `Prisen (gns. ${kr(p)}) er ikke høj nok til, at det betaler sig at bruge batteriet nu` + (næste ? ` – strømmen gemmes til ${dag(næste.s[0].t)} kl. ${hm(næste.s[0].t)}, hvor den er dyrere.` : '.');
@@ -167,7 +171,7 @@
       const tabel = `<button class="lnk" data-a="tabel">${this._open ? 'Skjul' : 'Vis'} alle ${S.length} halvtimer ›</button>${this._open ? `<div class="scroll"><table class="tbl"><thead><tr><th>Tid</th><th>Køb kr.</th><th>Salg kr.</th><th>Sol kW</th><th>Hus kW</th><th>Batteri ind kW</th><th>Net kW</th><th>SOC</th><th>Handling</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
       const card = (t, i, inner, x = '') => `<section class="card ${x}"><h3><ha-icon icon="${i}"></ha-icon>${t}</h3>${inner}</section>`;
       return top + kpis +
-        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ['Lader fra sol', C.sol], ['Batteri forsyner', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
+        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ['Lader fra sol', C.sol], ['Batteri forsyner (lilla top = del fra elnettet)', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
         card('Energi pr. halvtime', 'mdi:chart-timeline-variant', effekt + this.legend([['Sol', C.sol], ['Fra elnettet', C.net], ['Fra batteriet', C.bat], ['Ind i batteriet', '#7c3aed'], ['Solgt', C.salg], ['Husforbrug', C.hus]])) +
         `<div class="g2">${card('Hvorfor gør planen sådan?', 'mdi:head-question-outline', `<ul class="seg">${segHtml}</ul>`)}
         <div class="stack">${card('Tjek – er planen fornuftig?', 'mdi:clipboard-check-outline', `<ul class="chk">${tjek.map(([ok, t, d]) => `<li><ha-icon icon="${ok ? 'mdi:check-circle' : 'mdi:alert-circle'}" style="color:${ok ? C.ok : C.warn}"></ha-icon><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>`)}
@@ -188,7 +192,10 @@
       g += `<line x1="${L}" x2="${W - R}" y1="${ys(P.minSoc)}" y2="${ys(P.minSoc)}" stroke="${C.err}" stroke-dasharray="3 4" stroke-width="1"/>`;
       const every = Math.max(1, Math.ceil(n * 44 / W));
       S.forEach((s, i) => { const x = L + i * bw, v = s.buy || 0;
-        g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${H - B - y(v)}" rx="2" fill="${f[s.akt]}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %</title></rect>`;
+        const del = s.netdel ? ` · batteri ${nf((s.b || 0) / 1000, 1)} kW + elnettet ${nf((s.g || 0) / 1000, 1)} kW` : '', hb = H - B - y(v);
+        g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${hb}" rx="2" fill="${f[s.akt]}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %${del}</title></rect>`;
+        // nettets andel som top på søjlen (mindst 3 px, så en lille andel kan ses)
+        if (s.netdel) g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${Math.min(hb, Math.max(3, hb * s.netdel))}" rx="2" fill="${C.net}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}${del}</title></rect>`;
         if (i % every === 0) g += `<text x="${x + bw / 2}" y="${H - 10}" class="ax" text-anchor="middle">${hm(s.t)}</text>`;
         if (i && new Date(s.t).getHours() === 0 && new Date(s.t).getMinutes() === 0) g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - B}" stroke="var(--secondary-text-color)" stroke-dasharray="2 3"/><text x="${x + 4}" y="${T + 10}" class="ax">${dag(s.t)}</text>`; });
       g += `<polyline points="${S.map((s, i) => `${L + i * bw + bw / 2},${ys(s.soc || 0)}`).join(' ')}" fill="none" stroke="${C.hus}" stroke-width="3" stroke-linejoin="round"/>`;
