@@ -64,8 +64,9 @@ står stille under salget). Deyes tællere for køb og salg følger de eksterne 
 | Elmåleren som netmåling (AMS-læser) | strøm pr. fase uden fortegn (kun til faseværnet) | elmålerens køb − salg (sammenlignes med summen) |
 
 Kanalens total bruges i stedet, når en fase ikke er et tal (ukendt, utilgængelig, nan, tekst), når alle tre er 0 (ingen eksterne
-strømtænger), eller når faserne viser mere end 300 W + 10 % mindre køb end totalen (en strømtang mangler eller sidder forkert) – så kan
-importloftet aldrig få mere plads, end den tolerance giver. Ved salg viser summen den eksport, der faktisk går ud ved netforbindelsen; den
+strømtænger), eller når kanalen melder køb, og faserne viser mere end 300 W + 10 % mindre (en strømtang mangler eller sidder forkert) – så
+kan importloftet aldrig få mere plads, end den tolerance giver. Melder kanalen salg, gælder faserne, også når de viser mere salg (fx en
+AC-koblet inverter 2 på nettets side, der sælger med). Ved salg viser summen den eksport, der faktisk går ud ved netforbindelsen; den
 bruges til eksportloftet og salgets bekræftelse – ligesom fasegrænsen allerede bruger de samme tre faser. Sidder en ekstern strømtang ikke
 ved netforbindelsen, er både fasegrænsen og nettet forkert: de tre eksterne strømtænger er et krav for Deye-kanalerne.
 

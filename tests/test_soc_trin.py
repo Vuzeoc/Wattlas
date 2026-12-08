@@ -102,6 +102,43 @@ async def main():
     ny, gl, d = plan(70, 20, 0, billig)
     assert d['soc_init'] == .70 and ny['soc'] == gl['soc']
     print('Salg, tomt (klippet til bunden), fuldt, negativ pris, planskift midt i trinnet (som før): gyldige planer: OK')
+
+    # 9) reguleringen med den lavere række 0: netladningen står til trinnets slutning (målet rundes op til hele 5 %, og række 0 ligger over
+    # den målte SOC, så længe der lades), og programmets SOC er over den målte – rampen (+10 A/30 s) starter ikke forfra ved trinskiftet
+    from custom_components.wattlas import reguler as RG
+    nu[0] = slot + timedelta(minutes=25)
+    t = nu[0].timestamp()
+    for e, x in (('binary_sensor.wattlas_konfigureret', 'on'), ('switch.emhass_har_overtaget', 'on'), ('switch.emhass_styring_aktiv', 'on'),
+                 ('binary_sensor.emhass_ui_data_frisk', 'on'), ('binary_sensor.emhass_styrekanal_ok', 'on'), ('binary_sensor.wattlas_pv_maaling_ok', 'on'),
+                 ('number.wattlas_maks_ladeeffekt_w', 6000), ('number.wattlas_maks_afladeeffekt_w', 6000), ('number.wattlas_maks_netladeeffekt_w', 6000),
+                 ('number.wattlas_import_graense_w', 17000), ('number.wattlas_fase_graense_a', 25), ('sensor.emhass_m_battery_voltage', 52),
+                 ('sensor.emhass_solproduktion_samlet', 0), ('number.wattlas_maks_ladestroem_a', 200), ('sensor.wattlas_maks_ladestroem', 200),
+                 ('number.wattlas_maks_netladestroem_a', 160), ('binary_sensor.wattlas_tilsidesaettelse_aktiv', 'off'), ('sensor.wattlas_aktiv_regel', 'ingen'),
+                 ('binary_sensor.wattlas_elbil_hold', 'off'), ('sensor.emhass_m_grid_out_total_power', 10000), ('sensor.emhass_m_load_w_totalpower', 4000),
+                 ('sensor.emhass_m_battery_output_w_power', -6000), ('number.wattlas_netladestroem', 110), ('switch.wattlas_netladning', 'on')):
+        S(e, str(x))
+    for i in (1, 2, 3):
+        S(f'sensor.emhass_m_grid_current_v_l{i}', '230'); S(f'sensor.emhass_m_external_ct_w_l{i}', '3333')
+    S('datetime.emhass_plan_tid', dt_util.utc_from_timestamp(t - 60).isoformat())
+    n = 0
+    for soc in (15, 40, 50, 89, 90, 94):
+        for p0 in (-500, -2000, -6000):
+            for min_ in (5, 10, 15, 20, 25):
+                nu[0] = slot + timedelta(minutes=min_)
+                t = nu[0].timestamp()
+                ved(min_, p0)
+                pr = {'intervaller': 4, 'pv': [0] * 4, 'koeb': billig[:4], 'salg': [.3] * 4}
+                si = BE.basis(L, pr, soc, 95, 6000, 6000, BE.soc_trin(L, soc, start))['soc_init'] * 100
+                maal = round(min(95, si - p0 * .95 * .5 / 30000 * 100), 2)  # (række 0, når planen beholder effekten: EMHASS' regel, afsnit 3)
+                if maal <= soc:  # (fuldt: intet at regulere)
+                    continue
+                S('sensor.emhass_m_battery_soc', str(soc))
+                S('sensor.emhass_gemt_plan', dt_util.utc_from_timestamp(t - 60).isoformat(), {'schema': 1, 'rows': [[start, p0, -p0 + 4000, maal]]})
+                v = RG.beslut(BE.Laeser(hass))
+                assert v['netladning'] is True and RG._kap(float(v['maal']), True) > soc, (soc, p0, min_, maal, v['netladning'], v['maal'])
+                n += 1
+    assert n > 40, n
+    print(f'Reguleringen: netladningen står til trinnets slutning, programmets SOC over den målte ({n} tilfælde): OK')
     dt_util.now = ur
     await hass.async_stop(force=True)
 

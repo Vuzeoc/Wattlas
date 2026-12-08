@@ -193,7 +193,7 @@ def soc_trin(L: Laeser, soc: float, start_ts: float) -> float:
     if not (isinstance(r, (list, tuple)) and len(r) == 4 and tal(r[0], -1) == float(start_ts) and er_tal(r[1]) and kap_wh > 0 and 0 < gaaet_h <= 0.5):
         return soc
     # shortcut: den gemte plans effekt er gættet på den nye plans – skifter planen midt i trinnet (fx fra hvile til ladning), er række 0 forkert
-    # som før, til næste plan 5 min senere; ved bunden klipper basis soc_init (række 0 kan stadig være for høj). Opgrader, hvis det ses i drift
+    # som før, til næste plan 5 min senere; ved bunden og toppen klipper basis soc_init (række 0 kan så stadig være skæv). Opgrader, hvis det ses i drift
     p = float(r[1])
     return soc + (p / EFF if p > 0 else p * EFF) * gaaet_h / kap_wh * 100
 

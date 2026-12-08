@@ -447,18 +447,19 @@ def netmaaler(L: Laeser, t: float, net_inv: float) -> tuple[float | None, str]:
 # strømtang (inverterens egen udveksling), ikke de eksterne ved netforbindelsen – salget så ca. 1,4 kW for stort ud og huset ca. 1,4 kW for
 # lille. Ikke her: Growatt (ét skøn på alle tre), Growatt SPH (værste fase på alle tre), SPF (kun L1 = nettet) og Sonnen (husets forbrug pr. fase).
 FASESUM = frozenset({"deye_solarman", "deye_parallel", "deye_esphome", "sunmate", "huawei", "huawei_emma", "sofar", "solax", "solis"})
-FASE_TOL_W = NET_TOL_W  # viser faserne mere end 300 W + 10 % mindre køb end kanalens total (en strømtang mangler?), gælder totalen
+FASE_TOL_W = NET_TOL_W  # melder kanalen køb, og viser faserne mere end 300 W + 10 % mindre (en strømtang mangler?), gælder totalen
 
 
 def fasesum(v: dict) -> dict:
     """Målingerne med nettet = summen af de tre faser og huset rettet med samme forskel (huset = kanalens + Σ − kanalens net, så balancen
     hus = batteri + net + sol består) – eller uændret: en fase er ikke et tal, alle tre er 0 (ingen strømtænger), totalen er ikke et tal,
-    eller faserne viser tydeligt mindre køb end totalen (importloftet må aldrig få mere plads, end tolerancen giver)."""
+    eller kanalen melder køb, og faserne viser tydeligt mindre (importloftet må aldrig få mere plads, end tolerancen giver). Melder kanalen
+    salg, gælder faserne også med mere salg (en AC-koblet inverter 2 på nettets side sælger med – det er netforbindelsens tal)."""
     f, net = [v.get(f"external_ct_w_l{i}") for i in (1, 2, 3)], v.get("grid_out_total_power")
     if not (all(map(er_tal, f)) and er_tal(net)) or all(float(x) == 0 for x in f):
         return v
     s, net = sum(map(float, f)), float(net)
-    if not math.isfinite(s) or s < net - FASE_TOL_W - 0.1 * abs(net):
+    if not math.isfinite(s) or (net > 0 and s < net - FASE_TOL_W - 0.1 * net):
         return v
     ud = {**v, "grid_out_total_power": _r(s)}
     if er_tal(load := v.get("load_w_totalpower")):

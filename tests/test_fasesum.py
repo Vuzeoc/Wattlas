@@ -97,11 +97,12 @@ for s, brugt in ((grænse, True), (grænse - 1, False), (6000, True), (9000, Tru
     v = {**KOEB, 'external_ct_w_l1': s, 'external_ct_w_l2': 0, 'external_ct_w_l3': 0}
     k, a, _ = beregn('deye_solarman', v)
     assert a['values']['grid_out_total_power'] == (s if brugt else 6000), (s, a['values'])
-k, a, _ = beregn('deye_solarman', {**SALG, 'grid_out_total_power': -7108, 'external_ct_w_l1': -2400 - 300 - 710})
-assert a['values']['grid_out_total_power'] == -7108 - 300 - 710, 'grænsen ved salg: 300 + 10 %'
-k, a, _ = beregn('deye_solarman', {**SALG, 'grid_out_total_power': -7108, 'external_ct_w_l1': -2400 - 300 - 711})
-assert a['values']['grid_out_total_power'] == -7108, 'lige over grænsen: totalen'
-print('Tydeligt mindre køb i faserne end totalen (300 W + 10 %): totalen: OK')
+# melder kanalen salg (Deyes interne strømtang i Export First), gælder faserne – også med mere salg end kanalens (en AC-koblet inverter 2 på
+# nettets side sælger med), og også når kanalen melder lidt køb, men inden for tolerancen
+for net, s in ((-7108, -9500), (-500, -3000), (0, -2000), (100, -210)):
+    k, a, _ = beregn('deye_solarman', {**SALG, 'grid_out_total_power': net, 'external_ct_w_l1': s + 4708})
+    assert a['values']['grid_out_total_power'] == s and a['net_kanal'] == net, (net, s, a['values'])
+print('Tydeligt mindre køb i faserne end kanalens køb (300 W + 10 %): totalen; kanalen sælger: faserne: OK')
 
 # 6) huset: et forbrug ≥ 0 bliver ikke negativt; et negativt (omvendt strømtang) rettes, men klippes ikke (kanalens vagt ser det rå tal)
 k, a, _ = beregn('deye_solarman', {**NORMAL, 'grid_out_total_power': -7000, 'load_w_totalpower': 50})

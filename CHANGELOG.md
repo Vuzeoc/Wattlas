@@ -8,7 +8,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   Regnskabet, egetforbruget og salgets regulering byggede på det forkerte tal. Nu er nettet summen af de tre faser på Deye (Solarman,
   parallel, ESPHome), SunMate, Huawei (også EMMA), Sofar, SolaX og Solis, og husets forbrug rettes med samme forskel. Kanalens eget tal står i
   `net_kanal` på målekilden. Ikke på Growatt, Growatt SPH, SPF og Sonnen (deres fasetal er skøn eller husets forbrug). Er en fase ukendt, er
-  alle tre 0, eller viser faserne tydeligt mindre køb end kanalens total (300 W + 10 %), bruges kanalens total som før. Deyes forbrugstæller
+  alle tre 0, eller melder kanalen køb, og viser faserne tydeligt mindre (300 W + 10 %), bruges kanalens total som før. Deyes forbrugstæller
   (*forbrug i dag*) står stadig stille under salg – den er inverterens egen
 - **Planen midt i en halv time regner kun med den tid, der er tilbage.** EMHASS og den lette hjerne regner den igangværende halve time
   som en hel halv time fra det målte batteriniveau. Midt i en netladning viste planen derfor batteriet næsten fuldt ved halvtimens slutning og
