@@ -78,7 +78,7 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 | **Batterislid** | hvad en afladet kWh koster i slid | batteriets pris / (kapacitet × cykler). Højere = færre små runder |
 | **Skånsom ladning** (avanceret, 1.1.5) | netladningen fordeles med højst denne effekt (W), i stedet for fuld kraft i den billigste halve time – men kun når planen med den lavere effekt aldrig har mindre i batteriet, før det aflader eller sælger, når samme højeste og slut-niveau (± 0,5 %) og højst koster 1 kr. mere over planen. Ellers bruges planen med fuld kraft. Solen lader som før (reguleringen styrer kun netladningens effekt), og alle grænser gælder uændret | fx en tredjedel af din ladeeffekt. **0 = fra** (standard). Valget og den ekstra beregningstid står i `sensor.emhass_gemt_plan`, egenskaben `skaansom` (*brugt*, *hård: grund* eller *ikke nødvendig*) |
 | **Ugentlig fuldladning** | lader til 100 % mindst én gang om ugen | lad den være slået til; LiFePO4-celler skal balanceres |
-| **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | kun Deye via Solarman, ESPHome eller SunMate (på ESPHome *Selling first*, på SunMate tallet 0); slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
+| **Må sælge fra batteriet** (eksperimentel, avanceret) | planen må sælge fra batteriet, når det betaler sig, og Wattlas sætter så inverteren i *Export First* | Deye via Solarman, ESPHome eller SunMate (på ESPHome *Selling first*, på SunMate tallet 0), Growatt, Growatt SPH, SolaX, Sofar, Solis og Huawei (1.1.5) – ikke Deye parallel, SPF og Sonnen; slået fra som standard. Prøv først i Hvad-hvis. Se nedenfor |
 | **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med din reserve |
 | **Skygge (vis kun)** | Wattlas planlægger og regulerer som normalt, men skriver intet til inverteren | til et nyt anlæg, en eksperimentel styrekanal eller ved siden af den styring, du bruger i dag. Slå både styringen og skyggen til |
 
@@ -110,7 +110,7 @@ andet) og de næste timers priser. Det er kun en beregning – styringen sælger
 batteriet* til. Det betaler sig typisk kun, når batteriet har mere, end huset bruger, før det fyldes igen (stort batteri, lille forbrug,
 høj salgspris).
 
-### Salg fra batteriet (eksperimentel: Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH)
+### Salg fra batteriet (eksperimentel: Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH, fra 1.1.5 SolaX, Sofar, Solis og Huawei)
 Slår du **Må sælge fra batteriet** til, må planen sælge strøm fra batteriet til nettet, når salgsprisen efter tab og slid er mere værd end
 strømmen senere i huset. I de halve timer, planen sælger, sætter Wattlas inverterens arbejdstilstand (*Work mode*) til **Export First**:
 det aktive tidsprogram får planens mål (mindst din reserve) og effekt, og de fem andre programmer får 0 W. Bagefter sættes din egen
@@ -145,6 +145,11 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 - **Growatt og Growatt SPH (1.1.3, ikke prøvet på rigtige invertere):** inverterne har ingen arbejdstilstand. Wattlas' eget valg
   (`select.wattlas_growatt_salg` / `select.wattlas_sph_salg`, "Normal"/"Sælg") er tilstanden, og kanalens styring oversætter det: negativ
   *VPP Power* (Growatt) eller *Grid First Time 1* med planens mål som stop-SOC (SPH). Skift ikke valget selv. Se [STYREKANALER.md](STYREKANALER.md).
+- **SolaX, Sofar, Solis og Huawei (1.1.5, ikke prøvet på rigtige invertere):** som Growatt – Wattlas' eget valg (`select.wattlas_<kanal>_salg`;
+  Huawei med og uden EMMA: `select.wattlas_huawei_salg`), som kanalen oversætter til *Enabled Battery Control* (SolaX), Passive Mode med
+  batteriet låst på effekten (Sofar), *Battery Charge* med negativ effekt (Solis) eller en tvungen afladning (Huawei). Alle har en nedtælling
+  i inverteren: dør Home Assistant, stopper salget selv (SolaX straks, Solis 5 min, Sofar og Huawei 10 min). Ikke Deye parallel, SPF
+  (off-grid) og Sonnen (ingen nedtælling) – se [STYREKANALER.md](STYREKANALER.md).
 - **Deye via ESPHome (klatremis, 1.1.1):** det samme, men gennem ESPHome-valget *Limit control mode* (`select.<prefix>_limit_control_mode`):
   **Selling first** i stedet for Export First, og din egen tilstand er typisk *Zero export to CT*. Det er det samme Deye-register (142) som
   Solarmans *Work mode*, men **ESPHome-vejen er ikke prøvet på en rigtig inverter** – kun i test og i en simuleret ESPHome-Deye. ESPHome viser

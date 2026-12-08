@@ -10,6 +10,16 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   grænsen, og en afvist plan regnes ikke igen i samme halve time. Reguleringen og alle grænser er uændrede; solen lader som før. Valget står
   på den gemte plan (`skaansom`). Med den lette hjerne vælges planen med fuld kraft oftere: dens SOC-trin følger ladeeffekten og giver små
   forskelle mellem de to planer
+- **Salg fra batteriet på SolaX, Sofar, Solis og Huawei (også med EMMA) – eksperimentel, slået fra som standard, ikke prøvet på rigtige
+  invertere.** Samme mønster og samme vagter som Growatt: Wattlas' eget valg `select.wattlas_<kanal>_salg`, som kanalen oversætter til
+  *Enabled Battery Control* med negativ effekt (SolaX), Passive Mode med batteriet låst på −effekten (Sofar), *Battery Charge* med negativ
+  effekt og planens mål som SOC-bund (Solis) eller en tvungen afladning i 10 minutter ad gangen (Huawei). Effekten er batteriets afladning,
+  rettet efter den målte eksport; hvert salg bekræftes på målt eksport, stoppes straks ved negativ pris, mål, reserve, hovedsikring og
+  ukendte tal og skrues ned ved fase- og eksportloft. Alle fire har en nedtælling i inverteren, og nødstoppet stopper salget, også når
+  Wattlas ikke kan indlæses. Netladningens "fra" stopper ikke længere et salg på Solis og Huawei (det ville ske hver runde). Nødstoppets "fri"
+  på Sofar sendes også, når kun det største af de tre tal er forkert
+- **Ingen salg fra batteriet på Deye parallel, SPF og Sonnen** (bevidst): slavens *Work mode* under et salg er ikke bekræftet, SPF er
+  off-grid, og Sonnen har ingen nedtælling og en ikke-bekræftet eksport – se STYREKANALER.md
 - **Et kald til EMHASS prøves én gang til, når EMHASS har lukket forbindelsen.** Set i testen med EMHASS 0.20: et kald 2 sekunder
   efter det forrige fik en forbindelse, EMHASS allerede havde lukket, og nåede aldrig frem. Kun ved den fejl – ikke ved timeout
 

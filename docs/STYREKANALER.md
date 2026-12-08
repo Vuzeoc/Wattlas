@@ -99,8 +99,8 @@ et minut. Ikke målt: at salget stopper ved programmets SOC (dør Home Assistant
 du slår salg fra batteriet til), at et program med 0 W ikke sælger, at andre tilstande end *Zero Export To CT*
 stopper det, og opførslen med sol. Står inverteren i Export First uden Wattlas' salg (din egen eller en anden styrings), skriver Wattlas
 hverken tilstanden eller sine normale programværdier: alle seks programmer får 0 W inden for få sekunder (mens Wattlas styrer og har
-overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel kan ikke sælge fra batteriet
-(ikke målt) – der betyder `switch.wattlas_batterisalg_aktiv` intet. Deye via ESPHome og SunMate: se nedenfor.
+overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel kan ikke sælge fra batteriet (se dér) – der betyder
+`switch.wattlas_batterisalg_aktiv` intet. Deye via ESPHome og SunMate: se nedenfor.
 
 ## To Deye i parallel – eksperimentel
 
@@ -125,6 +125,10 @@ Opsætningen spørger først efter masterens *PV power* (den, CT'erne/elmåleren
   nulstiller sidst, med to gange for den dag (regnet, ikke målt på rigtigt udstyr). Sol, køb og salg bruger totalerne og rammes ikke.
 - Ikke kørt på et rigtigt parallelanlæg endnu – kør et døgn i skygge først, og hold øje med den første nat med styring: at begge invertere får de samme programmer, og at
   købet holder sig under fasegrænsen.
+- **Intet salg fra batteriet (1.1.5: bevidst ikke bygget).** Salget ville skrive masterens *Work mode* og regne med, at Deye kopierer den til
+  slaven, som programmerne. Det er ikke bekræftet for *Work mode*, og vagten giver slaven 3 minutter til at følge – står slaven i *Export
+  First*, mens masteren er ude, sælger den med sine egne programværdier, og nødstoppets tjek ser kun masterens batteri. Det kræver en måling
+  på et rigtigt parallelanlæg (slavens *Work mode* og batteri under et salg), før det bygges. Meld tilbage, hvis du har et.
 
 ## Deye via ESPHome – eksperimentel
 
@@ -236,6 +240,18 @@ Forskelle fra udgaven uden EMMA:
 - EMMA's **ESS Control Mode** skal stå på *Maximum self consumption* eller *Third-party dispatch*. I TOU eller *Fully fed
   to grid* styrer Wattlas ikke.
 - Batteriet styres som uden EMMA (tvungen opladning og afladeeffekt på batteriet).
+
+**Salg fra batteriet (1.1.5, eksperimentel, slået fra som standard – begge udgaver):** Huawei har ingen arbejdstilstand. Wattlas' eget
+valg `select.wattlas_huawei_salg` ("Normal"/"Sælg") er tilstanden, og kanalen oversætter "Sælg" til en **tvungen afladning**
+(`huawei_solar.forcible_discharge`) med programmets effekt i 10 minutter ad gangen – fornyet hvert 5. minut og ved hver ændring, og stoppet
+med `huawei_solar.stop_forcible_charge`. Effekten er batteriets afladning (som på Deye): eksporten er effekten minus husets forbrug, og
+Wattlas retter den efter den målte eksport. Batteriets *Maximum discharging power* følger programmet (som i dag), så den ikke klemmer salget.
+Netladning og salg er aldrig til samtidig. Dør Home Assistant, stopper batteriet selv inden for 10 minutter (**antaget** – samme nedtælling som
+den tvungne ladning); kører Home Assistant, men Wattlas kan ikke indlæses, sender nødstoppet stoppet én gang. Antaget, ikke målt: at
+tvungen afladning sender overskuddet ud på nettet (og ikke kun dækker huset), at *Maximum discharging power* og en lav salgsgrænse ikke
+klemmer den (en grænse, der gør, fanges af bekræftelsen på målt eksport), og med EMMA, at EMMA tager imod ordren (*Maximum self consumption*
+/ *Third-party dispatch*). Huaweis salgsloft (`set_maximum_feed_grid_power`) er Wattlas' solsalg og kan ikke læses tilbage – det indgår
+ikke i eksportloftet. **Ikke prøvet på rigtig hardware** – kun i test (en falsk inverter efter integrationens kode) og i en test-Home Assistant mod en simuleret Huawei (med EMMA).
 
 **Regnestykke-tjek (begge udgaver):** fortegnene er ikke bekræftet på et rigtigt anlæg, så Wattlas regner efter hvert
 10. sekund. Uden EMMA: sol ind − batteriets ladning ≈ inverterens AC-effekt. Med EMMA: køb fra nettet + sol − batteriets ladning ≈
@@ -359,6 +375,14 @@ Sådan styres:
 - **Kommando-tjek:** som Growatt – aflader batteriet, mens der bedes om ladning, eller lades der mere fra nettet end bedt,
   bruges målingerne ikke efter 2 minutter, og kanalen spærres i 1 time.
 
+- **Salg fra batteriet (1.1.5, eksperimentel, slået fra som standard):** Wattlas' eget valg `select.wattlas_solax_salg` ("Normal"/"Sælg")
+  er tilstanden; kanalen oversætter "Sælg" til *Enabled Battery Control* med *Remotecontrol Active Power* = −programmets effekt (hele 100 W,
+  højst din maks. afladeeffekt). I solax_modbus' kode er det batteriets effekt (inverterens effekt = målet − solen); den klemmer selv eksporten
+  ved *Export Control User Limit* og afladningen ved *Selfuse Discharge Min SOC*. Samme 10 minutters autorepeat som netladningen, og SolaX
+  holder selv kun hver kommando i ca. 20 s – dør Home Assistant, går den tilbage til egen drift. Antaget, ikke målt: at afladningen går ud på
+  nettet, og at *Enabled Battery Control* virker på din model. *Export Control User Limit* er Wattlas' solsalg, ikke et selvstændigt salgsloft
+  (står den lavt, fanges det af bekræftelsen på målt eksport). **Ikke prøvet på rigtig hardware** – kun i test (en falsk inverter efter integrationens kode) og i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter.
+
 Afprøvet i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter (hele kæden: priser, plan,
 netladning, fasegrænse, genstart) – **ikke** på en rigtig SolaX.
 
@@ -382,6 +406,14 @@ Sådan styres (tre tal med *Passive: Update Battery Charge/Discharge*):
   Kanalen antager salg og ladning positive og tjekker det: sol + afladning + køb skal give husets forbrug, og faserne skal
   summe til totalen. Passer det ikke i 2 minutter, bruges målingerne ikke, og Wattlas styrer ikke.
 
+- **Salg fra batteriet (1.1.5, eksperimentel, slået fra som standard):** Wattlas' eget valg `select.wattlas_sofar_salg` ("Normal"/"Sælg")
+  er tilstanden; kanalen oversætter "Sælg" til Passive-tallene [net-mål 0, mindste = største = −programmets effekt]: batteriet låses til at
+  aflade netop effekten (huset først, resten ud på nettet), så net-målets ukendte fortegn ikke kan flytte det. Fornyes hvert minut; dør Home
+  Assistant, går Sofar tilbage efter sin timeout (10 min). Nødstoppet sender "fri" – også når et salg med hele afladeeffekten allerede har
+  det mindste tal på −afladeeffekten. **Antaget, ikke målt:** at positiv batterieffekt er ladning (som for netladningen – et forkert fortegn
+  ville lade fra nettet: det fanges af bekræftelsen på målt eksport og fasegrænsen), og at afladningen går ud på nettet. *FeedIn: Maximum
+  Power* er Wattlas' solsalg, ikke et selvstændigt salgsloft. **Ikke prøvet på rigtig hardware** – kun i test (en falsk inverter efter integrationens kode) og i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter.
+
 Afprøvet i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter (hele kæden,
 forkerte fortegn, timeout, genstart) – **ikke** på en rigtig Sofar.
 
@@ -404,6 +436,14 @@ Sådan styres (*Remote Dispatch*: registrene ligger kun i inverterens arbejdshuk
 - **Fortegn:** batteriet læses som to positive tal (*Battery Input/Output Energy*), så dets retning er sikker. Elmålerens
   retning (*Meter Active Power Total*, kW) er antaget og tjekkes med samme regnestykke som Sofar; husforbruget er *House
   Load* + *Bypass Load* (nødstrømsudgangen). Kommando-tjekket fra SolaX gælder også.
+
+- **Salg fra batteriet (1.1.5, eksperimentel, slået fra som standard):** Wattlas' eget valg `select.wattlas_solis_salg` ("Normal"/"Sælg")
+  er tilstanden; kanalen oversætter "Sælg" til *Battery Charge* med **negativ** *Dispatch Power* (= batteriets afladning, hele 100 W, højst
+  din maks. afladeeffekt og 24000 W), *Dispatch SOC Minimum* = programmets mål (inverterens eget stop) og netladning *Disallow*. Samme
+  Prepare/Apply og 5 minutters failsafe som netladningen – dør Home Assistant, udløber salget selv. Netladningens "fra" stopper ikke salget
+  (det er også *Battery Charge*). I solax_modbus' kode giver negativ effekt afladning/eksport, set virke af en tredjepart på én enfaset Solis
+  – **ikke af os**. Antaget: at afladningen går ud på nettet, og at Solis stopper ved *Dispatch SOC Minimum*. *Backflow Power* er Wattlas'
+  solsalg (gemt i inverteren) og skrives aldrig af salget. **Ikke prøvet på rigtig hardware** – kun i test (en falsk inverter efter integrationens kode) og i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter.
 
 Afprøvet i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter (hele kæden,
 forkerte fortegn, failsafe, genstart af inverter og Home Assistant) – **ikke** på en rigtig Solis.
@@ -436,7 +476,8 @@ Begrænsninger – læs dem, før du slår styringen til:
   inverteren lader videre, til Home Assistant er oppe igen.
 - **Fasegrænsen gælder kun inverterens egen net-indgang.** Wattlas kan ikke se husets andre forbrug på samme fase. Sæt den derfor til
   det, den gruppe kan tåle.
-- **Intet salg.** Off-grid sælger ikke, men planen regner stadig med salgspriser. Sæt *elselskabets gebyr ved salg* til fx 5 kr./kWh i
+- **Intet salg.** Off-grid sælger ikke – heller ikke fra batteriet: *Må sælge fra batteriet* findes ikke for SPF (kanalen har intet
+  salgsvalg, og planen låses som altid). Planen regner stadig med salgspriser. Sæt *elselskabets gebyr ved salg* til fx 5 kr./kWh i
   opsætningen, så planen ikke sparer solen op til et salg, der ikke kan ske.
 - **Valgteksterne er ikke bekræftet på en SPF.** Hedder de noget andet på din model, afviser Solar Assistant dem, og kanalen melder sig
   ikke klar efter 3 minutter (se `sensor.min_spf_svar`).
@@ -474,6 +515,10 @@ Får batteriet en ny adresse eller et nyt token, rettes det under *Konfigurer �
   vinder – står den højere, holder batteriet selv igen dér. Sæt den lige så lavt i batteriets eget dashboard, hvis kapaciteten
   skal bruges (fundet af hornbech i drift).
 - **Dagstællere og totaler** findes ikke i API'et og laves af Wattlas selv ud fra effekten (egne tællere).
+- **Intet salg fra batteriet (1.1.5: bevidst ikke bygget).** API'et har et afladnings-setpoint (`POST /api/v2/setpoint/discharge/{W}` i
+  manual mode), men om det sender strøm ud på nettet eller kun dækker huset, er ikke dokumenteret eller målt, og Sonnen har **ingen
+  nedtælling**: dør Home Assistant midt i et salg, aflader batteriet videre til sin egen buffer. Setpointet kan heller ikke læses tilbage.
+  Det bygges først, når en bruger har målt eksport og stop på et rigtigt batteri.
 - Læsningen er bygget mod en rigtig SonnenBatterie (fw 1.40.5); styringen er ikke kørt i drift. Kør et døgn i skygge først.
 
 ## Lav din egen

@@ -28,7 +28,7 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
 - **Få skrivninger:** der skrives kun, når en værdi faktisk ændres (afrundet), for at skåne inverterens hukommelse.
 - **Tilsidesættelser udløber** altid (højst 24 timer) – også hvis udløbet sættes direkte på entiteten: ligger det længere ude, stoppes
   tilsidesættelsen (1.1.2).
-- **Salg fra batteriet** (eksperimentel, Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH, se nedenfor – slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
+- **Salg fra batteriet** (eksperimentel, Deye via Solarman, ESPHome eller SunMate – fra 1.1.3 også Growatt og Growatt SPH, fra 1.1.5 SolaX, Sofar, Solis og Huawei, se nedenfor – slået fra som standard): alle seks tidsprogrammer er sikre, før og mens
   inverteren står i *Export First* (på ESPHome *Selling first*, på SunMate tallet 0; det aktive med planens mål og effekt, de andre 0 W). Arbejdstilstanden sættes tilbage *før* noget
   program skrives – også ved selvforbrug, nedlukning, genstart, fjernelse og i nødstoppet – og salg og stop bekræftes på den målte effekt.
   Ukendte eller gamle tal, negativ pris, import og en fase over hovedsikringen stopper salget straks. **Salget skrues ned ved fasegrænsen og
@@ -58,6 +58,9 @@ Home Assistant, men Wattlas kan ikke indlæses, sætter nødstoppet din tilstand
 accepterer det, og tjek arbejdstilstanden i inverterens app, hvis Home Assistant har været nede. På Deye via ESPHome (1.1.1) gælder det
 samme, og derudover er ESPHome-skrivevejen **ikke prøvet på en rigtig inverter**: hvert salg bekræftes på den målte eksport, ellers
 sættes din tilstand tilbage, og du får en reparation. Nødstoppet læser ESPHome's egne målinger (*Battery output power*, *Total Grid Power*).
+SolaX, Sofar, Solis og Huawei (1.1.5) har en nedtælling i inverteren: dør Home Assistant, stopper salget selv (SolaX efter ca. 20 s,
+Solis 5 min, Sofar og Huawei 10 min – Huaweis og Sofars er antaget, ikke målt), og nødstoppet sender kanalens stop, når Wattlas ikke kan
+indlæses. Deye parallel, SPF og Sonnen kan ikke sælge fra batteriet.
 På SunMate (1.1.1) er arbejdstilstanden et tal, og **tallene er antaget** (0 = Selling first, 2 = Zero export to CT – ikke målt): de samme
 vagter gælder (tilbagelæsning, bekræftelse på målt eksport, straks ud, nødstoppet sætter tallet tilbage først, en 0 sat af andre =
 programmerne 0 W). Den sidste vagt gælder på SunMate **kun, mens *Må sælge fra batteriet* er slået til** (eller Wattlas selv sælger): med

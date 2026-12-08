@@ -150,7 +150,16 @@ WORK_MODE = {"deye_solarman": Arbejdstilstand("select.min_inverter_work_mode", "
              # (hjaelpere._salg), og kanalens styring (kanalstyring.py) oversætter "Sælg" til inverteren: negativ VPP Power / Grid First 1.
              # Stubbens tjek bruger kanalens "slip" (ingen batt/net her)
              "growatt": Arbejdstilstand("select.wattlas_growatt_salg", "Sælg", "Normal", "", "", 2, "select.min_growatt_vpp_remote_control"),
-             "growatt_sph": Arbejdstilstand("select.wattlas_sph_salg", "Sælg", "Normal", "", "", 2, "select.min_sph_grid_first_time_1")}
+             "growatt_sph": Arbejdstilstand("select.wattlas_sph_salg", "Sælg", "Normal", "", "", 2, "select.min_sph_grid_first_time_1"),
+             # 1.1.5 (eksperimentel, ikke målt): SolaX (Enabled Battery Control), Sofar (Passive, batteriet låst på −effekten), Solis (Battery
+             # Charge, negativ effekt) og Huawei/EMMA (tvungen afladning) – samme mønster som Growatt; stop = det kald i kanalens "slip", der
+             # stopper salget (Huawei: tjenesten, den har ingen entitet). Inverterens eksportgrænse er her Wattlas' solsalg (0 = stoppet), ikke et
+             # selvstændigt salgsloft – den er ikke med i eksportloftet (en lav grænse fanges af bekræftelsen på målt eksport)
+             "solax": Arbejdstilstand("select.wattlas_solax_salg", "Sælg", "Normal", "", "", 2, "select.min_solax_remotecontrol_power_control_mode_1"),
+             "sofar": Arbejdstilstand("select.wattlas_sofar_salg", "Sælg", "Normal", "", "", 2, "number.min_sofar_passive_minimum_battery_power"),
+             "solis": Arbejdstilstand("select.wattlas_solis_salg", "Sælg", "Normal", "", "", 2, "button.min_solis_disable_remote_dispatch"),
+             **{m: Arbejdstilstand("select.wattlas_huawei_salg", "Sælg", "Normal", "", "", 2, "huawei_solar.stop_forcible_charge")
+                for m in ("huawei", "huawei_emma")}}
 
 
 def work_mode(data: dict) -> Arbejdstilstand | None:

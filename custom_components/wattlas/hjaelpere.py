@@ -229,7 +229,7 @@ def _kanal(k: str, navn: str, kontakter: tuple, tal: tuple, andre: tuple = (), s
 
 
 def _salg(k: str, navn: str) -> Hjaelper:
-    """1.1.3: salg fra batteriet på en kanal uden arbejdstilstand – Wattlas' eget valg (mellemled.WORK_MODE): batterisalget skriver det, kanalens
+    """1.1.3 (1.1.5 også SolaX, Sofar, Solis, Huawei/EMMA): salg fra batteriet på en kanal uden arbejdstilstand – Wattlas' eget valg (mellemled.WORK_MODE): batterisalget skriver det, kanalens
     styring oversætter "Sælg" til inverteren."""
     return Hjaelper("select", f"wattlas_{k}_salg", f"Wattlas {navn} salg fra batteriet (styres af Wattlas)", "mdi:battery-arrow-down",
                     valg=("Normal", "Sælg"), ny=True)
@@ -250,11 +250,16 @@ KANAL_HJAELPERE: dict[str, tuple[Hjaelper, ...]] = {
                            ("skrivninger", "skrivninger i dag", 0, 100000, 1, None)),
                           (Hjaelper("date", "wattlas_sph_skrivninger_dato", "Wattlas SPH skrivninger nulstillet"), _salg("sph", "SPH")),
                           stroem_max=200),
-    "solax": _kanal("solax", "SolaX", _FJERN, (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 60000, 10, "W"),), pnavn="Solax"),
-    "solis": _kanal("solis", "Solis", (("fjern_styret", "har slået Remote Dispatch til"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 9900, 100, "W"),)),
+    "solax": _kanal("solax", "SolaX", _FJERN, (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 60000, 10, "W"),),
+                    (_salg("solax", "SolaX"),), pnavn="Solax"),
+    "solis": _kanal("solis", "Solis", (("fjern_styret", "har slået Remote Dispatch til"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 9900, 100, "W"),),
+                    (_salg("solis", "Solis"),)),
     **{m: _kanal("huawei", "Huawei", (("salg_stoppet", "har stoppet solsalget"), ("tvangsladning", "har startet tvungen ladning"),
                                     ("afladegraense_sat", "har ændret batteriets afladeeffekt")),
-                 (("egen_afladeeffekt", "– din egen afladeeffekt (husket)", 0, 50000, 1, "W"),)) for m in ("huawei", "huawei_emma")},
+                 (("egen_afladeeffekt", "– din egen afladeeffekt (husket)", 0, 50000, 1, "W"),),
+                 (_salg("huawei", "Huawei"),  # 1.1.5: salget er en tvungen afladning
+                  Hjaelper("switch", "wattlas_huawei_tvangsafladning", "Wattlas Huawei har startet tvungen afladning", ny=True)))
+       for m in ("huawei", "huawei_emma")},
     "growatt_spf": _kanal("spf", "SPF", (("styret", "har overtaget indstillingerne"), ("solsalg", "solsalg (husket – off-grid sælger ikke)")),
                           (("egen_stroem", "– din egen netladestrøm (husket)", 0, 200, 1, "A"), ("skrivninger", "skrivninger i dag", 0, 100000, 1, None),
                            ("sat_stroem", "sidst sendte netladestrøm", 0, 200, 1, "A")),
@@ -267,7 +272,8 @@ KANAL_HJAELPERE: dict[str, tuple[Hjaelper, ...]] = {
     "sonnen": tuple(h for h in _kanal("sonnen", "Sonnen", (("solsalg", "solsalg (husket – Sonnen kan ikke styre det)"), ("fjern_styret", "– overtaget af Wattlas")),
                                      (("egen_driftstilstand", "– din egen driftstilstand (husket)", 0, 10, 1, None),), stroem_max=400)
                     if h.noegle != "wattlas_sonnen_netladning"),  # (netladningen er batteriets driftstilstand, ikke husket)
-    "sofar": _kanal("sofar", "Sofar", (("fjern_styret", "har sendt egne Passive-tal"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 20000, 1, "W"),)),
+    "sofar": _kanal("sofar", "Sofar", (("fjern_styret", "har sendt egne Passive-tal"), _FJERN[1]), (("egen_eksportgraense", "– din egen eksportgrænse (husket)", 0, 20000, 1, "W"),),
+                    (_salg("sofar", "Sofar"),)),
 }
 _NYT = {h.gammel: h.entity_id for h in HJAELPERE}
 

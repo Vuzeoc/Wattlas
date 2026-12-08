@@ -585,7 +585,9 @@ def _noedstop(hass: HomeAssistant) -> bool:
 
 
 class SolaX(_Eksport):
-    """SolaX X3-Hybrid G4 via solax_modbus: "Remotecontrol (mode 1)" med autorepeat i 10 min, fornyet hvert minut."""
+    """SolaX X3-Hybrid G4 via solax_modbus: "Remotecontrol (mode 1)" med autorepeat i 10 min, fornyet hvert minut. 1.1.5 salg fra batteriet
+    (eksperimentel): "Enabled Battery Control" med negativ effekt = batteriets afladning (solax_modbus regner inverterens effekt = mål − sol og
+    klemmer selv eksporten ved Export Control User Limit og afladningen ved Selfuse Discharge Min SOC – står i koden, ikke målt)."""
     MAPPE, K, PLADS = "solax", "solax", "min_solax"
     FLAG = ("fjern_styret", "salg_stoppet")
     VALG = "select.min_solax_remotecontrol_power_control_mode_1"
@@ -598,6 +600,9 @@ class SolaX(_Eksport):
 
     def tilg_netladning(self) -> bool:
         return _har(self.L, self.N(self.VALG))
+
+    def udloesere(self) -> list[str]:
+        return [*super().udloesere(), *self._salg_udloesere()]
 
     async def stop_nu(self) -> None:
         if self.til("fjern_styret") and self.i(self.VALG) == "Enabled Power Control":
@@ -612,14 +617,18 @@ class SolaX(_Eksport):
         watt = _floor(min(tal(self.st(self.h("netladestroem")), 0) * V, loft) / 100) * 100  # (hele 100 W, aldrig over loftet)
         styrer = self.styrer()
         overskud = tal(self.i("sensor.min_solax_pv_power_total"), 0) - tal(self.i("sensor.min_solax_house_load"), 0)
-        if styrer and self.til("netladning") and prog and watt >= 100 and 0 <= soc < maal:
+        # 1.1.5 salg: programmets effekt = batteriets afladning (hele 100 W, højst din maks. afladeeffekt og 30000 W)
+        salg = _floor(min(effekt, tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0), 30000) / 100) * 100
+        if styrer and self.saelg() and salg >= 100 and soc > maal:
+            tilstand = "salg"  # (kun når Wattlas styrer: aldrig i skygge, med styringen fra eller imod nødstoppet)
+        elif styrer and self.til("netladning") and prog and watt >= 100 and 0 <= soc < maal:
             tilstand = "lad"
         elif styrer and (soc <= maal or effekt < 50) and overskud < 200:
             tilstand = "gem"
         else:
             tilstand = "fri"
-        valg = "Enabled Power Control" if tilstand == "lad" else "Enabled No Discharge"
-        return {"tilstand": tilstand, "watt": watt, "valg": valg, "soc": soc, "styrer": styrer}
+        valg = {"lad": "Enabled Power Control", "salg": "Enabled Battery Control"}.get(tilstand, "Enabled No Discharge")
+        return {"tilstand": tilstand, "watt": -salg if tilstand == "salg" else watt, "valg": valg, "soc": soc, "styrer": styrer}
 
     async def styr(self, start: bool = False) -> None:
         b = self.beslut()
@@ -627,8 +636,8 @@ class SolaX(_Eksport):
         if not (_har(self.L, self.N(self.VALG)) and self.hass.states.get(self.N(self.EFFEKT)) is not None
                 and self.hass.states.get(self.N(self.UDLOES)) is not None and soc >= 0):
             return
-        if tilstand in ("lad", "gem"):
-            if tilstand == "lad" and abs(tal(self.i(self.EFFEKT), -1) - watt) >= 1:
+        if tilstand in ("lad", "gem", "salg"):
+            if tilstand in ("lad", "salg") and abs(tal(self.i(self.EFFEKT), -1) - watt) >= 1:
                 await self.kald("number", "set_value", self.EFFEKT, {"value": watt})
             if self.i(self.VALG) != valg:
                 await self.kald("select", "select_option", self.VALG, {"option": valg})
@@ -648,7 +657,7 @@ class SolaX(_Eksport):
 
     def slip(self) -> tuple[list, str, str]:
         kald, tjek, mild = [], ["true"], ["true"]
-        if self.husket("fjern_styret") == "on":
+        if self.husket("fjern_styret") == "on" or self.salg_mulig():  # (1.1.5: også før kanalens første salgsskrivning)
             v, g, u = self.N(self.VALG), self.N(self.GENTAG), self.N(self.UDLOES)
             kald += [["select", "select_option", {"entity_id": v, "option": "Disabled"}, f"{{{{ has_value('{v}') and not is_state('{v}', 'Disabled') }}}}"],
                      ["number", "set_value", {"entity_id": g, "value": 0}, f"{{{{ is_number(states('{g}')) and states('{g}') | float(0) != 0 }}}}"],
@@ -662,7 +671,9 @@ class SolaX(_Eksport):
 
 
 class Sofar(_Eksport):
-    """Sofar HYD via solax_modbus: Passive Mode med 10 minutters timeout ("Return to Previous Mode"); tre tal sendes med en knap hvert minut."""
+    """Sofar HYD via solax_modbus: Passive Mode med 10 minutters timeout ("Return to Previous Mode"); tre tal sendes med en knap hvert minut.
+    1.1.5 salg fra batteriet (eksperimentel): batteriets mindste og største effekt begge = −programmets effekt (batteriet aflader netop dén –
+    nettets mål, hvis fortegn ikke er kendt, kan så ikke flytte det); positiv = ladning er antaget, som for netladningen."""
     MAPPE, K, PLADS = "sofar", "sofar", "min_sofar"
     FLAG = ("fjern_styret", "salg_stoppet")
     # (fjernelsen venter ikke på, at Passive Mode er forladt: Wattlas skifter aldrig selv tilbage, Sofars timeout gør det inden for 10 min –
@@ -678,6 +689,9 @@ class Sofar(_Eksport):
 
     def tilg_netladning(self) -> bool:
         return _har(self.L, self.N(self.TILSTAND))
+
+    def udloesere(self) -> list[str]:
+        return [*super().udloesere(), *self._salg_udloesere()]
 
     async def stop_nu(self) -> None:
         if self.til("fjern_styret") and tal(self.i(self.MINDST), 0) > 0:
@@ -697,14 +711,18 @@ class Sofar(_Eksport):
         styrer = self.styrer()
         loft, aflad = self._graenser(styrer)
         watt = _floor(min(tal(self.st(self.h("netladestroem")), 0) * V, loft) / 100) * 100
-        if styrer and self.til("netladning") and prog and watt >= 100 and 0 <= soc < maal:
+        salg = _floor(min(effekt, aflad) / 100) * 100  # 1.1.5: programmets effekt = batteriets afladning (hele 100 W, højst aflad ≤ 20000)
+        if styrer and self.saelg() and salg >= 100 and soc > maal:
+            tilstand = "salg"  # (kun når Wattlas styrer: aldrig i skygge, med styringen fra eller imod nødstoppet)
+        elif styrer and self.til("netladning") and prog and watt >= 100 and 0 <= soc < maal:
             tilstand = "lad"
         elif styrer and (soc <= maal or effekt < 50):
             tilstand = "gem"
         else:
             tilstand = "fri"
         # [net-mål, mindste, største batterieffekt] (W, positiv = ladning)
-        tal_ = [0, watt, loft] if tilstand == "lad" else [0, 0, loft] if tilstand == "gem" else [0, -aflad, loft]
+        tal_ = ([0, watt, loft] if tilstand == "lad" else [0, 0, loft] if tilstand == "gem" else [0, -salg, -salg] if tilstand == "salg"
+                else [0, -aflad, loft])
         return {"tilstand": tilstand, "tal": tal_, "soc": soc, "styrer": styrer, "loft": loft, "aflad": aflad}
 
     async def styr(self, start: bool = False) -> None:
@@ -742,15 +760,17 @@ class Sofar(_Eksport):
         """"Fri" sendes én gang (som når styringen slippes), og Sofars egen timeout går tilbage til den tidligere tilstand inden for 10 min.
         Tallene sendes kun, så længe de ikke står der: en ny afsendelse ville forny Passive-timeouten."""
         kald, tjek, mild = [], ["true"], ["true"]
-        if self.husket("fjern_styret") == "on":
+        if self.husket("fjern_styret") == "on" or self.salg_mulig():  # (1.1.5: også før kanalens første salgsskrivning)
             loft, aflad = self._graenser()
             ts, mk, mn, net, s = (self.N(x) for x in (self.TILSTAND, self.MAKS, self.MINDST, self.NET, self.SEND))
-            ikke_sendt = f"{{{{ states('{mn}') | float(0) != {-aflad} }}}}"
+            # (1.1.5: også det største – et salg med hele afladeeffekten har allerede det mindste = −aflad, men det største = −aflad)
+            ikke_sendt = f"{{{{ states('{mn}') | float(0) != {-aflad} or states('{mk}') | float(0) != {loft} }}}}"
             # (knappen kun, hvis tallene er sat efter sidste tryk: hvert minut ville den forny timeouten)
+            sat = f"[as_timestamp(states.{mn}.last_changed, 0) if states.{mn} else 0, as_timestamp(states.{mk}.last_changed, 0) if states.{mk} else 0] | max"
             kald += [["number", "set_value", {"entity_id": mk, "value": loft}, ikke_sendt],
                      ["number", "set_value", {"entity_id": net, "value": 0}, ikke_sendt],
                      ["number", "set_value", {"entity_id": mn, "value": -aflad}, ikke_sendt],
-                     ["button", "press", {"entity_id": s}, f"{{{{ states.{mn} is not none and as_timestamp(states('{s}'), 0) < as_timestamp(states.{mn}.last_changed, 0) }}}}"]]
+                     ["button", "press", {"entity_id": s}, f"{{{{ states.{mn} is not none and as_timestamp(states('{s}'), 0) < {sat} }}}}"]]
             tjek.append(f"not is_state('{ts}', 'Passive Mode')")
             mild.append(f"(not has_value('{ts}') or not is_state('{ts}', 'Passive Mode'))")
         k, t, m = self._slip_salg()
@@ -758,7 +778,9 @@ class Sofar(_Eksport):
 
 
 class Solis(_Eksport):
-    """Solis via solax_modbus: Remote Dispatch (Prepare, 2 s, Apply; fornyes hvert minut, udløber selv efter 5 min)."""
+    """Solis via solax_modbus: Remote Dispatch (Prepare, 2 s, Apply; fornyes hvert minut, udløber selv efter 5 min). 1.1.5 salg fra batteriet
+    (eksperimentel): "Battery Charge" med negativ Dispatch Power = batteriets afladning (solax_modbus' kode; set virke af en tredjepart på én
+    enfaset S5-EH1P6K-L – ikke af os), Dispatch SOC Minimum = programmets mål (inverterens eget stop – antaget), ladning fra nettet Disallow."""
     MAPPE, K, PLADS = "solis", "solis", "min_solis"
     FLAG = ("fjern_styret", "salg_stoppet")
     VALG, EFFEKT = "select.min_solis_dispatch_control_mode", "number.min_solis_dispatch_power"
@@ -772,8 +794,12 @@ class Solis(_Eksport):
     def tilg_netladning(self) -> bool:
         return self.hass.states.get(self.N(self.APPLY)) is not None
 
+    def udloesere(self) -> list[str]:
+        return [*super().udloesere(), *self._salg_udloesere()]
+
     async def stop_nu(self) -> None:
-        if self.til("fjern_styret") and self.i(self.VALG) == "Battery Charge":
+        # (1.1.5: salget er også "Battery Charge" – netladningens "fra" stopper det ikke; kanalens styring gør, når salgsvalget er væk)
+        if self.til("fjern_styret") and self.i(self.VALG) == "Battery Charge" and not self.saelg():
             await self.kald("button", "press", self.SLUK, fortsaet=True)
             await self.saet("fjern_styret", False)
 
@@ -788,30 +814,36 @@ class Solis(_Eksport):
         watt = _floor(min(tal(self.st(self.h("netladestroem")), 0) * V, loft) / 100) * 100
         styrer = self.styrer()
         overskud = tal(self.i("sensor.min_solis_pv_total_power"), 0) - tal(self.st("sensor.wattlas_solis_husforbrug"), 0)
-        if styrer and self.til("netladning") and prog and watt >= 100 and 0 <= soc < maal:
+        # 1.1.5 salg: programmets effekt = batteriets afladning (hele 100 W, højst din maks. afladeeffekt og 24000 W)
+        salg = _floor(min(effekt, tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0), 24000) / 100) * 100
+        if styrer and self.saelg() and salg >= 100 and soc > maal:
+            tilstand = "salg"  # (kun når Wattlas styrer: aldrig i skygge, med styringen fra eller imod nødstoppet)
+        elif styrer and self.til("netladning") and prog and watt >= 100 and 0 <= soc < maal:
             tilstand = "lad"
         elif styrer and (soc <= maal or effekt < 50) and overskud < 200:
             tilstand = "gem"
         else:
             tilstand = "fri"
-        valg = "Battery Charge" if tilstand == "lad" else "Battery Hold"
+        valg = "Battery Charge" if tilstand in ("lad", "salg") else "Battery Hold"
         har = lambda e: self.hass.states.get(self.N(e)) is not None  # noqa: E731
         if not (har(self.APPLY) and har(self.PREP) and har(self.VALG) and soc >= 0
                 and tal(self.i("sensor.min_solis_remote_dispatch_function_version"), 0) >= 1):
             return
-        if tilstand in ("lad", "gem"):
+        if tilstand in ("lad", "gem", "salg"):
             # tallene ligger kun i Home Assistant, til "Apply" sender dem
             if tal(self.i("number.min_solis_dispatch_failsafe_interval"), 0) != 5:
                 await self.kald("number", "set_value", "number.min_solis_dispatch_failsafe_interval", {"value": 5})
             if self.i(self.VALG) != valg:
                 await self.kald("select", "select_option", self.VALG, {"option": valg})
-            w = watt if tilstand == "lad" else 0
+            w = watt if tilstand == "lad" else -salg if tilstand == "salg" else 0
             if abs(tal(self.i(self.EFFEKT), -1) - w) >= 1:
                 await self.kald("number", "set_value", self.EFFEKT, {"value": w})
-            if self.i("select.min_solis_dispatch_grid_charging") != "Allow":
-                await self.kald("select", "select_option", "select.min_solis_dispatch_grid_charging", {"option": "Allow"})
-            if tal(self.i("number.min_solis_dispatch_soc_minimum"), -1) != 0:
-                await self.kald("number", "set_value", "number.min_solis_dispatch_soc_minimum", {"value": 0})
+            net = "Disallow" if tilstand == "salg" else "Allow"  # (salg: aldrig ladning fra nettet i samme ordre)
+            if self.i("select.min_solis_dispatch_grid_charging") != net:
+                await self.kald("select", "select_option", "select.min_solis_dispatch_grid_charging", {"option": net})
+            bund = int(min(100, max(0, maal))) if tilstand == "salg" else 0
+            if tal(self.i("number.min_solis_dispatch_soc_minimum"), -1) != bund:
+                await self.kald("number", "set_value", "number.min_solis_dispatch_soc_minimum", {"value": bund})
             if tal(self.i("number.min_solis_dispatch_soc_maximum"), -1) != 100:
                 await self.kald("number", "set_value", "number.min_solis_dispatch_soc_maximum", {"value": 100})
             await self.saet("fjern_styret", True)
@@ -833,7 +865,7 @@ class Solis(_Eksport):
     def slip(self) -> tuple[list, str, str]:
         """Remote Dispatch slås fra (ellers udløber den selv efter 5 min) – kun hvis Disable ikke allerede er trykket efter sidste Apply."""
         kald, tjek, mild = [], ["true"], ["true"]
-        if self.husket("fjern_styret") == "on":
+        if self.husket("fjern_styret") == "on" or self.salg_mulig():  # (1.1.5: også før kanalens første salgsskrivning)
             s, a = self.N(self.SLUK), self.N(self.APPLY)
             sendt = f"as_timestamp(states('{s}'), 0) > as_timestamp(states('{a}'), 0)"
             kald.append(["button", "press", {"entity_id": s}, f"{{{{ states('{s}') != 'unavailable' and not ({sendt}) }}}}"])
@@ -845,10 +877,13 @@ class Solis(_Eksport):
 
 class Huawei(Kanal):
     """Huawei SUN2000 + LUNA2000 via Huawei Solar: tvungen netladning i 10 min ad gangen (fornyes hvert 5. min) og batteriets højeste
-    afladeeffekt efter det aktive program (din egen huskes og sættes tilbage). Solsalg = inverterens salgsloft."""
+    afladeeffekt efter det aktive program (din egen huskes og sættes tilbage). Solsalg = inverterens salgsloft. 1.1.5 salg fra batteriet
+    (eksperimentel): tvungen afladning (huawei_solar.forcible_discharge) med programmets effekt i 10 min ad gangen, fornyet hvert 5. min og ved
+    hver ændring – dør HA, stopper batteriet selv inden for 10 min (antaget som for den tvungne ladning). Effekten er batteriets afladning
+    (eksporten = effekten − huset); afladeeffekten følger programmet (afladegraense), så den ikke klemmer salget."""
     MAPPE, K, PLADS = "huawei", "huawei", "min_huawei"
     PLADSER = ("min_huawei", "min_luna", "min_hmaaler", "min_emma")  # (inverter, batterier, elmåler, EMMA)
-    FLAG = ("tvangsladning", "afladegraense_sat", "salg_stoppet")
+    FLAG = ("tvangsladning", "afladegraense_sat", "salg_stoppet", "tvangsafladning")
     SOC, NET = "sensor.min_luna_state_of_capacity", "switch.min_luna_charge_from_grid"
     LADE, AFLADE = "number.min_luna_maximum_charging_power", "number.min_luna_maximum_discharging_power"
     SALG_ENHED, SALG_TILG = "sensor.min_huawei_input_power", "sensor.min_huawei_input_power"
@@ -857,13 +892,16 @@ class Huawei(Kanal):
 
     def automationer(self) -> list[tuple[str, Any, list[str], int, str]]:
         return [("wattlas_huawei_netladning", self.netladning,
-                 [self.h("netladning"), self.h("netladestroem"), *(self.h(f"p{i}") for i in range(1, 7))], 5, "queued"),
+                 [self.h("netladning"), self.h("netladestroem"), *(self.h(f"p{i}") for i in range(1, 7)), *self._salg_udloesere(),
+                  STYRING, OVERTAGET], 5, "queued"),  # (1.1.5: et salg stopper straks, når Wattlas slipper)
                 ("wattlas_huawei_afladegraense", self.afladegraense, [STYRING, OVERTAGET], 1, "queued")]
 
     def tilg_netladning(self) -> bool:
         return _har(self.L, self.N(self.NET))
 
     async def stop_nu(self) -> None:
+        if self.til("tvangsafladning"):  # (1.1.5: netladningens "fra" stopper ikke et salg – netladningens styring gør, når salget er slut)
+            return
         try:
             await self._stop(self.enhed(self.SOC), self.st(self.h("tvangsladning")) != "off")
         except HomeAssistantError:  # (ladningen er stoppet; fejlede Charge from grid, står flaget, og styringens næste kørsel slår den fra)
@@ -872,10 +910,18 @@ class Huawei(Kanal):
     async def _stop(self, batteri: str | None, kontakt: bool) -> None:
         """Den tvungne ladning stoppes, og Charge from grid slås fra, når Wattlas selv har tændt den (kontakt: "tvangsladning" stod til – den
         tændes kun under det flag). Flaget til sidst: stoppet her, så sender styringen ikke en stop-kommando mere; fejler kontakten, står det."""
-        await self.tjeneste("huawei_solar", "stop_forcible_charge", {"device_id": batteri}, fortsaet=True)
+        try:
+            await self.tjeneste("huawei_solar", "stop_forcible_charge", {"device_id": batteri})
+            stoppet = True
+        except HomeAssistantError:
+            _LOGGER.warning("Wattlas huawei: stop_forcible_charge fejlede – prøves igen", exc_info=True)
+            stoppet = False
         if kontakt and self.i(self.NET) == "on":
             await self.kald("switch", "turn_off", self.NET)
         await self.saet("tvangsladning", False)
+        # (1.1.5: stop_forcible_charge stopper også en tvungen afladning – flaget står, til stoppet er gået igennem: næste kørsel prøver igen)
+        if stoppet and self.til("tvangsafladning"):
+            await self.saet("tvangsafladning", False)
 
     def tilg_solsalg(self) -> bool:
         return _har(self.L, self.N(self.SALG_TILG))
@@ -915,13 +961,39 @@ class Huawei(Kanal):
         # (bevidst forskel fra YAML: ikke mens stubbens nødstop har overtaget)
         return self.st(STYRING) == "on" and not _noedstop(self.hass) and self.til("netladning") and prog and watt >= 100 and soc < maal, watt
 
+    def _salg(self) -> int:
+        """1.1.5 salg fra batteriet: effekten (W, hele 10 W, højst batteriets maks. afladeeffekt) – 0 = intet salg. Kun når Wattlas styrer,
+        batterisalgets valg og flag står, og batteriet er over programmets SOC-mål."""
+        _p, maal, effekt, _prog = self.program()
+        soc = tal(self.i(self.SOC), -1)
+        try:
+            w = int(_floor(min(effekt, tal(self.L.attr(self.N(self.AFLADE), "max"), 0)) / 10) * 10)
+        except (OverflowError, ValueError):
+            w = 0
+        return w if self.styrer() and self.saelg() and w >= 100 and soc > maal else 0
+
     async def netladning(self, start: bool = False) -> None:
-        """Lader fra nettet i 10 min ad gangen, mens kernen beder om det, og kun op til det aktive programs SOC (mode queued, hvert 5. min)."""
+        """Lader fra nettet i 10 min ad gangen, mens kernen beder om det, og kun op til det aktive programs SOC (mode queued, hvert 5. min).
+        1.1.5: sælger fra batteriet på samme måde (tvungen afladning i 10 min ad gangen) – kun én tvungen ordre ad gangen."""
         lad, watt = self._lad()
         batteri = self.enhed(self.SOC)
         if not (_har(self.L, self.N(self.NET)) and batteri not in (None, "None", "")):
             return
+        if not lad and self._salg():
+            if self.st(self.h("tvangsladning")) != "off":  # (netladningen stoppes først)
+                await self._stop(batteri, True)
+            # (før ordren: dør integrationen imellem, stopper nødstoppet afladningen)
+            await self.saet("tvangsafladning", True)
+            if not (w := self._salg()):  # gentjek efter hver ventetid (som ladningen)
+                await self._stop(batteri, False)
+                return
+            await self.tjeneste("huawei_solar", "forcible_discharge", {"device_id": batteri, "duration": 10, "power": w})
+            if not self._salg():
+                await self._stop(batteri, False)
+            return
         if lad:
+            if self.til("tvangsafladning"):  # (1.1.5: et salg stoppes, før der lades)
+                await self._stop(batteri, False)
             # (før kontakten og ordren: dør integrationen imellem, stopper nødstoppet ladningen og slår kontakten fra)
             await self.saet("tvangsladning", True)
             if self.i(self.NET) != "on":
@@ -937,7 +1009,7 @@ class Huawei(Kanal):
             return
         # kun hvis Wattlas selv har startet en ladning – hver kommando er flere skrivninger. Charge from grid røres ellers ikke (bevidst forskel
         # fra YAML, fund 19: i skygge, med styringen fra og uden Wattlas' ladning er den din)
-        if self.st(self.h("tvangsladning")) != "off":
+        if self.st(self.h("tvangsladning")) != "off" or self.til("tvangsafladning"):
             await self._stop(batteri, True)
 
     def _aflad(self) -> tuple[float, float, float, int]:
@@ -981,6 +1053,10 @@ class Huawei(Kanal):
             kald.append(["huawei_solar", "stop_forcible_charge", {"device_id": self.enhed(self.SOC)}, f"{{{{ is_state('{n}', 'on') }}}}"])
             kald.append(["switch", "turn_off", {"entity_id": n}, f"{{{{ is_state('{n}', 'on') }}}}"])
             tjek.append(f"not is_state('{n}', 'on')")
+        if self.husket("tvangsafladning") == "on" or self.salg_mulig():
+            # 1.1.5 salget: den tvungne afladning kan ikke læses tilbage – intet "hvis": stubben sender stoppet, til det er gået igennem én gang
+            # (som salgsloftet). Batteriet stopper også selv inden for 10 min
+            kald.append(["huawei_solar", "stop_forcible_charge", {"device_id": self.enhed(self.SOC)}])
         if self.husket("afladegraense_sat") == "on":
             a = self.N(self.AFLADE)
             v = min(tal(self.husket("egen_afladeeffekt"), 0), tal(self.L.attr(a, "max"), 0) or tal(self.husket("egen_afladeeffekt"), 0))

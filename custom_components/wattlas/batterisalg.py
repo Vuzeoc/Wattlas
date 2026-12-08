@@ -1,5 +1,5 @@
 """Salg fra batteriet på Deye via Solarman (1.1.0), Deye via ESPHome og SunMate (1.1.1), Growatt og Growatt SPH (1.1.3: valget er kanalens eget,
-kanalens styring oversætter – port/KANAL_GROWATT_SPH.md) – eksperimentel, standard fra. Kontrakten:
+kanalens styring oversætter – port/KANAL_GROWATT_SPH.md), SolaX, Sofar, Solis og Huawei/EMMA (1.1.5, samme mønster) – eksperimentel, standard fra. Kontrakten:
 wattlas-src/port/KONTRAKT_batterisalg_deye.md. "Export First" herunder = kanalens salgsvalg (mellemled.WORK_MODE: ESPHome "Selling first" –
 samme Deye-register, men ESPHome-skrivevejen er ikke målt; hvert salg bekræftes på målt eksport, som på Solarman).
 
@@ -739,10 +739,11 @@ async def _mislykket(hass: HomeAssistant, per: int) -> bool:
 
 def _plan_ok(hass: HomeAssistant, wm: str) -> bool:
     """S11 5/12: nødstoppets gemte plan sætter tilstanden tilbage FØRST (ellers ingen Export First). 1.1.3 kanaler med styring i Python
-    (Growatt, SPH): valget er Wattlas' eget (findes ikke, når resten er død) – kanalens "slip" i planen skal have stop-kaldet."""
+    (Growatt, SPH; 1.1.5 SolaX, Sofar, Solis, Huawei): valget er Wattlas' eget (findes ikke, når resten er død) – kanalens "slip" i planen skal
+    have stop-kaldet (entiteten – eller tjenesten, Huawei: "huawei_solar.stop_forcible_charge")."""
     plan = getattr(hass.data.get("wattlas_noedstop"), "plan", None) or {}
     if (a := navne(hass)) is not None and a.stop:
-        return any(isinstance(k, list) and len(k) > 2 and (k[2] or {}).get("entity_id") == a.stop for k in plan.get("slip") or [])
+        return any(isinstance(k, list) and len(k) > 2 and a.stop in ((k[2] or {}).get("entity_id"), f"{k[0]}.{k[1]}") for k in plan.get("slip") or [])
     inv = plan.get("inverter") or []
     return bool(inv) and list(inv[0][:2]) in (["select", "select_option"], ["number", "set_value"]) and (inv[0][2] or {}).get("entity_id") == wm
 
