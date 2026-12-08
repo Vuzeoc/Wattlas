@@ -438,7 +438,7 @@ class EnergiAppCard extends HTMLElement {
       const batTxt = bat > 30 ? 'aflader' : bat < -30 ? 'lader' : 'hviler';
       // detaljer som på Wattlas Styring: priser, faser, strenge, batteriets tilstand
       const koeb = this.n('sensor.emhass_ui_koebspris'), salg = this.n('sensor.emhass_ui_salgspris');
-      const husK = this.n('sensor.hus_strompris_kontant'), husS = this.n('sensor.hus_strompris_nu'), tjener = this.a('sensor.hus_strompris_kontant', 'tjener_pr_kwh');
+      const husK = this.n('sensor.hus_strompris_kontant'), husS = this.n('sensor.hus_strompris_nu');
       const ph = [1, 2, 3].map(i => this.n('sensor.emhass_m_external_ct_w_l' + i));
       const anl = (this._cfg?.pv_anlaeg || []).slice(0, 2).map(p => [p.navn, this.n(p.entitet)]);
       const bV = this.n('sensor.emhass_m_battery_voltage'), bT = this.n('sensor.emhass_m_battery_temperature'), bK = this.n('sensor.emhass_ui_energi_til_raadighed');
@@ -455,9 +455,9 @@ class EnergiAppCard extends HTMLElement {
         tx(12, 150, udW > 30 && salg !== null ? krt(udW / 1000 * salg) : indW > 30 && koeb !== null ? krt(-indW / 1000 * koeb) : koeb !== null ? `${nf(koeb, 2)} kr/kWh` : '', C.net, 'exb', 'start') +
         tx(12, 164, [koeb !== null ? `køb ${nf(koeb, 2)}` : '', salg !== null ? `salg ${nf(salg, 2)} kr/kWh` : ''].filter(Boolean).join(' · '), C.net, 'ex', 'start') +
         tx(100, 342, ph.every(v => v !== null) ? ph.map((v, i) => `L${i + 1} ${nf(v / 1000, 1)}`).join(' · ') + ' kW' : '', 'var(--secondary-text-color)') +
-        // husets forbrug i kroner i timen: sælges der, er strømmen værd salgsprisen (den kunne være solgt), ellers husets pris
-        tx(648, 150, (tjener ?? husK) != null ? `${nf(load / 1000 * (tjener ?? husK), 2)} kr/t` : '', C.hus, 'exb', 'end') +
-        tx(648, 164, tjener != null ? `${nf(tjener, 2)} kr/kWh – kunne være solgt` : husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus, 'ex', 'end') +
+        // husets forbrug i kroner i timen = det, strømmen faktisk koster (sol = 0 kr; ikke den salgspris, den kunne have givet)
+        tx(648, 150, husK != null ? `${nf(load / 1000 * husK, 2)} kr/t` : '', C.hus, 'exb', 'end') +
+        tx(648, 164, husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus, 'ex', 'end') +
         anl.map(([n, v], k) => tx(398, 52 + 16 * k, v !== null ? `${esc(n)}: ${kw(Math.max(0, v))}` : '', C.sol, 'ex', 'start')).join('') +
         tx(bx, 410, bK !== null ? `${nf(bK, 1)} kWh over reserven` : '', C.bat, 'exb', ba) +
         tx(bx, 426, [bV !== null && !['Huawei', 'Growatt', 'SolaX', 'Sofar', 'Solis'].includes(this.st('sensor.emhass_maalekilde')?.state) ? nf(bV, 1) + ' V' : '',  /* Huawei: kanalens beregningsspænding, ikke batteriets */ bT !== null ? nf(bT, 1) + ' °C' : '', batPris !== null ? nf(batPris, 2) + ' kr/kWh' : ''].filter(Boolean).join(' · '), 'var(--secondary-text-color)', 'ex', ba) +
