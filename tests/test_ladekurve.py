@@ -58,6 +58,7 @@ async def maalingen():
     assert K.maaling(BE.Laeser(hass)) is None, 'netladningen lige slået til'
     # det, der ikke er en BMS-grænse: lille forskel (inverterens tab ~5 %), under 15 A, lav SOC, lille bestilling, ukendte tal, spænding uden for
     for navn, a in (('5 % tab', dict(sensor__emhass_m_battery_output_w_power=str(-150 * 55 * .95))),
+                    ('20 A mindre, men 87 %', dict(sensor__emhass_m_battery_output_w_power=str(-130 * 55))),
                     ('14 A forskel', dict(number__wattlas_netladestroem='40', sensor__emhass_m_battery_output_w_power=str(-26 * 55))),
                     ('SOC 84,9', dict(sensor__emhass_m_battery_soc='84.9')), ('bedt < 1500 W', dict(number__wattlas_netladestroem='25', sensor__emhass_m_battery_output_w_power='0')),
                     ('netladning fra', dict(switch__wattlas_netladning='off')), ('SOC ukendt', dict(sensor__emhass_m_battery_soc='unknown')),
@@ -179,6 +180,10 @@ def lette_hjerne():
     # fra 80 % på én halv time: uden kurve 100 %, med kurve kun det, batteriet kan tage
     p = LH.optimer(bestil([.5] + [3.0] * 23, soc=80, last=3000), 0); q = LH.optimer(bestil([.5] + [3.0] * 23, soc=80, last=3000, battery_charge_power_derating=t), 0)
     assert p['soc'][0] > 99 and q['soc'][0] < 97, (p['soc'][0], q['soc'][0])
+    # som EMHASS: brøk × ladeeffekt ind i batteriet. Start på et gitterpunkt (66 × 367 Wh = 80,75 %): 0,534 × 17 kW × ½ t = 4539 Wh → 12 trin
+    # = 14,7 % (med virkningsgraden én gang til: 11 trin)
+    q = LH.optimer(bestil([.5] + [3.0] * 23, soc=80.75, last=3000, battery_charge_power_derating=t), 0)
+    assert 95.2 < q['soc'][0] < 95.7, q['soc'][0]
     print(f'Let hjerne: gemmer mere før den billige halve time med langsom top (SOC {uden["soc"][:3]} → {med["soc"][:3]}), uden/ugyldig kurve = som før: OK')
 
 
