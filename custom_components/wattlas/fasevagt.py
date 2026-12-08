@@ -172,7 +172,9 @@ _FROSSEN_TEKST = ("Husets fasemåling har vist nøjagtig de samme tal på alle t
 
 def _styrer(L: Laeser) -> bool:
     from .batterisalg import saelger
+    from .varmtvand import FOER, GEMT
     return (L.st("switch.wattlas_netladning") == "on" or saelger(L.hass) or tal(L.attr("sensor.wattlas_lader", "ordre_a"), 0) > 0
+            or L.st(FOER) not in ("", "unknown", "unavailable") or tal(L.st(GEMT), 0) > 0  # 1.1.5 review 3: varmtvandets boost/hævede mål
             or any(L.st(f"switch.wattlas_forbruger{n}_aktiv") == "on" and L.st(L.st(f"text.wattlas_forbruger{n}_entitet")) == "on" for n in (1, 2, 3)))
 
 
@@ -196,6 +198,6 @@ def frossen(L: Laeser) -> bool:
 
 SENSORER += (
     Beskrivelse("emhass_ui_fase_frossen", "Wattlas fasemåling står stille", None, lambda L: (frossen(L), {"forklaring": _FROSSEN_TEKST}, True),
-                lambda L: (*CT, "switch.wattlas_netladning", "sensor.wattlas_lader", *(f"switch.wattlas_forbruger{n}_aktiv" for n in (1, 2, 3)),
+                lambda L: (*CT, "switch.wattlas_netladning", "sensor.wattlas_lader", "text.wattlas_varmtvand_foer", "number.wattlas_varmtvand_brugerens", *(f"switch.wattlas_forbruger{n}_aktiv" for n in (1, 2, 3)),
                            *(L.st(f"text.wattlas_forbruger{n}_entitet") for n in (1, 2, 3))), **_B, minut=True),
 )

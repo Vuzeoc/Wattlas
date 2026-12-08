@@ -92,6 +92,13 @@ async def main():
     assert FV.frossen(Laeser(hass)) is True, 'forbrugeren kører'
     S('switch.vp', 'off'); hass.data.pop(FV._HUSKET)
     assert FV.frossen(Laeser(hass)) is False
+    # review 3: varmtvandet er det eneste, Wattlas styrer (en boost står, eller målet er hævet)
+    from custom_components.wattlas import varmtvand as VV
+    for e, v, tom in ((VV.FOER, 'Normal', ''), (VV.GEMT, 48, 0)):
+        S(e, v)
+        assert FV.frossen(Laeser(hass)) is True, ('varmtvandet styrer', e)
+        S(e, tom); hass.data.pop(FV._HUSKET)
+        assert FV.frossen(Laeser(hass)) is False, e
     # sensorens kilder: faserne og styringen (genberegnes også hvert minut)
     k = set(SENSOR.kilder(Laeser(hass)))
     assert set(FV.CT) <= k and {'switch.wattlas_netladning', 'sensor.wattlas_lader', 'switch.wattlas_forbruger2_aktiv', 'switch.vp'} <= k and SENSOR.minut, k
