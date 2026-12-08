@@ -387,7 +387,7 @@ async def skaansom(hass: HomeAssistant, L: Laeser, emhass, bestilt: dict, H: dic
     """Den hårde plan H er publiceret og godkendt. Er den bløde grænse sat og bandt den, regnes planen én gang til med ladeeffekten = grænsen
     og bruges kun, hvis den er gyldig og skaansom_grund siger ja (så publiceres den igen uden præfiks). Alt andet – fejl, timeout, ugyldig,
     forældet – giver H (aldrig ingen plan). Returnerer (planen, teksten til planens egenskab `skaansom`)."""
-    g = _n(L, "skaansom_ladeeffekt_w", 0)
+    g = tal(L.st(SKAANSOM), 0)
     noegle = (start_ts, g, cl)
     husk = hass.data.get(_HUSK)
     if husk and husk[0] == noegle:
@@ -404,7 +404,7 @@ async def skaansom(hass: HomeAssistant, L: Laeser, emhass, bestilt: dict, H: dic
             pub = await emhass("publish-data", {**publ, "publish_prefix": SKAANSOM_PRE, "number_of_deferrable_loads": 0, **laster})
             await asyncio.sleep(2)
             S = plan_ud(L, SKAANSOM_PRE)
-            if not (resultater_ok(L, fra, _status(pub), g, dl, start_ts, SKAANSOM_PRE)
+            if not (resultater_ok(L, fra, _status(pub), cl, dl, start_ts, SKAANSOM_PRE)
                     and kandidat({"input": {"start_ts": start_ts}, "output": S, "time": L.nu().isoformat()}, L)[0]):
                 grund = "blød plan ugyldig eller forældet"
             elif not (grund := skaansom_grund(H, S, p["koeb"], p["salg"], max(0, min(1, _n(L, "slid", 0.25))))):
@@ -412,7 +412,7 @@ async def skaansom(hass: HomeAssistant, L: Laeser, emhass, bestilt: dict, H: dic
                 pub = await emhass("publish-data", {**publ, "number_of_deferrable_loads": 0, **laster})
                 await asyncio.sleep(2)
                 # (EMHASS udgiver sin seneste beregning = den bløde; er det noget andet, står den hårde stadig som den gemte plan)
-                if resultater_ok(L, fra, _status(pub), g, dl, start_ts) and plan_ud(L) == S:
+                if resultater_ok(L, fra, _status(pub), cl, dl, start_ts) and plan_ud(L) == S:
                     return S, f"brugt (+{_sek(t0)} s)"
                 grund = "blød plan kunne ikke udgives"
     except Exception as e:  # noqa: BLE001 – den hårde plan er godkendt: en fejl i forsøget må ikke koste planen (fx timeout 120 s)
@@ -518,13 +518,12 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     if not kandidat({"input": {"start_ts": start_ts}, "output": ud, "time": L.nu().isoformat()}, L)[0]:
         raise Stop("Den publicerede tidsplan er ufuldstændig eller ugyldig. Den gemte plan bevares.")
     sk = {}
-    if _n(L, "skaansom_ladeeffekt_w", 0) > 0:  # 1.1.5 (0 = fra: intet ekstra kald, ingen ny nøgle i hændelsen – som før)
+    if tal(L.st(SKAANSOM), 0) > 0:  # 1.1.5 (0 = fra: intet ekstra kald, ingen ny nøgle i hændelsen – som før)
         ud, sk["skaansom"] = await skaansom(hass, L, emhass, bestilling(se), ud, start_ts, p, publ, laster, cl, dl)
-    # (1.1.5: kunne den valgte bløde plan ikke udgives, kan sensorerne vise en anden plan end den gemte – reguleringen skriver tallene igen
-    # fra den gemte plan inden for 30 s)
-    for e, kilde in (("number.emhass_plan_batteri_w", "sensor.p_batt_forecast"), ("number.emhass_plan_soc", "sensor.soc_batt_forecast"),
-                     ("number.emhass_plan_net_w", "sensor.p_grid_forecast")):
-        await indstilling.saet(hass, e, float(L.st(kilde)))
+    for e, kilde in (("number.emhass_plan_batteri_w", "p_batt_forecast"), ("number.emhass_plan_soc", "soc_batt_forecast"),
+                     ("number.emhass_plan_net_w", "p_grid_forecast")):
+        # (1.1.5: med skånsom ladning fra planen, der gemmes – kunne den bløde ikke udgives igen, viser sensorerne måske en anden)
+        await indstilling.saet(hass, e, float(ud[kilde][0][1]) if sk else float(L.st(f"sensor.{kilde}")))
     await indstilling.saet(hass, "datetime.emhass_plan_tid", L.nu().timestamp())
     await indstilling.saet(hass, "switch.emhass_plan_gyldig", True)
     persistent_notification.async_dismiss(hass, "emhass_planfejl")

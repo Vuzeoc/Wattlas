@@ -251,7 +251,8 @@ async def main():
         forsoeg['halvtimeskift før genudgivelsen'] = halvtime_genudgiv
         forsoeg['halvtimeskift under den bløde beregning'] = halvtime
         for navn, f in forsoeg.items():
-            log, h, stop, hoved, _ = await koer(BLOED, lang, f)
+            log, h, stop, hoved, skrevet = await koer(BLOED, lang, f)
+            assert skrevet['number.emhass_plan_net_w'] == h[0]['output']['p_grid_forecast'][0][1], (navn, 'tallene fra den gemte plan')
             assert not stop and len(h) == 1 and h[0]['skaansom'].startswith('hård: ') and ladet(h[0]['output']) > BLOED + 50, (navn, stop, h and h[0].get('skaansom'))
             if navn not in ('genudgivelsen er en anden plan', 'halvtimeskift før genudgivelsen'):  # (dér viser sensorerne den anden/bløde
                 # plan til næste beregning – den gemte plan, som reguleringen bruger, er den hårde)
