@@ -10,6 +10,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   grænsen, og en afvist plan regnes ikke igen i samme halve time. Reguleringen og alle grænser er uændrede; solen lader som før. Valget står
   på den gemte plan (`skaansom`). Med den lette hjerne vælges planen med fuld kraft oftere: dens SOC-trin følger ladeeffekten og giver små
   forskelle mellem de to planer
+- **Et kald til EMHASS prøves én gang til, når EMHASS har lukket forbindelsen.** Set i testen med EMHASS 0.20: et kald 2 sekunder
+  efter det forrige fik en forbindelse, EMHASS allerede havde lukket, og nåede aldrig frem. Kun ved den fejl – ikke ved timeout
 
 ## 1.1.4 – nettet måles som summen af faserne, planen midt i en halv time
 - **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder
