@@ -2,7 +2,7 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 1.1.5 – under arbejde
+## 1.1.5 – ladekurve, én importgrænse, skånsom ladning, vagt mod frossen fasemåler
 - **Skånsom ladning (ny, slået fra som standard).** Planen lader fra nettet med fuld kraft, hvis én halv time er billigst. Med
   *Skånsom ladning* sat (W) regnes planen én gang til med ladeeffekten begrænset, og den bruges kun, når den aldrig har mindre i batteriet,
   før batteriet aflader eller sælger, når samme højeste og slut-niveau (± 0,5 %) og højst koster 1 kr. mere over planen. Ellers bruges planen
