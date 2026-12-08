@@ -227,18 +227,16 @@ async def main():
                 ur[0] = dt_util.as_local(dt_util.utc_from_timestamp(s + 1801))
         forsoeg['forældet (gamle sensorer)'] = forældet
 
-        def over_loftet(h_, d, ur, s, hs):  # den bløde plan går over importloftet i en senere række (første række ok)
+        def over_loftet(h_, d, ur, s, hs):  # den bløde plan lader over ladegrænsen i en senere række (første række, pris og SOC uændret)
             if h_ == 'publish-data' and d.get('publish_prefix'):
-                pl = copy.deepcopy(hs.data[E.LET]); pl['p_grid'][5] = HAARD + 1000
-                E._udgiv(hs, pl, BE.SKAANSOM_PRE, [], 0)
-                return {'status': 200, 'content': 'ok'}
-        forsoeg['blød plan over importloftet senere (kandidat)'] = over_loftet
+                hs.data[E.LET]['p_batt'][5] = -(HAARD + 1000)  # (også i genudgivelsen: ellers afviste den anden plan den alligevel)
+        forsoeg['blød plan over ladegrænsen senere (kandidat)'] = over_loftet
 
         def anden(h_, d, ur, s, hs, n=[0]):  # genudgivelsen udgiver en anden plan end den bløde (fx en anden beregning imens)
             if h_ == 'publish-data' and not d.get('publish_prefix'):
                 n[0] += 1
                 if n[0] == 2:
-                    pl = copy.deepcopy(hs.data[E.LET]); pl['p_batt'][3] += 100
+                    pl = copy.deepcopy(hs.data[E.LET]); pl['p_batt'][3] += 100; pl['p_grid'][0] += 100
                     E._udgiv(hs, pl, '', [], 0)
                     return {'status': 200, 'content': 'ok'}
         forsoeg['genudgivelsen er en anden plan'] = anden
