@@ -159,7 +159,8 @@ SENSORER += (
 # ikke. Fundet én gang, holder den, til et tal ændrer sig (ellers: stop → ingen aktivitet → start igen på det samme tal, hver runde). Den
 # huskes i hass.data af den, der først finder den (reguleringen, en forbruger, laderen, sensoren) – ikke i sensorens tilstand, som først
 # regnes ved næste minut: så nåede netladningen at stoppe, før den var meldt, og startede igen.
-# Uden aktivitet meldes intet: en stille nat med en grov måling må ikke låse, og den første runde med aktivitet stopper igen (op højst +10 A).
+# Uden aktivitet meldes intet: en stille nat med en grov måling må ikke låse. Prisen: er måleren frosset før en start, kører netladningen én
+# runde (30 s, højst +10 A), salget og en forbruger én runde på fuld effekt, og laderen til VENT_DATA_S (ca. 2 min) – så stoppes de.
 FROSSEN = "binary_sensor.emhass_ui_fase_frossen"
 _HUSKET = "wattlas_fase_frossen"  # hass.data: fasernes last_changed, da de blev fundet frosne
 STILLE_S = 900  # målt på en Deye (10,5 døgn, 30-s målinger): de tre faser stod højst 2,4 min helt stille på én gang, også ved 1–5 W om natten
