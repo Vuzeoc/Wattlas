@@ -2,14 +2,14 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 1.1.4 – under arbejde
+## 1.1.4 – nettet måles som summen af faserne, planen midt i en halv time
 - **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder
   inverterens *Grid Power* den interne strømtang – salget så ca. 1,4 kW for stort ud, og husets forbrug ca. 1,4 kW for lille (ca. 0,1 kW).
   Regnskabet, egetforbruget og salgets regulering byggede på det forkerte tal. Nu er nettet summen af de tre faser på Deye (Solarman,
   parallel, ESPHome), SunMate, Huawei (også EMMA), Sofar, SolaX og Solis, og husets forbrug rettes med samme forskel. Kanalens eget tal står i
   `net_kanal` på målekilden. Ikke på Growatt, Growatt SPH, SPF og Sonnen (deres fasetal er skøn eller husets forbrug). Er en fase ukendt, er
   alle tre 0, eller melder kanalen køb, og viser faserne tydeligt mindre (300 W + 10 %), bruges kanalens total som før. Deyes forbrugstæller
-  (*forbrug i dag*) står stadig stille under salg – den er inverterens egen
+  (*forbrug i dag*) står stadig stille under salg – den er inverterens egen tæller
 - **Planen midt i en halv time regner kun med den tid, der er tilbage.** EMHASS og den lette hjerne regner den igangværende halve time
   som en hel halv time fra det målte batteriniveau. Midt i en netladning viste planen derfor batteriet næsten fuldt ved halvtimens slutning og
   lagde ingen ladning i den næste (målt: med 5 min tilbage planlagde den 30 min ladning mere). Nu trækkes startniveauet tilbage med det,
