@@ -291,7 +291,7 @@ class EnergiAppCard extends HTMLElement {
       else if (a === 'ln') { const e = this.st('number.wattlas_lader_ladet')?.entity_id || 'number.wattlas_lader_ladet'; this._hass.callService(e.split('.')[0], 'set_value', {entity_id: e, value: 0}); this._handling(); return; }  // (den gamle hjælper, til HA er genstartet efter opdateringen)
       else if (a === 'num') { const [id, d, loft] = v.split('|'), s = this.st(id); if (!s) return;  // loft: fx laderens grænse fra opsætningen
         // (1.1.5: Maks. køb fra elnettet er planens importgrænse – et påkrævet tal: aldrig under 1000 W, som planen selv bruger; 0 stoppede Wattlas)
-        const x = Math.max(id.endsWith('maks_netimport_w') ? 1000 : s.attributes.min, Math.min(s.attributes.max, loft ? Number(loft) : Infinity, Math.round((parseFloat(s.state) + Number(d)) * 100) / 100));
+        const x = Math.max(id.endsWith('maks_netimport_w') ? 1000 : s.attributes.min, Math.min(s.attributes.max, loft ? Number(loft) : id.endsWith('maks_netimport_w') ? this.n('number.wattlas_import_graense_w') || Infinity : Infinity, Math.round((parseFloat(s.state) + Number(d)) * 100) / 100));
         this._hass.callService(id.split('.')[0], 'set_value', {entity_id: id, value: x}); this._handling(); return; }
       else if (a === 'tog') { const s = this.st(v); if (!s) return;
         if (v === 'switch.wattlas_skygge' && !confirm(s.state === 'on' ? 'Slå skygge fra? Wattlas begynder at styre inverteren.' : 'Slå skygge til? Wattlas giver inverteren tilbage (selvforbrug) og viser derefter kun, hvad den ville gøre.')) return;

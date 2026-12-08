@@ -259,6 +259,13 @@ for (const [n, kw] of [['f8', 17], ['f8b', 11], ['f8c', 0]]) { const kald = [], 
     {callService: async (d, t, x) => { kald.push([x.entity_id, x.value]); }}); await vent(10);
   for (const v of ['number.wattlas_maks_netimport_w|-500', 'number.wattlas_skaansom_ladeeffekt_w|-500']) k._klik({target: {closest: () => ({dataset: {a: 'num', v}})}});
   ud.impmin = kald; }
+// 1.1.5 review 1: + på Maks. køb fra elnettet går aldrig over importloftet (uden loft: op som før)
+for (const [n, loft] of [['impmax', 17000], ['impmax0', 0]]) { const kald = [], k = new App(); globalThis.location.hash = '#styring'; k.setConfig({tabs: S});
+  const tal = v => ({state: String(v), attributes: {min: 0, max: 100000}});
+  k.hass = hass({...g, 'number.wattlas_maks_netimport_w': tal(17000), 'number.wattlas_import_graense_w': tal(loft)},
+    {callService: async (d, t, x) => { kald.push([x.entity_id, x.value]); }}); await vent(10);
+  k._klik({target: {closest: () => ({dataset: {a: 'num', v: 'number.wattlas_maks_netimport_w|500'}})}});
+  ud[n] = kald; }
 // fund 11: kontakterne sender tænd/sluk efter det, der blev spurgt om – ikke "skift"; fund 12: en rulleliste opdaterer straks
 { const kald = [], k = new App(); globalThis.location.hash = '#styring'; k.setConfig({tabs: S});
   k.hass = hass({...g, 'switch.emhass_styring_aktiv': 'on', 'switch.wattlas_skygge': 'off'}, {callService: async (d, t, x) => { kald.push([d, t, x.entity_id || x.option]); }}); await vent(10);
@@ -319,6 +326,7 @@ assert ud['f8'] == [['set_value', 'number.wattlas_reserve', 20]], ('audit 7/12 f
 assert ud['f8b'] == [['set_value', 'number.wattlas_reserve', 20], ['set_value', 'number.wattlas_maks_netimport_w', 11000]] and ud['f8c'] == ud['f8'], \
     ('1.1.5: hvad-hvis kW i den ene importgrænse (W), 0 sættes ikke', ud['f8b'], ud['f8c'])
 assert ud['imp'] == ['17,0 kW · 25 A', '11,0 kW · 16 A'], ('1.1.5: Maks. køb fra elnettet = planens importgrænse', ud['imp'])
+assert ud['impmax'] in ([], [['number.wattlas_maks_netimport_w', 17000]]) and ud['impmax0'] == [['number.wattlas_maks_netimport_w', 17500]], ('1.1.5 review 1: aldrig over importloftet', ud['impmax'], ud['impmax0'])
 assert ud['impmin'] == [['number.wattlas_maks_netimport_w', 1000], ['number.wattlas_skaansom_ladeeffekt_w', 0]], ('1.1.5: importgrænsen aldrig under 1000 W', ud['impmin'])
 assert ud['f11'] == [[['switch', 'turn_off', 'switch.emhass_styring_aktiv'], ['switch', 'turn_on', 'switch.wattlas_skygge'],
                       ['select', 'select_option', 'select.wattlas_lader_ved_salg']], True], ('audit 7/12 fund 11/12: tænd/sluk, ikke skift; rullelisten straks', ud['f11'])
