@@ -36,6 +36,10 @@ def maaling(L: Laeser) -> tuple[int, float] | None:
     soc, vb, b = (L.st(e) for e in ("sensor.emhass_m_battery_soc", "sensor.emhass_m_battery_voltage", "sensor.emhass_m_battery_output_w_power"))
     if not (er_tal(soc) and er_tal(vb) and er_tal(b) and 45 <= float(vb) <= 58 and BAAND[0] <= float(soc) <= 100):
         return None
+    # (review: ved programmets mål (planens mål i hele 5 %, reguler._kap) stopper inverteren selv – netladningen står op til 30 s endnu, og
+    # 0 W lignede en BMS-grænse. Kun under målet – 1 %, SOC-målingen er i hele procent)
+    if not float(soc) < math.ceil(tal(L.st("number.emhass_plan_soc"), 0) / 5) * 5 - 1:
+        return None
     bedt, taget = float(a.state) * float(vb), -float(b)  # (batteriet: + = afladning)
     if bedt < 1500 or not taget < 0.85 * bedt or bedt - taget < 15 * float(vb):
         return None

@@ -40,7 +40,7 @@ async def maalingen():
     S = hass.states.async_set
     nu = [T0]
     base = {'switch.wattlas_netladning': 'on', 'number.wattlas_netladestroem': '150', 'sensor.emhass_m_battery_soc': '92',
-            'sensor.emhass_m_battery_voltage': '55', 'sensor.emhass_m_battery_output_w_power': '-4900'}
+            'sensor.emhass_m_battery_voltage': '55', 'sensor.emhass_m_battery_output_w_power': '-4900', 'number.emhass_plan_soc': '99.8'}
 
     def saet(**aendr):  # (tilstandene stemples med testens ur)
         for e, v in {**base, **{k.replace('__', '.'): v for k, v in aendr.items()}}.items():
@@ -63,7 +63,10 @@ async def maalingen():
                     ('netladning fra', dict(switch__wattlas_netladning='off')), ('SOC ukendt', dict(sensor__emhass_m_battery_soc='unknown')),
                     ('effekt utilgængelig', dict(sensor__emhass_m_battery_output_w_power='unavailable')), ('spænding 60 V', dict(sensor__emhass_m_battery_voltage='60')),
                     ('spænding mangler', dict(sensor__emhass_m_battery_voltage='unknown')), ('ladestrøm tekst', dict(number__wattlas_netladestroem='x')),
-                    ('SOC over 100', dict(sensor__emhass_m_battery_soc='101'))):
+                    ('SOC over 100', dict(sensor__emhass_m_battery_soc='101')),
+                    # ved programmets mål (planens mål i hele 5 %) stopper inverteren selv – det er ikke BMS'en (review)
+                    ('ved målet 95 %', dict(number__emhass_plan_soc='92', sensor__emhass_m_battery_soc='94', sensor__emhass_m_battery_output_w_power='0')),
+                    ('målet ukendt', dict(number__emhass_plan_soc='unknown'))):
         saet(**a); frem()
         assert K.maaling(BE.Laeser(hass)) is None, navn
         saet(); frem()
@@ -72,7 +75,8 @@ async def maalingen():
         hass.states.async_remove(e)
         assert K.maaling(BE.Laeser(hass)) is None, f'{e} mangler'
         saet(); frem()
-    for soc, b in (('85', 85), ('89.9', 85), ('95', 95), ('97.9', 95), ('98', 98), ('100', 98)):
+    saet(number__emhass_plan_soc='92', sensor__emhass_m_battery_soc='93.9'); assert K.maaling(BE.Laeser(hass)) == (90, 4900.0), 'under målet – 1 %'
+    for soc, b in (('85', 85), ('89.9', 85), ('95', 95), ('97.9', 95), ('98', 98), ('98.9', 98)):
         saet(sensor__emhass_m_battery_soc=soc); assert K.maaling(BE.Laeser(hass))[0] == b, soc
     saet(sensor__emhass_m_battery_output_w_power='800')  # (aflader trods netladning: taget 0)
     assert K.maaling(BE.Laeser(hass)) == (90, 0.0)
@@ -112,7 +116,7 @@ async def kurven():
         assert K.kurve(hass, nu) == {}, skidt
     # læringen glemmer de gamle, når den skriver (også et ødelagt lager)
     for e, v in (('switch.wattlas_netladning', 'on'), ('number.wattlas_netladestroem', '150'), ('sensor.emhass_m_battery_soc', '96'),
-                 ('sensor.emhass_m_battery_voltage', '55'), ('sensor.emhass_m_battery_output_w_power', '-2000')):
+                 ('sensor.emhass_m_battery_voltage', '55'), ('sensor.emhass_m_battery_output_w_power', '-2000'), ('number.emhass_plan_soc', '100')):
         hass.states.async_set(e, v, timestamp=nu)
     d[K.NOEGLE] = {'95': [[nu - K.ALDER_S - 5, 1]] * 3 + [[nu, 2100]], '90': 'x'}
     ur(dt_util.utc_from_timestamp(nu + K.STABIL_S + 1))
