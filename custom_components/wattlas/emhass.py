@@ -34,13 +34,19 @@ async def _kald(call: ServiceCall) -> dict:
     if not noegle or not adresse:
         raise HomeAssistantError("Wattlas: EMHASS-nøglen eller -adressen mangler (Enheder og tjenester → Wattlas → Konfigurer)")
     handling = call.data["handling"]
-    try:
-        async with async_get_clientsession(hass).post(f"{adresse}/action/{handling}", json=call.data["data"],
-                                                      headers={"Authorization": f"Bearer {noegle}"},
-                                                      timeout=aiohttp.ClientTimeout(total=TIMEOUT_S[handling])) as r:
-            return {"status": r.status, "content": await r.text(errors="replace")}
-    except (TimeoutError, aiohttp.ClientError, ValueError) as e:  # kun fejlens type: teksten kan rumme kaldets indhold
-        raise HomeAssistantError(f"Wattlas: EMHASS svarede ikke ({type(e).__name__})") from None
+    for forsoeg in (1, 2):
+        try:
+            async with async_get_clientsession(hass).post(f"{adresse}/action/{handling}", json=call.data["data"],
+                                                          headers={"Authorization": f"Bearer {noegle}"},
+                                                          timeout=aiohttp.ClientTimeout(total=TIMEOUT_S[handling])) as r:
+                return {"status": r.status, "content": await r.text(errors="replace")}
+        except aiohttp.ServerDisconnectedError as e:
+            # (1.1.5, målt i VM'en med EMHASS 0.20: et kald 2 s efter det forrige fik en genbrugt forbindelse, EMHASS havde lukket – kaldet
+            # nåede aldrig frem. Begge handlinger kan gentages uden skade: én gang til på en ny forbindelse)
+            if forsoeg == 2:
+                raise HomeAssistantError(f"Wattlas: EMHASS svarede ikke ({type(e).__name__})") from None
+        except (TimeoutError, aiohttp.ClientError, ValueError) as e:  # kun fejlens type: teksten kan rumme kaldets indhold
+            raise HomeAssistantError(f"Wattlas: EMHASS svarede ikke ({type(e).__name__})") from None
 
 
 def _tal(hass: HomeAssistant, e: str) -> float | None:

@@ -266,6 +266,48 @@ async def main():
 asyncio.run(main())
 
 
+# ---------------- (2b) EMHASS lukkede en ledig forbindelse (målt i VM'en): ét nyt forsøg – men ikke ved andre fejl, og ikke mere end ét ----------------
+async def forbindelse():
+    import types
+    import aiohttp
+    hass = await ny_hass()
+    hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data={'emhass_noegle': 'x', 'emhass_adresse': 'http://emhass:5000'})]
+    kald = types.SimpleNamespace(hass=hass, data={'handling': 'publish-data', 'data': {}})
+
+    class Svar:
+        status = 200
+        async def text(self, errors=None): return 'ok'
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+
+    def session(fejl):
+        n = []
+        def post(*a, **k):
+            n.append(1)
+            if len(n) <= len(fejl):
+                raise fejl[len(n) - 1]
+            return Svar()
+        return types.SimpleNamespace(post=post), n
+    ur = E.async_get_clientsession
+    try:
+        for fejl, ventet, forsoeg in (([], 200, 1), ([aiohttp.ServerDisconnectedError()], 200, 2),
+                                      ([aiohttp.ServerDisconnectedError()] * 2, 'fejl', 2), ([TimeoutError()], 'fejl', 1)):
+            s, n = session(fejl)
+            E.async_get_clientsession = lambda h, s=s: s
+            try:
+                r = (await E._kald(kald))['status']
+            except HomeAssistantError:
+                r = 'fejl'
+            assert r == ventet and len(n) == forsoeg, (fejl, r, len(n))
+    finally:
+        E.async_get_clientsession = ur
+    await hass.async_stop(force=True)
+    print('EMHASS lukkede forbindelsen: ét nyt forsøg (ikke ved timeout, højst ét): OK')
+
+
+asyncio.run(forbindelse())
+
+
 # ---------------- (3) genberegning: hver halve time en ny plan fra det, batteriet faktisk har (planen følges) ----------------
 def forloeb(koeb, salg, laast, skaansom, last, pv=None, n=24, soc0=20.0):
     """Følger den valgte plans første trin hver halve time (horisonten skrumper ikke: priserne er kendte et døgn frem). Returnerer SOC før

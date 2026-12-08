@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import time
 from collections.abc import Mapping
@@ -24,6 +25,7 @@ from .kilder import as_timestamp, rund
 from .plan import kandidat
 from .strompris import Laeser, er_tal, koeb, salg, tal, tarif
 
+_LOGGER = logging.getLogger(__name__)
 SPOT, SOL = "sensor.wattlas_spotpris", "text.wattlas_solprognose_entitet"
 _T = {k: f"number.wattlas_{k}" for k in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr")}
 
@@ -417,6 +419,7 @@ async def skaansom(hass: HomeAssistant, L: Laeser, emhass, bestilt: dict, H: dic
                 grund = "blød plan kunne ikke udgives"
     except Exception as e:  # noqa: BLE001 – den hårde plan er godkendt: en fejl i forsøget må ikke koste planen (fx timeout 120 s)
         grund = f"blød beregning fejlede ({type(e).__name__})"
+        _LOGGER.warning("Wattlas: skånsom ladning – den bløde plan fejlede, den hårde bruges: %s", e)
     tekst = f"hård: {grund} (+{_sek(t0)} s)"
     hass.data[_HUSK] = (noegle, tekst)
     return H, tekst
