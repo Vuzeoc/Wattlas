@@ -17,6 +17,7 @@ sys.path.insert(0, str(REPO))
 from custom_components.wattlas import kilder as KI  # noqa: E402
 from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
 NY_ALARM = 'binary_sensor.emhass_ui_ikke_givet_tilbage'
+NYE = (NY_ALARM, 'binary_sensor.emhass_ui_fase_frossen')  # (1.1.5: fasemålingen står stille)
 
 
 def render(skabelon, hass):
@@ -93,7 +94,7 @@ async def main():
             S(e, '1', {'detailedForecast': solcast_raekker()})
         S(KI.FORSIGTIG, TAL(rnd.randint(0, 150), 30))
         for e in KI.ALARMER:
-            if e == NY_ALARM:  # bevidst forskel (audit 3/12 A5): ny i 1.0.0, ikke i 0.9.0's skabelon – prøves for sig efter tvillingen
+            if e in NYE:  # bevidst forskel (audit 3/12 A5): ny i 1.0.0, ikke i 0.9.0's skabelon – prøves for sig efter tvillingen
                 continue
             if rnd.random() < .85:
                 S(e, vaelg('off', 'off', 'on', 'unavailable'), vaelg({}, {'friendly_name': e.split('.')[1].replace('_', ' ').title()}))
@@ -135,7 +136,10 @@ async def main():
     S(NY_ALARM, 'on', {'friendly_name': 'Wattlas inverteren er ikke givet tilbage'})
     v, attr, _ = problem.beregn(KI.Laeser(hass))
     assert v is True and attr['alarmer'] == ['Wattlas inverteren er ikke givet tilbage'], (v, attr)
-    print('Wattlas problem med "ikke givet tilbage" (ny i 1.0.0): OK')
+    S(NY_ALARM, 'off'); S(NYE[1], 'on', {'friendly_name': 'Wattlas fasemåling står stille'})
+    v, attr, _ = problem.beregn(KI.Laeser(hass))
+    assert v is True and attr['alarmer'] == ['Wattlas fasemåling står stille'], (v, attr)
+    print('Wattlas problem med "ikke givet tilbage" (ny i 1.0.0) og "fasemåling står stille" (1.1.5): OK')
 
     # 2) en ny kilde i indstillingen følges (som en skabelon): sensoren genberegnes ved ændringer i den nye kilde, ikke i den gamle
     from homeassistant.helpers.entity_component import EntityComponent

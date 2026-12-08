@@ -14,6 +14,12 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
 - **Plan-validering:** en plan bruges kun, hvis den er optimal, frisk, har rigtig længde og ligger inden for grænserne.
   Ellers bruges den gemte reserveplan (højst 2 timer gammel) eller selvforbrug.
 - **Friske målinger:** målinger ældre end 90 sekunder eller uden for gyldigt område stopper styringen.
+- **Fasemålingen må ikke stå stille** (1.1.5): viser alle tre faser nøjagtig de samme tal i 15 minutter, mens Wattlas styrer strøm (netladning,
+  salg, en forbruger eller elbilen), regnes fasemålingen som ukendt – en måler, der fryser, men bliver ved med at melde, ser ellers frisk ud.
+  Så stopper netladning, salg fra batteriet, forbrugerne, laderen og varmtvandet, og der kommer en besked (*Wattlas fasemåling står stille*).
+  Det holder, til et af tallene ændrer sig. Uden styring meldes intet (en stille nat med lav last må ikke give alarm), og 0 W på alle tre
+  (ingen strømtænger) kan ikke skelnes fra en frossen måler og meldes heller ikke. En elmåler til faseværnet, der står stille, giver
+  advarslen *Elmåleren svarer ikke*.
 - **Elmåleren som netmåling** (1.1.2, eksperimentel, slået fra som standard): en valgt elmåler bruges kun til nettet og kun, når den er
   frisk (et nyt tal inden for 90 sekunder), melder W/kW på 0 eller mere og ikke viser tydeligt mindre køb end inverterens egen måling
   (mere end 300 W + 10 %). Ellers gælder inverterens måling som uden elmåler. Fasegrænsen, hovedsikringen og nødstoppet regner stadig med

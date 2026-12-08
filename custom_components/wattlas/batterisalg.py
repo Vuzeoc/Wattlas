@@ -323,6 +323,9 @@ def grund(L: Laeser, v: dict) -> str | None:
         return "huset bruger planens afladning"
     if _net(L, False) > MARGEN_W and saelger(L.hass) and _d(L.hass).get("bekraeftet"):  # (før salget kan huset købe – det er ikke salgets import; VM 5/12)
         return "salget giver import"
+    from .fasevagt import frossen
+    if frossen(L):  # 1.1.5: fasemålingen står stille = ukendt
+        return "fasemålingen står stille"
     g, sikring = tal(st("number.wattlas_fase_graense_a")), tal(st("number.wattlas_sikring_a"), 0)
     for i in (1, 2, 3):
         p, u = tal(st(f"sensor.emhass_m_external_ct_w_l{i}")), tal(st(f"sensor.emhass_m_grid_current_v_l{i}"))

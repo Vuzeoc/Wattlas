@@ -96,6 +96,9 @@ class Verden:
             self.S('sensor.emhass_m_external_ct_w_l1', n_inv)
         self.S(BS.BATT, round(batt)); self.S(BS.PV, f['pv'])
         self.S(BS.SOC, f['soc']); self.S('sensor.emhass_m_load_w_totalpower', 50 if saelger else f['hus'])  # (målt: huset 46–69 W under salg)
+        for i in (1, 2, 3):  # 1.1.5: en rigtig fasemåling svinger (fasevagt.frossen) – samme tal, skiftevis "300"/"300.0", så den ikke står stille
+            x = self.st(f'sensor.emhass_m_external_ct_w_l{i}')
+            self.S(f'sensor.emhass_m_external_ct_w_l{i}', x[:-2] if x.endswith('.0') else x + '.0' if x.lstrip('-').isdigit() else x)
 
     def inv1(self, hvad):
         """Invariant 1, ved hver skrivning: i Export First højst ét program med effekt, aldrig standardværdien, og over reserven."""
@@ -1628,6 +1631,18 @@ async def nedskru_113():
         V.S(e, 'nan')
         assert BS.grund(Laeser(hass), v_(V)) == 'fasegrænsen', e
     print('1.1.3 (f): skruet ned ved fasegrænsen og eksportloftet (begge tolkninger), stop ved MIN_W / vedvarende / hovedsikring / ukendt: OK')
+    # 1.1.5: fasemålingen står stille under salget (alle tre uændret i 15 min) = ukendt: straks ud (fasevagt.frossen)
+    hass, V = await ny()
+    await ind(hass, V)
+    for i in (1, 2, 3):
+        e = f'sensor.emhass_m_external_ct_w_l{i}'
+        x = hass.states.get(e).state
+        hass.states.async_remove(e); hass.states.async_set(e, x, {}, timestamp=V.nu.timestamp() - 900)
+    assert BS.grund(Laeser(hass), v_(V)) == 'fasemålingen står stille'
+    n = len(V.log)
+    await runde(hass, V)
+    assert skriv(V, n)[0] == ('valg', WM, CT), ('fasemålingen står stille: straks ud', skriv(V, n))
+    print('1.1.5: frossen fasemåling under salget: straks ud: OK')
 
 
 async def salgsloft_113():

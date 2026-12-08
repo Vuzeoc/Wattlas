@@ -19,7 +19,7 @@ class Tilstande:
         self.d = {}
         for e, v in d.items():
             s, a, alder = (v + ({}, 0)[len(v) - 1:])[:3] if isinstance(v, tuple) else (v, {}, 0)
-            self.d[e] = types.SimpleNamespace(state=str(s), attributes=a, last_reported=NU - timedelta(seconds=alder))
+            self.d[e] = types.SimpleNamespace(state=str(s), attributes=a, last_reported=NU - timedelta(seconds=alder), last_changed=NU - timedelta(seconds=alder))
 
     def get(self, e):
         return self.d.get(e)

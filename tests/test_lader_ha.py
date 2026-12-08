@@ -234,6 +234,15 @@ async def main():
     await trin(3)
     assert not fysik['til'], 'stop efter to minutter uden målinger'
     S('binary_sensor.emhass_ui_data_frisk', 'on')
+    # 1.1.5: husets fasemåling står stille (alle tre uændret i 15 min, mens laderen lader) = målinger mangler: stop som ovenfor
+    await ny(); await til('lad_nu'); await trin(2)
+    ur_dt = dt_util.now
+    dt_util.now = lambda tz=None: ur_dt() + timedelta(seconds=901)  # (verden() skriver de samme fasetal: de står stille)
+    await trin(11)
+    assert fysik['til']
+    await trin(3)
+    dt_util.now = ur_dt
+    assert not fysik['til'], ('stop på en stille fasemåling', hass.states.get('sensor.wattlas_lader'))
     # laderens egen effekt forsvinder
     await ny(); await til('lad_nu'); await trin(2)
     for _ in range(14):

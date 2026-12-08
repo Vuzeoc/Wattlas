@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import indstilling, kontrol
 from .kilder import as_datetime, as_timestamp
-from .fasevagt import STOP as FASEVAERN
+from .fasevagt import STOP as FASEVAERN, frossen
 from .strompris import Laeser, er_tal, periode, som_skabelon, tal
 
 _LOGGER = logging.getLogger(__name__)
@@ -171,6 +171,8 @@ def beslut(L: Laeser) -> dict | None:
         ps, vs = L.hass.states.get(f"sensor.emhass_m_external_ct_w_l{i}"), L.hass.states.get(f"sensor.emhass_m_grid_current_v_l{i}")
         if ps is None or vs is None or not er_tal(ps.state) or not er_tal(vs.state) or not 210 <= float(vs.state) <= 250:
             ok = False
+    if frossen(L):  # 1.1.5: alle tre faser står stille, mens Wattlas styrer = ukendt (fasevagt.frossen)
+        ok = False
     v["fase_ok"] = ok
     b, load, pv = tal(st("sensor.emhass_m_battery_output_w_power"), 0), tal(st("sensor.emhass_m_load_w_totalpower"), 0), tal(st("sensor.emhass_solproduktion_samlet"), 0)
     surplus = max(0, pv - load)

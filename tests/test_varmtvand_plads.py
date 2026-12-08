@@ -57,6 +57,20 @@ async def main():
     del hass.data['wattlas_noedstop']
     await koer(125, 3000)
     assert kald[n:] == [60.0], ('uden nødstop: hævet som før', kald[n:])
+    # 1.1.5: fasemålingen står stille (alle tre uændret i 15 min, mens netladningen kører) = ingen plads: stoppet – og hævet igen efter
+    # hvilen, når tallene ændrer sig
+    S('switch.wattlas_netladning', 'on')
+    nu[0] = t0 + __import__('datetime').timedelta(minutes=200)
+    for i in (1, 2, 3):
+        hass.states.async_remove(f'sensor.emhass_m_external_ct_w_l{i}')
+        S(f'sensor.emhass_m_external_ct_w_l{i}', 3000, timestamp=nu[0].timestamp() - 900)
+    n = len(kald)
+    await VV.trin(hass, vent_s=.05); await hass.async_block_till_done()
+    assert kald[n:] == [50.0], ('stille fasemåling: stoppet', kald[n:])
+    nu[0] = t0 + __import__('datetime').timedelta(minutes=240)
+    S('sensor.emhass_m_external_ct_w_l1', 3001, timestamp=nu[0].timestamp())  # (prøvens ur: ændret lige nu)
+    await VV.trin(hass, vent_s=.05); await hass.async_block_till_done()
+    assert kald[n:] == [50.0, 60.0], ('ændret (og hvilen gået): hævet igen', kald[n:])
     dt_util.now = ur
     print('Varmt vand: stop for plads med det samme, hævet igen tidligst efter 30 min: OK')
     await hass.async_stop(force=True)

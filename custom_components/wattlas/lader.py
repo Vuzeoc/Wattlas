@@ -251,7 +251,7 @@ class Styring:
 
     def _plads(self, egen: float, antal: int, egen_l: float = 0.0) -> tuple[float | None, bool, float]:
         """(plads pr. fase, over hovedsikringen, spænding). egen: laderens strøm i husets måling (CT'en); egen_l: laderens egen måling."""
-        if not self.hass.states.is_state("binary_sensor.emhass_ui_data_frisk", "on"):
+        if not self.hass.states.is_state("binary_sensor.emhass_ui_data_frisk", "on") or fasevagt.frossen(Laeser(self.hass)):  # (1.1.5: står stille)
             return None, False, MAAL_V
         w, v = [self._v(e) for e in fasevagt.CT], [self._v(e) for e in fasevagt.V]
         g, loft = self._v("number.wattlas_fase_graense_a"), self._v("number.wattlas_import_graense_w")

@@ -17,7 +17,7 @@ from .udloesere import efter_start
 
 PROBLEMER = tuple(f"binary_sensor.emhass_ui_{n}" for n in ("planfejl", "spaerre", "datafejl", "netbelastning", "temperatur", "inverterfejl",
                                                            "lav_soc", "indstillingsfejl", "lader_ikke", "styrekanalfejl",
-                                                           "fase_advarsel", "elmaaler_fejl", "ikke_givet_tilbage"))  # (faseværnet: kun med elmåler)
+                                                           "fase_advarsel", "elmaaler_fejl", "ikke_givet_tilbage", "fase_frossen"))  # (faseværnet: kun med elmåler)
 TILBAGE = "binary_sensor.emhass_ui_ikke_givet_tilbage"
 SOC = "binary_sensor.emhass_ui_soc_afvigelse"
 

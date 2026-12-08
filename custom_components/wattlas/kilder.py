@@ -15,7 +15,7 @@ UDE, VEJR, WORKDAY = "text.wattlas_udetemperatur_entitet", "text.wattlas_vejr_en
 PRIS, SOLCAST, FORSIGTIG = "text.wattlas_pris_entitet", "text.wattlas_solcast_entiteter", "number.wattlas_sol_forsigtig"
 ALARMER = tuple(f"binary_sensor.emhass_ui_{a}" for a in ("planfejl", "datafejl", "styrekanalfejl", "inverterfejl", "netbelastning", "temperatur",
                                                           "lav_soc", "indstillingsfejl", "lader_ikke", "soc_afvigelse",
-                                                          "ikke_givet_tilbage"))  # (ny i 1.0.0 – ikke i 0.9.0's skabelon; audit 3/12 A5)
+                                                          "ikke_givet_tilbage", "fase_frossen"))  # (ikke i 0.9.0's skabelon: 1.0.0 audit 3/12 A5, 1.1.5)
 
 
 def as_datetime(v):

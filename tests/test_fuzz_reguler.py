@@ -69,7 +69,7 @@ async def main():
                          ('number.wattlas_maks_netladestroem_a', '100'), ('sensor.wattlas_maks_ladestroem', '100'), ('number.wattlas_maks_ladestroem_a', '100'),
                          ('sensor.emhass_m_battery_soc', v(('20', '49.5'))), ('sensor.emhass_m_grid_out_total_power', '800'),
                          *((f'sensor.emhass_m_external_ct_w_l{i}', v(('300', '800'))) for i in (1, 2, 3))):
-                hass.states.async_set(e, x, {'max': 160, 'step': 1} if e == 'number.wattlas_netladestroem' else {})
+                hass.states.async_set(e, x, {'max': 160, 'step': 1} if e == 'number.wattlas_netladestroem' else {}, timestamp=t)  # (prøvens ur – 1.1.5: ellers stod faserne stille i år)
         hass.states.async_set('sensor.wattlas_aktiv_regel', v(('ingen', 'lad', 'x', '')), {'soc': v((80, 'x', None, math.inf))})
         hass.states.async_set('binary_sensor.wattlas_storm', v(('off', 'on', 'x')), {'fra': v((None, 'x', nu.isoformat(), 5))})
         hass.states.async_set('input_datetime.emhass_sidst_fuld', v(('2029-12-01', 'x', '', 'unknown')))

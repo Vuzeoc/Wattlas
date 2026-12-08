@@ -106,6 +106,7 @@ _NET_TEKST = ("Elmåleren som netmåling melder ikke (eller med en enhed, Wattla
 
 def maaler_fejl(L: Laeser) -> Resultat:
     gammel = any((s := L.hass.states.get(e)) is not None and (L.nu() - s.last_reported).total_seconds() > MAALER_ALDER_S for _, e in _valgt(L))
+    gammel = gammel or stille(L, [e for _, e in _valgt(L)])  # 1.1.5: melder, men står stille (kun en advarsel: værnet kan kun stoppe)
     m = maaler_a(L)
     faser = m is None or len(m) < sum(1 for _ in _valgt(L)) or gammel
     net = valgt(L, NET_IMPORT) is not None and L.attr(MK, "netmaaler") == "fejl"  # (maalekilde.netmaaler – "ukendt" er normalt)
@@ -148,4 +149,52 @@ SENSORER += (
                 til_s=60, fra_s=600),
     Beskrivelse("wattlas_elmaaler_over_regulering", "Wattlas elmåler over fasegrænsen", None, maaler_over_regulering, _maaler_kilder, **_B,
                 til_s=600, fra_s=600),
+)
+
+
+# ---- 1.1.5: fasemålingen står stille (skill wattlas-sikkerhed: "Måling fryser, men melder stadig") ----
+# En måler, der fryser og bliver ved med at melde det samme tal, er frisk efter alderen – så regnede fasevagten på et gammelt tal. Friskhed
+# på *ændring*: står alle tre faser helt stille i STILLE_S, mens Wattlas flytter strøm (netladning, salg, en forbruger eller elbilen), er
+# fasemålingen ukendt (fejl lukket) – som en manglende måling: ingen netladning, intet salg, forbrugere, lader og varmtvand stopper/starter
+# ikke. Fundet én gang, holder den, til et tal ændrer sig (ellers: stop → ingen aktivitet → start igen på det samme tal, hver runde). Den
+# huskes i hass.data af den, der først finder den (reguleringen, en forbruger, laderen, sensoren) – ikke i sensorens tilstand, som først
+# regnes ved næste minut: så nåede netladningen at stoppe, før den var meldt, og startede igen.
+# Uden aktivitet meldes intet: en stille nat med en grov måling må ikke låse, og den første runde med aktivitet stopper igen (op højst +10 A).
+FROSSEN = "binary_sensor.emhass_ui_fase_frossen"
+_HUSKET = "wattlas_fase_frossen"  # hass.data: fasernes last_changed, da de blev fundet frosne
+STILLE_S = 900  # målt på en Deye (10,5 døgn, 30-s målinger): de tre faser stod højst 2,4 min helt stille på én gang, også ved 1–5 W om natten
+_FROSSEN_TEKST = ("Husets fasemåling har vist nøjagtig de samme tal på alle tre faser i mindst 15 minutter, mens Wattlas styrer strøm "
+                  "(netladning, salg, en forbruger eller elbilen). Så kan Wattlas ikke se, hvor meget strøm der løber på faserne: netladning, salg "
+                  "fra batteriet, forbrugerne, laderen og varmtvandet er stoppet, til tallene ændrer sig igen. Kontrollér forbindelsen til "
+                  "inverteren (eller måleren) og strømtængerne.")
+
+
+def _styrer(L: Laeser) -> bool:
+    from .batterisalg import saelger
+    return (L.st("switch.wattlas_netladning") == "on" or saelger(L.hass) or tal(L.attr("sensor.wattlas_lader", "ordre_a"), 0) > 0
+            or any(L.st(f"switch.wattlas_forbruger{n}_aktiv") == "on" and L.st(L.st(f"text.wattlas_forbruger{n}_entitet")) == "on" for n in (1, 2, 3)))
+
+
+def stille(L: Laeser, entiteter, meldt: bool = False) -> bool:
+    """Alle er tal, ikke alle 0, ingen har ændret sig i STILLE_S – og Wattlas flytter strøm (eller det er allerede meldt). Mangler et tal, er
+    det ikke "stille": det stoppes allerede som en manglende måling. 0 på alle = ingen strømtænger (kan ikke skelnes fra en frossen 0)."""
+    s = [L.hass.states.get(e) for e in entiteter]
+    if not s or any(x is None or not er_tal(x.state) for x in s) or all(float(x.state) == 0 for x in s):
+        return False
+    return min((L.nu() - x.last_changed).total_seconds() for x in s) >= STILLE_S and (meldt or _styrer(L))
+
+
+def frossen(L: Laeser) -> bool:
+    """Husets fasemåling står stille = ukendt (reguleringen, batterisalget, forbrugerne, laderen og varmtvandet)."""
+    spor = tuple(s.last_changed for e in CT if (s := L.hass.states.get(e)) is not None)
+    if stille(L, CT, L.hass.data.get(_HUSKET) == spor):
+        L.hass.data[_HUSKET] = spor
+        return True
+    return False
+
+
+SENSORER += (
+    Beskrivelse("emhass_ui_fase_frossen", "Wattlas fasemåling står stille", None, lambda L: (frossen(L), {"forklaring": _FROSSEN_TEKST}, True),
+                lambda L: (*CT, "switch.wattlas_netladning", "sensor.wattlas_lader", *(f"switch.wattlas_forbruger{n}_aktiv" for n in (1, 2, 3)),
+                           *(L.st(f"text.wattlas_forbruger{n}_entitet") for n in (1, 2, 3))), **_B, minut=True),
 )

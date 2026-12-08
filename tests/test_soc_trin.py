@@ -118,7 +118,7 @@ async def main():
                  ('sensor.emhass_m_battery_output_w_power', -6000), ('number.wattlas_netladestroem', 110), ('switch.wattlas_netladning', 'on')):
         S(e, str(x))
     for i in (1, 2, 3):
-        S(f'sensor.emhass_m_grid_current_v_l{i}', '230'); S(f'sensor.emhass_m_external_ct_w_l{i}', '3333')
+        S(f'sensor.emhass_m_grid_current_v_l{i}', '230'); S(f'sensor.emhass_m_external_ct_w_l{i}', '3333', timestamp=t)  # (prøvens ur – 1.1.5 fasevagt.frossen)
     S('datetime.emhass_plan_tid', dt_util.utc_from_timestamp(t - 60).isoformat())
     n = 0
     for soc in (15, 40, 50, 89, 90, 94):

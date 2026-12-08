@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .batterisalg import saelger
 from .noedstop_plan import noedstop_aktiv
-from . import indstilling
+from . import fasevagt, indstilling
 from .prognoser import billig
 from .strompris import Laeser, tal
 from .udloesere import efter_start
@@ -166,7 +166,7 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     graense, net = tal(L.st("number.wattlas_import_graense_w"), 0), tal(L.st("sensor.emhass_m_grid_out_total_power"), 0)
     g = tal(L.st("number.wattlas_fase_graense_a"), 0)
     fase_plads = not any(g > 0 and tal(L.st(f"sensor.emhass_m_external_ct_w_l{i}"), 0) > g * tal(L.st(f"sensor.emhass_m_grid_current_v_l{i}"), 230)
-                         for i in (1, 2, 3))
+                         for i in (1, 2, 3)) and not fasevagt.frossen(L)  # 1.1.5: fasemålingen står stille = ingen plads
     # nødstoppet aktivt (en halvt opsat kerne): intet hæves/startes – men stop og tilbagestilling kører (nødstoppet afspiller kun, til
     # inverteren er givet tilbage; en beholder, der ikke svarede i det minut, sættes så tilbage her – som automationen gjorde)
     maade = L.st(STYRING)

@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 
 from .kilder import rund
-from . import indstilling
+from . import fasevagt, indstilling
 from .noedstop_plan import noedstop_aktiv
 from .strompris import Laeser, logbog, tal
 from .udloesere import efter_start
@@ -87,12 +87,13 @@ async def trin(hass: HomeAssistant, nr: int) -> None:
                     <= tal(L.st("number.wattlas_fase_graense_a"), 0) * tal(L.st(f"sensor.emhass_m_grid_current_v_l{i}"), 0)):
                 ok = False  # (vendt: et tal, der ikke kan sammenlignes – nan – giver ingen plads; test_fuzz_forbruger)
         return ok
-    plads_nu = L.st("binary_sensor.emhass_ui_data_frisk") == "on" and plads()
+    frossen = fasevagt.frossen(L)  # 1.1.5: fasemålingen står stille = ukendt: ingen start, og en kørende slukkes (som ved datafejl)
+    plads_nu = L.st("binary_sensor.emhass_ui_data_frisk") == "on" and plads() and not frossen
     hvilet = hass.states.get(ent) is not None and _alder(L, ent) >= 600  # 10 min pause efter hver slukning
     if oensket and not koerer and plads_nu and hvilet and not hoejere_venter:
         await hass.services.async_call("homeassistant", "turn_on", {"entity_id": ent}, blocking=True)
     over = hass.states.get(f"binary_sensor.{f}_over_regulering")
-    if aktiv and koerer and (not oensket or L.st("binary_sensor.emhass_ui_datafejl") == "on" or L.st(f"binary_sensor.{f}_overbelaster") == "on"
+    if aktiv and koerer and (not oensket or L.st("binary_sensor.emhass_ui_datafejl") == "on" or frossen or L.st(f"binary_sensor.{f}_overbelaster") == "on"
                              or L.st(f"binary_sensor.{f}_over_regulering") == "on" and not (lavere_koerer and _alder(L, over.entity_id) < 600)):
         await hass.services.async_call("homeassistant", "turn_off", {"entity_id": ent}, blocking=True)
         if "on" in (L.st(f"binary_sensor.{f}_overbelaster"), L.st(f"binary_sensor.{f}_over_regulering")):
