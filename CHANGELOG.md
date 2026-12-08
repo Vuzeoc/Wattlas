@@ -2,6 +2,8 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.5 – under arbejde
+
 ## 1.1.4 – nettet måles som summen af faserne, planen midt i en halv time
 - **Nettet er summen af faserne, hvor faserne måles ved netforbindelsen.** Målt på en Deye via Solarman: i *Export First* melder
   inverterens *Grid Power* den interne strømtang – salget så ca. 1,4 kW for stort ud, og husets forbrug ca. 1,4 kW for lille (ca. 0,1 kW).
