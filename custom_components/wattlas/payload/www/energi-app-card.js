@@ -677,7 +677,7 @@ class EnergiAppCard extends HTMLElement {
         || '<li><span></span>Ingen beskeder de sidste 7 dage</li>';
       const ALARM = [['planfejl', 'Mangler aktuel plan'], ['datafejl', 'Mangler friske målinger'], ['styrekanalfejl', 'Styrekanal til inverteren'], ['inverterfejl', 'Inverterstatus'],
         ['netbelastning', 'Høj netbelastning'], ['temperatur', 'Batteritemperatur'], ['lav_soc', 'Batteri under reserve'], ['indstillingsfejl', 'Periode følger ikke planen'],
-        ['lader_ikke', 'Netopladning uden ladeeffekt'], ['soc_afvigelse', 'SOC-afvigelse'], ['ikke_givet_tilbage', 'Inverteren ikke givet tilbage']];
+        ['lader_ikke', 'Netopladning uden ladeeffekt'], ['soc_afvigelse', 'SOC-afvigelse'], ['ikke_givet_tilbage', 'Inverteren ikke givet tilbage'], ['fase_frossen', 'Fasemålingen står stille']];
       const fv = [1, 2, 3].some(i => (s('text.wattlas_elmaaler_l' + i)?.state || '').includes('.'));  // faseværnet: kun med en valgt elmåler
       if (fv) ALARM.push(['fase_advarsel', 'Faser tæt på grænsen (elmåler)']);
       if (fv || (s('text.wattlas_elmaaler_import')?.state || '').includes('.')) ALARM.push(['elmaaler_fejl', 'Elmåleren svarer ikke']);  // (+ netmålingen)
