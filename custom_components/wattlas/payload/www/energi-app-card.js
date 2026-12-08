@@ -401,9 +401,9 @@ class EnergiAppCard extends HTMLElement {
       const sparet = this.n('sensor.solcelle_sparet_i_dag'), maal = this.maal();
       // hvem forsyner hvem lige nu
       const lad = Math.max(0, -bat), afl = Math.max(0, bat), udW = Math.max(0, -grid), indW = Math.max(0, grid);
-      // strømmene til og fra nettet højst det, nettet måler: resten er inverterens eget forbrug og tab, ikke salg/køb
-      const solHus = Math.min(pv, load), solRest = pv - solHus, solBat = Math.min(solRest, lad), solNet = Math.min(udW, Math.max(0, solRest - solBat));
-      const husRest = load - solHus, batHus = Math.min(afl, husRest), netHus = Math.min(indW, Math.max(0, husRest - batHus)), netBat = Math.min(indW - netHus, Math.max(0, lad - solBat));
+      // køb højst det, nettet måler (resten er inverterens eget forbrug og tab); salget = nettets måling: batteriets del først, solen resten
+      const solHus = Math.min(pv, load), solRest = pv - solHus, solBat = Math.min(solRest, lad);
+      const husRest = load - solHus, batHus = Math.min(afl, husRest), batNet = Math.min(afl - batHus, udW), solNet = solRest - solBat > 30 ? udW - batNet : 0, netHus = Math.min(indW, Math.max(0, husRest - batHus)), netBat = Math.min(indW - netHus, Math.max(0, lad - solBat));
       // elbilen: kun når den er koblet på (eller trækker strøm). Den er en del af husets måling, så huset vises uden den
       const lad_ = this.st('sensor.wattlas_lader'), lx = lad_?.attributes || {}, frisk = lx.tid && Date.now() - new Date(lx.tid) < 6e5;
       const evW = Math.max(0, this.n('sensor.wattlas_elbil_effekt') || 0), ev = evW > 50 || (frisk && lx.tilsluttet === true), bilSoc = ev && frisk && lx.bil_soc != null ? parseFloat(lx.bil_soc) : NaN;
@@ -415,7 +415,7 @@ class EnergiAppCard extends HTMLElement {
         ['M146,250 L494,250', netHus, C.net, 'Elnet → hus', 400, 240],
         ['M150,290 Q190,372 288,398', netBat, C.net, 'Elnet → batteri', 190, 370],
         ['M372,398 Q470,372 512,296', batHus, C.bat, 'Batteri → hus', 488, 331],
-        ['M288,398 Q190,372 150,290', Math.min(afl - batHus, Math.max(0, udW - solNet)), C.bat, 'Batteri → elnet', 190, 370]];  // (salg fra batteriet – audit 5/12 C8)
+        ['M288,398 Q190,372 150,290', batNet, C.bat, 'Batteri → elnet', 190, 370]];  // (salg fra batteriet – audit 5/12 C8)
       if (ev) F.push(['M560,332 L560,372', evW, C.ev, 'Hus → elbil', 610, 350]);
       let flows = '', labels = '';
       F.forEach(([d, w, c, n, lx, ly], k) => {
