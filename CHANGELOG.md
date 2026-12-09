@@ -2,7 +2,7 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 1.1.6 – under arbejde
+## 1.1.6 – ladekurve i hele SOC-området, skygge uden klar styrekanal
 - **Ladekurven lærer nu i hele SOC-området, ikke kun over 85 %.** Nogle batterier skruer ladestrømmen ned langt før toppen (målt hos
   udvikleren: 152 A ≈ 8,3 kW fra ca. 33 %, hvor planen regnede med 14 kW). Planen nåede så ikke sit mål i den billige tid og måtte lade
   videre i en dyrere time. Nu lærer Wattlas grænsen i bånd á 10 % (finere over 80 %) og regner planen, *fuld kl.* og fuldladningens start
