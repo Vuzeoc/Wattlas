@@ -60,7 +60,7 @@ async def maalingen():
     for navn, a in (('5 % tab', dict(sensor__emhass_m_battery_output_w_power=str(-150 * 55 * .95))),
                     ('20 A mindre, men 87 %', dict(sensor__emhass_m_battery_output_w_power=str(-130 * 55))),
                     ('14 A forskel', dict(number__wattlas_netladestroem='40', sensor__emhass_m_battery_output_w_power=str(-26 * 55))),
-                    ('SOC 84,9', dict(sensor__emhass_m_battery_soc='84.9')), ('bedt < 1500 W', dict(number__wattlas_netladestroem='25', sensor__emhass_m_battery_output_w_power='0')),
+                    ('bedt < 1500 W', dict(number__wattlas_netladestroem='25', sensor__emhass_m_battery_output_w_power='0')),
                     ('netladning fra', dict(switch__wattlas_netladning='off')), ('SOC ukendt', dict(sensor__emhass_m_battery_soc='unknown')),
                     ('effekt utilgængelig', dict(sensor__emhass_m_battery_output_w_power='unavailable')), ('spænding 60 V', dict(sensor__emhass_m_battery_voltage='60')),
                     ('spænding mangler', dict(sensor__emhass_m_battery_voltage='unknown')), ('ladestrøm tekst', dict(number__wattlas_netladestroem='x')),
@@ -77,7 +77,8 @@ async def maalingen():
         assert K.maaling(BE.Laeser(hass)) is None, f'{e} mangler'
         saet(); frem()
     saet(number__emhass_plan_soc='92', sensor__emhass_m_battery_soc='93.9'); assert K.maaling(BE.Laeser(hass)) == (90, 4900.0), 'under målet – 1 %'
-    for soc, b in (('85', 85), ('89.9', 85), ('95', 95), ('97.9', 95), ('98', 98), ('98.9', 98)):
+    # 1.1.6: hele SOC-området (live 9/12: BMS'en tog kun 152 A fra 33 % – 1.1.5 lærte kun fra 85 %, og planen regnede med 14 kW)
+    for soc, b in (('5', 0), ('33', 30), ('84.9', 80), ('85', 85), ('89.9', 85), ('95', 95), ('97.9', 95), ('98', 98), ('98.9', 98)):
         saet(sensor__emhass_m_battery_soc=soc); assert K.maaling(BE.Laeser(hass))[0] == b, soc
     saet(sensor__emhass_m_battery_output_w_power='800')  # (aflader trods netladning: taget 0)
     assert K.maaling(BE.Laeser(hass)) == (90, 0.0)
@@ -91,7 +92,7 @@ async def maalingen():
     del hass.data[I.LAGER]
     K.laer(hass, BE.Laeser(hass))  # (uden lageret: intet, ingen fejl)
     await hass.async_stop(force=True)
-    print('Målingen: kun stillestående ladestrøm, i toppen, tydeligt mindre end bedt; læringen i lageret: OK')
+    print('Målingen: kun stillestående ladestrøm, hele SOC-området, tydeligt mindre end bedt; læringen i lageret: OK')
 
 
 async def kurven():
@@ -328,7 +329,28 @@ async def laering_i_reguleringen():
     print('Reguleringen lærer hver runde, og en fejl i læringen stopper den ikke: OK')
 
 
+
+
+def hele_omraadet():
+    """1.1.6: en grænse midt i SOC-området (live 9/12: 152 A ≈ 8,3 kW fra 33 %): kurven, EMHASS-tabellen og "fuld kl." regner med den."""
+    hass = types.SimpleNamespace(data={I.LAGER: (Lager(), {K.NOEGLE: kurve_data({30: 8300})})})
+    nu = T0.timestamp()
+    k = K.kurve(hass, nu)
+    assert k == {b: 8300 for b in K.BAAND if b >= 30}, k
+    t = K.tabel(k, CL, KAP)
+    r = dict((round(a * 100), b) for a, b in t)
+    assert t and min(r) > 0 and LH._brok(t, 0.5) == r[50] < 1.0, ('tabellen skal være gyldig for EMHASS/hjernen (SOC > 0)', t[:3])
+    assert abs(r[30] - 8300 / CL) < 0.002 and abs(r[60] - 8300 / CL) < 0.002, (r[30], r[60])
+    assert 8300 / CL < r[20] < .95 and 4 in r and 2 not in r, 'start under grænsen: delvis (16 kW × ½ t = 27 % når 30 % fra 4 %); længere under: ingen række'
+    t0 = K.tabel({0: 5000}, CL, KAP)  # (grænse helt nede: ingen række ved SOC 0 – EMHASS/hjernen ville forkaste hele tabellen)
+    assert t0[0][0] == 0.02 and LH._brok(t0, 0.02) == t0[0][1] < 1.0, t0[:2]
+    m = K.minutter(k, 15, 30, 17000)
+    assert abs(m - (15 * 300 / 0.95 / 17000 * 60 + 70 * 300 / 8300 * 60)) < 1e-6, m
+    print(f'Hele området: grænse fra 30 % i kurve, tabel (fra {min(r)} %) og fuld kl. ({m:.0f} min fra 15 %): OK')
+
+
 asyncio.run(maalingen())
+hele_omraadet()
 asyncio.run(laering_i_reguleringen())
 asyncio.run(kurven())
 tabellen()

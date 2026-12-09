@@ -1,5 +1,6 @@
 """1.1.5: batteriets egen ladekurve. BMS'en skruer ladestrømmen ned nær fuldt (målt hos udvikleren: ca. 120 A under 90 %, ca. 95 A ved 92–94 %,
 45 A ved 94–96 %, 22 A ved 96–98 %); planen regnede med fuld ladeeffekt helt til 100 % og nåede ikke sit mål i den billige tid.
+1.1.6: hele SOC-området (live 9/12: BMS'en tog kun 152 A ≈ 8,3 kW fra 33 %, og 1.1.5 lærte kun fra 85 % – planen regnede med 14 kW).
 
 Wattlas lærer den største ladeeffekt pr. SOC-bånd af sine egne målinger under netladning – kun når der blev bedt om tydeligt mere, end batteriet
 tog – og planen regner med den: EMHASS (0.20: `battery_charge_power_derating`) og den lette hjerne (samme felt). Ingen målinger = ingen kurve =
@@ -11,7 +12,7 @@ import math
 
 from .strompris import Laeser, er_tal, tal
 
-BAAND = (85, 90, 95, 98)  # SOC-båndenes nedre kant (%): kun toppen læres
+BAAND = (0, 10, 20, 30, 40, 50, 60, 70, 80, 85, 90, 95, 98)  # SOC-båndenes nedre kant (%): finere i toppen, hvor BMS'en skruer ned
 N = 40                    # de nyeste målinger pr. bånd
 MIN_N = 6                 # færre = båndet bruges ikke (ét kort forløb à 3 min er nok – 90-percentilen er den høje side)
 ALDER_S = 14 * 86400      # ældre målinger glemmes: planen beder så kun om kurven, og "bad om mere" sker ikke igen – uden glemsel kunne den aldrig stige
@@ -25,7 +26,7 @@ EFF = 0.95
 
 
 def maaling(L: Laeser) -> tuple[int, float] | None:
-    """(bånd, målt ladeeffekt W) – når netladningen har stået stille i STABIL_S, SOC er i toppen, og batteriet tog tydeligt mindre, end
+    """(bånd, målt ladeeffekt W) – når netladningen har stået stille i STABIL_S, og batteriet tog tydeligt mindre, end
     Wattlas bad om (under 85 % af det og mindst 15 A mindre: inverterens eget tab er ca. 5 %). Ellers None."""
     sw, a = L._s("switch.wattlas_netladning"), L._s("number.wattlas_netladestroem")
     if sw is None or a is None or sw.state != "on" or not er_tal(a.state):
@@ -92,7 +93,7 @@ def tabel(k: dict, cl_w: float, kap_wh: float, h: float = 0.5) -> list[list[floa
     # shortcut: regnet med fuld kraft under båndkanten; reguleringen beder om planens gennemsnit hele halvtimen, så et trin fra fx 82 % når lidt
     # mindre (skønnet 3,4 i stedet for 4,0 kWh). Næste plan (5 min) retter det – opgrader, hvis planen live stadig ikke når målet
     rader = []
-    for s in range(50, 100, 2):
+    for s in range(2, 100, 2):  # (fra 2 %: en række ved SOC 0 gør tabellen ugyldig – lethjerne._brok)
         soc, t, e = float(s), h, 0.0
         while t > 1e-9 and soc < 100 - 1e-9:
             p = min(cl_w * EFF, _effekt(k, soc))  # W ind i batteriet

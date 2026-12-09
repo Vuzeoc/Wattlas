@@ -82,10 +82,10 @@ Disse tal sendes med til EMHASS ved hver beregning. Planen tager altså højde f
 | **Wattlas styrer batteriet** | hovedafbryderen | slå fra = inverteren kører selvforbrug med din reserve |
 | **Skygge (vis kun)** | Wattlas planlægger og regulerer som normalt, men skriver intet til inverteren | til et nyt anlæg, en eksperimentel styrekanal eller ved siden af den styring, du bruger i dag. Slå både styringen og skyggen til |
 
-**Batteriets ladekurve (1.1.5, automatisk):** de fleste batterier (BMS) skruer selv ladestrømmen ned, når de er næsten fulde. Wattlas lærer det
-af sine egne målinger under netladning over 85 % – kun når batteriet tog tydeligt mindre, end Wattlas bad om (mindst 15 A og 15 % mindre) – og
-planen regner så med en langsommere top: den lader tidligere eller længere, når den billige tid er kort. Kurven gælder også *fuld kl.* og den
-ugentlige fuldladnings start. Indtil der er nok målinger (6 pr. SOC-bånd: 85, 90, 95 og 98 %), og når målingerne er mere end 14 dage gamle, regner
+**Batteriets ladekurve (1.1.5, automatisk):** de fleste batterier (BMS) skruer selv ladestrømmen ned, når de er næsten fulde – nogle også langt
+før. Wattlas lærer det af sine egne målinger under netladning i hele SOC-området (fra 1.1.6) – kun når batteriet tog tydeligt mindre, end Wattlas bad om (mindst 15 A og 15 % mindre) – og
+planen regner så med den lavere ladeeffekt: den lader tidligere eller længere, når den billige tid er kort. Kurven gælder også *fuld kl.* og den
+ugentlige fuldladnings start. Indtil der er nok målinger (6 pr. SOC-bånd: hver 10 % op til 80 %, derefter 85, 90, 95 og 98 %), og når målingerne er mere end 14 dage gamle, regner
 planen som før med fuld ladeeffekt helt op. Kurven gør aldrig en grænse højere, og reguleringen er uændret. Den kurve, planen brugte, står i
 `sensor.emhass_gemt_plan`, egenskaben `ladekurve` (SOC og brøkdel af ladeeffekten for en halv time fra den SOC). Kræver EMHASS 0.20 eller den
 lette hjerne; en ældre EMHASS regner planen igen uden kurven
