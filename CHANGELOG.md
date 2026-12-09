@@ -2,6 +2,12 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.7 – under arbejde
+- **Temperatur ved batteriet (ny, valgfri – kun overvågning).** Vælg en temperaturføler, der står ved batteriet (fx i et udhus eller teknikrum), under
+  *Konfigurer → Forbindelser*. Står batteriet koldt, kan dets BMS skrue ned for eller stoppe opladningen, før batteriets egen temperatur
+  siger noget. Under 5 °C i 30 minutter giver advarslen *Koldt ved batteriet* under Overvågning (og en besked som de andre advarsler);
+  temperaturen vises ved batteriet på *Live*. Wattlas styrer intet efter den. Uden valgt føler er alt som før
+
 ## 1.1.6 – ladekurve i hele SOC-området, skygge uden klar styrekanal
 - **Ladekurven lærer nu i hele SOC-området, ikke kun over 85 %.** Nogle batterier skruer ladestrømmen ned langt før toppen (målt hos
   udvikleren: 152 A ≈ 8,3 kW fra ca. 33 %, hvor planen regnede med 14 kW). Planen nåede så ikke sit mål i den billige tid og måtte lade

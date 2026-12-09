@@ -75,7 +75,8 @@
           "priser_uden_moms": "Nordpools priser er uden moms",
           "vejr": "Vejr",
           "workday": "Workday-sensor (hverdage og fridage; tom = binary_sensor.workday_sensor)",
-          "udetemperatur": "Udetemperatur (valgfri – ellers bruges vejrets)"
+          "udetemperatur": "Udetemperatur (valgfri – ellers bruges vejrets)",
+          "batteritemperatur": "Temperatur ved batteriet (valgfri – kun overvågning: advarsel under 5 °C)"
         }
       },
       "batteri": {
@@ -525,7 +526,8 @@
           "priser_uden_moms": "Nordpools priser er uden moms",
           "vejr": "Vejr",
           "workday": "Workday-sensor (hverdage og fridage; tom = binary_sensor.workday_sensor)",
-          "udetemperatur": "Udetemperatur (valgfri – ellers bruges vejrets)"
+          "udetemperatur": "Udetemperatur (valgfri – ellers bruges vejrets)",
+          "batteritemperatur": "Temperatur ved batteriet (valgfri – kun overvågning: advarsel under 5 °C)"
         }
       },
       "hjerne": {

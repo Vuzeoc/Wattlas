@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO))
 from custom_components.wattlas import kilder as KI  # noqa: E402
 from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
 NY_ALARM = 'binary_sensor.emhass_ui_ikke_givet_tilbage'
-NYE = (NY_ALARM, 'binary_sensor.emhass_ui_fase_frossen')  # (1.1.5: fasemålingen står stille)
+NYE = (NY_ALARM, 'binary_sensor.emhass_ui_fase_frossen', 'binary_sensor.emhass_ui_batterirum_kold')  # (1.1.5: fasemålingen står stille, 1.1.7: koldt ved batteriet)
 
 
 def render(skabelon, hass):

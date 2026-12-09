@@ -71,6 +71,16 @@ def temperatur(L: Laeser) -> Resultat:
                     "Kontrollér begge batterier og BMS; én fælles sensor dækker ikke nødvendigvis begge."), er_tal(L.st("sensor.emhass_m_battery_temperature"))
 
 
+BATTRUM = "text.wattlas_batteri_temperatur_entitet"  # 1.1.7: valgfri føler ved batteriet (tom = fra)
+
+
+def batterirum_kold(L: Laeser) -> Resultat:
+    """Kun overvågning (styrer intet): føleren ved batteriet under 5 °C. Utilgængelig, når ingen føler er valgt, eller den ikke melder et tal."""
+    t = L.st(L.st(BATTRUM))  # (ingen føler valgt: "" eller "unknown" → findes ikke → "unknown")
+    return tal(t, 99) < 5, _forklaring("Temperaturen ved batteriet er under 5 °C. Batteriets BMS kan så skrue ned for eller stoppe opladningen, "
+                                       "og planen når måske ikke sit mål. Wattlas ændrer intet – det er kun en advarsel."), er_tal(t)
+
+
 def inverterfejl(L: Laeser) -> Resultat:
     s = L.st("sensor.emhass_m_inverter_status")
     return s.lower() != "normal", _forklaring("Inverterens rapporterede status har været forskellig fra Normal i to minutter. Se den konkrete status "
@@ -160,6 +170,8 @@ SENSORER = (
                  "number.wattlas_fase_graense_a", "binary_sensor.emhass_ui_netdata_ok"), **_B, til_s=300, fra_s=60),
     Beskrivelse("emhass_ui_temperatur", "EMHASS kontrollér batteritemperatur", None, temperatur, ("sensor.emhass_m_battery_temperature", BATT),
                 **_B, til_s=120, fra_s=60),
+    Beskrivelse("emhass_ui_batterirum_kold", "Wattlas koldt ved batteriet", None, batterirum_kold, lambda L: (BATTRUM, L.st(BATTRUM)),
+                **_B, til_s=1800, fra_s=600),
     Beskrivelse("emhass_ui_inverterfejl", "EMHASS kontrollér inverterstatus", None, inverterfejl, ("sensor.emhass_m_inverter_status",),
                 **_B, til_s=120, fra_s=60),
     Beskrivelse("emhass_ui_lav_soc", "EMHASS batteri under reserve", None, lav_soc, (STYRING, SOC, RESERVE), **_B, til_s=120, fra_s=60),

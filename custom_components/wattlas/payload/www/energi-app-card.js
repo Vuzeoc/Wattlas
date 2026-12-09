@@ -444,7 +444,7 @@ class EnergiAppCard extends HTMLElement {
       const husK = this.n('sensor.hus_strompris_kontant'), husS = this.n('sensor.hus_strompris_nu');
       const ph = [1, 2, 3].map(i => this.n('sensor.emhass_m_external_ct_w_l' + i));
       const anl = (this._cfg?.pv_anlaeg || []).slice(0, 2).map(p => [p.navn, this.n(p.entitet)]);
-      const bV = this.n('sensor.emhass_m_battery_voltage'), bT = this.n('sensor.emhass_m_battery_temperature'), bK = this.n('sensor.emhass_ui_energi_til_raadighed');
+      const bV = this.n('sensor.emhass_m_battery_voltage'), bT = this.n('sensor.emhass_m_battery_temperature'), rT = this.n(this.st('text.wattlas_batteri_temperatur_entitet')?.state || ''), bK = this.n('sensor.emhass_ui_energi_til_raadighed');
       const invT = this.n('sensor.emhass_m_inverter_temperature'), batPris = this.n('sensor.batteri_brugspris');
       let eta = '';
       if (bat < -100 && soc < 100) { const m = ((100 - soc) / 100 * (this.n('number.wattlas_batteri_kwh') || 0)) / (lad / 1000 * 0.95) * 60, d = new Date(Date.now() + m * 6e4);
@@ -463,7 +463,7 @@ class EnergiAppCard extends HTMLElement {
         tx(648, 164, husK !== null ? `${nf(husK, 2)} kr/kWh${husS !== null ? ` · med slid ${nf(husS, 2)}` : ''}` : '', C.hus, 'ex', 'end') +
         anl.map(([n, v], k) => tx(398, 52 + 16 * k, v !== null ? `${esc(n)}: ${kw(Math.max(0, v))}` : '', C.sol, 'ex', 'start')).join('') +
         tx(bx, 410, bK !== null ? `${nf(bK, 1)} kWh over reserven` : '', C.bat, 'exb', ba) +
-        tx(bx, 426, [bV !== null && !['Huawei', 'Growatt', 'SolaX', 'Sofar', 'Solis'].includes(this.st('sensor.emhass_maalekilde')?.state) ? nf(bV, 1) + ' V' : '',  /* Huawei: kanalens beregningsspænding, ikke batteriets */ bT !== null ? nf(bT, 1) + ' °C' : '', batPris !== null ? nf(batPris, 2) + ' kr/kWh' : ''].filter(Boolean).join(' · '), 'var(--secondary-text-color)', 'ex', ba) +
+        tx(bx, 426, [bV !== null && !['Huawei', 'Growatt', 'SolaX', 'Sofar', 'Solis'].includes(this.st('sensor.emhass_maalekilde')?.state) ? nf(bV, 1) + ' V' : '',  /* Huawei: kanalens beregningsspænding, ikke batteriets */ bT !== null ? nf(bT, 1) + ' °C' : '', rT !== null ? 'rum ' + nf(rT, 1) + ' °C' : '', batPris !== null ? nf(batPris, 2) + ' kr/kWh' : ''].filter(Boolean).join(' · '), 'var(--secondary-text-color)', 'ex', ba) +
         tx(bx, 442, eta, C.bat, 'ex', ba) +
         tx(330, 290, invT !== null ? `inverter ${nf(invT, 0)} °C` : '', 'var(--secondary-text-color)');
       const svg = `<svg viewBox="0 0 660 ${ev ? 510 : 490}" class="flow"><defs><radialGradient id="nodebg"><stop offset="0" stop-color="#16294a"/><stop offset="1" stop-color="#0a1426"/></radialGradient></defs>
@@ -681,6 +681,7 @@ class EnergiAppCard extends HTMLElement {
       const fv = [1, 2, 3].some(i => (s('text.wattlas_elmaaler_l' + i)?.state || '').includes('.'));  // faseværnet: kun med en valgt elmåler
       if (fv) ALARM.push(['fase_advarsel', 'Faser tæt på grænsen (elmåler)']);
       if (fv || (s('text.wattlas_elmaaler_import')?.state || '').includes('.')) ALARM.push(['elmaaler_fejl', 'Elmåleren svarer ikke']);  // (+ netmålingen)
+      if ((s('text.wattlas_batteri_temperatur_entitet')?.state || '').includes('.')) ALARM.push(['batterirum_kold', 'Koldt ved batteriet']);  // 1.1.7: kun med en valgt føler
       const al = ALARM.map(([k, n]) => { const e = s('binary_sensor.emhass_ui_' + k), a = e?.state === 'on';
         return `<li class="${a ? 'bad' : ''}"><ha-icon icon="${a ? 'mdi:alert-circle' : 'mdi:check-circle'}" style="color:${a ? C.err : C.ok}"></ha-icon><div><b>${n}</b>${a ? `<span>${esc(e.attributes.forklaring || '')}</span>` : ''}</div></li>`; }).join('');
       const nAl = ALARM.filter(([k]) => on('binary_sensor.emhass_ui_' + k)).length;

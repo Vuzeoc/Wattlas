@@ -90,6 +90,9 @@ ANDRE: tuple[Hjaelper, ...] = (
     _t("wattlas_solcast_entiteter", "Wattlas · Solcast-sensorer"),
     _t("wattlas_solprognose_entitet", "Wattlas · solprognose-sensor (med attribut forecast)"),
     _t("wattlas_udetemperatur_entitet", "Wattlas · udetemperatur-sensor (valgfri – ellers vejr-entitetens temperatur)"),
+    # 1.1.7: temperaturen ved batteriet (fx en føler i rummet, hvor batteriet står) – kun til overvågning, styrer intet. Tom = fra
+    Hjaelper("text", "wattlas_batteri_temperatur_entitet", "Wattlas · temperatur ved batteriet (valgfri – kun overvågning)", "mdi:thermometer",
+             max=255, ny=True),
     _t("wattlas_vejr_entitet", "Wattlas · vejr-entitet (weather.…)"),
     *(Hjaelper("text", f"wattlas_elmaaler_l{i}", f"Wattlas · elmåler fase {i} (valgfri – strøm i A eller effekt i W)", "mdi:meter-electric",
                max=255, ny=True) for i in (1, 2, 3)),

@@ -717,6 +717,7 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
             vol.Optional("workday", description={"suggested_value": self.d.get("workday")}): sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="binary_sensor", integration="workday")),
             vol.Optional("udetemperatur"): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
+            vol.Optional("batteritemperatur"): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
         }))
 
     async def _tal_trin(self, trin: str, user_input, naeste) -> ConfigFlowResult:
@@ -877,6 +878,7 @@ class WattlasOptionsFlow(OptionsFlow):
             vol.Optional("workday", description={"suggested_value": nu.get("workday") or None}): sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="binary_sensor", integration="workday")),
             vol.Optional("udetemperatur", **d("udetemperatur")): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
+            vol.Optional("batteritemperatur", **d("batteritemperatur")): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
         }))
 
     async def _tal(self, trin: str, user_input) -> ConfigFlowResult:

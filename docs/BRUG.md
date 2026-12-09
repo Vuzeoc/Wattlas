@@ -312,7 +312,8 @@ Brug hellere **Indstillinger til optimeringen**, hvis det, du vil, kan siges som
 
 ## Wattlas Styring → Overvågning
 - **Advarsler**: alt grønt = alt i orden. En gul linje fortæller, hvad der er galt (fx manglende plan, gamle målinger,
-  høj netbelastning, batteritemperatur).
+  høj netbelastning, batteritemperatur). Har du valgt en føler ved batteriet (*Konfigurer → Forbindelser*, valgfri), kommer
+  *Koldt ved batteriet*, når den har vist under 5 °C i 30 minutter. Den advarer kun – Wattlas styrer ikke efter den.
 - **Forbindelser og plan**: målekilde, styrekanal, planens alder og EMHASS-status.
 - **Seneste beskeder**: Wattlas' beskeder de sidste 7 dage (fra logbogen; uden logbog kun den seneste), fx at styringen er stoppet, at
   EMHASS ikke kan genoptage, eller at salget fra batteriet ikke kan stoppes.

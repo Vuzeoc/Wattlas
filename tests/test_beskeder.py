@@ -37,7 +37,7 @@ async def main():
         tekst = tekst.replace(h.gammel, h.entity_id)
     alle = {s['unique_id']: (k, s) for b in yaml.safe_load(tekst)['template'] if 'triggers' not in b for k in ('sensor', 'binary_sensor')
             for s in (b.get(k) or [])}
-    NYE = ('emhass_ui_ikke_givet_tilbage',)  # ny i 1.0.0 (audit 3/12 A5) – ingen skabelon i 0.9.0: nye() nedenfor
+    NYE = ('emhass_ui_ikke_givet_tilbage', 'emhass_ui_batterirum_kold')  # ny i 1.0.0 (audit 3/12 A5), 1.1.7 (test_batterirum) – ingen skabelon i 0.9.0: nye() nedenfor
     ALLE = tuple(b for b in BS.SENSORER + NS.SENSORER if not b.husk and b.noegle not in NYE)  # (energien uden SOC-ændring er en trigger-skabelon: energi() nedenfor)
     for b in ALLE:
         k, g = alle[b.noegle]
