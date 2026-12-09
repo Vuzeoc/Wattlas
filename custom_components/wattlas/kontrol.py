@@ -42,7 +42,9 @@ DEAKTIVERET = "wattlas_deaktiveret"  # hass.data: opsætningen er deaktiveret �
 HAENDELSE = "wattlas_koersel"  # en kørsel er startet eller slut (sensorer, der læste scriptets tilstand, regnes igen)
 VENT_S, START_VENT_S, SKYGGE_VENT_S = 15, 180, 120
 OPSTARTSFEJL = ("EMHASS afventer automatisk genoptagelse", "Friske målinger, inverterkontakt eller en ny godkendt plan mangler. Netopladning er "
-                "forsøgt stoppet og selvforbrug forsøgt valgt. Kontrollér faktisk drift. Der prøves automatisk igen.")
+                "forsøgt stoppet og selvforbrug forsøgt valgt. Kontrollér faktisk drift. Der prøves automatisk igen.",
+                "Friske målinger, opsætningen eller en ny godkendt plan mangler. Skygge: Wattlas styrer ikke inverteren og har intet skrevet til "
+                "den. Der prøves automatisk igen.")  # 1.1.6: [2] i skygge (beskeden sagde "netopladning forsøgt stoppet", selv om intet skrives)
 
 
 # ---------------- startspærren (før: skabelonen binary_sensor.wattlas_konfigureret i wattlas_indstillinger.yaml) ----------------
@@ -149,6 +151,12 @@ def _vogtet(hass: HomeAssistant) -> bool:
 def _skygge(hass: HomeAssistant) -> bool:
     """Skygge: planlæg og vis, men skriv intet til inverteren (når Wattlas ikke har overtaget)."""
     return _on(hass, SKYGGE) and not _on(hass, OVERTAGET)
+
+
+def _kanal_ok(hass: HomeAssistant) -> bool:
+    """Styrekanalen er klar – i skygge kræves den ikke (1.1.6: planen laves og vises, før fx Growatts VPP er slået til; intet skrives). Overtager
+    Wattlas (skygge slået fra), kræves den igen: start() sætter "har overtaget" før tjekket, så _skygge() er falsk."""
+    return _on(hass, KANAL) or _skygge(hass)
 
 
 def _netladning_fra(hass: HomeAssistant) -> bool:
@@ -295,7 +303,7 @@ async def start(hass: HomeAssistant) -> None:
         return
     if not _on(hass, SKYGGE):
         await indstilling.saet(hass, OVERTAGET, True)
-    if not (_on(hass, FRISK) and _on(hass, KANAL)):
+    if not (_on(hass, FRISK) and _kanal_ok(hass)):
         return
     if _on(hass, BRUGBAR):
         await kald(hass, "emhass_reguler")
@@ -310,11 +318,13 @@ async def _opstartsfejl(hass: HomeAssistant) -> None:
     await _coe(kald(hass, "emhass_netopladning_fra"))
     await _coe(kald(hass, "emhass_selvforbrug"))
     if _L(hass).st(FEJL) == "off":
+        skygge = _skygge(hass)
         await indstilling.saet(hass, FEJL, True)
         await hass.services.async_call("persistent_notification", "create", {"notification_id": "emhass_opstartsfejl", "title": OPSTARTSFEJL[0],
-                                                                           "message": OPSTARTSFEJL[1]}, blocking=True)
-        await _coe(_besked(hass, "EMHASS kan ikke genoptage endnu", "Kontrollér forbindelsen til inverteren og EMHASS. Netopladning er forsøgt "
-                           "stoppet. Automatisk genoptagelse forsøges igen.", "emhass_opstart"))
+                                                                           "message": OPSTARTSFEJL[2 if skygge else 1]}, blocking=True)
+        await _coe(_besked(hass, "EMHASS kan ikke genoptage endnu", "Kontrollér målingerne og EMHASS. Skygge: intet er skrevet til inverteren. "
+                           "Automatisk genoptagelse forsøges igen." if skygge else "Kontrollér forbindelsen til inverteren og EMHASS. Netopladning er "
+                           "forsøgt stoppet. Automatisk genoptagelse forsøges igen.", "emhass_opstart"))
 
 
 async def _besked(hass: HomeAssistant, titel: str, tekst: str, tag: str, url: str = "/wattlas-styring/app#overvaagning") -> None:
@@ -349,9 +359,10 @@ async def genoptag(hass: HomeAssistant) -> None:
         if not _givet_tilbage(hass):
             return  # (Skygge – inverteren er ikke givet tilbage endnu; Wattlas skriver ikke videre – prøves igen.)
         await indstilling.saet(hass, OVERTAGET, False)
-    faerdig = await vent(hass, [FRISK, KONFIG, NETLADNING, "binary_sensor.wattlas_tidsprogram_aktiv", *PROGRAMMER,
+    # (1.1.6: i skygge skrives intet – inverterens programmer behøver ikke være klar, kun målinger og opsætning)
+    faerdig = await vent(hass, [FRISK, KONFIG, NETLADNING, "binary_sensor.wattlas_tidsprogram_aktiv", *PROGRAMMER, SKYGGE, OVERTAGET,
                                 *(f"number.wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power"))],
-                         lambda: _programmer_klar(hass), START_VENT_S)
+                         lambda: _programmer_klar(hass) or (_skygge(hass) and _on(hass, FRISK) and _on(hass, KONFIG)), START_VENT_S)
     if not _on(hass, STYRING):
         return
     if not faerdig:
@@ -360,7 +371,7 @@ async def genoptag(hass: HomeAssistant) -> None:
     await _coe(kald(hass, "emhass_start"))
     if not _on(hass, STYRING):
         return
-    if _on(hass, BRUGBAR) and _on(hass, FRISK) and _on(hass, KANAL):
+    if _on(hass, BRUGBAR) and _on(hass, FRISK) and _kanal_ok(hass):
         await indstilling.saet(hass, KLAR, True)
         if _on(hass, FEJL):
             await hass.services.async_call("persistent_notification", "dismiss", {"notification_id": "emhass_opstartsfejl"}, blocking=True)

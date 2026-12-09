@@ -419,6 +419,81 @@ async def tilbage():
     print('"har overtaget" slukkes kun, når selvforbruget er færdigt (oprydning, hovedafbryder, skygge, nedlukning, styring slået til): OK')
 
 
+async def skygge_uden_kanal():
+    """1.1.6 (Growatt uden VPP i skygge): styrekanalen og inverterens programmer er ikke klar, men skygge er slået til – opstarten bliver klar,
+    planen bestilles og genberegnes, og intet skrives til inverteren. Uden skygge kræves styrekanalen stadig (ingen plan, ingen overtagelse)."""
+    from custom_components.wattlas import drift as DR, maalinger as M
+    hass = await opsaet(True)
+    log, beskeder = hass.data['_log'], []
+
+    async def pn(call):
+        beskeder.append(call.data.get('message'))
+    hass.services.async_register('persistent_notification', 'create', pn)
+    klar = lambda: hass.states.get(flag(True, 'emhass_opstart_klar')).state  # noqa: E731
+    skriv = lambda: [x for x in log if x[0] in ('switch', 'number')]  # noqa: E731
+
+    async def koer(skygge, brugbar):
+        t = {'binary_sensor.wattlas_konfigureret': 'on', 'switch.emhass_styring_aktiv': 'on', 'switch.wattlas_skygge': skygge,
+             'switch.wattlas_solsalg': 'on', 'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.emhass_styrekanal_ok': 'off',
+             'binary_sensor.emhass_plan_brugbar': brugbar, 'binary_sensor.wattlas_storm': 'off', 'binary_sensor.wattlas_tidsprogram_aktiv': 'off',
+             'sensor.emhass_planvalg': 'EMHASS', 'number.wattlas_reserve': '15', 'sensor.emhass_ui_afladegraense_w': '0',
+             'sensor.emhass_ui_plan_afladegraense_w': '0', 'switch.wattlas_netladning': 'off', **{e: 'unavailable' for e in INV[1:]},
+             **{e: 'unknown' for e in PROG}}
+        await saet(hass, True, t, {n: 'off' for n in FLAG}, True)
+        beskeder.clear()
+        await K.genoptag(hass)
+        for _ in range(5):
+            await hass.async_block_till_done()
+            await asyncio.sleep(0.05)
+    # 1) skygge, en brugbar plan: opstarten klar, reguleringen og planen kører – intet skrevet, ingen opstartsfejl, ikke overtaget
+    await koer('on', 'on')
+    assert klar() == 'on' and ('reguler',) in log and ('planlaeg',) in log and not skriv() and not beskeder, (klar(), log, beskeder)
+    assert hass.states.get(flag(True, 'emhass_har_overtaget')).state == 'off'
+    log.clear()
+    await DR.genberegn(hass)  # … og planen genberegnes hvert 5. min
+    assert ('planlaeg',) in log and not skriv(), log
+    # 2) skygge, ingen plan endnu: planen bestilles; uden brugbar plan en opstartsfejl, der siger, at intet er skrevet
+    await koer('on', 'off')
+    assert (('planlaeg',) in log and not skriv() and klar() == 'off' and beskeder[0] == K.OPSTARTSFEJL[2]
+            and not any('forsøgt' in x for x in beskeder)), (log, klar(), beskeder)
+    # 3) uden skygge: styrekanalen kræves stadig – ingen plan, ingen overtagelse, den gamle besked
+    await koer('off', 'on')
+    assert ('planlaeg',) not in log and ('reguler',) not in log and klar() == 'off' and beskeder[0] == K.OPSTARTSFEJL[1], (log, klar(), beskeder)
+    # 3b) skygge, men Wattlas har stadig overtaget (skiftet til skygge, inverteren ikke givet tilbage): start går ikke videre uden styrekanal
+    S = hass.states.async_set
+    S('binary_sensor.emhass_plan_brugbar', 'on'); S(flag(True, 'emhass_har_overtaget'), 'on')
+    S('switch.wattlas_skygge', 'unavailable'); S('switch.wattlas_skygge', 'on')  # (via unavailable: skygge-skiftet udløses ikke)
+    await hass.async_block_till_done()
+    assert hass.states.get('switch.emhass_styring_aktiv').state == 'on'
+    log.clear()
+    await K.kald(hass, 'emhass_start')
+    assert ('reguler',) not in log and ('planlaeg',) not in log, ('har overtaget i skygge: styrekanalen kræves', log)
+    # 3c) skygge efter en genstart: målingerne bliver friske undervejs – genoptagelsen venter på dem (som på programmerne) og bliver klar
+    for n in FLAG:
+        S(flag(True, n), 'off')
+    S('binary_sensor.emhass_ui_data_frisk', 'off')
+    hass.loop.call_later(0.3, lambda: S('binary_sensor.emhass_ui_data_frisk', 'on'))
+    await K.genoptag(hass)
+    for _ in range(5):
+        await hass.async_block_till_done()
+        await asyncio.sleep(0.05)
+    assert klar() == 'on', ('skygge: venter på friske målinger', klar(), log)
+    # 4) Overvågningens forklaring i skygge siger ikke "netopladning forsøgt stoppet"
+    mappe, M._mappe = M._mappe, lambda h: 'growatt'
+    try:
+        from custom_components.wattlas.strompris import Laeser
+        S = hass.states.async_set
+        S('switch.wattlas_skygge', 'on'); S(flag(True, 'emhass_har_overtaget'), 'off')
+        f = M.styrekanalfejl(Laeser(hass))[1]['forklaring']
+        assert 'forsøgt stoppet' not in f and 'Skygge' in f and 'VPP' in f, f
+        S('switch.wattlas_skygge', 'off')
+        assert 'forsøgt stoppet' in M.styrekanalfejl(Laeser(hass))[1]['forklaring']
+    finally:
+        M._mappe = mappe
+    await hass.async_stop(force=True)
+    print('Skygge uden styrekanal: planen laves og genberegnes, intet skrives; uden skygge kræves styrekanalen: OK')
+
+
 async def deaktiveret():
     """Audit 3/12 B5: er Wattlas deaktiveret, starter hovedafbryderens "til" intet (ingen overtagelse uden nødstop efter næste genstart) –
     "fra" og oprydningens genforsøg hvert minut virker stadig. Aktiveret igen: "til" virker."""
@@ -459,6 +534,7 @@ async def deaktiveret():
 async def main(runder):
     print('driftsflag som YAML:', drift_som_yaml())
     await deaktiveret()
+    await skygge_uden_kanal()
     await tilbage()
     await vindue()
     await spaerre(1500)
@@ -468,6 +544,11 @@ async def main(runder):
     for r in range(runder):
         t, flagg, svarer = tilstand(rnd)
         h = rnd.choice(HANDLINGER)
+        if t['switch.wattlas_skygge'] == 'on' or h == 'skygge':
+            # 1.1.6 bevidst forskel: i skygge kræver Python hverken styrekanalen eller inverterens programmer (YAML'en gjorde) – her er de klar,
+            # så resten sammenlignes som før; selve forskellen prøves i skygge_uden_kanal()
+            t |= {'binary_sensor.emhass_styrekanal_ok': 'on', 'binary_sensor.wattlas_tidsprogram_aktiv': 'on'}
+            t |= {e: '15' for e in PROG if t[e] in ('unknown', 'unavailable')} | {e: 'off' for e in INV if t[e] in ('unknown', 'unavailable')}
         if h == 'til':
             t['switch.emhass_styring_aktiv'] = 'off'
         elif h == 'fra':

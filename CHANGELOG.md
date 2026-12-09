@@ -7,6 +7,11 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   udvikleren: 152 A ≈ 8,3 kW fra ca. 33 %, hvor planen regnede med 14 kW). Planen nåede så ikke sit mål i den billige tid og måtte lade
   videre i en dyrere time. Nu lærer Wattlas grænsen i bånd á 10 % (finere over 80 %) og regner planen, *fuld kl.* og fuldladningens start
   med den. Allerede lærte målinger over 85 % beholdes. Uden målinger regner planen som før, og kurven gør aldrig en grænse højere.
+- **Skygge laver og viser planen, også når styrekanalen ikke er klar.** Før ventede opstarten på inverterkontakten (fx Growatts *VPP
+  Status* = Enabled), før den første plan blev bestilt – så skygge viste "Plan: Ingen" og "Afventer automatisk genoptagelse", indtil
+  styringen var sat helt op. Nu kræver skygge kun friske målinger og en færdig opsætning. Intet skrives til inverteren i skygge (som før).
+  Slås skygge fra, kræves styrekanalen igen, før Wattlas overtager. Beskederne i skygge siger nu, at intet er skrevet, i stedet for
+  "Netopladning er forsøgt stoppet"
 
 ## 1.1.5 – ladekurve, én importgrænse, skånsom ladning, vagt mod frossen fasemåler
 - **Skånsom ladning (ny, slået fra som standard).** Planen lader fra nettet med fuld kraft, hvis én halv time er billigst. Med

@@ -56,10 +56,13 @@ FORKLARING = {  # styrekanalfejlens forklaring pr. kanal (ordret fra kanalernes 
 
 def styrekanalfejl(L: Laeser) -> Resultat:
     """Styringen er slået til, men styrekanalen er ikke klar (efter 120 s; væk igen efter 30 s)."""
-    return (L.st("switch.emhass_styring_aktiv") == "on" and L.st("binary_sensor.emhass_styrekanal_ok") != "on"), {
-        "forklaring": FORKLARING.get(_mappe(L.hass), "")}, True
+    f = FORKLARING.get(_mappe(L.hass), "")
+    if f and L.st("switch.wattlas_skygge") == "on" and L.st("switch.emhass_har_overtaget") != "on":  # 1.1.6: i skygge skrives intet
+        f = f.split(" Netopladning er forsøgt stoppet")[0] + " Skygge: Wattlas skriver intet til inverteren – planen laves og vises alligevel."
+    return (L.st("switch.emhass_styring_aktiv") == "on" and L.st("binary_sensor.emhass_styrekanal_ok") != "on"), {"forklaring": f}, True
 
 
 SENSORER += (Beskrivelse("emhass_ui_styrekanalfejl", "EMHASS mangler inverterstyring", None, styrekanalfejl,
-                         ("switch.emhass_styring_aktiv", "binary_sensor.emhass_styrekanal_ok"), enhed=None, device_class="problem",
+                         ("switch.emhass_styring_aktiv", "binary_sensor.emhass_styrekanal_ok", "switch.wattlas_skygge", "switch.emhass_har_overtaget"),
+                         enhed=None, device_class="problem",
                          domaene="binary_sensor", til_s=120, fra_s=30),)
