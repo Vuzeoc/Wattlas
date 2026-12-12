@@ -204,6 +204,19 @@ async def main():
     assert r['type'] == 'create_entry', r
     e = let.config_entries.async_entries('wattlas')[0]
     assert e.data['hjerne'] == 'let' and not e.data.get('emhass_noegle'), e.data
+    await let.async_block_till_done()
+    EM = sys.modules['custom_components.wattlas.emhass']  # 1.1.7: planens sensorer er rigtige entiteter (sensor.py's platform)
+    N_ = 4
+    await EM._udgiv(let, {'start_ts': 0, 'trin_s': 1800, 'p_pv': [0] * N_, 'p_load': [1] * N_, 'p_batt': [2] * N_, 'soc': [50] * N_, 'p_grid': [0] * N_,
+                          'koeb': [1] * N_, 'salg': [0] * N_, 'laster': [], 'total': 0}, '', [], 0)
+    reg_ = __import__('homeassistant.helpers.entity_registry', fromlist=['x']).async_get(let)
+    assert let.states.get('sensor.p_batt_forecast').state == '2.00' and reg_.async_get('sensor.p_batt_forecast').platform == 'wattlas'
+    HI = sys.modules['custom_components.wattlas.historik']
+    planer, ur_plan = [], HI._ny_plan
+
+    async def ny_plan(h):
+        planer.append(1)
+    HI._ny_plan = ny_plan
     om = let.config_entries.options
     r = await om.async_init(e.entry_id)
     assert 'hjerne' in r['menu_options'], r
@@ -214,6 +227,22 @@ async def main():
     assert r['type'] == 'create_entry', r
     e = let.config_entries.async_entries('wattlas')[0]
     assert e.data['hjerne'] == 'emhass' and e.data['emhass_noegle'] == 'hemmelig123', e.data
+    await let.async_block_till_done()
+    assert reg_.async_get('sensor.p_batt_forecast') is None and let.states.get('sensor.p_batt_forecast') is None, 'skift til EMHASS: planens sensorer væk'
+    assert planer == [1], 'skift af hjerne: ny plan med det samme (ikke først om op til 5 min)'
+    HI._ny_plan = ur_plan
+    reg_.async_get_or_create('sensor', 'wattlas', 'let_optim_status', suggested_object_id='optim_status')  # (efterladt, fx fra før en genstart)
+    assert await let.config_entries.async_reload(e.entry_id)
+    await let.async_block_till_done()
+    assert reg_.async_get('sensor.optim_status') is None, 'start med EMHASS: den lette hjernes registreringer ryddes'
+    # fjernes Wattlas med den lette hjerne: planens sensorer og registreringer går med
+    let.config_entries.async_update_entry(e, data={**e.data, 'hjerne': 'let'})
+    await EM._udgiv(let, {'start_ts': 0, 'trin_s': 1800, 'p_pv': [0] * N_, 'p_load': [1] * N_, 'p_batt': [2] * N_, 'soc': [50] * N_, 'p_grid': [0] * N_,
+                          'koeb': [1] * N_, 'salg': [0] * N_, 'laster': [], 'total': 0}, '', [], 0)
+    assert reg_.async_get('sensor.p_batt_forecast')
+    await let.config_entries.async_remove(e.entry_id)
+    await let.async_block_till_done()
+    assert not EM._egne(reg_) and let.states.get('sensor.p_batt_forecast') is None, 'fjernelse: den lette hjernes sensorer væk'
     await let.async_stop(force=True)
     print('A let hjerne i opsætningen og skift i Konfigurer: OK')
     # Workday under et andet navn: Wattlas bruger den og omdøber den IKKE (brugerens egne automationer bruger navnet)
@@ -1162,7 +1191,8 @@ async def main():
 
     # U2: opdatering fra en version, der styrer gennem sine pakker: den kørende (gamle) kode læser den nye installer fra disken – den rører
     #     intet før genstarten (en genindlæsning af YAML'en ville ellers tage scripts og automationer midt i styringen). Efter genstarten
-    #     rydder den nye kode op (pakker til backup, Wattlas' egen packages-linje væk) og beder om én genstart mere.
+    #     rydder den nye kode op (pakker til backup) og beder om én genstart mere. configuration.yaml røres aldrig (1.1.7): reparationen
+    #     packages_linje viser Wattlas' gamle linje, til brugeren selv har fjernet den.
     hass, cfg = await ny_hass('default_config:\n')
     await opsaet(hass, 'deye', 'sensor.deye_x_pv_power')
     W = sys.modules['custom_components.wattlas.kerne']
@@ -1171,6 +1201,7 @@ async def main():
     (cfg / 'configuration.yaml').write_text('homeassistant:\n  name: Test\n  packages: !include_dir_named packages\n', encoding='utf-8')
     (cfg / 'configuration.yaml.wattlas_20251101-120000').write_text('default_config:\n', encoding='utf-8')  # (Wattlas lagde linjen)
     (cfg / 'packages/wattlas').mkdir(parents=True); (cfg / 'packages/wattlas/emhass_forbindelse.yaml').write_text('script: {}\n', encoding='utf-8')
+    conf_foer = (cfg / 'configuration.yaml').read_bytes()
     hass.config_entries.async_update_entry(entry, data={**entry.data, 'version': '0.9.5'})  # (en ældre version end den, der ligger på disken)
     try:
         await CF.laeg_paa_plads(hass, await hass.async_add_executor_job(W._ny_installer), dict(entry.data), W.VERSION)
@@ -1190,11 +1221,19 @@ async def main():
     assert (cfg / 'packages/wattlas/emhass_forbindelse.yaml').exists() and entry.data['version'] == '0.9.5', 'en anden version på disken: intet flyttes'
     entry = await genindlaes(hass, genstart=True)
     entry = await nedluk(hass)  # nedlukningen før anden genstart: nu flyttes de
-    assert not (cfg / 'packages').exists() and (cfg / 'configuration.yaml').read_text(encoding='utf-8') == 'homeassistant:\n  name: Test\n', \
-        ('oprydningen efter genstarten', issue(hass, 'opdatering_fejlede'))
+    assert not (cfg / 'packages/wattlas').exists() and (cfg / 'configuration.yaml').read_bytes() == conf_foer, \
+        ('oprydningen efter genstarten: configuration.yaml uændret', issue(hass, 'opdatering_fejlede'))
+    assert sorted(p.name for p in cfg.glob('configuration.yaml*')) == ['configuration.yaml', 'configuration.yaml.wattlas_20251101-120000'], 'ingen ny fil'
     assert list(cfg.glob('wattlas_backup_*/packages_wattlas/emhass_forbindelse.yaml')) and entry.data['version'] == W.VERSION
     assert issue(hass, 'genstart') is not None, 'én genstart mere (de gamle pakker kører i hukommelsen til da)'
-    print('U2 opdatering fra en version med pakker: oprydning efter genstarten: OK')
+    entry = await genindlaes(hass, genstart=True)
+    i = issue(hass, 'packages_linje')
+    assert i is not None and i.translation_placeholders == {'linje': '3', 'tekst': 'packages: !include_dir_named packages'}, i
+    assert (cfg / 'configuration.yaml').read_bytes() == conf_foer
+    (cfg / 'configuration.yaml').write_text('homeassistant:\n  name: Test\n', encoding='utf-8')  # (brugeren fjerner selv linjen)
+    entry = await genindlaes(hass, genstart=True)
+    assert issue(hass, 'packages_linje') is None, 'reparationen væk, når linjen er fjernet'
+    print('U2 opdatering fra en version med pakker: oprydning efter genstarten, reparation for packages-linjen: OK')
     await hass.async_stop(force=True)
 
     # kortene: én statisk sti og én modul-adresse pr. HA-kørsel (ingen dobbelt indlæsning ved genindlæsning), og adressen fjernes ved unload

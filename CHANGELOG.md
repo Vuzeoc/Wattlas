@@ -7,6 +7,15 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   *Konfigurer → Forbindelser*. Står batteriet koldt, kan dets BMS skrue ned for eller stoppe opladningen, før batteriets egen temperatur
   siger noget. Under 5 °C i 30 minutter giver advarslen *Koldt ved batteriet* under Overvågning (og en besked som de andre advarsler);
   temperaturen vises ved batteriet på *Live*. Wattlas styrer intet efter den. Uden valgt føler er alt som før
+- **Wattlas retter ikke længere i configuration.yaml.** Før fjernede opdateringen selv den gamle `packages:`-linje, som en ældre version
+  havde lagt. Nu står linjen urørt, og en reparation viser den (med linjenummer), så du selv kan slette den og genstarte. Den tomme mappe
+  *packages* bliver også stående. Beskeden forsvinder, når linjen er væk
+- **Den lette hjernes plan er nu rigtige sensorer.** `sensor.p_batt_forecast`, `soc_batt_forecast`, `optim_status` og de andre (også `hh_*`,
+  `skaansom_*` og de udskydelige laster) er Wattlas' egne entiteter i registret: de kan få et andet visningsnavn og område. Wattlas
+  læser dem under deres faste navne, så omdøbes entity_id, eller slås en fra, godkendes planen ikke (Wattlas falder tilbage på den seneste
+  godkendte plan og derefter selvforbrug) – dit valg i registret bevares. Navne, tilstande og egenskaber
+  er de samme som før – kun prisernes `device_class: monetary` er udeladt (Home Assistant tillader den ikke sammen med `state_class:
+  measurement`, som statistikken bruger). Bruger du EMHASS, er alt som før: EMHASS udgiver selv sensorerne, og Wattlas' fjernes. Skift af hjerne under *Konfigurer* regner en ny plan med det samme. Plan-sensorer, der ikke bruges mere (en fjernet forbruger, skånsom ladning slået fra), fjernes igen, så de ikke står som utilgængelige
 
 ## 1.1.6 – ladekurve i hele SOC-området, skygge uden klar styrekanal
 - **Ladekurven lærer nu i hele SOC-området, ikke kun over 85 %.** Nogle batterier skruer ladestrømmen ned langt før toppen (målt hos

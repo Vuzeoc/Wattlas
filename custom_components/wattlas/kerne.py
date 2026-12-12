@@ -331,6 +331,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(mellemled_entitet.opdateret))
     _overtag_emhass(hass, entry)  # før de nye filer lægges på plads: efter næste genstart findes hjælperne ikke mere
     emhass.opret(hass)
+    if entry.data.get("hjerne") != "let":  # (EMHASS udgiver selv planens sensorer under de samme navne)
+        emhass.fjern(hass)
     await _kort(hass)
     await _paneler(hass, entry.data)
     d = entry.data
@@ -364,6 +366,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ir.async_delete_issue(hass, DOMAIN, "genstart")
         if b := await hass.async_add_executor_job(installer.ryd_www, hass.config.config_dir):
             _LOGGER.info("Wattlas: kortene fra en ældre version (www/wattlas) er flyttet til %s – de leveres nu af integrationen", b)
+        await _packages_linje(hass)
         tekst = await hass.async_add_executor_job(installer.installeret_tekst, hass.config.config_dir)
         kendt = await hass.async_add_executor_job(installer.kendt_tekst)
         if ryddet := _ryd_efterladte(hass, tekst, kendt):
@@ -436,6 +439,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def _packages_linje(hass: HomeAssistant) -> None:
+    """1.1.7 (HACS-review 10/12): Wattlas retter ikke i configuration.yaml. Står den gamle packages-linje, som en ældre version lagde, tilbage
+    uden at blive brugt, viser en reparation linjen – brugeren fjerner den selv. Væk igen, når linjen er fjernet (tjekkes ved hver start)."""
+    try:
+        nr = await hass.async_add_executor_job(installer.packages_linje, hass.config.config_dir)
+    except (OSError, ValueError):  # (en configuration.yaml, der ikke kan læses: ingen reparation – resten af starten skal med)
+        nr = None
+    if nr is None:
+        ir.async_delete_issue(hass, DOMAIN, "packages_linje")
+        return
+    ir.async_create_issue(hass, DOMAIN, "packages_linje", is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.WARNING,
+                          translation_key="packages_linje", translation_placeholders={"linje": str(nr), "tekst": installer.PACKAGES_LINJE})
+
+
 async def _opdater(hass: HomeAssistant, entry: ConfigEntry, ved_stop: bool = False) -> None:
     """De nye filer på plads (en ældre versions pakker til backup), og versionen gemmes – først efter et vellykket flyt. Passer den nye version
     ikke til denne HA, lægges den gamle tilbage og kører videre; ved nedlukningen gemmes fejlen, så den ses efter genstarten."""
@@ -450,7 +467,7 @@ async def _opdater(hass: HomeAssistant, entry: ConfigEntry, ved_stop: bool = Fal
         return
     hass.config_entries.async_update_entry(entry, data={**entry.data, "version": VERSION})
     ir.async_delete_issue(hass, DOMAIN, "opdatering_fejlede")
-    if not ved_stop and (kvit["flyttet"] or kvit["gammel_conf"] is not None):  # (D6 5/12: intet flyttet = den nye kører allerede alene)
+    if not ved_stop and kvit["flyttet"]:  # (D6 5/12: intet flyttet = den nye kører allerede alene)
         hass.data[GENSTART] = True
         ir.async_create_issue(hass, DOMAIN, "genstart", is_fixable=True, is_persistent=True,
                               severity=ir.IssueSeverity.WARNING, translation_key="genstart")

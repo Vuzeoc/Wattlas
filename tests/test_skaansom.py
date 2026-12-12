@@ -138,6 +138,8 @@ async def koer(graense, koeb, fejl=None, gange=1, pv=None):
         h, d = call.data['handling'], call.data['data']
         log.append((h, json.dumps(d, sort_keys=True)))
         f = fejl(h, d, ur, start, hass) if fejl else None
+        if asyncio.iscoroutine(f):  # (krogene, der udgiver selv: _udgiv er async – 1.1.7)
+            f = await f
         if isinstance(f, Exception):
             raise f
         if f is not None:
@@ -159,6 +161,9 @@ async def koer(graense, koeb, fejl=None, gange=1, pv=None):
         S_(f'number.wattlas_{k}', str(v))
     if graense is not None:
         S_(BE.SKAANSOM, str(graense))
+    from homeassistant.helpers import entity_registry as er
+    reg = er.async_get(hass)
+    reg.async_get_or_create('sensor', 'wattlas', E.UID + 'skaansom_optim_status', suggested_object_id='skaansom_optim_status')  # (fra en tidligere blød plan)
     await hass.async_block_till_done()
     stop = []
     for _ in range(gange):
@@ -167,6 +172,7 @@ async def koer(graense, koeb, fejl=None, gange=1, pv=None):
         except BE.Stop as e:
             stop.append(str(e))
     await hass.async_block_till_done()
+    skrevet['reg_skaansom'] = bool(reg.async_get_entity_id('sensor', 'wattlas', E.UID + 'skaansom_optim_status'))
     hovedplan = BE.plan_ud(BE.Laeser(hass))
     for x in haendelser:  # (den gemte plans egenskab = hændelsens)
         assert (gl['a'] or {}).get('skaansom') == haendelser[-1].get('skaansom') and gl['a']['rows'][0][1] == haendelser[-1]['output']['p_batt_forecast'][0][1], gl
@@ -183,7 +189,8 @@ async def main():
         rens = lambda r: (r[0], [{k: v for k, v in h.items() if k != 'time'} for h in r[1]], r[2], {k: v for k, v in r[4].items() if k != 'datetime.emhass_plan_tid'})  # noqa: E731
         assert rens(uden) == rens(nul) and len(uden[0]) == 2 and 'skaansom' not in uden[1][0], [(x, y) for x, y in zip(rens(uden), rens(nul)) if x != y]
         assert ladet(uden[1][0]['output']) > BLOED + 50, 'uden: fuld kraft'
-        print('0 = fra: samme kald byte for byte, samme hændelse, ingen ekstra beregning: OK')
+        assert not uden[4]['reg_skaansom'] and not nul[4]['reg_skaansom'], 'slået fra: den lette hjernes skaansom_-sensorer væk (1.1.7)'
+        print('0 = fra: samme kald byte for byte, samme hændelse, ingen ekstra beregning, skaansom_-sensorerne væk: OK')
 
         # lang billig periode: blød bruges – fem kald (hård + udgiv, blød + udgiv med præfiks, udgiv igen), den gemte plan og sensorerne = blød
         log, h, stop, hoved, skrevet = await koer(BLOED, lang)
@@ -193,6 +200,7 @@ async def main():
         assert {k: v for k, v in json.loads(log[2][1]).items() if k != 'battery_charge_power_max'} == {k: v for k, v in json.loads(log[0][1]).items() if k != 'battery_charge_power_max'}, 'samme bestilling'
         assert h[0]['skaansom'].startswith('brugt (+') and ladet(h[0]['output']) <= BLOED + 1, (h[0]['skaansom'], ladet(h[0]['output']))
         assert hoved == h[0]['output'] and skrevet['number.emhass_plan_batteri_w'] == h[0]['output']['p_batt_forecast'][0][1], 'sensorerne viser den bløde'
+        assert skrevet['reg_skaansom'], 'sat: skaansom_-sensorerne bliver'
         print(f'Lang billig periode gennem planlaeg: {h[0]["skaansom"]}, gemt plan lader højst {ladet(h[0]["output"]):.0f} W: OK')
 
         # kort billig periode: hård, og afvisningen huskes resten af halvtimen (anden genberegning: ingen blød beregning)
@@ -215,9 +223,9 @@ async def main():
                    'genudgivelsen fejler': lambda h_, d, ur, s, hs, n=[0]: ({'status': 500, 'content': 'x'} if h_ == 'publish-data' and not d.get('publish_prefix')
                                                                             and (n.__setitem__(0, n[0] + 1) or n[0]) == 2 else None)}
 
-        def forældet(h_, d, ur, s, hs):  # sensor.skaansom_* fra en tidligere plan (her: den hårde), og udgivelsen opdaterer dem ikke
+        async def forældet(h_, d, ur, s, hs):  # sensor.skaansom_* fra en tidligere plan (her: den hårde), og udgivelsen opdaterer dem ikke
             if h_ == 'publish-data' and not d.get('publish_prefix') and not hs.states.get('sensor.skaansom_optim_status'):
-                E._udgiv(hs, hs.data[E.LET], BE.SKAANSOM_PRE, [], 0)
+                await E._udgiv(hs, hs.data[E.LET], BE.SKAANSOM_PRE, [], 0)
             if blod(h_, d):  # (uret stilles frem til nu: de gamle sensorer er ældre end udgivelsen)
                 ur[0] = max(ur[0], dt_util.as_local(dt_util.utc_from_timestamp(__import__('time').time() + 1)))
             return {'status': 200, 'content': 'ok'} if h_ == 'publish-data' and d.get('publish_prefix') else None
@@ -232,12 +240,12 @@ async def main():
                 hs.data[E.LET]['p_batt'][5] = -(HAARD + 1000)  # (også i genudgivelsen: ellers afviste den anden plan den alligevel)
         forsoeg['blød plan over ladegrænsen senere (kandidat)'] = over_loftet
 
-        def anden(h_, d, ur, s, hs, n=[0]):  # genudgivelsen udgiver en anden plan end den bløde (fx en anden beregning imens)
+        async def anden(h_, d, ur, s, hs, n=[0]):  # genudgivelsen udgiver en anden plan end den bløde (fx en anden beregning imens)
             if h_ == 'publish-data' and not d.get('publish_prefix'):
                 n[0] += 1
                 if n[0] == 2:
                     pl = copy.deepcopy(hs.data[E.LET]); pl['p_batt'][3] += 100; pl['p_grid'][0] += 100
-                    E._udgiv(hs, pl, '', [], 0)
+                    await E._udgiv(hs, pl, '', [], 0)
                     return {'status': 200, 'content': 'ok'}
         forsoeg['genudgivelsen er en anden plan'] = anden
 

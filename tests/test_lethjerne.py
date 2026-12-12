@@ -164,8 +164,9 @@ async def ha():
     import tempfile, importlib
     sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
     E = importlib.import_module('custom_components.wattlas.emhass')
-    hass = core.HomeAssistant(tempfile.mkdtemp())
-    await hass.async_start()
+    sys.path.insert(0, str(pathlib.Path(__file__).parent))
+    from tvillingtest import ny_hass  # (med registrene og platformen til plan-sensorerne)
+    hass = await ny_hass()
     hass.config_entries = types.SimpleNamespace(async_entries=lambda d: [types.SimpleNamespace(data={'hjerne': 'let'})])
     E.opret(hass)
     S = hass.states.async_set

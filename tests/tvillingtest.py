@@ -21,6 +21,12 @@ async def ny_hass():
     assert await bootstrap.async_load_base_functionality(hass)
     await hass.config.async_set_time_zone('Europe/Copenhagen')
     hass.set_state(core.CoreState.running)
+    from datetime import timedelta
+    from logging import getLogger
+    from homeassistant.helpers.entity_platform import EntityPlatform
+    from custom_components.wattlas.emhass import PLATFORM  # (den lette hjernes plan-sensorer – i HA: sensor.py's platform)
+    hass.data[PLATFORM] = EntityPlatform(hass=hass, logger=getLogger('test'), domain='sensor', platform_name='wattlas', platform=None,
+                                         scan_interval=timedelta(seconds=30), entity_namespace=None)
     return hass
 
 

@@ -1,7 +1,8 @@
 """Filhåndtering for Wattlas (omskrivningen fase 8: integrationen skriver intet i /config).
 
 Installeren rydder kun op efter ældre versioner: deres pakker (packages/wattlas og packages/wattlas_kanal) og dashboards (/config/wattlas)
-flyttes til en backup-mappe – intet slettes – og packages-linjen i configuration.yaml fjernes, hvis Wattlas selv lagde den, og mappen nu er tom.
+flyttes til en backup-mappe – intet slettes. configuration.yaml røres ikke: står Wattlas' gamle packages-linje tilbage, viser en reparation den
+(packages_linje), så brugeren selv fjerner den.
 Alt her er almindelig, blokerende Python og køres i HA's executor.
 """
 from __future__ import annotations
@@ -67,9 +68,9 @@ def kendt_tekst(python: bool = False) -> str:
     return yaml_ + ("".join(f.read_text(encoding="utf-8") for f in sorted(PAYLOAD.parent.glob("*.py"))) if python else "")
 
 
-def fjern_packages(tekst: str, pkg_rel: str) -> str | None:
-    """configuration.yaml uden Wattlas' packages-linje (den, ældre versioner selv tilføjede: `packages: !include_dir_named packages` under
-    `homeassistant:`). Står blokken tom bagefter (Wattlas lavede den), fjernes den også. None: linjen findes ikke præcis sådan – rør intet."""
+def find_packages_linje(tekst: str, pkg_rel: str) -> int | None:
+    """Linjenummeret (1-talt) på Wattlas' packages-linje (den, ældre versioner selv tilføjede: `packages: !include_dir_named packages` på
+    `homeassistant:`-blokkens eget niveau). None: linjen findes ikke præcis sådan. Skriver intet."""
     if pkg_rel != "packages":
         return None
     nl = "\r\n" if "\r\n" in tekst else "\n"
@@ -84,13 +85,19 @@ def fjern_packages(tekst: str, pkg_rel: str) -> str | None:
     boern = [k for k in range(i + 1, slut) if linjer[k].strip() and not linjer[k].lstrip().startswith("#")]
     indryk = re.match(r"[ \t]*", linjer[boern[0]]).group(0) if boern else ""
     egne = [k for k in boern if linjer[k] == indryk + PACKAGES_LINJE]  # (kun på blokkens eget niveau – ikke en dybere nøgle)
-    if len(egne) != 1:
+    return egne[0] + 1 if len(egne) == 1 else None
+
+
+def packages_linje(config_dir: str) -> int | None:
+    """Linjenummeret (1-talt) på Wattlas' gamle packages-linje, når den står tilbage og ikke bruges længere: en kopi fra dengang, Wattlas
+    lagde den (configuration.yaml.wattlas_…), findes, packages-mappen er tom eller væk, og linjen står præcis som Wattlas skrev den.
+    Reparationen viser den – brugeren fjerner den selv (HACS-review 10/12: integrationen retter ikke i brugerens YAML)."""
+    cfg = Path(config_dir)
+    pkg_rel = packages_mappe(config_dir)
+    pkg = cfg / pkg_rel if pkg_rel else None
+    if pkg is None or not any(cfg.glob("configuration.yaml.wattlas_*")) or (pkg.exists() and any(pkg.iterdir())):
         return None
-    andre = [k for k in range(i + 1, slut) if k != egne[0] and linjer[k].strip() and not linjer[k].lstrip().startswith("#")]
-    del linjer[egne[0]]
-    if not andre:  # (Wattlas lavede blokken: "homeassistant:" + linjen – så går hele blokken)
-        del linjer[i]
-    return nl.join(linjer)
+    return find_packages_linje((cfg / "configuration.yaml").read_text(encoding="utf-8"), pkg_rel)
 
 
 def anden_styring(config_dir: str, pkg_rel: str | None) -> str | None:
@@ -189,22 +196,12 @@ def installer(config_dir: str, kanal: str, prefix: str, inv2: dict | None, versi
         raise InstallFejl(f"der findes allerede en styring i {anden}")
     backup = _ny_backup(cfg)
     flyttet: list = []
+    # ("conf" og "gammel_conf": faste nøgler – en kørende 1.0–1.1.6 læser kvitteringen fra denne fil. configuration.yaml røres aldrig: 1.1.7)
     kvit = {"conf": str(conf), "gammel_conf": None, "nye": [], "flyttet": flyttet, "backup": str(backup)}
     try:
         gamle = ([(cfg / pkg_rel / "wattlas", "packages_wattlas"), (cfg / pkg_rel / "wattlas_kanal", "packages_wattlas_kanal")] if pkg_rel else [])
         for src, navn in gamle + [(cfg / "wattlas", "wattlas")]:  # (en ældre versions pakker og YAML-dashboards)
             _flyt(src, backup, navn, flyttet)
-        # packages-linjen: kun Wattlas' egen (en kopi af configuration.yaml fra dengang, linjen blev tilføjet, findes) – og kun når mappen er tom
-        pkg = cfg / pkg_rel if pkg_rel else None
-        if pkg is not None and any(cfg.glob("configuration.yaml.wattlas_*")) and (not pkg.exists() or not any(pkg.iterdir())):
-            gammel_conf = conf.read_text(encoding="utf-8")
-            if (ny_conf := fjern_packages(gammel_conf, pkg_rel)) is not None:
-                kvit["gammel_conf"] = gammel_conf
-                shutil.copy2(conf, cfg / f"configuration.yaml.wattlas_{time.strftime('%Y%m%d-%H%M%S')}_foer_fjernelse")
-                conf.write_text(ny_conf, encoding="utf-8", newline="")
-                if pkg.exists():
-                    pkg.rmdir()
-                    kvit["tom_mappe"] = str(pkg)
     except Exception:
         rul_tilbage(kvit)
         raise
@@ -243,10 +240,6 @@ def rul_tilbage(kvit: dict) -> None:
     for fra, til in reversed(kvit["flyttet"]):
         Path(til).parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(fra), str(til))
-    if kvit.get("tom_mappe"):
-        Path(kvit["tom_mappe"]).mkdir(parents=True, exist_ok=True)
-    if kvit.get("gammel_conf") is not None:
-        Path(kvit["conf"]).write_text(kvit["gammel_conf"], encoding="utf-8", newline="")
     b = Path(kvit["backup"])
     if b.exists() and not any(b.iterdir()):
         b.rmdir()

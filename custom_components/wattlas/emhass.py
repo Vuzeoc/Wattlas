@@ -10,8 +10,10 @@ import logging
 import aiohttp
 import voluptuous as vol
 
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
@@ -21,6 +23,9 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 TIMEOUT_S = {"naive-mpc-optim": 120, "publish-data": 60}  # de eneste kald, tjenesten kan lave
 LET = f"{DOMAIN}_let_plan"  # hass.data: den lette hjernes seneste plan (publish-data udgiver den, som EMHASS udgiver sin seneste)
+PLATFORM = f"{DOMAIN}_let_platform"  # hass.data: sensor-platformen (sensor.py), plan-sensorerne tilføjes til
+SENSORER = f"{DOMAIN}_let_sensorer"  # hass.data: entity_id → PlanSensor
+UID = "let_"  # unique_id-præfiks for plan-sensorerne
 
 
 async def _kald(call: ServiceCall) -> dict:
@@ -77,19 +82,49 @@ async def _let(hass: HomeAssistant, handling: str, data: dict) -> dict:
     plan = hass.data.get(LET)
     if plan is None:
         return {"status": 400, "content": "Wattlas' lette hjerne: ingen plan at udgive"}
-    _udgiv(hass, plan, data.get("publish_prefix") or "", data.get("custom_deferrable_forecast_id") or [],
-           int(data.get("number_of_deferrable_loads") or 0))
+    try:
+        await _udgiv(hass, plan, data.get("publish_prefix") or "", data.get("custom_deferrable_forecast_id") or [],
+                     int(data.get("number_of_deferrable_loads") or 0))
+    except HomeAssistantError as e:  # (som en fejl fra EMHASS: planen godkendes ikke)
+        return {"status": 500, "content": f"Wattlas' lette hjerne: {e}"}
     return {"status": 200, "content": "Wattlas' lette hjerne >> publish-data executed"}
 
 
-def _udgiv(hass: HomeAssistant, plan: dict, pre: str, egne: list, antal: int) -> None:
+class PlanSensor(SensorEntity):
+    """En af den lette hjernes plan-sensorer (HACS-review 10/12: rigtige entiteter i stedet for hass.states.async_set). Samme navn, tilstand og
+    egenskaber som EMHASS' publish-data. Skrives ved hver udgivelse, også uændret (resultater_ok kræver last_reported efter udgivelsen).
+    Ingen gendannelse: før den første udgivelse efter en genstart er der ingen plan – en gammel plan må ikke se frisk ud."""
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+
+    def __init__(self, eid: str) -> None:
+        self.entity_id = eid
+        self._attr_unique_id = UID + eid.split(".", 1)[1]
+
+    async def async_will_remove_from_hass(self) -> None:  # (fjernet, fx af brugeren: næste udgivelse opretter den igen)
+        if (ents := self.hass.data.get(SENSORER, {})).get(self.entity_id) is self:
+            ents.pop(self.entity_id)
+
+    def saet(self, tilstand: str, attr: dict) -> None:
+        a = dict(attr)
+        self._attr_name = a.pop("friendly_name", None)
+        # monetary tillader kun state_class total: HA advarer ellers. Uden klassen (som wattlas_spotpris) fortsætter statistikken med samme enhed
+        self._attr_device_class = None if (k := a.pop("device_class", None)) == "monetary" else k
+        self._attr_native_unit_of_measurement = a.pop("unit_of_measurement", None)
+        self._attr_state_class = a.pop("state_class", None)
+        self._attr_native_value = tilstand
+        self._attr_extra_state_attributes = a
+
+
+def _plan_tilstande(plan: dict, pre: str, egne: list, antal: int) -> dict[str, tuple[str, dict]]:
     """Samme sensorer som EMHASS' publish-data (målt på EMHASS 0.19): tilstand = det igangværende trin, listen i en attribut med datoer."""
     t0, dt = plan["start_ts"], plan["trin_s"]
     datoer = [dt_util.as_local(dt_util.utc_from_timestamp(t0 + i * dt)).isoformat() for i in range(len(plan["p_batt"]))]
+    ud: dict[str, tuple[str, dict]] = {}
 
     def saet(navn: str, vaerdier: list, liste: str, venlig: str, enhed: str, klasse: str) -> None:
         nøgle = pre + navn
-        hass.states.async_set(f"sensor.{nøgle}", f"{float(vaerdier[0]):.2f}", {
+        ud[f"sensor.{nøgle}"] = (f"{float(vaerdier[0]):.2f}", {
             "device_class": klasse, "unit_of_measurement": enhed, "friendly_name": venlig,
             liste: [{"date": d, nøgle: str(round(float(v), 4))} for d, v in zip(datoer, vaerdier)], "state_class": "measurement"})
     saet("p_pv_forecast", plan["p_pv"], "forecasts", "PV Power Forecast", "W", "power")
@@ -103,9 +138,58 @@ def _udgiv(hass: HomeAssistant, plan: dict, pre: str, egne: list, antal: int) ->
         e = (egne[k] or {}) if k < len(egne) else {}
         navn = str(e.get("entity_id") or f"sensor.p_deferrable{k}").split(".", 1)[-1]
         saet(navn, rk, "deferrables_schedule", e.get("friendly_name") or f"Deferrable Load {k}", "W", "power")
-    hass.states.async_set(f"sensor.{pre}total_cost_fun_value", f"{plan['total']:.2f}", {
+    ud[f"sensor.{pre}total_cost_fun_value"] = (f"{plan['total']:.2f}", {
         "device_class": "monetary", "unit_of_measurement": "kr", "friendly_name": "Total cost function value", "state_class": "measurement"})
-    hass.states.async_set(f"sensor.{pre}optim_status", "Optimal", {"friendly_name": "EMHASS optimization status"})
+    ud[f"sensor.{pre}optim_status"] = ("Optimal", {"friendly_name": "EMHASS optimization status"})
+    return ud
+
+
+async def _udgiv(hass: HomeAssistant, plan: dict, pre: str, egne: list, antal: int) -> None:
+    """Planen i plan-sensorerne. Nye sensorer tilføjes (og findes, når kaldet er færdigt); de øvrige skrives med det samme."""
+    ud = _plan_tilstande(plan, pre, egne, antal)
+    if (platform := hass.data.get(PLATFORM)) is None:
+        raise HomeAssistantError("sensorerne er ikke klar endnu")
+    ents: dict[str, PlanSensor] = hass.data.setdefault(SENSORER, {})
+    reg, nye = er.async_get(hass), {}
+    for eid, (tilstand, attr) in ud.items():
+        if (e := ents.get(eid)) is None:
+            e = ents[eid] = nye[eid] = PlanSensor(eid)
+            if reg.async_get(eid) is None and hass.states.get(eid) is not None:  # (EMHASS' tilstand fra før skiftet til den lette hjerne: ellers fik sensoren "_2")
+                hass.states.async_remove(eid)
+        e.saet(tilstand, attr)
+    if nye:
+        kendte = {eid for eid, e in nye.items() if reg.async_get_entity_id("sensor", DOMAIN, e.unique_id)}
+        await platform.async_add_entities(list(nye.values()))
+        # navnet optaget af en anden integration ("_2"), eller brugeren har omdøbt/deaktiveret sensoren: ingen plan under et andet navn
+        if forkerte := [eid for eid, e in nye.items() if e.entity_id != eid or e.hass is None]:
+            for eid in forkerte:
+                ents.pop(eid)
+                if eid not in kendte and reg.async_get(nye[eid].entity_id):  # (kun den, der lige blev oprettet – brugerens valg bevares)
+                    reg.async_remove(nye[eid].entity_id)
+            raise HomeAssistantError("optaget, omdøbt eller deaktiveret: " + ", ".join(forkerte))
+    for eid in ud:
+        if eid not in nye:
+            ents[eid].async_write_ha_state()
+    if not pre:  # udskydelige laster, der ikke er med mere (forbruger fjernet, lader fra): væk – ellers står de "utilgængelige" efter hver genstart
+        uids = {UID + eid.split(".", 1)[1] for eid in ud}
+        for e in [e for e in _egne(reg) if e.unique_id not in uids and not e.unique_id[len(UID):].startswith(("hh_", "skaansom_"))]:
+            if (s := hass.states.get(e.entity_id)) is None or s.attributes.get("restored"):  # (kun ikke udgivet siden starten: en last, planen
+                reg.async_remove(e.entity_id)  # lige nu har taget ud – uløseligt, genforsøg – beholdes, ellers blev den slettet og oprettet hver 5. min)
+
+
+def _egne(reg: er.EntityRegistry, pre: str = "") -> list[er.RegistryEntry]:
+    return [e for e in reg.entities.values() if e.platform == DOMAIN and e.domain == "sensor" and (e.unique_id or "").startswith(UID + pre)]
+
+
+@callback
+def fjern(hass: HomeAssistant, pre: str | None = None) -> None:
+    """Plan-sensorerne og deres registreringer væk: skift til EMHASS (den udgiver selv de samme navne), eller Wattlas fjernes.
+    pre: kun den udgivelses (skånsom ladning slået fra)."""
+    if pre is None:
+        hass.data.pop(SENSORER, None)
+    reg = er.async_get(hass)
+    for e in _egne(reg, pre or ""):
+        reg.async_remove(e.entity_id)
 
 
 def opret(hass: HomeAssistant) -> None:

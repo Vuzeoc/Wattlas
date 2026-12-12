@@ -346,6 +346,10 @@
       "title": "Wattlas styrer ikke batteriet – styringen blev slået fra ved en nedgradering",
       "description": "Wattlas slog styringen fra, fordi en ældre version blev installeret. Slå *Wattlas styrer batteriet* til igen (Wattlas Styring → Styring), når du har den nyeste version. Beskeden forsvinder, når du slår styringen til."
     },
+    "packages_linje": {
+      "title": "Fjern den gamle packages-linje fra configuration.yaml",
+      "description": "En ældre Wattlas lagde linjen `{tekst}` i configuration.yaml (linje {linje}). Wattlas bruger den ikke længere, og Wattlas retter ikke selv i din YAML. Bruger du ikke selv packages, så slet linjen (og den tomme mappe *packages*, hvis du vil), og genstart Home Assistant. Beskeden forsvinder, når linjen er væk."
+    },
     "nedgradering_1x": {
       "title": "Der er hentet en ældre Wattlas ({version})",
       "description": "Wattlas {koerende} kører, men {version} er hentet. Til en sikkerheds skyld er styringen slået fra, og inverteren er sat til selvforbrug. **Tjek inverteren** i dens egen app: svarede den ikke, står den med det sidste, Wattlas gav den. Vil du bruge {version}, så genstart Home Assistant – {version} tager over, og du slår selv styringen til igen. Ellers hent {koerende} igen i Markedspladsen."

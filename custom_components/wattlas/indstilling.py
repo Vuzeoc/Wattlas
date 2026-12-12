@@ -242,6 +242,8 @@ def fjern(hass: HomeAssistant) -> None:
     for dom, noegle in [(h.domaene, h.noegle) for h in HJAELPERE] + kanaler + [(b.domaene, b.noegle) for b in SENSORER] + [(domaene(u), u) for u in NAVNE]:
         if e := reg.async_get_entity_id(dom, DOMAIN, noegle):
             reg.async_remove(e)
+    from .emhass import fjern as fjern_plan
+    fjern_plan(hass)  # (den lette hjernes plan-sensorer)
     hass.data[FJERNET] = True
     if (lager := hass.data.get(LAGER)) is not None:  # en ny installation skal starte med standarderne, ikke med de gamle grænser
         lager[1].clear()

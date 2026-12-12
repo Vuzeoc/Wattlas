@@ -4,7 +4,7 @@ from __future__ import annotations
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.const import MATCH_ALL
 from homeassistant.core import CoreState, Event, HomeAssistant, callback, valid_entity_id
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_platform, entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -12,7 +12,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 import logging
 
 from .indstilling import SENSORER_GEMT, gem_sensor, gemt_sensor, med_gamle
-from . import beskeder, diagnose, fasevagt, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal, kontrol
+from . import beskeder, diagnose, emhass, fasevagt, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal, kontrol
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
@@ -24,6 +24,7 @@ SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + over
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
     """Som indstillingerne: lever, så længe HA kører – styringen og nødstoppet (YAML) læser sensorerne (se indstilling.py)."""
     if discovery_info is not None:
+        hass.data[emhass.PLATFORM] = entity_platform.async_get_current_platform()  # (den lette hjernes plan-sensorer tilføjes hertil)
         tilfoej(hass, "sensor", add, lav=lambda: _nye(hass))
 
 

@@ -1,6 +1,6 @@
 # Selvtjek af integrationens filhåndtering (custom_components/wattlas/installer.py) – omskrivningen fase 8: der lægges intet i /config. Installeren
-# tjekker opsætningen og rydder op efter en ældre version (pakker og YAML-dashboards flyttes til backup, packages-linjen fjernes kun, hvis
-# Wattlas selv lagde den og mappen er tom). Kør: python tests/test_installer.py   (kræver kun PyYAML)
+# tjekker opsætningen og rydder op efter en ældre version (pakker og YAML-dashboards flyttes til backup). configuration.yaml røres aldrig
+# (1.1.7, HACS-review): står Wattlas' gamle packages-linje tilbage, finder packages_linje() den til reparationen. Kør: python tests/test_installer.py   (kræver kun PyYAML)
 import pathlib, shutil, sys, tempfile, time
 sys.dont_write_bytecode = True  # (ingen __pycache__ i repoet – scan_udgivelse ville læse brugernavnet i den indlejrede sti; audit 5/12 D10)
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / 'custom_components' / 'wattlas'))
@@ -23,16 +23,29 @@ def alt(d):
     return sorted((str(p.relative_to(d)), p.read_text(encoding='utf-8') if p.is_file() else None) for p in d.rglob('*'))
 
 
-# configuration.yaml: kun Wattlas' egen linje fjernes – blokken også, når Wattlas lavede den (nederst); ellers None (rør intet)
-assert I.fjern_packages('default_config:\n\nhomeassistant:\n  ' + LINJE + '\n', 'packages') == 'default_config:\n\n'
-assert I.fjern_packages('homeassistant:\n  ' + LINJE + '\n  name: Hjem\nhttp:\n', 'packages') == 'homeassistant:\n  name: Hjem\nhttp:\n'
-assert I.fjern_packages('homeassistant:\n    name: Hjem\n    ' + LINJE + '\n', 'packages') == 'homeassistant:\n    name: Hjem\n'
-assert I.fjern_packages('homeassistant:\r\n  ' + LINJE + '\r\n  name: Hjem\r\n', 'packages') == 'homeassistant:\r\n  name: Hjem\r\n'
+# configuration.yaml: kun Wattlas' egen linje genkendes (linjenummeret); ellers None
+assert I.find_packages_linje('default_config:\n\nhomeassistant:\n  ' + LINJE + '\n', 'packages') == 4
+assert I.find_packages_linje('homeassistant:\n  ' + LINJE + '\n  name: Hjem\nhttp:\n', 'packages') == 2
+assert I.find_packages_linje('homeassistant:\n    name: Hjem\n    ' + LINJE + '\n', 'packages') == 3
+assert I.find_packages_linje('homeassistant:\r\n  ' + LINJE + '\r\n  name: Hjem\r\n', 'packages') == 2
+assert I.find_packages_linje('andet:\n  ' + LINJE + '\nhomeassistant:\n  name: Hjem\n  ' + LINJE + '\n', 'packages') == 5, 'linjen i blokken – ikke en anden med samme tekst'
 for t in ('homeassistant:\n  packages: !include_dir_merge_named packages\n', 'homeassistant: !include ha.yaml\n', 'default_config:\n',
           'homeassistant:\n  name: Hjem\n', 'homeassistant:\n  customize:\n    ' + LINJE + '\n'):
-    assert I.fjern_packages(t, 'packages') is None, t
-assert I.fjern_packages('homeassistant:\n  ' + LINJE + '\n', 'mine_pakker') is None
-print('packages-linjen: kun Wattlas\' egen, i alle former: OK')
+    assert I.find_packages_linje(t, 'packages') is None, t
+assert I.find_packages_linje('homeassistant:\n  ' + LINJE + '\n', 'mine_pakker') is None
+print('packages-linjen: kun Wattlas\' egen genkendes, i alle former: OK')
+# reparationens linjenummer: kun med Wattlas' kopi, tom eller manglende mappe og præcis Wattlas' linje
+_kopi = {'configuration.yaml.wattlas_20251101-120000': 'x\n'}
+for conf, filer, nr in (('default_config:\n\nhomeassistant:\n  ' + LINJE + '\n', _kopi, 4), ('homeassistant:\n  ' + LINJE + '\n', {}, None),
+                        ('homeassistant:\n  ' + LINJE + '\n', {**_kopi, 'packages__mine.yaml': 'x: 1\n'}, None), ('default_config:\n', _kopi, None),
+                        ('homeassistant:\n  name: Hjem\n  ' + LINJE + '\n', {**_kopi, 'packages__tom__.keep': ''}, None)):  # (sidste: en undermappe = ikke tom)
+    d = ny(conf, **filer)
+    assert I.packages_linje(str(d)) == nr, (conf, filer, I.packages_linje(str(d)))
+    shutil.rmtree(d, ignore_errors=True)
+d = ny('homeassistant:\n  name: Hjem\n  ' + LINJE + '\n', **_kopi); (d / 'packages').mkdir()
+assert I.packages_linje(str(d)) == 3, 'tom mappe: linjen står ubrugt'
+shutil.rmtree(d, ignore_errors=True)
+print('Reparationens packages-linje: OK')
 
 # frisk installation: intet i /config ændres (ingen packages-linje, ingen filer, ingen backup-mappe)
 d = ny('default_config:\n')
@@ -51,12 +64,14 @@ d = ny(CONF, **{'configuration.yaml.wattlas_20251101-120000': 'default_config:\n
 for n in ('20200101-000001', '20200101-000002', '20200101-000003', '20200101-000004', 'mine_egne'):
     (d / f'wattlas_backup_{n}').mkdir()
 foer = alt(d)
+conf_foer = (d / 'configuration.yaml').read_bytes()
 k = I.installer(str(d), 'deye', 'min_inverter', None, 't2')
-assert not (d / 'packages').exists() and not (d / 'wattlas').exists(), 'pakker, kanal og dashboards flyttes'
+assert not any((d / 'packages').iterdir()) and not (d / 'wattlas').exists(), 'pakker, kanal og dashboards flyttes (den tomme mappe bliver: linjen peger på den)'
 b = pathlib.Path(k['backup'])
 assert (b / 'packages_wattlas/emhass_forbindelse.yaml').exists() and (b / 'packages_wattlas_kanal/wattlas_kanal_deye.yaml').exists() and (b / 'wattlas').exists()
-assert (d / 'configuration.yaml').read_text(encoding='utf-8') == 'default_config:\n\n', 'Wattlas\' packages-linje (og blok) fjernes'
-assert list(d.glob('configuration.yaml.wattlas_*_foer_fjernelse')), 'kopi af configuration.yaml, før linjen fjernes'
+assert (d / 'configuration.yaml').read_bytes() == conf_foer, 'configuration.yaml røres aldrig (1.1.7) – heller ikke Wattlas\' egen linje'
+assert not list(d.glob('configuration.yaml.wattlas_*_foer_fjernelse')) and k['gammel_conf'] is None and 'tom_mappe' not in k, 'ingen ny fil ved configuration.yaml'
+assert I.packages_linje(str(d)) == 4, 'reparationen viser linjen'
 # kun de 3 nyeste backups beholdes; en mappe uden Wattlas' tidsstempel røres aldrig
 assert not (d / 'wattlas_backup_20200101-000001').exists() and not (d / 'wattlas_backup_20200101-000002').exists() and (d / 'wattlas_backup_mine_egne').exists()
 # tilbagerulning (fx konfigurationstjekket fejler): alt som før – undtagen de gamle backups, som oprydningen tog
@@ -64,7 +79,7 @@ I.rul_tilbage(k)
 gamle = lambda x: [y for y in x if not y[0].startswith(('wattlas_backup_2020', 'configuration.yaml.wattlas_') ) or y[0] == 'configuration.yaml.wattlas_20251101-120000']  # noqa: E731
 assert gamle(alt(d)) == gamle(foer), (set(alt(d)) ^ set(foer))
 shutil.rmtree(d, ignore_errors=True)
-print('Opdatering: pakker og dashboards i backup, Wattlas\' packages-linje fjernet, tilbagerulning: OK')
+print('Opdatering: pakker og dashboards i backup, configuration.yaml uændret, tilbagerulning: OK')
 
 # brugerens egne pakker: linjen og mappen bliver (også selv om Wattlas engang lagde linjen); kun Wattlas' mapper flyttes
 for ekstra in ({'packages__mine.yaml': 'input_boolean: {}\n'}, {}):
@@ -172,7 +187,7 @@ for gl in ('0.10.0', '0.9.0', None):
         pass
 assert alt(pd) == foer, 'intet ændret'
 I.opdater(str(pd), {'kanal': 'deye', 'prefix': 'min_inverter', 'version': '0.10.0'}, '0.10.1')  # (den nye kode selv efter genstarten: rydder op)
-assert not (pd / 'packages').exists() and (pd / 'configuration.yaml').read_text(encoding='utf-8') == ''
+assert not (pd / 'packages/wattlas').exists() and (pd / 'configuration.yaml').read_text(encoding='utf-8') == 'homeassistant:\n  ' + LINJE + '\n'
 shutil.rmtree(pd, ignore_errors=True)
 pd = ny('default_config:\n')
 PD.opdater(str(pd), {'kanal': 'deye', 'prefix': 'min_inverter', 'version': '0.10.1'}, '0.10.2')  # (uden pakker: intet at vente på)

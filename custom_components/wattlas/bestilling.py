@@ -531,6 +531,9 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     sk = {}
     if tal(L.st(SKAANSOM), 0) > 0:  # 1.1.5 (0 = fra: intet ekstra kald, ingen ny nøgle i hændelsen – som før)
         ud, sk["skaansom"] = await skaansom(hass, L, emhass, bestilling(se), ud, start_ts, p, publ, laster, cl, dl)
+    else:  # slået fra: den lette hjernes skaansom_-sensorer væk (EMHASS' egne røres ikke – de er ikke i registret under Wattlas)
+        from .emhass import fjern
+        fjern(hass, SKAANSOM_PRE)
     for e, kilde in (("number.emhass_plan_batteri_w", "p_batt_forecast"), ("number.emhass_plan_soc", "soc_batt_forecast"),
                      ("number.emhass_plan_net_w", "p_grid_forecast")):
         # (1.1.5: med skånsom ladning fra planen, der gemmes – kunne den bløde ikke udgives igen, viser sensorerne måske en anden)

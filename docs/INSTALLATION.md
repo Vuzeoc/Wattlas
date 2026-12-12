@@ -50,9 +50,9 @@ opdatering, lægges den gamle version tilbage, og der står en besked under *Rep
 
 **Opdatering fra en version med YAML-pakker (før omskrivningen):** den gamle version styrer gennem sine pakker, til Home Assistant er
 genstartet. Efter genstarten flytter Wattlas de gamle pakker (`/config/packages/wattlas`, `/config/packages/wattlas_kanal` og
-`/config/wattlas`) til `/config/wattlas_backup_<tidspunkt>/` og fjerner `packages`-linjen i `configuration.yaml` – kun hvis Wattlas
-selv lagde den, og mappen er tom bagefter (dine egne pakker røres aldrig). Så beder den om én genstart mere. Wattlas beholder de 3
-nyeste backup-mapper.
+`/config/wattlas`) til `/config/wattlas_backup_<tidspunkt>/`. Så beder den om én genstart mere. Wattlas beholder de 3 nyeste
+backup-mapper. `configuration.yaml` røres ikke: lagde en ældre Wattlas linjen `packages: !include_dir_named packages`, og bruges den ikke
+længere, viser en reparation linjen, så du selv kan slette den (dine egne pakker røres aldrig).
 
 Fjernes integrationen, slår Wattlas først styringen fra (inverteren sættes til selvforbrug) og beder om en genstart.
 

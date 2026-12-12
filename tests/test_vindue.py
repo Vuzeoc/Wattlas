@@ -170,8 +170,8 @@ async def panel_og_genindlaes():
     # nedlukning: pakkerne flyttes, versionen gemmes
     K = sys.modules['custom_components.wattlas.kerne']
     await hass.async_stop()
-    assert not (cfg / 'packages').exists() and list(cfg.glob('wattlas_backup_*/packages_wattlas/emhass_forbindelse.yaml')), 'flyttet ved nedlukningen'
-    assert 'packages' not in (cfg / 'configuration.yaml').read_text(encoding='utf-8'), 'Wattlas\' egen packages-linje fjernes'
+    assert not (cfg / 'packages/wattlas').exists() and list(cfg.glob('wattlas_backup_*/packages_wattlas/emhass_forbindelse.yaml')), 'flyttet ved nedlukningen'
+    assert 'packages:' in (cfg / 'configuration.yaml').read_text(encoding='utf-8'), 'configuration.yaml røres ikke (1.1.7: reparationen viser linjen)'
     import json
     gemt = json.loads((cfg / '.storage/core.config_entries').read_text(encoding='utf-8'))['data']['entries']
     d = next(e['data'] for e in gemt if e['domain'] == 'wattlas')
@@ -220,7 +220,7 @@ async def nedgrader(hass, cfg, entry, stopper=False):
     finally:
         shutil.rmtree(mappe); shutil.copytree(gem, mappe)
         hass.set_state(core.CoreState.running)
-    assert not (cfg / 'packages').exists() and 'packages' not in (cfg / 'configuration.yaml').read_text(encoding='utf-8'), 'den ældre versions pakker lægges ikke på plads'
+    assert not (cfg / 'packages/wattlas').exists() and not (cfg / 'packages/wattlas_kanal').exists(), 'den ældre versions pakker lægges ikke på plads'
     assert entry.data['version'] == K.VERSION, entry.data['version']
     assert not netlader(hass), ('inverteren givet tilbage', st(hass, f'switch.{P}_battery_grid_charging'))
     assert ir.async_get(hass).async_get_issue('wattlas', 'nedgradering') is not None

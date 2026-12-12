@@ -802,6 +802,11 @@ class WattlasOptionsFlow(OptionsFlow):
                 ny |= {k: user_input[k] for k in GAMLE if user_input.get(k)}
             if not fejl:
                 self.hass.config_entries.async_update_entry(self.config_entry, data=ny)
+                if hjerne != "let":  # (1.1.7: EMHASS udgiver selv planens sensorer under de samme navne – den lette hjernes fjernes nu)
+                    from .emhass import fjern
+                    fjern(self.hass)
+                from . import historik, kontrol  # ny plan med den valgte hjerne nu – ikke først om op til 5 min (forbrugere og lader venter på den)
+                self.hass.async_create_task(kontrol._job(historik._ny_plan(self.hass), "planen efter skift af hjerne"), "wattlas_hjerne_plan")
                 if hjerne == "let" or ny.get("emhass_noegle"):
                     ir.async_delete_issue(self.hass, DOMAIN, "noegle_mangler")
                 return self.async_create_entry(data={})
