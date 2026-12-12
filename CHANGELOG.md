@@ -2,7 +2,7 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
-## 1.1.8 – under arbejde
+## 1.1.8 – en gammel EMHASS-hjælper overskriver ikke en ny nøgle
 - **EMHASS-nøglen fra en meget gammel opsætning overskriver ikke længere en ny nøgle efter en genstart.** Opdaterer man fra 0.4.1
   eller ældre, og de gamle pakker bliver liggende, kunne hjælperens gamle nøgle efter en genstart erstatte den, man havde tastet i
   *Konfigurer* (planen fejlede så, og Wattlas kørte selvforbrug). Nu huskes et fingeraftryk af hjælperens værdi – aldrig værdien selv –
