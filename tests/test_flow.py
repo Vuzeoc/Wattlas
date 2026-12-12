@@ -838,6 +838,14 @@ async def main():
     await genindlaes(hass)
     assert data()['emhass_noegle'] == 'nyeste-noegle' and data()['emhass_adresse'] == 'http://emhass:5001', \
         'en nøgle fra Konfigurer mellem de to genstarter overlever – hjælperens gamle overskriver ikke opsætningen'
+    assert 'gammel-noegle' not in str(data()), 'kun et aftryk af hjælperens værdi i opsætningen – aldrig nøglen selv'
+    for e in ('input_text.wattlas_emhass_noegle', 'input_text.wattlas_emhass_adresse'):  # (genstart med pakkerne liggende: samme værdi, ny last_changed)
+        v = hass.states.get(e).state; hass.states.async_remove(e); hass.states.async_set(e, v)
+    await genindlaes(hass)
+    assert data()['emhass_noegle'] == 'nyeste-noegle', '1.1.8: heller ikke efter en genstart (last_changed = starttiden)'
+    hass.states.async_set('input_text.wattlas_emhass_noegle', 'rettet-i-hjaelperen')  # (ændret bagefter: hjælperen er den nyeste)
+    await genindlaes(hass)
+    assert data()['emhass_noegle'] == 'rettet-i-hjaelperen', 'en senere ændret hjælper overtages stadig'
     hass.states.async_remove('input_text.wattlas_emhass_noegle'); hass.states.async_remove('input_text.wattlas_emhass_adresse')
     # højvolt (A følger W): Konfigurer → Elnet skriver ikke A-grænserne fra opsætningens gamle W (W kan være sænket under Hjælpere)
     hass.config_entries.async_update_entry(entry, data={**data(), 'kanal': 'huawei', 'tal': {**(data().get('tal') or {}), 'maks_netladeeffekt_w': 6000}})

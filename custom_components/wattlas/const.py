@@ -1,6 +1,7 @@
 """Konstanter for Wattlas-integrationen."""
 from __future__ import annotations
 
+import hashlib
 import re
 
 
@@ -32,6 +33,13 @@ TEKST = {"solprognose": "solprognose_entitet", "vejr": "vejr_entitet", "udetempe
          "batteritemperatur": "batteri_temperatur_entitet"}  # 1.1.7: valgfri føler ved batteriet (kun overvågning)
 # til og med 0.4.1 lå EMHASS' adresse og nøgle i hjælpere: nøglen kunne læses, og adressen (hvor nøglen sendes hen) rettes, af alle
 GAMLE = {"emhass_adresse": "input_text.wattlas_emhass_adresse", "emhass_noegle": "input_text.wattlas_emhass_noegle"}
+
+
+def aftryk(vaerdi: str) -> str:
+    """Fingeraftryk af en gammel hjælpers værdi (aldrig værdien selv i opsætningen – den kan være en nøgle)."""
+    return hashlib.sha256(vaerdi.encode()).hexdigest()
+
+
 GYLDIG = {"emhass_adresse": re.compile(r"https?://.+"), "emhass_noegle": re.compile(r"(?!unavailable$).{8,}")}
 STANDARD = {"slid": 0.25, "maks_soc": 100, "varmtvand_ekstra": 10}  # slid: forudfyldt i opsætningen: uden en slidpris regner planen batteriet som gratis at bruge
 NAVN_RE = r"[A-Za-z0-9 ._æøåÆØÅ-]*"  # navnet skrives ind i dashboardets YAML

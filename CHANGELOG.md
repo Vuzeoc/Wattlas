@@ -2,6 +2,12 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.8 – under arbejde
+- **EMHASS-nøglen fra en meget gammel opsætning overskriver ikke længere en ny nøgle efter en genstart.** Opdaterer man fra 0.4.1
+  eller ældre, og de gamle pakker bliver liggende, kunne hjælperens gamle nøgle efter en genstart erstatte den, man havde tastet i
+  *Konfigurer* (planen fejlede så, og Wattlas kørte selvforbrug). Nu huskes et fingeraftryk af hjælperens værdi – aldrig værdien selv –
+  og hjælperen bruges kun igen, når den er ændret
+
 ## 1.1.7 – configuration.yaml røres ikke, plan-sensorer som entiteter, temperatur ved batteriet
 - **Temperatur ved batteriet (ny, valgfri – kun overvågning).** Vælg en temperaturføler, der står ved batteriet (fx i et udhus eller teknikrum), under
   *Konfigurer → Forbindelser*. Står batteriet koldt, kan dets BMS skrue ned for eller stoppe opladningen, før batteriets egen temperatur

@@ -34,7 +34,7 @@ from .hjaelpere import nyt
 from .strompris import Laeser
 from .config_flow import VERSION, laeg_paa_plads, pris_kilde, priser_fejl
 from .config_flow import paa_disk as _paa_disk
-from .const import DOMAIN, FLYT_VED_STOP, GAMLE, GENSTART, GYLDIG, STANDARD, STYRING_FRA, TEKST
+from .const import aftryk, DOMAIN, FLYT_VED_STOP, GAMLE, GENSTART, GYLDIG, STANDARD, STYRING_FRA, TEKST
 
 _LOGGER = logging.getLogger(__name__)
 STYRING = "switch.emhass_styring_aktiv"
@@ -177,12 +177,13 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
 
 def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Fra 0.4.1 og ældre: EMHASS' adresse og nøgle flyttes fra hjælperne til integrationens opsætning, mens de gamle pakker endnu
-    kører. Så længe de gør, er hjælperne det rigtige (0.4.1's Konfigurer skrev kun dér) – men ikke en værdi, der er ældre end det, brugeren
-    sidst tastede i Wattlas' Konfigurer (1.1.7: Konfigurer skriver ikke længere i hjælperne, nøglen hører ikke hjemme i en tilstand).
-    Navnene fjernes fra "overfoert", så en nedgradering lægger dem tilbage."""
-    tastet = entry.data.get("forbindelse_tid", 0)
+    kører. Så længe de gør, er hjælperne det rigtige (0.4.1's Konfigurer skrev kun dér) – men ikke den værdi, hjælperen havde, da brugeren
+    sidst tastede i Wattlas' Konfigurer (1.1.7: Konfigurer skriver ikke i hjælperne, nøglen hører ikke hjemme i en tilstand; 1.1.8:
+    fingeraftryk i stedet for tid – last_changed er starttiden efter en genstart). Navnene fjernes fra "overfoert", så en nedgradering
+    lægger dem tilbage."""
+    tastet = entry.data.get("forbindelse_aftryk") or {}
     ny = {k: s.state for k, e in GAMLE.items() if (s := hass.states.get(e)) and _lever(hass, e) and GYLDIG[k].fullmatch(s.state)
-          and s.last_changed.timestamp() > tastet}
+          and tastet.get(k) != aftryk(s.state)}
     if not ny:
         return
     ny = {**entry.data, **ny}

@@ -13,7 +13,7 @@ import aiohttp
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from . import indstilling, installer, lader, lader_find, tariffer
 from .hjaelpere import nyt
-from .const import DOMAIN, EMHASS_SLUG, FLYT_VED_STOP, GAMLE, GENSTART, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
+from .const import aftryk, DOMAIN, EMHASS_SLUG, FLYT_VED_STOP, GAMLE, GENSTART, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
 
 VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 SUFFIX = {"deye": ("sensor", "_pv_power"), "sunmate": ("number", "_timepoint_1_power"), "huawei": ("sensor", "_input_power"),
@@ -766,6 +766,11 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(title="Wattlas", data=data)
 
 
+def _gamle_aftryk(hass: HomeAssistant) -> dict[str, str]:
+    """Aftryk af de gamle hjælperes værdier (0.4.1 og ældre), når brugeren taster i Konfigurer: de overtages ikke igen, før de ændres."""
+    return {k: aftryk(s.state) for k, e in GAMLE.items() if (s := hass.states.get(e))}
+
+
 class WattlasOptionsFlow(OptionsFlow):
     """Konfigurer: ret opsætningens tal og forbindelser – udfyldt med de nuværende værdier, gemt med det samme.
     Inverteren (styrekanalen) skiftes ved at fjerne Wattlas og tilføje den igen."""
@@ -799,7 +804,7 @@ class WattlasOptionsFlow(OptionsFlow):
             if hjerne == "emhass":
                 fejl = _forbindelse_fejl(self.hass, {**user_input, "solprognose": None}, kraev_noegle=not d.get("emhass_noegle"))
                 fejl = {k: v for k, v in fejl.items() if k in ("emhass_adresse", "emhass_noegle")}
-                ny |= {k: user_input[k] for k in GAMLE if user_input.get(k)} | {"forbindelse_tid": dt_util.utcnow().timestamp()}
+                ny |= {k: user_input[k] for k in GAMLE if user_input.get(k)} | {"forbindelse_aftryk": _gamle_aftryk(self.hass)}
             if not fejl:
                 self.hass.config_entries.async_update_entry(self.config_entry, data=ny)
                 if hjerne != "let":  # (1.1.7: EMHASS udgiver selv planens sensorer under de samme navne – den lette hjernes fjernes nu)
@@ -858,8 +863,8 @@ class WattlasOptionsFlow(OptionsFlow):
                     await self.hass.services.async_call((e := nyt(f"input_text.wattlas_{h}")).split(".")[0], "set_value",
                                                         {"entity_id": e, "value": user_input.get(k) or ""}, blocking=True)
                 ny = {k: user_input[k] for k in GAMLE if user_input.get(k)}  # tom = behold den nuværende nøgle
-                if ny:  # (de gamle hjælpere skrives ikke: tidspunktet holder en ældre værdi i dem fra at overskrive det tastede, se kerne._overtag_emhass)
-                    ny["forbindelse_tid"] = dt_util.utcnow().timestamp()
+                if ny:  # (de gamle hjælpere skrives ikke: aftrykket holder deres nuværende værdi fra at overskrive det tastede, se kerne._overtag_emhass)
+                    ny["forbindelse_aftryk"] = _gamle_aftryk(self.hass)
                 kilder = {k: user_input.get(k) or "" for k in TEKST}  # også i opsætningen (fund 28: tjek, diagnostik og overførsel læser dem)
                 self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, **kilder, **ny})
                 if self.config_entry.data.get("emhass_noegle"):
