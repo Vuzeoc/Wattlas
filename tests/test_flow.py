@@ -830,15 +830,15 @@ async def main():
     hass.states.async_remove('input_text.wattlas_emhass_adresse')
     assert (await skift('ny-noegle-{{ 1 }}"'))['type'] == 'create_entry'
     assert data()['emhass_noegle'] == 'ny-noegle-{{ 1 }}"' and not [k for k in kald if 'noegle' in k[2]], kald
-    hass.states.async_set('input_text.wattlas_emhass_noegle', 'ny-noegle-{{ 1 }}"')
+    hass.states.async_set('input_text.wattlas_emhass_noegle', 'gammel-noegle')  # (de gamle pakker kører stadig: genstart mangler)
+    hass.states.async_set('input_text.wattlas_emhass_adresse', 'http://gammel:5000')
+    kald.clear()
     assert (await skift('nyeste-noegle'))['type'] == 'create_entry'
+    assert not [k for k in kald if k[0] == 'input_text'], ('1.1.7, HACS-review: nøglen skrives aldrig i en hjælper (en tilstand)', kald)
     await genindlaes(hass)
-    assert data()['emhass_noegle'] == 'ny-noegle-{{ 1 }}"', 'de gamle pakker kører stadig: deres hjælper er den rigtige (kaldet er kun fanget her)'
-    hass.states.async_set('input_text.wattlas_emhass_noegle', 'nyeste-noegle')  # som den rigtige tjeneste ville gøre
-    await genindlaes(hass)
-    assert data()['emhass_noegle'] == 'nyeste-noegle', 'en nøgle fra Konfigurer mellem de to genstarter skal overleve'
-    assert ('input_text', 'set_value', 'input_text.wattlas_emhass_noegle', 'nyeste-noegle') in kald
-    hass.states.async_remove('input_text.wattlas_emhass_noegle')
+    assert data()['emhass_noegle'] == 'nyeste-noegle' and data()['emhass_adresse'] == 'http://emhass:5001', \
+        'en nøgle fra Konfigurer mellem de to genstarter overlever – hjælperens gamle overskriver ikke opsætningen'
+    hass.states.async_remove('input_text.wattlas_emhass_noegle'); hass.states.async_remove('input_text.wattlas_emhass_adresse')
     # højvolt (A følger W): Konfigurer → Elnet skriver ikke A-grænserne fra opsætningens gamle W (W kan være sænket under Hjælpere)
     hass.config_entries.async_update_entry(entry, data={**data(), 'kanal': 'huawei', 'tal': {**(data().get('tal') or {}), 'maks_netladeeffekt_w': 6000}})
     kald.clear()

@@ -10,6 +10,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
 - **Wattlas retter ikke længere i configuration.yaml.** Før fjernede opdateringen selv den gamle `packages:`-linje, som en ældre version
   havde lagt. Nu står linjen urørt, og en reparation viser den (med linjenummer), så du selv kan slette den og genstarte. Den tomme mappe
   *packages* bliver også stående. Beskeden forsvinder, når linjen er væk
+- **EMHASS-nøglen skrives aldrig mere i en hjælper.** Konfigurer skrev en ny nøgle tilbage i den gamle `input_text.wattlas_emhass_noegle`, når den fandtes (fra 0.4.1 og ældre) – så kunne den læses som tilstand. Nu står nøglen kun i integrationens opsætning
 - **Den lette hjernes plan er nu rigtige sensorer.** `sensor.p_batt_forecast`, `soc_batt_forecast`, `optim_status` og de andre (også `hh_*`,
   `skaansom_*` og de udskydelige laster) er Wattlas' egne entiteter i registret: de kan få et andet visningsnavn og område. Wattlas
   læser dem under deres faste navne, så omdøbes entity_id, eller slås en fra, godkendes planen ikke (Wattlas falder tilbage på den seneste

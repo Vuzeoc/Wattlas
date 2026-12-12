@@ -177,9 +177,12 @@ async def _nedgradering(hass: HomeAssistant, version: str) -> None:
 
 def _overtag_emhass(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Fra 0.4.1 og ældre: EMHASS' adresse og nøgle flyttes fra hjælperne til integrationens opsætning, mens de gamle pakker endnu
-    kører. Så længe de gør, er hjælperne det rigtige (0.4.1's Konfigurer skrev kun dér). Navnene fjernes fra "overfoert", så en
-    nedgradering lægger dem tilbage."""
-    ny = {k: s.state for k, e in GAMLE.items() if (s := hass.states.get(e)) and _lever(hass, e) and GYLDIG[k].fullmatch(s.state)}
+    kører. Så længe de gør, er hjælperne det rigtige (0.4.1's Konfigurer skrev kun dér) – men ikke en værdi, der er ældre end det, brugeren
+    sidst tastede i Wattlas' Konfigurer (1.1.7: Konfigurer skriver ikke længere i hjælperne, nøglen hører ikke hjemme i en tilstand).
+    Navnene fjernes fra "overfoert", så en nedgradering lægger dem tilbage."""
+    tastet = entry.data.get("forbindelse_tid", 0)
+    ny = {k: s.state for k, e in GAMLE.items() if (s := hass.states.get(e)) and _lever(hass, e) and GYLDIG[k].fullmatch(s.state)
+          and s.last_changed.timestamp() > tastet}
     if not ny:
         return
     ny = {**entry.data, **ny}

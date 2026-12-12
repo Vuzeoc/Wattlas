@@ -799,7 +799,7 @@ class WattlasOptionsFlow(OptionsFlow):
             if hjerne == "emhass":
                 fejl = _forbindelse_fejl(self.hass, {**user_input, "solprognose": None}, kraev_noegle=not d.get("emhass_noegle"))
                 fejl = {k: v for k, v in fejl.items() if k in ("emhass_adresse", "emhass_noegle")}
-                ny |= {k: user_input[k] for k in GAMLE if user_input.get(k)}
+                ny |= {k: user_input[k] for k in GAMLE if user_input.get(k)} | {"forbindelse_tid": dt_util.utcnow().timestamp()}
             if not fejl:
                 self.hass.config_entries.async_update_entry(self.config_entry, data=ny)
                 if hjerne != "let":  # (1.1.7: EMHASS udgiver selv planens sensorer under de samme navne – den lette hjernes fjernes nu)
@@ -858,13 +858,13 @@ class WattlasOptionsFlow(OptionsFlow):
                     await self.hass.services.async_call((e := nyt(f"input_text.wattlas_{h}")).split(".")[0], "set_value",
                                                         {"entity_id": e, "value": user_input.get(k) or ""}, blocking=True)
                 ny = {k: user_input[k] for k in GAMLE if user_input.get(k)}  # tom = behold den nuværende nøgle
+                if ny:  # (de gamle hjælpere skrives ikke: tidspunktet holder en ældre værdi i dem fra at overskrive det tastede, se kerne._overtag_emhass)
+                    ny["forbindelse_tid"] = dt_util.utcnow().timestamp()
                 kilder = {k: user_input.get(k) or "" for k in TEKST}  # også i opsætningen (fund 28: tjek, diagnostik og overførsel læser dem)
                 self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, **kilder, **ny})
                 if self.config_entry.data.get("emhass_noegle"):
                     ir.async_delete_issue(self.hass, DOMAIN, "noegle_mangler")
-                for k, v in ny.items():  # pakker fra før 0.4.2 kører endnu (genstart mangler) og læser værdierne her
-                    if self.hass.states.get(GAMLE[k]):
-                        await self.hass.services.async_call("input_text", "set_value", {"entity_id": GAMLE[k], "value": v}, blocking=True)
+                # (1.1.7, HACS-review: intet skrives i de gamle hjælpere – nøglen hører ikke hjemme i en tilstand; opsætningen er nok)
                 return self.async_create_entry(data={})
         nu = {**{k: self._hjaelper("input_text", h) for k, h in TEKST.items()}, "emhass_adresse": self.config_entry.data.get("emhass_adresse")}
         if nu.get("solprognose") == SOLCAST and nu.get("solcast"):
