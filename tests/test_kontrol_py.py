@@ -419,6 +419,85 @@ async def tilbage():
     print('"har overtaget" slukkes kun, når selvforbruget er færdigt (oprydning, hovedafbryder, skygge, nedlukning, styring slået til): OK')
 
 
+async def egne_119():
+    """1.1.9 (HACS-review): Deye-familien og SunMate – dine egne værdier i inverteren huskes ved overtagelsen og sættes tilbage, når styringen
+    slås fra (tallene, solsalget, dit eget tændte led og dit eget ladevalg). Kan én ikke læses, overtager Wattlas ikke."""
+    from custom_components.wattlas import mellemled as M, noedstop_plan as NP
+    hass = await opsaet(True)
+    S, OV = hass.states.async_set, flag(True, 'emhass_har_overtaget')
+    hass.data['wattlas_opsaetning'] = {'kanal': 'deye', 'prefix': 'min'}
+    spec = M.spec(hass.data['wattlas_opsaetning'])
+
+    async def tekst(call):
+        S(call.data['entity_id'][0], call.data['value'])
+
+    async def valg(call):
+        e = call.data['entity_id']; e = e[0] if isinstance(e, list) else e
+        hass.data['_log'].append(('valg', e, call.data['option']))
+        S(e, call.data['option'])
+    hass.services.async_register('text', 'set_value', tekst)
+    hass.services.async_register('select', 'select_option', valg)
+    st = lambda e: hass.states.get(e).state  # noqa: E731
+    egne = {**{e: ('40' if e.endswith('_soc') else '5000') for e in PROG}, 'number.wattlas_netladestroem': '120', 'switch.wattlas_solsalg': 'off',
+            **{e: 'off' for e in INV}, 'switch.emhass_netladning_p2': 'on'}
+
+    async def klar(**ekstra):
+        t = {'binary_sensor.wattlas_konfigureret': 'on', 'switch.emhass_styring_aktiv': 'on', 'switch.wattlas_skygge': 'off',
+             'binary_sensor.emhass_ui_data_frisk': 'on', 'binary_sensor.emhass_styrekanal_ok': 'on', 'binary_sensor.emhass_plan_brugbar': 'on',
+             'binary_sensor.wattlas_storm': 'off', 'binary_sensor.wattlas_tidsprogram_aktiv': 'on', 'number.wattlas_reserve': '15',
+             'sensor.emhass_ui_afladegraense_w': '17000', 'sensor.emhass_ui_plan_afladegraense_w': '17000', **egne, **ekstra}
+        await saet(hass, True, t, {n: 'off' for n in FLAG}, True)
+        S('number.wattlas_netladestroem', st('number.wattlas_netladestroem'), {'min': 0, 'max': 300})
+        S(spec['emhass_netladning_p4']['e'], 'Gen'); S(spec['emhass_netladning_p4']['e'].replace('select.', 'switch.'), 'unknown')
+        S(NP.BRUGERENS, 'unknown')
+    # 1) overtagelsen (genoptag – den eneste vej) husker dine værdier, FØR netladningen slås fra (også p4's ladevalg "Gen" fra inverteren)
+    await klar()
+    S('switch.emhass_netladning_p4', 'off')
+    await K.genoptag(hass)
+    await hass.async_block_till_done()
+    husket = NP.brugerens(st(NP.BRUGERENS))
+    assert st(OV) == 'on' and husket is not None and husket['emhass_netladning_p2'] == 'on' and husket['emhass_netladning_p4'] == 'Gen' \
+        and husket['wattlas_program_3_soc'] == 40 and husket['wattlas_netladestroem'] == 120 and husket['wattlas_solsalg'] == 'off', st(NP.BRUGERENS)
+    # 2) Wattlas styrer (sine egne tal, solsalget til, netladningen fra) – så slås styringen fra: dine værdier tilbage, og så glemmes de
+    for e in PROG:
+        S(e, '15' if e.endswith('_soc') else '17000', hass.states.get(e).attributes)
+    for e in INV:
+        S(e, 'off')
+    S('switch.wattlas_solsalg', 'on'); S(spec['emhass_netladning_p4']['e'], 'Disabled'); S('number.wattlas_netladestroem', '300', {'min': 0, 'max': 300})
+    await hass.async_block_till_done()
+    S('switch.emhass_styring_aktiv', 'off')
+    p3 = hass.states.get('number.wattlas_program_3_power')
+    S(p3.entity_id, p3.state, {**p3.attributes, 'max': 4000})  # (dit tal kan ikke skrives lige nu: ikke givet tilbage – hukommelsen bliver)
+    await K.hovedafbryder(hass, False)
+    await hass.async_block_till_done()
+    assert st(OV) == 'on' and NP.brugerens(st(NP.BRUGERENS)) == husket, (st(OV), st(NP.BRUGERENS))
+    S(p3.entity_id, st(p3.entity_id), p3.attributes)
+    await K.oprydning(hass)  # (næste minut: nu kan det skrives)
+    await hass.async_block_till_done()
+    forkert = {e: st(e) for e, v in egne.items() if e != 'switch.emhass_styring_aktiv' and (st(e) != v and not (e.startswith('number.') and float(st(e)) == float(v)))}
+    assert not forkert and st(spec['emhass_netladning_p4']['e']) == 'Gen', (forkert, hass.data['_log'])
+    assert st(OV) == 'off' and st(NP.BRUGERENS) == '', (st(OV), st(NP.BRUGERENS))
+    # 3) én værdi kan ikke læses: Wattlas overtager ikke, husker intet og skriver intet til inverteren (kun opstartsfejlen)
+    await klar(**{'number.wattlas_program_3_soc': 'unavailable'})
+    hass.data['_log'].clear()
+    await K.genoptag(hass)
+    await hass.async_block_till_done()
+    skrevet = [x for x in hass.data['_log'] if x[0] in ('number', 'valg') or (x[0] == 'switch' and x[2] in (*INV, 'switch.wattlas_solsalg'))]
+    assert st(OV) == 'off' and st(NP.BRUGERENS) == 'unknown' and not skrevet and st(flag(True, 'emhass_opstartsfejl')) == 'on', \
+        (st(OV), st(NP.BRUGERENS), skrevet)
+    # 3b) start alene (fx tjenesten) uden hukommelse: husker også selv – og overtager ikke, når en værdi ikke kan læses
+    await K.start(hass)
+    assert st(OV) == 'off' and st(NP.BRUGERENS) == 'unknown'
+    # 4) har Wattlas allerede overtaget (fra før 1.1.9, intet husket): som før – selvforbrugets værdier og solsalget til
+    await klar()
+    S(OV, 'on'); S('switch.emhass_styring_aktiv', 'off')
+    await K.kald(hass, 'emhass_selvforbrug')
+    await hass.async_block_till_done()
+    assert st('number.wattlas_program_1_soc') == '15.0' and st('switch.wattlas_solsalg') == 'on', (st('number.wattlas_program_1_soc'), st('switch.wattlas_solsalg'))
+    await hass.async_stop(force=True)
+    print('1.1.9: dine egne værdier huskes ved overtagelsen og sættes tilbage (Deye): OK')
+
+
 async def skygge_uden_kanal():
     """1.1.6 (Growatt uden VPP i skygge): styrekanalen og inverterens programmer er ikke klar, men skygge er slået til – opstarten bliver klar,
     planen bestilles og genberegnes, og intet skrives til inverteren. Uden skygge kræves styrekanalen stadig (ingen plan, ingen overtagelse)."""
@@ -533,6 +612,7 @@ async def deaktiveret():
 
 async def main(runder):
     print('driftsflag som YAML:', drift_som_yaml())
+    await egne_119()
     await deaktiveret()
     await skygge_uden_kanal()
     await tilbage()

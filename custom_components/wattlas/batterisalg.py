@@ -746,7 +746,11 @@ def _plan_ok(hass: HomeAssistant, wm: str) -> bool:
     have stop-kaldet (entiteten – eller tjenesten, Huawei: "huawei_solar.stop_forcible_charge")."""
     plan = getattr(hass.data.get("wattlas_noedstop"), "plan", None) or {}
     if (a := navne(hass)) is not None and a.stop:
-        return any(isinstance(k, list) and len(k) > 2 and a.stop in ((k[2] or {}).get("entity_id"), f"{k[0]}.{k[1]}") for k in plan.get("slip") or [])
+        stop = {a.stop}  # 1.1.9: også navnet efter solax_modbus 2026.12.01 (Growatt – kanalens slip bruger det; maalekilde.navn)
+        from . import maalekilde
+        if (w := mellemled.WORK_MODE.get(indstilling.kanal_mappe(hass))) is not None and w.stop:
+            stop.add(maalekilde.navn(maalekilde.erstatninger(hass), w.stop))
+        return any(isinstance(k, list) and len(k) > 2 and stop & {(k[2] or {}).get("entity_id"), f"{k[0]}.{k[1]}"} for k in plan.get("slip") or [])
     inv = plan.get("inverter") or []
     return bool(inv) and list(inv[0][:2]) in (["select", "select_option"], ["number", "set_value"]) and (inv[0][2] or {}).get("entity_id") == wm
 

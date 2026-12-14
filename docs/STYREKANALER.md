@@ -102,6 +102,16 @@ hverken tilstanden eller sine normale programværdier: alle seks programmer får
 overtaget inverteren; i skygge skrives intet), og du får en reparation. Deye parallel kan ikke sælge fra batteriet (se dér) – der betyder
 `switch.wattlas_batterisalg_aktiv` intet. Deye via ESPHome og SunMate: se nedenfor.
 
+**Dine egne værdier tilbage (1.1.9).** Når Wattlas overtager, huskes netladningen i hvert program (også et ladevalg med generator),
+netladestrømmen, programmernes SOC og effekt og solsalget, som de står i inverteren. Slår du styringen fra, skifter du til skygge, eller
+giver nødstoppet inverteren tilbage, skrives de tilbage – solsalget og de netladninger, du selv havde slået til, til sidst. Wattlas regner
+først inverteren for givet tilbage (og glemmer værdierne), når alle står, som du havde dem; ellers prøves der igen hvert minut. Kan én af
+værdierne ikke læses, når Wattlas vil overtage, skriver Wattlas intet i inverteren, du får beskeden om opstartsfejl, og der prøves igen.
+Mens Wattlas styrer, giver reguleringsvagten (når reguleringen står stille) selvforbrug som før – dine egne værdier kommer først, når
+Wattlas giver inverteren tilbage. Har Wattlas allerede overtaget fra en ældre version, er
+intet husket: så skrives selvforbrugets værdier som før (reserven og afladegrænsen), og solsalget slås til. Programmernes tider røres ikke.
+Gælder også Deye i parallel, Deye via ESPHome og SunMate. Afprøvet i test – ikke på en rigtig inverter endnu.
+
 ## To Deye i parallel – eksperimentel
 
 Til to ens Deye-hybrid-invertere i master/slave med fælles batteri, hver med sin egen Solarman-logger i ha-solarman.
@@ -272,14 +282,18 @@ Forudsætninger:
   højst er 90 sekunder gamle.
 - *VPP Status* = *Enabled* i solax_modbus (Growatts tilladelse til fjernstyring, register 30100).
 - Trefaset inverter (X3). Enfasede MIN TL-XH understøttes ikke; SPH og SPF har hver sin kanal (nedenfor).
-- Prøvet mod solax_modbus 2026.11.04. En senere udgave kan have nye navne på VPP-entiteterne – så er kanalen "ikke klar".
+- Prøvet mod solax_modbus 2026.11.04 i test. **solax_modbus 2026.12.01** gav VPP-entiteterne nye nøgler: efter en opdatering får de nye
+  ofte et andet entity_id (fx `..._2`), og de gamle står som utilgængelige. Wattlas (1.1.9) finder de nye i samme forbindelse som batteriets
+  SOC og bruger de gamle, så længe de lever. I 2026.12.01 laves VPP-entiteterne kun, når inverterens VPP-protokol er 2.05 eller nyere, og
+  ifølge solax_modbus' kode findes *Grid Export Limit* ikke på sådan en inverter – så kan Wattlas ikke slå solsalget fra (ikke rettet endnu).
 
 Sådan styres:
 - **Netladning** = Growatts VPP-fjernstyring (*VPP Remote Control*, *VPP Power* i %, *VPP Time*). Wattlas skriver en
   nedtælling på 10 minutter og fornyer den hvert minut – går Home Assistant ned, går inverteren selv tilbage til normal drift.
   *VPP AC Charge Max Power 2* sættes til den ønskede netladeeffekt som loft, og *VPP Power* rundes **ned** i trin på 5 %
   af din maks. ladeeffekt. Ingen af disse registre gemmes i inverterens hukommelse, så hyppige skrivninger slider ikke.
-  *VPP Allow AC charging* slås til første gang (den gemmes i inverteren og bliver stående).
+  Står *VPP Allow AC charging* på *Disabled*, slår Wattlas den til ved første netladning og sætter den tilbage til *Disabled*, når Wattlas
+  holder op med at styre (også nødstoppet). Står den på *Enabled*, røres den ikke. Kan den ikke læses, lades der ikke fra nettet (1.1.9).
 - **Gem batteriet** = *VPP Power* 0 % (batteriet hverken lader eller aflader). Det stopper også solladning, så med
   soloverskud (over 200 W) får inverteren lov at køre selv i stedet – overskuddet lades, intet aflades.
   Growatt kan ikke begrænse afladningen til et bestemt antal W: et program med effekt over 0 W betyder fri afladning.
@@ -411,8 +425,9 @@ Sådan styres (tre tal med *Passive: Update Battery Charge/Discharge*):
   er tilstanden; kanalen oversætter "Sælg" til Passive-tallene [net-mål 0, mindste = største = −programmets effekt]: batteriet låses til at
   aflade netop effekten (huset først, resten ud på nettet), så net-målets ukendte fortegn ikke kan flytte det. Fornyes hvert minut; dør Home
   Assistant, går Sofar tilbage efter sin timeout (10 min). Nødstoppet sender "fri" – også når et salg med hele afladeeffekten allerede har
-  det mindste tal på −afladeeffekten. **Antaget, ikke målt:** at positiv batterieffekt er ladning (som for netladningen – et forkert fortegn
-  ville lade fra nettet: det fanges af bekræftelsen på målt eksport og fasegrænsen), og at afladningen går ud på nettet. *FeedIn: Maximum
+  det mindste tal på −afladeeffekten. Fortegnet følger solax_modbus' vejledning for Sofar (*Passive: Minimum/Maximum Battery Power*: positiv
+  = ladning, negativ = afladning). **Ikke målt:** at afladningen går ud på nettet (et forkert fortegn ville lade fra nettet: det fanges af
+  bekræftelsen på målt eksport og fasegrænsen). *FeedIn: Maximum
   Power* er Wattlas' solsalg, ikke et selvstændigt salgsloft. **Ikke prøvet på rigtig hardware** – kun i test (en falsk inverter efter integrationens kode) og i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter.
 
 Afprøvet i en test-Home Assistant med den rigtige solax_modbus (2026.11.04) mod en falsk inverter (hele kæden,
@@ -509,7 +524,8 @@ Får batteriet en ny adresse eller et nyt token, rettes det under *Konfigurer �
   (fasegrænse × V − husets forbrug på fasen) × 0,95 / batterispændingen – uden fradrag for sol. Forsigtigt, men aldrig for meget.
 - **Din egen driftstilstand** (fx tidsplan eller backup) huskes, når Wattlas overtager, og batteriet sættes i selvforbrug, så
   dets egen tidsplan ikke arbejder imod planen. Når Wattlas slipper – også efter nødstoppet – får batteriet din tilstand tilbage
-  (fundet i drift af hornbech).
+  (fundet i drift af hornbech). 1.1.9: også manual mode (1) – setpointene ryddes dog (dine egne kendes ikke). Manual mode huskes først, når
+  batteriets status er læst mindst 10 s efter, at Wattlas sidst slap (statussen læses kun hvert 5. s). En ukendt tilstand giver selvforbrug.
 - **Går Home Assistant ned under netladning,** bliver batteriet i manual mode og lader videre med det sidste setpoint,
   til det er fuldt. Sonnen har ingen nedtælling som Huawei og Growatt. Sæt batteriet i selvforbrug i dets app, hvis HA er nede længe.
 - **Reserve under batteriets egen buffer:** Wattlas' reserve kan sættes ned til 5 %, men Sonnens egen backup-buffer (`EM_USOC`)

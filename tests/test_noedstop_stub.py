@@ -784,6 +784,12 @@ async def main():
     hass.states.async_set(eid, 'unavailable', {'restored': True})
     await ns.minut(); assert len(kald) == 2, ('den gamle er væk: vagten igen', kald)
     await hass.async_stop(force=True)
+    # 14b) 1.1.9: med dine huskede værdier i planen giver vagten selvforbrug som før ("inverter_vagt") – ikke dine værdier (Wattlas styrer stadig)
+    NU[0] = 1000.0
+    hass, ns, kald = await opsaet(PLAN | {'inverter_vagt': [['switch', 'turn_off', {'entity_id': 'switch.inv_vagt'}]]}, Kerne())
+    NU[0] += 400; await ns.minut()
+    assert kald == [('switch', 'turn_off', 'switch.inv_vagt', None)], ('vagten: selvforbrug, ikke dine værdier', kald)
+    await hass.async_stop(force=True)
     # 15) en afspilning, der stadig kører, får ikke en ny oven i
     hass, ns, kald = await opsaet(PLAN, Kerne())
     ns._koerer = True; NU[0] += 400; await ns.minut(); assert kald == []

@@ -283,7 +283,8 @@ class Noedstop:
               and not self.vagt_udloest and tid.monotonic() - self.runde_t > VAGT_S and self._on(KLAR)
               and not self._start_koerer() and not self._gammel_regulering()):
             self.vagt_udloest = True
-            await self._afspil("inverter")
+            # (1.1.9: Wattlas styrer stadig – selvforbrug som før, ikke dine huskede værdier: dem får du, når Wattlas giver inverteren tilbage)
+            await self._afspil("inverter_vagt" if self.plan.get("inverter_vagt") else "inverter")
             pn.async_create(self.hass, "Wattlas har ikke kunnet regulere batteriet i 3 minutter, så inverteren er sat i selvforbrug. Reguleringen "
                                        "tager over igen, når den virker. Er Wattlas lige opdateret, så genstart Home Assistant – ellers se "
                                        "Indstillinger → System → Logfiler.", "Wattlas regulerer ikke", "wattlas_reguleringsvagt")

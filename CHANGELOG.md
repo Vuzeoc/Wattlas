@@ -2,6 +2,22 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.9 – dine egne værdier tilbage, Growatt med solax_modbus 2026.12.01
+- **Deye (alle tre slags) og SunMate: dine egne værdier i inverteren huskes og sættes tilbage.** Før skrev Wattlas selvforbrugets værdier
+  (reserven og afladegrænsen) i alle seks programmer og slog solsalget til, når styringen blev slået fra. Nu huskes netladningen i hvert
+  program (også et ladevalg med generator), netladestrømmen, programmernes SOC og effekt og solsalget, når Wattlas overtager, og de skrives
+  tilbage, når styringen slås fra, ved skift til skygge og af nødstoppet. Værdierne glemmes først, når alle står, som du havde dem. Kan én
+  værdi ikke læses, overtager Wattlas ikke og skriver intet i inverteren (opstartsfejl, nyt forsøg). Har Wattlas allerede overtaget fra en
+  ældre version, er intet husket – så er alt som før, til næste overtagelse
+- **Growatt: din egen *VPP Allow AC charging* tilbage.** Wattlas slår den til for at lade fra nettet; nu sættes den tilbage til *Disabled*,
+  når Wattlas holder op med at styre (også nødstoppet). Står den på *Enabled*, røres den ikke; kan den ikke læses, lades der ikke fra nettet
+- **Growatt: solax_modbus 2026.12.01.** VPP-entiteterne fik nye nøgler, så de efter en opdatering ofte hedder noget andet (fx `..._2`).
+  Wattlas finder dem nu i samme forbindelse som batteriets SOC og bruger de gamle, så længe de lever (også batterisalgets tjek af
+  nødstoppets plan). Ikke prøvet på en rigtig Growatt
+- **Sonnen: også manual mode huskes.** Stod batteriet i manual mode, da Wattlas overtog, fik det selvforbrug tilbage. Nu får det manual
+  mode tilbage (setpointene ryddes). En ukendt tilstand giver stadig selvforbrug
+- **Sofar: kilden til fortegnet står nu i docs** (solax_modbus' egen vejledning) i stedet for "antaget"
+
 ## 1.1.8 – en gammel EMHASS-hjælper overskriver ikke en ny nøgle
 - **EMHASS-nøglen fra en meget gammel opsætning overskriver ikke længere en ny nøgle efter en genstart.** Opdaterer man fra 0.4.1
   eller ældre, og de gamle pakker bliver liggende, kunne hjælperens gamle nøgle efter en genstart erstatte den, man havde tastet i

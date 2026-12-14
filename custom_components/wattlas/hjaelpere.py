@@ -212,6 +212,8 @@ DRIFT: tuple[Hjaelper, ...] = (
     # 1.1.0 batterisalg.py: Wattlas kan have sat salgsvalget (Export First) (slukkes først, når ud er bekræftet på målt effekt) og din egen arbejdstilstand
     Hjaelper("switch", "wattlas_batterisalg_aktiv", "Wattlas · sælger fra batteriet", "mdi:battery-arrow-down", ny=True),
     Hjaelper("text", "wattlas_batterisalg_brugerens", "Wattlas · din egen arbejdstilstand (husket)", max=40, ny=True),
+    # 1.1.9 (Deye-familien og SunMate): dine egne værdier i inverteren, husket ved overtagelsen og sat tilbage ved tilbageleveringen (noedstop_plan.ORDEN)
+    Hjaelper("text", "wattlas_inverter_brugerens", "Wattlas · dine egne indstillinger i inverteren (husket)", max=255, ny=True),
 )
 DRIFT_GAMMEL = {h.entity_id: h.gammel for h in DRIFT}  # (nyt → gammelt: Laeser.st læser det gamle, mens de gamle pakker kører – se indstilling.eid)
 
@@ -241,7 +243,10 @@ _FJERN = (("fjern_styret", "har slået fjernstyring til"), ("salg_stoppet", "har
 # kanalens mappe → dens hukommelse (oprettes kun for den installerede kanal)
 KANAL_HJAELPERE: dict[str, tuple[Hjaelper, ...]] = {
     "growatt": _kanal("growatt", "Growatt", (("vpp_styret", "har slået fjernstyring til"), ("salg_stoppet", "har stoppet solsalget")),
-                      (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),), (_salg("growatt", "Growatt"),)),
+                      (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),),
+                      (_salg("growatt", "Growatt"),  # 1.1.9: Wattlas slog din VPP Allow AC charging til (den var Disabled – inverteren husker
+                       # den): sat tilbage til Disabled, når Wattlas slipper
+                       Hjaelper("switch", "wattlas_growatt_ac_sat", "Wattlas Growatt har slået VPP Allow AC charging til", ny=True))),
     # 1.1.3 Growatt SPH (enfaset, GEN3): tidsvinduerne Battery/Grid First 1 – dine egne fem værdier huskes, skrivningerne tælles (flash)
     "growatt_sph": _kanal("sph", "SPH", (("styret", "har overtaget indstillingerne"), ("salg_stoppet", "har stoppet solsalget")),
                           (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),

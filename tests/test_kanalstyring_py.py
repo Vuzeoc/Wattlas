@@ -275,6 +275,8 @@ async def kanal(mappe, runder):
             for e, v in faelles.items():
                 S(e, v)
             S('sensor.emhass_maalekilde', 'Deye', maalekilde)
+            if mappe == 'growatt':  # (1.1.9: "Wattlas slog AC charging til" fandtes ikke i YAML'en – fra i begge; selve flaget: test_growatt_119)
+                S('switch.wattlas_growatt_ac_sat', 'off')
             await hass.async_block_till_done()
 
         async def koer(hvad):
@@ -306,6 +308,24 @@ async def kanal(mappe, runder):
                         assert kald == [], (runde, 'SPF-stop: kun én skrivning', kald)
                         n['spf_stop_igen'] = n.get('spf_stop_igen', 0) + 1
                     continue
+                fs = 'switch.wattlas_sonnen_fjern_styret'
+                if mappe == 'sonnen' and aid_ == 'wattlas_sonnen_styring' and p[0] == [] and p[3][fs] == 'off' and y[2][fs] == 'on' \
+                        and attr.get('sensor.min_sonnen_status', {}).get('OperatingMode') == 1:
+                    # bevidst forskel (1.1.9, review): status 1 ved overtagelsen huskes først, når statussen er læst mindst 10 s efter, at Wattlas
+                    # sidst slap (kan være Wattlas' egen netladning). YAML'en huskede selvforbrug med det samme
+                    n['sonnen_venter'] = n.get('sonnen_venter', 0) + 1
+                    continue
+                ac = tilst.get('select.min_growatt_vpp_allow_ac_charging')
+                if mappe == 'growatt' and aid_ == 'wattlas_growatt_styring' and ac not in ('Enabled', 'Disabled') and p[0] == [] \
+                        and ('select', 'select_option', 'select.min_growatt_vpp_allow_ac_charging', 'Enabled') in y[0]:
+                    # bevidst forskel (1.1.9, HACS-review): kan din egen VPP Allow AC charging ikke læses (ukendt/utilgængelig/andet), lader
+                    # Python ikke fra nettet og skriver intet – den kan ikke sættes tilbage bagefter. YAML'en slog den til
+                    n['growatt_ac_ukendt'] = n.get('growatt_ac_ukendt', 0) + 1
+                    continue
+                if mappe == 'sonnen' and y[0] and p[0] and y[0][:-1] == p[0][:-1] and y[0][-1] == ('sonnen', 'mode', None, 2) \
+                        and p[0][-1] == ('sonnen', 'mode', None, 1) and int(KS.tal(yhuk.get(KS.Kanal.h(K, 'egen_driftstilstand')), 0)) == 1:
+                    # bevidst forskel (1.1.9, HACS-review): din huskede manual mode (1) sættes tilbage. YAML'en gav selvforbrug (2)
+                    p = (y[0], *p[1:]); n['sonnen_manuel'] = n.get('sonnen_manuel', 0) + 1
                 if mappe == 'sonnen' and p[0] and p[0][-1][:2] == ('sonnen', 'mode') and p[0][:-1] == y[0]:
                     # bevidst forskel (audit 4/12 A1): slippet sender altid din egen driftstilstand – statussen kan være op til 5 s gammel.
                     # YAML'en sendte den kun, når statussen viste en anden
@@ -385,7 +405,13 @@ async def kanal(mappe, runder):
                                                     or not isinstance(attr.get('sensor.min_sonnen_status', {}).get('OperatingMode'), int))):
                 # stubben afspiller hvert minut, til tjekket holder: en ny afspilning må intet sende (Sofar: ville forny Passive-timeouten)
                 # (Huaweis salgsloft kan ikke læses tilbage, så det har intet "hvis": stubben sender det kun, til det er gået igennem – test_noedstop_stub 18)
-                assert [x for x in await afspil() if x[1] != 'set_maximum_feed_grid_power'] == [], (mappe, runde, 'slip igen', slip, foerste, kald, tilst, yhuk)
+                igen = [x for x in await afspil() if x[1] != 'set_maximum_feed_grid_power']
+                if mappe == 'sonnen' and 'EM_OperatingMode=1' in str(slip):
+                    # (1.1.9: din manual mode (1) kan ikke skelnes fra Wattlas' netladning – setpointene ryddes igen (0 W, ingen flash); tjekket
+                    # holder efter første afspilning, så stubben stopper)
+                    igen = [x for x in igen if x[1:3] not in (('lad', None), ('aflad', None)) or x[3] != 0]
+                    assert Template(tjek, hass).async_render() is True, (runde, 'sonnen manuel: tjekket holder')
+                assert igen == [], (mappe, runde, 'slip igen', slip, foerste, kald, tilst, yhuk)
                 if getattr(K, 'TILSTAND', None):  # (Sofar: inverterens egen timeout går tilbage til den tidligere tilstand)
                     S(K.TILSTAND, 'Self Use')
                 assert Template(tjek, hass).async_render() is True, (mappe, runde, 'slip', slip, tjek, foerste, tilst, yhuk)

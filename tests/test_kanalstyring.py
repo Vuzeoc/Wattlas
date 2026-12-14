@@ -503,13 +503,23 @@ async def sonnen():
     status['OperatingMode'] = 6; batteri()
     await skift(styring='on', overtaget='on'); assert husket() == 6 and status['OperatingMode'] == 2
     assert await skift(styring='off') == [MODE(6)] and flag() == 'off'
-    # batteriet står allerede i manual mode ved overtagelsen: din egen kendes ikke → selvforbrug, når Wattlas slipper
+    # 1.1.9 (HACS-review): batteriet står i din manual mode (1) ved overtagelsen: huskes og sættes tilbage, når Wattlas slipper – men
+    # ikke lige efter, at Wattlas slap (statussen kan være fra før): først når statussen er læst mindst 10 s efter
     status['OperatingMode'] = 1; batteri()
-    assert await skift(styring='on', overtaget='on') == [] and husket() == 2 and flag() == 'on'
-    assert await skift(overtaget='off') == NUL + [MODE(2)]
+    assert await skift(styring='on', overtaget='on') == [] and husket() == 6 and flag() == 'off', (husket(), flag())
+    fl = hass.states.get('switch.wattlas_sonnen_fjern_styret')
+    hass.states.async_remove(fl.entity_id); sæt(fl.entity_id, 'off', fl.attributes, timestamp=time.time() - 30)
+    batteri()
+    assert await kør(hass, 'sonnen', kald) == [] and husket() == 1 and flag() == 'on', (husket(), flag())
+    assert await skift(overtaget='off') == NUL + [MODE(1)]
     # ugyldig husket værdi (fx 7): selvforbrug
-    await skift(overtaget='on'); sæt('number.wattlas_sonnen_egen_driftstilstand', '7')
+    await skift(overtaget='on')
+    hass.states.async_remove(fl.entity_id); sæt(fl.entity_id, 'off', fl.attributes, timestamp=time.time() - 30)
+    batteri(); await kør(hass, 'sonnen', kald)
+    assert flag() == 'on'
+    sæt('number.wattlas_sonnen_egen_driftstilstand', '7')
     status['OperatingMode'] = 1; batteri()
+    assert 'EM_OperatingMode=2' in str(KS.kanal(hass).slip()[0]), 'også nødstoppets plan: selvforbrug'  # (1.1.9: kun 1, 2, 6, 10 huskes)
     assert await skift(overtaget='off') == NUL + [MODE(2)]
     # batteriet afviser ordren ved overtagelsen: flaget sættes ikke, og der prøves igen næste minut
     status['OperatingMode'] = 10; batteri(); fejl.append(1); kald.clear()

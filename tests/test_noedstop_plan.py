@@ -158,7 +158,114 @@ async def kanal(navn, runder):
         n['ingen effekt'] += not any(x); n['netladning var til'] += start[hoved][0] == 'on'
     assert 'RUNDER' in os.environ or all(v > 3 for v in n.values()), (navn, n)
     print(f'{navn}: planen = selvforbrug ({runder} runder, {n}): OK')
+    await brugerens(navn, hass, proxier, enheder, kald, fast, rnd, max(runder // 3, 20))
     await hass.async_stop(force=True)
+
+
+async def brugerens(navn, hass, proxier, enheder, kald, fast, rnd, runder):
+    """1.1.9 (HACS-review): dine egne værdier, husket ved overtagelsen (som_tekst), sættes tilbage af nødstoppets plan – præcis som de var, også
+    et ladevalg med generator og et led, du selv havde tændt (tændes efter tallene). En utilgængelig værdi = intet husket (Wattlas overtager ikke)."""
+    from custom_components.wattlas.strompris import Laeser
+    spec = M._spec(navn)
+    styring = {'number.wattlas_reserve': ('15', {}), 'sensor.emhass_ui_afladegraense_w': ('0', {}), 'sensor.emhass_ui_plan_afladegraense_w': ('0', {}),
+               'switch.emhass_styring_aktiv': ('unavailable', {}), 'binary_sensor.wattlas_storm': ('off', {})}
+
+    def tilfaeldig(valg_raa):
+        ud = {}
+        for e in enheder:
+            if e.startswith('select.'):
+                ud[e] = (rnd.choice(['Grid', 'Disabled', *valg_raa]), {'options': ['Disabled', 'Grid', 'Gen', 'Grid & Gen']})
+            elif e.startswith('switch.'):
+                ud[e] = (rnd.choice(['on', 'off']), {})
+            elif e.endswith(('_soc', '_capacity')):
+                ud[e] = (str(float(rnd.randint(5, 100))), {'min': 0, 'max': 100, 'step': 1})
+            else:
+                ud[e] = (str(float(rnd.randrange(0, 9001, 100))), {'min': 0, 'max': 9000, 'step': 100})
+        return ud
+    t = {'tilbage': 0, 'eget ladevalg': 0, 'eget led tændt': 0, 'utilgængelig': 0}
+    fast.clear()
+    for _ in range(runder):
+        for e, (st, a) in (tilfaeldig(['Gen', 'Grid & Gen']) | styring).items():
+            hass.states.async_set(e, st, a)
+        await hass.async_block_till_done()
+        tekst = P.som_tekst(Laeser(hass), spec)
+        b = P.brugerens(tekst)
+        assert b is not None and P.som_tekst(Laeser(hass), spec) == tekst, (navn, tekst)
+        foer = {e: hass.states.get(e).state for e in enheder}
+        slaver = {x['slave'] for x in spec.values() if x['slave']}
+        for e, (st, a) in tilfaeldig([]).items():  # (Wattlas har styret: alt andet end dit – parallel: kun masteren skrives, slaven følger den selv)
+            if e in slaver:
+                continue
+            hass.states.async_set(e, st, a)
+        await hass.async_block_till_done(); kald.clear()
+        pk, streng, mild = P.deye(hass, proxier, 15, 0, bruger=b)
+        # (en plan med dine værdier tænder aldrig dine egne led, mens styringen er "til" – her står de slukket/Wattlas' efter styringen)
+        egne_kald = [k for k in pk if k[1] in ('turn_on', 'select_option') and k[2].get('option') != 'Disabled'
+                     and k[2]['entity_id'] in {spec[u]['e'] for u in P.NETLADNING}]
+        aktive = [k for k in egne_kald if Template(k[3], hass).async_render(parse_result=True)]
+        hass.states.async_set('switch.emhass_styring_aktiv', 'on')
+        assert not any(Template(k[3], hass).async_render(parse_result=True) for k in egne_kald), (navn, egne_kald)
+        hass.states.async_set('switch.emhass_styring_aktiv', 'unavailable')
+        t['styring til'] = t.get('styring til', 0) + bool(aktive)
+        for dom, tj, data, *hvis in pk:
+            if hvis and not Template(hvis[0], hass).async_render(parse_result=True):
+                continue
+            await hass.services.async_call(dom, tj, data, blocking=True)
+        await hass.async_block_till_done()
+        efter = {e: hass.states.get(e).state for e in enheder}
+        assert efter == foer, (navn, {e: (foer[e], efter[e]) for e in enheder if foer[e] != efter[e]})
+        assert Template(streng, hass).async_render(parse_result=True) is True and Template(mild, hass).async_render(parse_result=True) is True, navn
+        assert P.som_tekst(Laeser(hass), spec) == tekst, navn
+        # (dit eget tændte led og dit eget ladevalg først efter alle tallene)
+        sidste_tal = max((i for i, k in enumerate(kald) if k[0] == 'set_value'), default=-1)
+        egne = [i for i, k in enumerate(kald) if k[1] in {spec[u]['e'] for u in P.NETLADNING if b[u] != 'off'} and k[0] in ('turn_on', 'select_option')
+                and k[2] != 'Disabled']
+        assert all(i > sidste_tal for i in egne), (navn, kald)
+        # (reguleringsvagten – Wattlas styrer stadig – får sin egen plan uden dine værdier: præcis selvforbruget som før)
+        hass.states.async_set(P.BRUGERENS, tekst)
+        lavet = P.lav(hass, navn, proxier)
+        hass.states.async_remove(P.BRUGERENS)
+        gammel = P.lav(hass, navn, proxier)
+        assert 'inverter_vagt' not in gammel and lavet['inverter_vagt'] == gammel['inverter'] and lavet['inverter'] != gammel['inverter'], navn
+        t['vagt'] = t.get('vagt', 0) + 1
+        # (det milde tjek: et af dine tændte led utilgængeligt holder ikke nødstoppet i gang)
+        if (u := next((u for u in P.NETLADNING[1:] if b[u] != 'off'), None)) is not None:
+            e = spec[u]['e']; gl = hass.states.get(e)
+            hass.states.async_set(e, 'unavailable', gl.attributes)
+            assert Template(mild, hass).async_render(parse_result=True) is True and Template(streng, hass).async_render(parse_result=True) is False, (navn, u)
+            hass.states.async_set(e, gl.state, gl.attributes)
+        # (dit eget tændte led slukkes ikke først – og tjekket kræver det tændt igen)
+        for u in (u for u in P.NETLADNING if b[u] != 'off'):
+            e = spec[u]['e']
+            assert ('turn_off', e, None) not in kald and ('select_option', e, 'Disabled') not in kald, (navn, u, kald)
+            gl = hass.states.get(e)
+            hass.states.async_set(e, 'Disabled' if e.startswith('select.') else 'off', gl.attributes)
+            assert Template(streng, hass).async_render(parse_result=True) is False, (navn, u)
+            hass.states.async_set(e, gl.state, gl.attributes)
+        t['tilbage'] += 1; t['eget ladevalg'] += any(v not in ('on', 'off') for v in b.values() if isinstance(v, str))
+        t['eget led tændt'] += any(b[u] == 'on' for u in P.NETLADNING)
+    for e, (st, a) in tilfaeldig([]).items():
+        hass.states.async_set(e, st, a)
+    if spec['emhass_netladning_p1']['art'] == 'valg':  # (et ladevalg med komma kan ikke huskes i teksten: intet husket)
+        e = spec['emhass_netladning_p1']['e']; gl = hass.states.get(e)
+        hass.states.async_set(e, 'Grid, Gen', gl.attributes)
+        assert P.som_tekst(Laeser(hass), spec) is None, navn
+        hass.states.async_set(e, gl.state, gl.attributes)
+    for u in P.ORDEN:  # én utilgængelig værdi: intet husket
+        e = spec[u]['e']
+        gl = hass.states.get(e)
+        hass.states.async_set(e, 'unavailable', gl.attributes)
+        await hass.async_block_till_done()
+        assert P.som_tekst(Laeser(hass), spec) is None, (navn, u)
+        hass.states.async_set(e, gl.state, gl.attributes)
+        t['utilgængelig'] += 1
+    await hass.async_block_till_done()
+    dele = P.som_tekst(Laeser(hass), spec).split(',')
+    for i, v in ((0, 'x'), (0, 'Gen'), (len(P.KONTAKTER) - 1, 'Gen'), (len(P.KONTAKTER), 'x'), (len(P.KONTAKTER), '')):  # (hovedled/solsalg kun 0/1, tal kun tal)
+        assert P.brugerens(','.join(dele[:i] + [v] + dele[i + 1:])) is None, (navn, i, v)
+    assert P.brugerens(None) is None and P.brugerens('') is None and P.brugerens(','.join(dele[:-1])) is None and P.brugerens(','.join(dele)) is not None
+    assert all(v > 0 for k, v in t.items() if k != 'eget ladevalg' or spec['emhass_netladning_p1']['art'] == 'valg'), (navn, t)
+    print(f'{navn}: dine egne værdier tilbage ({t}): OK')
 
 
 async def main():

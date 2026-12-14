@@ -169,8 +169,50 @@ def _givet_tilbage(hass: HomeAssistant) -> bool:
     (arbejdstilstanden er brugerens igen, bekræftet på målt effekt; 1.1.0) – og har ikke programmerne på 0 W for en anden Export First (A3 5/12:
     "har overtaget" står så, og oprydningen giver dem selvforbrugets værdier, når tilstanden er ude – også efter en genstart)."""
     from .batterisalg import fremmed_aktiv, saelger
-    return (_netladning_fra(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping and not saelger(hass)
+    return (_netladning_tilbage(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping and not saelger(hass)
             and not fremmed_aktiv(hass))
+
+
+def _brugerens(hass: HomeAssistant) -> dict | None:
+    """1.1.9: dine egne værdier i inverteren (Deye-familien og SunMate), husket ved overtagelsen – None for de andre kanaler og uden husket."""
+    from . import noedstop_plan
+    return noedstop_plan.husket(hass) if _husker(hass) else None
+
+
+def _tilbage_nu(hass: HomeAssistant) -> dict | None:
+    """Selvforbruget er en tilbagelevering (styringen er slået fra, eller skygge): dine egne værdier – ellers None (selvforbrugets værdier)."""
+    return _brugerens(hass) if not _on(hass, STYRING) or _on(hass, SKYGGE) else None
+
+
+def _netladning_tilbage(hass: HomeAssistant) -> bool:
+    """Netladningens led står, som de skal efter en tilbagelevering: som du havde dem (husket) – ellers fra."""
+    if (b := _tilbage_nu(hass)) is None:
+        return _netladning_fra(hass)
+    return _som_husket(hass, b)
+
+
+def _som_husket(hass: HomeAssistant, b: dict) -> bool:
+    """Alt står, som du havde det (læst tilbage): netladningens led, solsalget og tallene – ellers er inverteren ikke givet tilbage endnu, og
+    hukommelsen glemmes ikke (oprydningen prøver igen; review 1.1.9)."""
+    from .noedstop_plan import KONTAKTER, ORDEN
+    L = _L(hass)
+    return all(_led_som(hass, k, b[k]) if k in KONTAKTER else abs(tal(L.st(f"number.{k}"), -99999) - b[k]) < 0.1 for k in ORDEN)
+
+
+def _led_som(hass: HomeAssistant, u: str, v: str) -> bool:
+    """Et led står som husket: til/fra gennem mellemleddet – Deyes eget ladevalg (fx med generator) direkte i inverteren."""
+    if v in ("on", "off"):
+        return _L(hass).st(f"switch.{u}") == v
+    from . import mellemled, opsaetning
+    return _L(hass).st(mellemled.spec(opsaetning(hass))[u]["e"]) == v
+
+
+async def _slip(hass: HomeAssistant) -> None:
+    """"Har overtaget" slukkes (inverteren er bevisligt givet tilbage) – og de huskede værdier glemmes."""
+    await indstilling.saet(hass, OVERTAGET, False)
+    from .noedstop_plan import BRUGERENS
+    if _L(hass).st(BRUGERENS) not in ("", "unknown", "unavailable"):
+        await _coe(indstilling.saet(hass, BRUGERENS, ""))
 
 
 async def vent(hass: HomeAssistant, entiteter, ok: Callable[[], bool], sek: float) -> bool:
@@ -290,6 +332,10 @@ async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt:
         return  # (continue_on_timeout: false)
     if await batterisalg.fremmed(hass):
         return
+    if (b := _tilbage_nu(hass)) is not None:  # 1.1.9: dine egne værdier tilbage
+        if await _egne(hass, b):
+            await batterisalg._glem(hass)
+        return
     if await normale(hass, reserve_gemt, aflad_gemt):
         await batterisalg._glem(hass)
     L = _L(hass)
@@ -297,11 +343,37 @@ async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt:
         await _coe(hass.services.async_call("switch", "turn_on", {"entity_id": ["switch.wattlas_solsalg"]}, blocking=True))
 
 
+async def _egne(hass: HomeAssistant, b: dict) -> bool:
+    """Dine egne værdier tilbage (netladningen er allerede fra, salget ude): tallene, solsalget, til sidst de netladnings-led, du selv havde
+    tændt. Sand = alt står, som du havde det (læst tilbage). En fejl stopper ikke rækken; den første sendes videre bagefter."""
+    from .noedstop_plan import KONTAKTER, NETLADNING as LED, ORDEN
+    fejl: Exception | None = None
+    for k in ORDEN[len(KONTAKTER):]:
+        try:
+            await kald(hass, "emhass_skriv_tal", entitet=f"number.{k}", vaerdi=b[k])
+        except Exception as f:  # noqa: BLE001
+            fejl = fejl or f
+    for k in ("wattlas_solsalg", *LED):  # (netladningens led sidst – de er slukket nu)
+        if _led_som(hass, k, b[k]):
+            continue
+        if b[k] in ("on", "off"):
+            await _coe(hass.services.async_call("switch", "turn_on" if b[k] == "on" else "turn_off", {"entity_id": [f"switch.{k}"]}, blocking=True))
+        else:  # (Deyes egen ladning – mellemleddet kan kun Grid/Disabled)
+            from . import mellemled, opsaetning
+            await _coe(hass.services.async_call("select", "select_option", {"entity_id": mellemled.spec(opsaetning(hass))[k]["e"], "option": b[k]},
+                                                blocking=True))
+    if fejl is not None:
+        raise fejl
+    return _som_husket(hass, b)
+
+
 async def start(hass: HomeAssistant) -> None:
     """emhass_start (single): overtag (ikke i skygge), og regulér med planen – eller selvforbrug, ny plan, regulering."""
     if not _on(hass, KONFIG):
         return
     if not _on(hass, SKYGGE):
+        if not _on(hass, OVERTAGET) and _brugerens(hass) is None and not await _husk(hass):
+            return  # (dine egne værdier kan ikke læses: Wattlas overtager ikke – genoptag melder opstartsfejl; normalt husket i genoptag)
         await indstilling.saet(hass, OVERTAGET, True)
     if not (_on(hass, FRISK) and _kanal_ok(hass)):
         return
@@ -314,9 +386,35 @@ async def start(hass: HomeAssistant) -> None:
         await kald(hass, "emhass_reguler")
 
 
+async def _husk(hass: HomeAssistant) -> bool:
+    """1.1.9 (Deye-familien og SunMate): dine egne værdier i inverteren huskes før overtagelsen – sand, når de står i hukommelsen (læst
+    tilbage). De andre kanaler husker selv (kanalstyring.py): altid sand."""
+    from . import noedstop_plan
+    if not _husker(hass):
+        return True
+    if (tekst := _laest(hass)) is None:
+        _LOGGER.warning("Wattlas: inverterens egne værdier kan ikke læses – overtager ikke")
+        return False
+    await indstilling.saet(hass, noedstop_plan.BRUGERENS, tekst)
+    return _L(hass).st(noedstop_plan.BRUGERENS) == tekst
+
+
+def _husker(hass: HomeAssistant) -> bool:
+    """Kanalen er Deye-familien eller SunMate: dine egne værdier huskes her (de andre kanaler husker selv, kanalstyring.py)."""
+    from . import mellemled
+    return indstilling.kanal_mappe(hass) in mellemled.KANALER
+
+
+def _laest(hass: HomeAssistant) -> str | None:
+    """Inverterens værdier nu (mellemleddene) som den huskede tekst – None, hvis én ikke kan læses."""
+    from . import mellemled, noedstop_plan, opsaetning
+    return noedstop_plan.som_tekst(_L(hass), mellemled.spec(opsaetning(hass)))
+
+
 async def _opstartsfejl(hass: HomeAssistant) -> None:
-    await _coe(kald(hass, "emhass_netopladning_fra"))
-    await _coe(kald(hass, "emhass_selvforbrug"))
+    if not (_husker(hass) and not _on(hass, OVERTAGET)):  # (1.1.9: har Wattlas ikke overtaget en Deye/SunMate, er den din – intet skrives)
+        await _coe(kald(hass, "emhass_netopladning_fra"))
+        await _coe(kald(hass, "emhass_selvforbrug"))
     if _L(hass).st(FEJL) == "off":
         skygge = _skygge(hass)
         await indstilling.saet(hass, FEJL, True)
@@ -351,6 +449,15 @@ async def genoptag(hass: HomeAssistant) -> None:
     if not _vogtet(hass) or not _on(hass, STYRING):
         return
     await indstilling.saet(hass, KLAR, False)
+    if not _on(hass, OVERTAGET) and not _on(hass, SKYGGE) and _husker(hass):
+        # 1.1.9 (Deye-familien og SunMate): dine egne værdier huskes, FØR Wattlas skriver noget – og "har overtaget" sættes straks, så de
+        # ikke huskes igen oven på Wattlas' egne (en opstartsfejl bagefter skriver selvforbruget; tilbageleveringen giver dine tilbage)
+        from .noedstop_plan import ORDEN, _eid
+        await vent(hass, [_eid(k) for k in ORDEN], lambda: _laest(hass) is not None, START_VENT_S)
+        if not await _husk(hass):
+            await _opstartsfejl(hass)
+            return
+        await indstilling.saet(hass, OVERTAGET, True)
     await _coe(kald(hass, "emhass_netopladning_fra"))
     await vent(hass, [NETLADNING], lambda: _L(hass).st(NETLADNING) not in ("unknown", "unavailable"), START_VENT_S)
     await _coe(kald(hass, "emhass_netopladning_fra"))
@@ -358,7 +465,7 @@ async def genoptag(hass: HomeAssistant) -> None:
         await _coe(kald(hass, "emhass_selvforbrug"))
         if not _givet_tilbage(hass):
             return  # (Skygge – inverteren er ikke givet tilbage endnu; Wattlas skriver ikke videre – prøves igen.)
-        await indstilling.saet(hass, OVERTAGET, False)
+        await _slip(hass)
     # (1.1.6: i skygge skrives intet – inverterens programmer behøver ikke være klar, kun målinger og opsætning)
     faerdig = await vent(hass, [FRISK, KONFIG, NETLADNING, "binary_sensor.wattlas_tidsprogram_aktiv", *PROGRAMMER, SKYGGE, OVERTAGET,
                                 *(f"number.wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power"))],
@@ -371,7 +478,7 @@ async def genoptag(hass: HomeAssistant) -> None:
     await _coe(kald(hass, "emhass_start"))
     if not _on(hass, STYRING):
         return
-    if _on(hass, BRUGBAR) and _on(hass, FRISK) and _kanal_ok(hass):
+    if _on(hass, BRUGBAR) and _on(hass, FRISK) and _kanal_ok(hass) and (_on(hass, OVERTAGET) or _on(hass, SKYGGE)):
         await indstilling.saet(hass, KLAR, True)
         if _on(hass, FEJL):
             await hass.services.async_call("persistent_notification", "dismiss", {"notification_id": "emhass_opstartsfejl"}, blocking=True)
@@ -488,7 +595,7 @@ async def hovedafbryder(hass: HomeAssistant, til: bool) -> None:
     if _on(hass, OVERTAGET):
         await kald(hass, "emhass_selvforbrug")
         if _givet_tilbage(hass):
-            await indstilling.saet(hass, OVERTAGET, False)
+            await _slip(hass)
 
 
 async def oprydning(hass: HomeAssistant) -> None:
@@ -501,7 +608,7 @@ async def oprydning(hass: HomeAssistant) -> None:
         return
     await kald(hass, "emhass_selvforbrug")
     if _givet_tilbage(hass) and not _on(hass, STYRING):  # (slået til undervejs: flaget tilhører nu starten)
-        await indstilling.saet(hass, OVERTAGET, False)
+        await _slip(hass)
         from . import kanalstyring
         if hass.data.get(DEAKTIVERET) and kanalstyring.kanal(hass) is None:  # samme bevis som _giv_tilbage (kanalerne i Python: deres eget tjek)
             from homeassistant.helpers import issue_registry as ir

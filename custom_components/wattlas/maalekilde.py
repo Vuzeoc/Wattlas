@@ -36,14 +36,48 @@ def erstatninger(hass) -> dict:
     from . import installer, opsaetning
     d = opsaetning(hass)
     std = installer.KANALER.get(d.get("kanal"), (None, None))[1] if d else None
-    return {std: d.get("prefix") or std, **(d.get("ekstra") or {})} if std else {}
+    erst = {std: d.get("prefix") or std, **(d.get("ekstra") or {})} if std else {}
+    if std == "min_growatt":
+        erst[HELE] = _growatt_vpp(hass, erst)
+    return erst
+
+
+# 1.1.9: solax_modbus 2026.12.01 gav Growatts VPP-entiteter nye nøgler (unique_id = <forbindelse>_<nøgle>). Efter en opdatering får de nye et
+# andet entity_id (fx _2) – de gamle står tilbage som gendannede; ved en ny installation hedder to af dem noget andet. Kanalens navn → ny nøgle.
+GROWATT_VPP = {f"{dom}.min_growatt_{gl}": ny for dom, gl, ny in (
+    ("number", "vpp_power", "vpp_power_vpp"), ("number", "vpp_time", "vpp_time_vpp"), ("select", "vpp_remote_control", "vpp_remote_control_vpp"),
+    ("select", "vpp_status", "vpp_status_vpp"), ("select", "vpp_allow_ac_charging", "allow_ac_charging_vpp"),
+    ("number", "vpp_ac_charge_max_power_2", "ac_charge_max_power_2_vpp"))}
+HELE = "="  # (erstatningernes nøgle for hele navne – aldrig en pladsholder)
+
+
+def _growatt_vpp(hass, erst: dict) -> dict:
+    """De VPP-entiteter, der kun findes under solax_modbus' nye nøgle: kanalens navn → det rigtige entity_id (fundet i samme forbindelse som
+    batteriets SOC). Lever det gamle navn (2026.11.04 og ældre), bruges det."""
+    from homeassistant.helpers import entity_registry as er
+    reg = er.async_get(hass)
+    soc = reg.async_get(navn(erst, "sensor.min_growatt_battery_soc"))
+    if soc is None or soc.config_entry_id is None:
+        return {}
+    poster = er.async_entries_for_config_entry(reg, soc.config_entry_id)
+    ud = {}
+    for gl, ny in GROWATT_VPP.items():
+        if (s := hass.states.get(navn(erst, gl))) is not None and not s.attributes.get("restored"):
+            continue
+        dom = gl.split(".")[0]
+        if (p := next((p for p in poster if p.domain == dom and p.unique_id.endswith(f"_{ny}") and not p.disabled_by), None)) is not None:
+            ud[gl] = p.entity_id
+    return ud
 
 
 def navn(erst: dict, e: str) -> str:
     """En pladsholders entitet (fx sensor.min_inverter_load_power) → brugerens (fx sensor.mit_anlaeg_load_power), som installeren gør i YAML."""
     from .installer import _erstat
+    if (hel := (erst.get(HELE) or {}).get(e)) is not None:
+        return hel
     for p, ny in erst.items():
-        e = _erstat(e, p, ny)
+        if p != HELE:
+            e = _erstat(e, p, ny)
     return e
 
 

@@ -30,6 +30,62 @@ NETLADNING = ["wattlas_netladning"] + [f"emhass_netladning_p{i}" for i in range(
 OVERTAGET = "switch.emhass_har_overtaget"
 SPAERRET = ("", "unknown", "unavailable")
 VV_GEMT, VV_FOER = "number.wattlas_varmtvand_brugerens", "text.wattlas_varmtvand_foer"  # (som varmtvand.GEMT/FOER)
+# 1.1.9 (HACS-review): dine egne værdier i Deye-familiens og SunMates inverter (mellemleddene), husket ved overtagelsen (kontrol.start) og sat
+# tilbage ved tilbageleveringen – af selvforbruget, når styringen er slået fra, og af nødstoppet. Uden dem: selvforbrugets værdier som før.
+BRUGERENS = "text.wattlas_inverter_brugerens"
+KONTAKTER = (*NETLADNING, "wattlas_solsalg")
+ORDEN = (*KONTAKTER, "wattlas_netladestroem", *(f"wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power")))
+
+
+def _eid(k: str) -> str:
+    return f"{'switch' if k in KONTAKTER else 'number'}.{k}"
+
+
+MELLEM = ("Grid", "Disabled", "unknown", "unavailable", "")  # (Deye via Solarman: andre valg – fx med generator – huskes, som de står i inverteren)
+
+
+def brugerens(tekst: str | None) -> dict | None:
+    """Den huskede tekst → {mellemled: 'on'/'off', Deyes eget ladevalg (tekst) eller tal} – None, hvis intet (gyldigt) er husket."""
+    dele = (tekst or "").split(",")
+    if len(dele) != len(ORDEN):
+        return None
+    ud: dict = {}
+    for k, v in zip(ORDEN, dele):
+        if k in KONTAKTER:
+            if v not in ("0", "1") and (k not in NETLADNING[1:] or v in (*MELLEM, "on", "off")):
+                return None
+            ud[k] = {"0": "off", "1": "on"}.get(v, v)
+        elif er_tal(v):
+            ud[k] = float(v)
+        else:
+            return None
+    return ud
+
+
+def som_tekst(L: Laeser, spec: dict) -> str | None:
+    """Inverterens værdier nu (gennem mellemleddene; spec = mellemled.spec) som tekst – None, hvis én ikke kan læses (så overtager Wattlas ikke)."""
+    dele = []
+    for k in ORDEN:
+        v = L.st(_eid(k))
+        if spec[k]["art"] == "valg" and (raa := L.st(spec[k]["e"])) not in MELLEM:
+            if "," in raa:
+                return None
+            dele.append(raa)
+        elif k in KONTAKTER:
+            if v not in ("on", "off"):
+                return None
+            dele.append("1" if v == "on" else "0")
+        elif er_tal(v):
+            dele.append(str(float(v)).removesuffix(".0"))
+        else:
+            return None
+    return ",".join(dele)
+
+
+def husket(hass: HomeAssistant) -> dict | None:
+    """De huskede værdier – også den gemte tilstand, når integrationen ikke kører (stubbens plan)."""
+    from .batterisalg import _gemt_st  # (levende – ellers HA's gendannelse, så Wattlas' eget lager)
+    return brugerens(_gemt_st(hass, BRUGERENS))
 
 
 def noedstop_aktiv(hass: HomeAssistant) -> bool:
@@ -61,8 +117,10 @@ def _kald(hass, handlinger: list, value=None, hvis: str | None = None) -> list:
 
 
 def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool = False, maks_w: float | None = None,
-         salg: tuple[str, str] | None = None, at: mellemled.Arbejdstilstand | None = None) -> tuple[list, str, str]:
+         salg: tuple[str, str] | None = None, at: mellemled.Arbejdstilstand | None = None, bruger: dict | None = None) -> tuple[list, str, str]:
     """Netladning fra (et led, der ikke står "fra" – også et utilgængeligt) og alle seks programmer på reserven og afladegrænsen.
+    bruger (1.1.9, husket()): dine egne værdier i stedet – netladningens led, netladestrømmen, programmernes tal og solsalget, som de var ved
+    overtagelsen. Et led, du selv havde tændt, slukkes ikke først, men tændes sidst (først når salget er ude).
     Tjekket: netladningen fra, og (de første minutter) at programmernes tal er landet i inverteren – ellers prøves der igen.
     at (1.1.0 Deye via Solarman, 1.1.1 ESPHome: arbejdstilstanden, mellemled.WORK_MODE): reserven og afladegrænsen skrives aldrig, mens den
     står i salgsvalget ("Export First"/"Selling first" – de solgte fra batteriet) – så får alle seks effekt 0 i stedet (også brugerens egen
@@ -78,12 +136,12 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
         ef = er(at.entitet, at.salg)
         ude = f"not {ef}"
     if salg and at:
-        wm, bruger = salg
-        kald = [["number", "set_value", {"entity_id": wm, "value": float(bruger)}, f"{{{{ not {er(wm, bruger)} }}}}"] if wm.startswith("number.")
-                else ["select", "select_option", {"entity_id": wm, "option": bruger}, f"{{{{ not is_state('{wm}', {bruger!r}) }}}}"]]
+        wm, egen = salg
+        kald = [["number", "set_value", {"entity_id": wm, "value": float(egen)}, f"{{{{ not {er(wm, egen)} }}}}"] if wm.startswith("number.")
+                else ["select", "select_option", {"entity_id": wm, "option": egen}, f"{{{{ not is_state('{wm}', {egen!r}) }}}}"]]
         ude = (f"has_value('{wm}') and {ude} and [states('{at.batt}') | float(0), -(states('{at.net}') | float(0))]"
                f" | min <= 300")  # (batterisalg.MARGEN_W)
-    kald += [k for u in NETLADNING
+    kald += [k for u in NETLADNING if not (bruger and bruger[u] != "off")
              for k in _kald(hass, proxier[u]["turn_off"], hvis=f"{{{{ not ({_indre(proxier[u]['availability'])}) or ({_indre(proxier[u]['state'])}) }}}}")]
     soc, w = min_soc(reserve, storm), aflad(aflad_w)
     if maks_w is not None:
@@ -91,26 +149,48 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
     def tal(u: str, v) -> list:  # kun når tallet ikke allerede står – planen afspilles hvert minut, til tjekket holder (audit 4/12 B5)
         p = proxier[u]
         return _kald(hass, p["set_value"], v, hvis=f"{{{{ ({_indre(p['state'])}) | float(-1) != {v}{' and ' + ude if ude else ''} }}}}")
-    for i in range(1, 7):
-        kald += tal(f"wattlas_program_{i}_soc", soc)
-        if w > 0:  # 0 W må aldrig skrives (Deye lukker så for solen ved fuldt batteri)
-            kald += tal(f"wattlas_program_{i}_power", w)
+    if bruger:  # (præcis dine egne – også 0 W, hvis du selv havde det)
+        for u in ORDEN[len(KONTAKTER):]:
+            kald += tal(u, bruger[u])
+    else:
+        for i in range(1, 7):
+            kald += tal(f"wattlas_program_{i}_soc", soc)
+            if w > 0:  # 0 W må aldrig skrives (Deye lukker så for solen ved fuldt batteri)
+                kald += tal(f"wattlas_program_{i}_power", w)
     # solsalget tilbage, som selvforbruget gør, når styringen ikke er "til" (Wattlas slår det fra ved negativ pris; ellers stod det slukket – audit 3/12 A3)
+    # – 1.1.9: som du selv havde det (husket ved overtagelsen)
     sol = proxier["wattlas_solsalg"]
-    kald += _kald(hass, sol["turn_on"], hvis=f"{{{{ ({_indre(sol['availability'])}) and not ({_indre(sol['state'])}) "
-                                            "and not is_state('switch.emhass_styring_aktiv', 'on') }}")
-    hoved = proxier["wattlas_netladning"]
-    led = [f"({_indre(hoved['availability'])}) and not ({_indre(hoved['state'])})"]
-    led += [f"(not ({_indre(proxier[u]['availability'])}) or not ({_indre(proxier[u]['state'])}))" for u in NETLADNING[1:]]
+    sol_til = bruger is None or bruger["wattlas_solsalg"] == "on"
+    kald += _kald(hass, sol["turn_on" if sol_til else "turn_off"],
+                  hvis=f"{{{{ ({_indre(sol['availability'])}) and {'not ' if sol_til else ''}({_indre(sol['state'])}) "
+                       "and not is_state('switch.emhass_styring_aktiv', 'on') }}")
+    led, led_mild = [], []
+    # (dine egne tændte led kun, når styringen ikke er "til": reguleringsvagten afspiller planen, mens Wattlas styrer – review 1.1.9)
+    egne_ok = " and not is_state('switch.emhass_styring_aktiv', 'on')" + (f" and {ude}" if ude else "")
+    for u in NETLADNING:
+        a, s_ = _indre(proxier[u]["availability"]), _indre(proxier[u]["state"])
+        if bruger and bruger[u] not in ("on", "off"):  # Deyes eget ladevalg (fx med generator): valget direkte i inverteren
+            e = proxier[u]["turn_on"][0]["target"]["entity_id"]
+            kald.append(["select", "select_option", {"entity_id": e, "option": bruger[u]},
+                         f"{{{{ has_value('{e}') and not is_state('{e}', {bruger[u]!r}){egne_ok} }}}}"])
+            led.append(f"is_state('{e}', {bruger[u]!r})")
+            led_mild.append(f"(not has_value('{e}') or is_state('{e}', {bruger[u]!r}))")
+        elif bruger and bruger[u] == "on":  # dit eget tændte led – sidst, og først når salget er ude
+            kald += _kald(hass, proxier[u]["turn_on"], hvis=f"{{{{ ({a}) and not ({s_}){egne_ok} }}}}")
+            led.append(f"({a}) and ({s_})")
+            led_mild.append(f"(not ({a}) or ({s_}))")  # (et utilgængeligt led – fx slavens logger – holder ikke nødstoppet i gang)
+        else:
+            led.append(f"({a}) and not ({s_})" if u == "wattlas_netladning" else f"(not ({a}) or not ({s_}))")
+            led_mild.append(led[-1])
     tal_ = [(k[2]["entity_id"], float(k[2]["value"])) for k in kald if k[1] == "set_value" and not (salg and k[2]["entity_id"] == salg[0])]
     if ef:  # i Export First: effekt 0 i alle seks (inv. 1) – kun mens den står dér, og kun hvor det ikke allerede står (ikke med i tjekket)
         for i in range(1, 7):
             p_ = proxier[f"wattlas_program_{i}_power"]
             kald += _kald(hass, p_["set_value"], 0, hvis=f"{{{{ {ef} and ({_indre(p_['state'])}) | float(-1) != 0 }}}}")
     if salg:  # (også i det milde tjek: et utilgængeligt valg er ikke bevis for, at salget er stoppet)
-        led = [er(*salg)] + led
+        led, led_mild = [er(*salg)] + led, [er(*salg)] + led_mild
     streng = " and ".join(led + [f"states('{e}') | float(-1) == {v}" for e, v in tal_])
-    mild = " and ".join(led + [f"(not has_value('{e}') or states('{e}') | float(-1) == {v})" for e, v in tal_])
+    mild = " and ".join(led_mild + [f"(not has_value('{e}') or states('{e}') | float(-1) == {v})" for e, v in tal_])
     return kald, "{{ " + streng + " }}", "{{ " + mild + " }}"
 
 
@@ -197,10 +277,13 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     maks = m.attributes.get("max") if m is not None and m.state not in SPAERRET else None
     behov = {*NETLADNING, *(f"wattlas_program_{i}_{x}" for i in range(1, 7) for x in ("soc", "power"))}
     slip: list = []
-    blind = ""
+    blind, vagt = "", None
     if kanal in DEYE and proxier and behov <= set(proxier):
         from . import batterisalg
-        inv, tjek, mild = deye(hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.vagt_navne(hass))
+        args = (hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.vagt_navne(hass))
+        inv, tjek, mild = deye(*args, b := husket(hass))
+        if b is not None:  # (reguleringsvagten: Wattlas styrer stadig – selvforbrug som før, ikke dine værdier)
+            vagt = deye(*args)[0]
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
         inv = [["wattlas", "selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]  # (fase 8: kontrol.py)
         tjek = mild = TJEK_MELLEMLED
@@ -212,7 +295,8 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
             slip, tjek, mild = ks.slip()
             blind = ks.blind()
     return {"overtaget": L.st(OVERTAGET) == "on", "kanal": kanal, "aflad_w": aflad_w, "inverter": inv, "forbrugere": forbrugere(hass),
-            "varmtvand": varmtvand(hass), "lader": lader(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild, "blind": blind}
+            "varmtvand": varmtvand(hass), "lader": lader(hass), "slip": slip, "tjek": tjek, "tjek_mild": mild, "blind": blind,
+            **({"inverter_vagt": vagt} if vagt else {})}
 
 
 def egen_plan(hass: HomeAssistant, data: dict) -> dict | None:
@@ -259,5 +343,5 @@ def opret(hass: HomeAssistant) -> None:
     # varmtvandets værdier står i planen: straks, når det hæves/en boost startes (ikke først om et minut)
     # … og "har overtaget": stubben går efter planens, når resten er død – ellers op til et minut gammel efter en overtagelse (audit 3/12 A6)
     # … og batterisalget (1.1.0): tilstanden skal i planen, så snart Wattlas kan have sat salgsvalget (gemmes også før skrivningen)
-    async_track_state_change_event(hass, [*indstilling.med_gamle([OVERTAGET]), "switch.wattlas_batterisalg_aktiv", "text.wattlas_batterisalg_brugerens", VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
+    async_track_state_change_event(hass, [*indstilling.med_gamle([OVERTAGET]), "switch.wattlas_batterisalg_aktiv", "text.wattlas_batterisalg_brugerens", BRUGERENS, VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
                                           "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost"], g)

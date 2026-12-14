@@ -267,9 +267,10 @@ class Growatt(_Eksport):
     """Growatt-hybrid via solax_modbus: VPP-fjernstyringen (Power % i 10 min ad gangen, fornyes hvert minut). 1.1.3 salg fra batteriet
     (eksperimentel): negativ VPP Power (afladning – Growatts VPP-protokol efter tredjeparts dokumentation, ikke solax_modbus' kode; ikke målt)."""
     MAPPE, K, PLADS = "growatt", "growatt", "min_growatt"
-    FLAG = ("vpp_styret", "salg_stoppet")
+    FLAG = ("vpp_styret", "salg_stoppet", "ac_sat")
     FJERN = "select.min_growatt_vpp_remote_control"
     POWER = "number.min_growatt_vpp_power"
+    AC = "select.min_growatt_vpp_allow_ac_charging"
     EKSPORT = "number.min_growatt_grid_export_limit"
     EKSPORT_VALG = "select.min_growatt_limit_grid_export"
     SKRIVER = (FJERN, POWER, EKSPORT, "number.min_growatt_vpp_ac_charge_max_power_2", "select.min_growatt_vpp_allow_ac_charging",
@@ -322,10 +323,15 @@ class Growatt(_Eksport):
             return
         if tilstand in ("lad", "gem", "salg"):
             if tilstand == "lad":
+                ac = self.i(self.AC)
+                if ac != "Enabled" and not self.til("ac_sat") and ac != "Disabled":
+                    return  # 1.1.9: din egen kan ikke læses – ingen netladning (og intet skrevet)
                 if abs(tal(self.i("number.min_growatt_vpp_ac_charge_max_power_2"), -1) - kw) >= 0.1:
                     await self.kald("number", "set_value", "number.min_growatt_vpp_ac_charge_max_power_2", {"value": kw})
-                if self.i("select.min_growatt_vpp_allow_ac_charging") != "Enabled":  # (gemmes i inverteren – kun ved skift)
-                    await self.kald("select", "select_option", "select.min_growatt_vpp_allow_ac_charging", {"option": "Enabled"})
+                if ac != "Enabled":  # (gemmes i inverteren – kun ved skift)
+                    if not self.til("ac_sat"):  # 1.1.9: din egen (Disabled) huskes før første skrivning
+                        await self.saet("ac_sat", True)
+                    await self.kald("select", "select_option", self.AC, {"option": "Enabled"})
             ny = 0 if tilstand == "gem" else procent  # (salg: negativ)
             if tal(self.i(self.POWER), -999) != ny:
                 await self.kald("number", "set_value", self.POWER, {"value": ny})
@@ -341,6 +347,11 @@ class Growatt(_Eksport):
             await self.saet("vpp_styret", False)
         if not styrer and self.til("salg_stoppet"):  # et stoppet solsalg må ikke blive stående: din egen eksportgrænse tilbage
             await self.kald("switch", "turn_on", "switch.wattlas_solsalg", fortsaet=True, inverter=False)
+        if not styrer and self.til("ac_sat") and not self.til("vpp_styret"):  # 1.1.9: din egen VPP Allow AC charging tilbage
+            if self.i(self.AC) != "Disabled":
+                await self.kald("select", "select_option", self.AC, {"option": "Disabled"})
+            if self.i(self.AC) == "Disabled":
+                await self.saet("ac_sat", False)
 
     def slip(self) -> tuple[list, str, str]:
         kald, tjek, mild = [], ["true"], ["true"]
@@ -350,6 +361,11 @@ class Growatt(_Eksport):
                      ["select", "select_option", {"entity_id": f, "option": "Disabled"}, f"{{{{ has_value('{f}') and not is_state('{f}', 'Disabled') }}}}"]]
             tjek.append(f"is_state('{f}', 'Disabled')")
             mild.append(f"(not has_value('{f}') or is_state('{f}', 'Disabled'))")
+        if self.husket("ac_sat") == "on":  # 1.1.9: din egen VPP Allow AC charging tilbage (efter fjernstyringen – kaldene afspilles i rækkefølge)
+            a = self.N(self.AC)
+            kald.append(["select", "select_option", {"entity_id": a, "option": "Disabled"}, f"{{{{ has_value('{a}') and not is_state('{a}', 'Disabled') }}}}"])
+            tjek.append(f"is_state('{a}', 'Disabled')")
+            mild.append(f"(not has_value('{a}') or is_state('{a}', 'Disabled'))")
         k, t, m = self._slip_salg()
         return kald + k, "{{ " + " and ".join(tjek + [t]) + " }}", "{{ " + " and ".join(mild + [m]) + " }}"
 
@@ -1356,14 +1372,18 @@ class Sonnen(Kanal):
             husket = int(tal(self.st(self.h("egen_driftstilstand")), 0))
         except (OverflowError, ValueError):
             husket = 0
-        tilbage = husket if husket in (2, 6, 10) else 2  # ukendt eller ugyldig = selvforbrug
+        tilbage = husket if husket in (1, 2, 6, 10) else 2  # ukendt eller ugyldig = selvforbrug (1.1.9: også din manuelle, 1)
         styring, overtaget = self.st(STYRING), self.st(OVERTAGET)
         if tilstand < 0:  # batteriet svarer ikke
             return
         flag = self.st(self.h("fjern_styret"))
         if styring == "on" and overtaget == "on" and flag == "off":
-            # står batteriet allerede i Wattlas' netladning (1), kendes din egen ikke: selvforbrug
-            await self.saet_tal("egen_driftstilstand", tilstand if tilstand in (2, 6, 10) else 2)
+            # 1.1.9: din egen tilstand præcis – også manuel (1): Wattlas' egen netladning (1) findes kun med flaget. Statussen læses kun
+            # hvert 5. s: lige efter, at Wattlas slap, kan den stadig vise Wattlas' netladning – så ventes der på en status læst bagefter (review)
+            f, s_ = self.hass.states.get(self.h("fjern_styret")), self.hass.states.get(self.N(self.STATUS))
+            if tilstand == 1 and f is not None and s_ is not None and (s_.last_reported - f.last_changed).total_seconds() < 10:
+                return
+            await self.saet_tal("egen_driftstilstand", tilstand)
             if tilstand not in (1, 2):
                 await self.mode(2)
             await self.saet("fjern_styret", True)
@@ -1384,7 +1404,7 @@ class Sonnen(Kanal):
             husket = int(tal(self.husket("egen_driftstilstand"), 0))
         except (OverflowError, ValueError):
             husket = 0
-        tilbage = husket if husket in (2, 6, 10) else 2
+        tilbage = husket if husket in (1, 2, 6, 10) else 2
         # (statussen er Wattlas' egen: findes den ikke – resten er død – er tilstanden −1, og der sendes i blinde; fund 3/5)
         mode = f"(state_attr('{self.STATUS}', 'OperatingMode') | int(-1))"
         tjek = f"{{{{ {mode} == {tilbage} }}}}"
