@@ -2,6 +2,32 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.10 – når Home Assistant viser en gammel værdi fra inverteren
+- **Batteriet blev kun ladet langsomt fra nettet, fordi ladekurven havde lært 0 W (fejl siden 1.1.5 ved næsten fuldt batteri, siden 1.1.6 i hele SOC-området).** Home Assistant kan i op til fem
+  minutter vise, at netladningen er slået til, mens inverteren står på fra (set på en Deye over Solarman, som kun læser indstillingerne
+  hvert 5. minut). Wattlas målte 0 W, troede, det var batteriets grænse, og planlagde derefter med højst 500 W fra det batteriniveau og op.
+  På udviklerens anlæg nåede batteriet 39–43 % i stedet for 99 %, og det ville have holdt sig selv i live, til målingerne var 14 dage gamle. Nu:
+  - tæller det kun som en måling, når batteriet faktisk lader (mindst 150 W). De forkerte målinger, der allerede er gemt, bruges ikke mere
+  - skal der 10 målinger til pr. SOC-bånd (før 6)
+  - regnes et SOC-bånd mindst så højt som det højeste bånd over det. Et for lavt tal kan så ikke trække resten ned. Tager batteriet virkelig
+    mindre lavt nede (fx når det er koldt), regner planen dér som uden kurve
+- **Stop og tilbagelevering på Deye og SunMate stoler ikke længere på en gammel værdi (fejl fra før).** Viste Home Assistant netladningen som
+  slået fra, mens inverteren stadig ladede, sendte Wattlas ikke noget "fra". Slog man styringen fra i de minutter, kunne inverteren blive ved
+  med at lade fra nettet med ens egen ladestrøm, uden at Wattlas sagde det. Wattlas husker nu sin egen seneste ordre i 10 minutter. Siger den
+  noget andet end Home Assistant, skrives der igen – én gang, ikke i hver runde. Det gælder netladning, ladestrøm, programmer og solsalg
+- **Dine egne værdier bliver ikke byttet om med Wattlas' (fejl i 1.1.9).** Slog man styringen fra og til igen inden for få minutter, kunne en
+  gammel værdi få Wattlas til at huske sine egne tal som dine. Det, du selv ændrer mere end et minut efter, at
+  styringen blev slået fra, huskes stadig. Viser Home Assistant netladningen som slået fra, huskes den aldrig som tændt
+- **Nødstoppet** sender netladning fra og programmernes tal første gang, også når Home Assistant viser, at de står rigtigt. Har reguleringen stået
+  stille i 3 minutter, og svarer inverteren ikke på alt, siger beskeden det nu, og Wattlas prøver igen hvert minut
+- **Varmt vand med valgliste:** viser listen allerede det gamle valg, når et boost slutter, sendes det alligevel én gang (også ved fjernelse og i nødstoppet)
+- **EMHASS: *Optimal (Incumbent)* godtages som en plan.** EMHASS melder det, når den når sin tidsgrænse med en plan, der overholder alle grænser,
+  men ikke er bevist billigst. Før blev den afvist, og den forrige plan kørte videre. *Optimal (Relaxed)*, hvor EMHASS har droppet grænser,
+  afvises stadig
+- **Pris og batteriniveau:** i en halvtime, hvor batteriet og elnettet deles om huset, er nettets andel nu grå. Før var den lilla som
+  *Lader fra net*, så det lignede en opladning i den dyre tid
+- Rettelserne er prøvet i test med en simuleret inverter, ikke på en rigtig
+
 ## 1.1.9 – dine egne værdier tilbage, Growatt med solax_modbus 2026.12.01
 - **Deye (alle tre slags) og SunMate: dine egne værdier i inverteren huskes og sættes tilbage.** Før skrev Wattlas selvforbrugets værdier
   (reserven og afladegrænsen) i alle seks programmer og slog solsalget til, når styringen blev slået fra. Nu huskes netladningen i hvert

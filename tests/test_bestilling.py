@@ -292,6 +292,14 @@ async def efter_emhass():
         go = T.Template(var['candidate_event']['output'], hass).async_render({})
         assert BE.plan_ud(BE.Laeser(hass)) == go
         ens += 1
+    # bevidst forskel (1.1.10): "Optimal (Incumbent)" = EMHASS nåede tidsgrænsen, men planen overholder alle begrænsninger – godtages. En plan med droppede
+    # begrænsninger ("Optimal (Relaxed)") og alt andet afvises stadig
+    for status, godt in (('Optimal', True), ('Optimal (Incumbent)', True), ('Optimal (Relaxed)', False), ('Incumbent', False), ('user_limit', False), ('Infeasible', False)):
+        t = nu[0].timestamp()
+        for e, x in (('sensor.optim_status', status), ('sensor.p_batt_forecast', 1500), ('sensor.soc_batt_forecast', 55), ('sensor.p_grid_forecast', 200),
+                     ('number.wattlas_maks_eksport_w', 9000), ('number.wattlas_maks_netimport_w', 11000)):
+            hass.states.async_remove(e); S(e, str(x), {}, timestamp=t - 1)
+        assert BE.resultater_ok(BE.Laeser(hass), t - 1, 200, 5000.0, 6000.0, (t // 1800) * 1800) is godt, status
     dt_util.now = ur
     assert ok_ > 50, ok_
     print(f'Genforsøg uden laveste prioritet, kontrol af EMHASS-tallene og kandidaten = scriptet ({ens} sammenligninger, {ok_} godkendt): OK')

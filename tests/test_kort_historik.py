@@ -103,10 +103,13 @@ const smUden = {...sm, 'number.inv_workmode': {state: '2.0', attributes: {min: 1
 ud.c7sm = [tekst(plan(salg, sm)).includes('Salg fra batteri Ja'), tekst(plan(salg, smUden)).includes('Salg fra batteri Nej')];
 const lille = [...Array(8)].map((_, i) => ({b: 500, g: -400, pv: 0, l: 100, soc: 60 - i, buy: 3, sell: 3}));  // under styringens 600 W
 ud.b6 = plan(lille, ef).includes('Batteriet sælger</b>');
-// 1.1.5: batteriet forsyner, men nettet dækker en del – lilla top på søjlen + forklaring; en halvtime uden netdel får ingen top
+// 1.1.5: batteriet forsyner, men nettet dækker en del – top på søjlen (1.1.10: grå, lilla er opladning) + forklaring; en halvtime uden netdel får ingen top
 const delt = [...Array(4)].map((_, i) => ({b: 2900, g: i ? 0 : 200, pv: 0, l: i ? 2900 : 3100, soc: 80 - 8 * i, buy: 4, sell: 1}));
 const hd = plan(delt);
 ud.netdel = [(hd.match(/elnettet 0,2 kW<\/title>/g) || []).length, tekst(hd).includes('Elnettet dækker en del af huset (0,1 kWh kl.'), (tekst(plan(hvile)).match(/Elnettet dækker en del/g) || []).length];
+const dele = [...hd.matchAll(/y="([\d.]+)" width="[\d.]+" height="([\d.]+)" rx="2" fill="(#\w+)" opacity=".85"><title>[^<]*elnettet 0,2 kW<\/title>/g)].map(m => [+m[1], +m[2], m[3]]);
+ud.opt = ['Optimal', 'Optimal (Incumbent)', 'Optimal (Relaxed)', 'Infeasible'].map(s => +tekst(plan(hvile, {'sensor.optim_status': s})).match(/(\d)\/\d tjek bestået/)[1]);
+ud.netfarve = [dele.map(d => d[2]), Math.abs(dele[1][0] + dele[1][1] - dele[0][0]) < 0.01, dele[1][1] >= 3 && dele[0][1] > dele[1][1], hd.includes('Batteri forsyner (grå top')];
 // ---- app-kortet
 const App = reg.get('energi-app-card');
 const kort = async (st, tab, tabs) => { globalThis.location.hash = '#' + tab; const k = new App(); k.setConfig({tabs}); k.hass = hass(st); await vent(30); k._last = 0; k._render(); return k.shadowRoot.innerHTML; };
@@ -114,6 +117,8 @@ const E = ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'], S = ['styrin
 const g = {'binary_sensor.wattlas_konfigureret': 'on', 'binary_sensor.wattlas_forbindelse': 'on', 'switch.wattlas_avanceret': 'on', 'date.solcelle_start_dato': '2030-01-01',
   'number.wattlas_batteri_kwh': 30, 'number.wattlas_reserve': 15, 'sensor.wattlas_lader': {state: 'ok', attributes: {tid: new Date().toISOString()}}};
 const fane = h => [...(h.match(/<nav>.*?<\/nav>/s) || [''])[0].matchAll(/data-v="(\w+)"/g)].map(m => m[1]);
+const tek = async s => (await kort({...g, 'sensor.optim_status': s}, 'overvaagning', S)).includes('class="pill ok">● EMHASS: ');
+ud.optChip = [await tek('Optimal'), await tek('Optimal (Incumbent)'), await tek('Optimal (Relaxed)')];
 ud.faneE = fane(await kort(g, 'live', E)); ud.faneS = fane(await kort(g, 'styring', S));
 const sty = await kort({...g, 'switch.emhass_styring_aktiv': 'off', 'switch.emhass_har_overtaget': 'on'}, 'styring', S);
 ud.link = /href="\/wattlas-energi#plan"/.test(sty); ud.c5 = tekst(sty).includes('ikke givet tilbage endnu');
@@ -303,6 +308,8 @@ assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og n
 assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
 assert ud['r11'] == [2, False, False, True, True], ('1.1.1: engangsregelens fra/til og udløbet', ud['r11'])
 assert ud['netdel'] == [2, True, 1], ('1.1.5: del fra elnettet i en halvtime, hvor batteriet forsyner', ud)
+assert ud['opt'][0] == ud['opt'][1] == ud['opt'][2] + 1 == ud['opt'][3] + 1 and ud['optChip'] == [True, True, False], ('1.1.10: Optimal (Incumbent) er en brugbar plan', ud)
+assert ud['netfarve'] == [['#34d399', '#64748b'], True, True, True], ('1.1.10: nettets andel er grå oven på batteriets grønne – ikke lilla som Lader fra net', ud)
 assert ud['c7sm'] == [True, True] and ud['k10sm'] == [True, False, True], ('1.1.1: SunMate – tallet 0 mellem min og max', ud)
 assert ud['c7esp'] == [True, True] and ud['k10'] == [True, True, False] and ud['k10live'], ('1.1.1: ESPHome – kanalens salgsvalg (Selling first)', ud)
 assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] and ud['faneS'] == ['styring', 'lader', 'regler', 'overvaagning', 'teknik'], ('fanerne', ud)

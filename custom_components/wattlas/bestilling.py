@@ -319,13 +319,14 @@ def uden_laveste(fb: dict) -> dict:
 
 def resultater_ok(L: Laeser, publiceret_fra: float, status: Any, charge_limit: float, discharge_limit: float, start_ts: float, pre: str = "") -> bool:
     """EMHASS' publicerede tal er nye (efter publiceringen), Optimal, tal, inden for grænserne og for den halvtime, planen blev bestilt
-    i. Som variablen `resultater_ok`. pre: publiceringens præfiks (1.1.5: den skånsomme plan)."""
+    i. Som variablen `resultater_ok`. 1.1.10: også "Optimal (Incumbent)" – EMHASS nåede tidsgrænsen, men planen overholder alle begrænsninger (den er
+    bare ikke bevist billigst). "Optimal (Relaxed)" godtages ikke: dér er begrænsninger droppet. pre: publiceringens præfiks (1.1.5: den skånsomme plan)."""
     for e in ("optim_status", "p_batt_forecast", "soc_batt_forecast", "p_grid_forecast"):
         s = L.hass.states.get(f"sensor.{pre}{e}")
         if s is None or s.state in ("unknown", "unavailable") or s.last_reported.timestamp() < float(publiceret_fra):
             return False
     b, soc, g = (L.st(f"sensor.{pre}{x}") for x in ("p_batt_forecast", "soc_batt_forecast", "p_grid_forecast"))
-    return (heltal(status, 0) == 200 and L.st(f"sensor.{pre}optim_status").lower() == "optimal" and er_tal(b) and er_tal(soc) and er_tal(g)
+    return (heltal(status, 0) == 200 and L.st(f"sensor.{pre}optim_status").lower() in ("optimal", "optimal (incumbent)") and er_tal(b) and er_tal(soc) and er_tal(g)
             and -charge_limit <= tal(b, 99999) <= discharge_limit and 5 <= tal(soc, -1) <= 100
             and -_eksport(L) <= tal(g, 99999) <= _n(L, "maks_netimport_w", 0)
             and (L.nu().timestamp() // 1800) * 1800 == float(start_ts))

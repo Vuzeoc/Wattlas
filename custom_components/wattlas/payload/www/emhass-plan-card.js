@@ -139,7 +139,7 @@
       tjek.push([billig, 'Netopladningen ligger i de billigste timer', billigTxt]);
       const solSalg = S.filter(s => s.salg && (s.soc || 0) < 97 && s.akt !== 'sollad' && s.akt !== 'bsalg');  // (planlagt salg fra batteriet er ikke solsalg)
       tjek.push([solSalg.length === 0, 'Solstrøm sælges først, når batteriet er fuldt', solSalg.length ? `${solSalg.length} halvtimer sælger, mens batteriet ikke lader` : 'intet salg før batteriet er fuldt']);
-      tjek.push([(alder ?? 99) < 12 && status === 'Optimal', 'Planen er frisk og matematisk optimal', `${esc(status || '?')} · ${nf(alder, 0)} min gammel · ${esc(mode || '')}`]);
+      tjek.push([(alder ?? 99) < 12 && ['Optimal', 'Optimal (Incumbent)'].includes(status), 'Planen er frisk og beregnet', `${esc(status || '?')} · ${nf(alder, 0)} min gammel · ${esc(mode || '')}`]);
       const okN = tjek.filter(x => x[0]).length;
 
       // ---- grafer
@@ -171,7 +171,7 @@
       const tabel = `<button class="lnk" data-a="tabel">${this._open ? 'Skjul' : 'Vis'} alle ${S.length} halvtimer ›</button>${this._open ? `<div class="scroll"><table class="tbl"><thead><tr><th>Tid</th><th>Køb kr.</th><th>Salg kr.</th><th>Sol kW</th><th>Hus kW</th><th>Batteri ind kW</th><th>Net kW</th><th>SOC</th><th>Handling</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
       const card = (t, i, inner, x = '') => `<section class="card ${x}"><h3><ha-icon icon="${i}"></ha-icon>${t}</h3>${inner}</section>`;
       return top + kpis +
-        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ['Lader fra sol', C.sol], ['Batteri forsyner (lilla top = del fra elnettet)', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
+        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ['Lader fra sol', C.sol], ['Batteri forsyner (grå top = del fra elnettet)', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
         card('Energi pr. halvtime', 'mdi:chart-timeline-variant', effekt + this.legend([['Sol', C.sol], ['Fra elnettet', C.net], ['Fra batteriet', C.bat], ['Ind i batteriet', '#7c3aed'], ['Solgt', C.salg], ['Husforbrug', C.hus]])) +
         `<div class="g2">${card('Hvorfor gør planen sådan?', 'mdi:head-question-outline', `<ul class="seg">${segHtml}</ul>`)}
         <div class="stack">${card('Tjek – er planen fornuftig?', 'mdi:clipboard-check-outline', `<ul class="chk">${tjek.map(([ok, t, d]) => `<li><ha-icon icon="${ok ? 'mdi:check-circle' : 'mdi:alert-circle'}" style="color:${ok ? C.ok : C.warn}"></ha-icon><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>`)}
@@ -192,10 +192,10 @@
       g += `<line x1="${L}" x2="${W - R}" y1="${ys(P.minSoc)}" y2="${ys(P.minSoc)}" stroke="${C.err}" stroke-dasharray="3 4" stroke-width="1"/>`;
       const every = Math.max(1, Math.ceil(n * 44 / W));
       S.forEach((s, i) => { const x = L + i * bw, v = s.buy || 0;
-        const del = s.netdel ? ` · batteri ${nf((s.b || 0) / 1000, 1)} kW + elnettet ${nf((s.g || 0) / 1000, 1)} kW` : '', hb = H - B - y(v);
-        g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${hb}" rx="2" fill="${f[s.akt]}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %${del}</title></rect>`;
-        // nettets andel som top på søjlen (mindst 3 px, så en lille andel kan ses)
-        if (s.netdel) g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${Math.min(hb, Math.max(3, hb * s.netdel))}" rx="2" fill="${C.net}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}${del}</title></rect>`;
+        // nettets andel som grå top på søjlen (mindst 3 px, så en lille andel kan ses) – lilla er kun opladning (1.1.10)
+        const del = s.netdel ? ` · batteri ${nf((s.b || 0) / 1000, 1)} kW + elnettet ${nf((s.g || 0) / 1000, 1)} kW` : '', hb = H - B - y(v), nh = s.netdel ? Math.min(hb, Math.max(3, hb * s.netdel)) : 0;
+        g += `<rect x="${x + 1}" y="${y(v) + nh}" width="${Math.max(1, bw - 2)}" height="${hb - nh}" rx="2" fill="${f[s.akt]}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %${del}</title></rect>`;
+        if (s.netdel) g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${nh}" rx="2" fill="${C.mut}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}${del}</title></rect>`;
         if (i % every === 0) g += `<text x="${x + bw / 2}" y="${H - 10}" class="ax" text-anchor="middle">${hm(s.t)}</text>`;
         if (i && new Date(s.t).getHours() === 0 && new Date(s.t).getMinutes() === 0) g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - B}" stroke="var(--secondary-text-color)" stroke-dasharray="2 3"/><text x="${x + 4}" y="${T + 10}" class="ax">${dag(s.t)}</text>`; });
       g += `<polyline points="${S.map((s, i) => `${L + i * bw + bw / 2},${ys(s.soc || 0)}`).join(' ')}" fill="none" stroke="${C.hus}" stroke-width="3" stroke-linejoin="round"/>`;
