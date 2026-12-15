@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from . import indstilling, kontrol
 from .kilder import as_datetime, as_timestamp
 from .fasevagt import STOP as FASEVAERN, frossen
+from .mellemled_entitet import modsagt
 from .strompris import Laeser, er_tal, periode, som_skabelon, tal
 
 _LOGGER = logging.getLogger(__name__)
@@ -300,7 +301,7 @@ async def koer(hass, vente: dict | None = None) -> str | None:
                     hass.bus.async_fire("wattlas_skygge", {"entitet": "switch.wattlas_netladning", "vaerdi": "on"})
                 return "Skygge – netladningen slås ikke til."
             for i in range(1, 7):
-                if i != int(per) and L.st(f"switch.emhass_netladning_p{i}") != "off":
+                if i != int(per) and (L.st(e := f"switch.emhass_netladning_p{i}") != "off" or modsagt(hass, e, "off")):
                     await kald("switch", "turn_off", {"entity_id": f"switch.emhass_netladning_p{i}"}, blocking=True)
             if not tal(L.st("number.wattlas_netladestroem"), 9999) <= tal(v["ladeamp"], 0) + 0.5:
                 await kontrol.kald(hass, "emhass_netopladning_fra")

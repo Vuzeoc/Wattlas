@@ -15,6 +15,7 @@ from . import indstilling, kontrol
 from .inddata import ts_gaelder
 from .kilder import as_timestamp
 from .noedstop_plan import noedstop_aktiv
+from .mellemled_entitet import modsagt
 from .strompris import Laeser, er_tal, logbog, som_skabelon, tal
 from .udloesere import efter_start
 
@@ -75,7 +76,7 @@ async def solsalg(hass: HomeAssistant) -> None:
     pris = som_skabelon(st("sensor.emhass_ui_salgspris"))
     tilladt = (er_tal(pris) and tal(pris, 0) > 0 and st("binary_sensor.wattlas_solsalg_stoppet") != "on" and st("sensor.wattlas_aktiv_regel") != "solsalg_stop")
     oensket = "on" if tilladt else "off"
-    if st(SOLSALG) == oensket:
+    if st(SOLSALG) == oensket and not modsagt(hass, SOLSALG, oensket):
         return
     if st("switch.wattlas_skygge") == "on" and st("switch.emhass_har_overtaget") != "on":
         if (L.attr("sensor.wattlas_skygge", "ville") or {}).get(SOLSALG) != oensket:

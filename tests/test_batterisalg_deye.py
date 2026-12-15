@@ -531,10 +531,11 @@ async def main():
     V.S(WM, EF)
     V.f['afvis'] = False; V.S(BP, 3000); V.S(GP, -2900); n = len(V.log)
     await ns._afspil('inverter'); await hass.async_block_till_done()
-    assert skriv(V, n) == [('valg', WM, LOAD)] and not ns._tjek(), ('stub: batteriet sælger stadig (målt) – ingen normale værdier (S13)', skriv(V, n))
+    # (netladningen "fra" sendes første gang uanset visningen – 1.1.10)
+    assert [x for x in skriv(V, n) if not x[1].endswith('_charging')] == [('valg', WM, LOAD)] and not ns._tjek(), ('stub: batteriet sælger stadig (målt) – ingen normale værdier (S13)', skriv(V, n))
     V.S(BP, 1500); V.S(GP, 0); n = len(V.log)
     await ns._afspil('inverter')
-    w = skriv(V, n)
+    w = [x for x in skriv(V, n) if not x[1].endswith('_charging')]
     assert w and all(x[0] == 'tal' for x in w) and ns._tjek(), ('stub: tilstanden først, så programmerne', w)
     hass.data[indstilling.LAGER] = (None, {})
     if SM:  # review 1.1.1 F2 med død kerne: intet gemt om indstillingen = som slået fra (ingen vagt på det antagne tal)

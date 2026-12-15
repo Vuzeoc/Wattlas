@@ -71,7 +71,7 @@ async def main():
     ur, nu = dt_util.now, [dt_util.now()]
     dt_util.now = lambda tz=None: nu[0]
     ens, udfald = 0, {'hæv': 0, 'tilbage': 0, 'brugerens': 0, 'boost': 0, 'stop': 0, 'færdig': 0, 'venter': 0, 'intet': 0}
-    bloed = [0]
+    bloed = [0]; foraeldet = [0]
     for runde in range(2000):
         nu[0] = ur().replace(microsecond=0)
         t = nu[0].timestamp()
@@ -158,6 +158,13 @@ async def main():
             # bevidst forskel (1.1.0): boost-valget uden blød bindestreg matcher listens "One-time in­crease" (YAML'en fandt det ikke)
             bloed[0] += 1
             continue
+        y, p = resultat['yaml'], resultat['python']
+        if y != p and foer and p[0] == [('select', 'select_option', 'select.vp', foer)] and (p[1:] == y[1:] or fejler[0]) and not y[0] and any(
+                e == 'select.vp' and v == foer for e, v, *_ in tilstand):
+            # bevidst forskel (1.1.10): viser listen allerede valget fra før, sendes det alligevel én gang (visningen kan være en ældre læsning); fejler
+            # kaldet, står "før", og næste kørsel prøver igen
+            foraeldet[0] += 1
+            continue
         assert resultat['yaml'] == resultat['python'], (runde, svarer[0], resultat, {e: (v, a, s) for e, v, a, s in tilstand},
                                                          (gemt, siden, foer, t - slut, sat2))
         k, (g, _s, fo, _sl) = resultat['yaml'][0], resultat['yaml'][1]
@@ -172,7 +179,7 @@ async def main():
         udfald['intet'] += not k
         ens += 1
     dt_util.now = ur
-    assert all(x > 15 for x in udfald.values()), udfald
+    assert all(x > 15 for x in udfald.values()) and foraeldet[0] > 0, (udfald, foraeldet)
     print(f'Varmt vand i Python = automationen ({ens} kørsler, {udfald}): OK')
     await hass.async_stop(force=True)
 

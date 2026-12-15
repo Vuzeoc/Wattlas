@@ -102,7 +102,7 @@ async def main():
         from custom_components.wattlas import noedstop_plan as NP
         from homeassistant.helpers.template import Template
         S(VV.FOER, 'Normal'); S(VV.VALG, 'Luxury')
-        (dom, tj, data, hvis), = NP.varmtvand(hass)
+        (dom, tj, data, hvis, _foerste), = NP.varmtvand(hass)
         for tilstand, ventet in (('unknown', True), ('Luxury', True), ('Normal', False), ('Economy', False)):
             S('select.cm', tilstand, CM)
             assert Template(hvis, hass).async_render(parse_result=True) is ventet and data['option'] == 'Normal', (tilstand, hvis)

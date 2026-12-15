@@ -62,13 +62,13 @@ async def main():
     from homeassistant.helpers.template import Template
     hass = await ny_hass()
     kald = [k for k in P.deye(hass, mellemled.for_opsaetning({'kanal': 'deye', 'prefix': 'inv'}), 20, 3000)[0] if k[1] == 'set_value']
-    assert len(kald) == 12 and all(len(k) == 4 for k in kald), kald
-    for dom, tj, data, hvis in kald:
+    assert len(kald) == 12 and all(len(k) == 5 and k[4] == '{{ true }}' for k in kald), kald  # (1.1.10: første gang altid)
+    for dom, tj, data, hvis, _foerste in kald:
         hass.states.async_set(data['entity_id'], str(data['value']))
         assert Template(hvis, hass).async_render(parse_result=True) is False, ('står allerede: skrives ikke', data)
         hass.states.async_set(data['entity_id'], '7')
         assert Template(hvis, hass).async_render(parse_result=True) is True, ('andet tal: skrives', data)
     await hass.async_stop(force=True)
-    print('Nødstoppets programtal skrives kun ved ændring: OK')
+    print('Nødstoppets programtal skrives første gang og derefter kun ved ændring: OK')
 
 asyncio.run(main())

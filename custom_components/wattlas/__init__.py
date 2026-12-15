@@ -90,7 +90,7 @@ def _r(hass: HomeAssistant, x, tolk: bool = True):
 
 class Noedstop:
     """Planen (noedstop_plan.lav): {"overtaget", "inverter": [kald], "forbrugere": [kald], "varmtvand": [kald], "slip": [kald], "tjek", "tjek_mild",
-    "blind"}; et kald er [domæne, tjeneste, data(, hvis)]. "blind": skabelon, sand når "slip" sendes uden at kunne læse inverteren (fund 3/5)."""
+    "blind"}; et kald er [domæne, tjeneste, data(, hvis(, hvis første gang))]. "blind": skabelon, sand når "slip" sendes uden at kunne læse inverteren (fund 3/5)."""
 
     def __init__(self, hass: HomeAssistant, lager: Store, plan: dict) -> None:
         self.hass, self.lager, self.plan = hass, lager, plan
@@ -98,8 +98,10 @@ class Noedstop:
         self.doed_t: float | None = None
         self.runde_t = tid.monotonic()
         self.vagt_udloest = False    # én gang pr. stop
+        self._naaet: set[str] = set()  # kald, der er nået frem siden sidste gennemførte runde (til da gælder deres "hvis første gang")
         self._koerer = False         # (en afspilning, der venter på en inverter, der ikke svarer, må ikke få en ny oven i)
         self._opgivet = False        # "slip" kan ikke bekræftes (blindt): beskeden er vist, og resten afspilles ikke mere (til kernen kører igen)
+        self._fejlet = False         # vagtens seneste afspilning nåede ikke helt igennem (beskeden om det er vist)
         self._meldt = False          # beskeden "kører ikke" er vist (én gang, til kernen kører igen)
 
     # --- kaldes af den levende kode ---
@@ -111,6 +113,8 @@ class Noedstop:
 
     def runde(self) -> None:
         self.runde_t, self.vagt_udloest = tid.monotonic(), False
+        self._fejlet = False
+        self._naaet.clear()
 
     # --- nødstoppet ---
     def _on(self, navne: tuple[str, ...]) -> bool:
@@ -144,11 +148,12 @@ class Noedstop:
         ok, sendt, mqtt = True, list(self.plan.get("sendt") or []), False
         for d in dele:
             for domaene, tjeneste, data, *hvis in self.plan.get(d) or []:
-                maerke = json.dumps([domaene, tjeneste, data], sort_keys=True) if d == "slip" and not hvis else None
+                noegle = json.dumps([domaene, tjeneste, data], sort_keys=True)
+                maerke = noegle if d == "slip" and not hvis else None
                 if maerke in sendt or (kun is not None and data.get("entity_id") not in kun):
                     continue
                 try:
-                    if hvis and not _r(self.hass, hvis[0]):
+                    if hvis and not _r(self.hass, hvis[0 if noegle in self._naaet else -1]):
                         continue
                     if domaene == "wattlas_sonnen":  # (batteriets API direkte – ingen tjeneste: tjeneste = metode, data = {sti, data})
                         await sonnen_kald(self.hass, tjeneste, data["sti"], data.get("data"))
@@ -157,6 +162,7 @@ class Noedstop:
                         await asyncio.sleep(SEND_PAUSE_S)
                     # (laderens OCPP-transaktion skal være et tal – resten tolkes ikke)
                     await self.hass.services.async_call(domaene, tjeneste, _r(self.hass, data, tolk=d == "lader"), blocking=True)
+                    self._naaet.add(noegle)
                     mqtt = mqtt or domaene == "mqtt"
                     if maerke:
                         sendt.append(maerke)
@@ -263,10 +269,12 @@ class Noedstop:
                                  "Sæt inverteren i selvforbrug i dens egen app, og se Indstillinger → System → Logfiler.")
                     return
             mangler = self._mangler()  # (før kaldene: et stik, der kommer op imens, blev sprunget over og skal med i "venter")
-            await self._afspil("forbrugere", "varmtvand", "inverter")
+            await self._afspil("forbrugere", "varmtvand")
+            ok = await self._afspil("inverter")
             if await self._slip():  # (kanalerne med styring i Python – direkte til inverteren; blindt kan tjekket ikke holde)
                 await self.gem({**self.plan, "venter": mangler})  # (opgivet: de, der ikke har svaret, afspilles videre, til de svarer)
-            if self._tjek():  # først nu slipper kanalernes egne automationer (de læser "har overtaget")
+            # (1.1.10: fejlede et kald, er visningen ikke et bevis – næste minut igen)
+            if ok and self._tjek():  # først nu slipper kanalernes egne automationer (de læser "har overtaget")
                 for e in OVERTAGET:  # (den gamle hjælper, mens de gamle pakker kører; integrationens er utilgængelig, når den er død)
                     if (s := self.hass.states.get(e)) is not None and s.state == "on":
                         try:
@@ -284,13 +292,18 @@ class Noedstop:
               and not self._start_koerer() and not self._gammel_regulering()):
             self.vagt_udloest = True
             # (1.1.9: Wattlas styrer stadig – selvforbrug som før, ikke dine huskede værdier: dem får du, når Wattlas giver inverteren tilbage)
-            await self._afspil("inverter_vagt" if self.plan.get("inverter_vagt") else "inverter")
-            pn.async_create(self.hass, "Wattlas har ikke kunnet regulere batteriet i 3 minutter, så inverteren er sat i selvforbrug. Reguleringen "
+            ok = await self._afspil("inverter_vagt" if self.plan.get("inverter_vagt") else "inverter")
+            # (1.1.10: gik et kald ikke igennem, er inverteren måske ikke i selvforbrug – prøv igen næste minut, og sig det, som det er)
+            gentaget, self._fejlet, self.vagt_udloest = self._fejlet, not ok, ok
+            if gentaget and not ok:  # (beskeden står allerede)
+                return
+            sat = "inverteren er sat i selvforbrug" if ok else "inverteren svarede ikke på alt, og der prøves igen hvert minut. Kontrollér den i dens egen app"
+            pn.async_create(self.hass, f"Wattlas har ikke kunnet regulere batteriet i 3 minutter, så {sat}. Reguleringen "
                                        "tager over igen, når den virker. Er Wattlas lige opdateret, så genstart Home Assistant – ellers se "
                                        "Indstillinger → System → Logfiler.", "Wattlas regulerer ikke", "wattlas_reguleringsvagt")
             if self.hass.services.has_service(DOMAIN, "besked"):  # og på telefonen (venter ikke: beskeden må ikke holde vagten)
                 self.hass.async_create_task(self.hass.services.async_call(DOMAIN, "besked", {
-                    "title": "Wattlas regulerer ikke", "message": "Inverteren er sat i selvforbrug, fordi reguleringen har stået stille i 3 minutter. "
+                    "title": "Wattlas regulerer ikke", "message": f"Reguleringen har stået stille i 3 minutter: {sat}. "
                     "Se Overvågning i Wattlas Styring.", "data": {"tag": "wattlas_reguleringsvagt", "group": "emhass", "url": "/wattlas-styring#overvaagning"}},
                     blocking=False))
 
@@ -346,6 +359,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return True  # (resten kunne ikke indlæses: intet at sætte op – nødstoppet tager sig af inverteren)
     try:
         if await kerne.async_setup_entry(hass, entry):
+            ns._naaet.clear()
             ns.doed, ns.doed_t, ns._opgivet, ns._meldt = False, None, False, False  # (fx "Genindlæs" efter en forbigående fejl: kernen kører igen)
             return True
         _LOGGER.error("Wattlas' opsætning fejlede – nødstoppet giver inverteren tilbage")

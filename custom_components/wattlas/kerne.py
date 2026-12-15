@@ -525,7 +525,8 @@ async def _varmtvand_tilbage(hass: HomeAssistant) -> None:
 
 
 async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str, f_e: str) -> None:
-    """Boost i gang: kontakten slukkes, valglisten sættes tilbage – men kun hvis den stadig står på Wattlas' valg."""
+    """Boost i gang: kontakten slukkes, valglisten sættes tilbage – men kun hvis den stadig står på Wattlas' valg
+    (eller viser valget fra før: visningen kan være ældre end boosten; 1.1.10)."""
     dom = ent.split(".", 1)[0]
     st = hass.states.get(ent)
     valg = s.state if (s := hass.states.get("text.wattlas_varmtvand_boost")) else ""
@@ -536,7 +537,7 @@ async def _boost_tilbage(hass: HomeAssistant, ent: str, foer: str, f_e: str) -> 
             await hass.services.async_call(dom, "turn_off", {"entity_id": ent}, blocking=True)
         # (uden bløde bindestreger, som varmtvand.py og nødstoppets plan – audit 6/12: valget kan være gemt uden, mens beholderen melder det
         # med; så blev boosten stående, og hukommelsen blev ryddet uden besked)
-        elif dom in ("select", "input_select") and varmtvand._ren(st.state) == varmtvand._ren(valg) and foer in (st.attributes.get("options") or []):
+        elif dom in ("select", "input_select") and varmtvand._ren(st.state) in (varmtvand._ren(valg), varmtvand._ren(foer)) and foer in (st.attributes.get("options") or []):
             await hass.services.async_call(dom, "select_option", {"entity_id": ent, "option": foer}, blocking=True)
         await hass.services.async_call(f_e.split(".")[0], "set_value", {"entity_id": f_e, "value": ""}, blocking=True)
     except Exception as e:  # noqa: BLE001 – fjernelsen skal gennemføres alligevel; brugeren får besked

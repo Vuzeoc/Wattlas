@@ -16,11 +16,57 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from . import mellemled
 from .const import DOMAIN
 
 SPAERRET = ("unknown", "unavailable")
+
+
+# 1.1.10: inverterens integration kan læse langsomt (Solarman: indstillingerne hvert 300. s) og lægge en ældre læsning oven på en frisk skrivning –
+# så viser HA i op til 5 min noget andet end det, inverteren står på (live 13/12, begge veje: "til" uden ladning og "fra" med). Wattlas husker derfor
+# sin egen seneste ordre til hvert mellemled så længe: modsiger den visningen, skrives der (én gang – så er ordren den samme som ønsket).
+FORSINKET_S = 600
+# Den ældre læsning var i gang, da der blev skrevet, og lander lige efter (live: 0,8 s). Skifter visningen senere, er det dig, der har ændret den.
+# shortcut: 60 s er skønnet ud fra to tilfælde på én Deye, hæv den, hvis en langsommere forbindelse stadig bytter værdierne om
+LANDER_S = 60
+
+
+def _frisk(hass: HomeAssistant, eid: str) -> tuple | None:
+    """(ordren – None, hvis den fejlede eller ikke er færdig, visningerne før den) – når ordren er yngre end FORSINKET_S."""
+    o = hass.data.get(f"{DOMAIN}_ordrer", {}).get(eid)
+    return o[:2] if o and 0 <= dt_util.utcnow().timestamp() - o[2] < FORSINKET_S else None
+
+
+def _ens(a: Any, b: Any) -> bool:
+    try:
+        return abs(float(a) - float(b)) < 0.1
+    except (TypeError, ValueError):
+        return a == b
+
+
+def modsagt(hass: HomeAssistant, eid: str, v: Any) -> bool:
+    """Wattlas' seneste ordre til mellemleddet er frisk og en anden end v: inverteren står måske ikke på v, selv om HA viser det. (Dit eget
+    ladevalg uden net, fx med generator, er også "fra".)"""
+    o = _frisk(hass, eid)
+    return o is not None and (o[0] in (None, "on", "Both") if v == "off" else not _ens(o[0], v))
+
+
+def overskrevet(hass: HomeAssistant, eid: str, vist: str) -> Any:
+    """Ordren, hvis HA viser det, der stod FØR den, og har gjort det siden (senest LANDER_S efter) – ellers None: så har brugeren selv ændret det."""
+    o, s = _frisk(hass, eid), hass.states.get(eid)
+    return (o[0] if o and s and o[0] is not None and not _ens(o[0], vist) and any(_ens(x, vist) for x in o[1])
+            and s.last_changed.timestamp() - hass.data[f"{DOMAIN}_ordrer"][eid][2] < LANDER_S else None)
+
+
+async def ordre(hass: HomeAssistant, eid: str, v: Any, kald) -> None:
+    """Udfør kaldet, og husk v som den seneste ordre (fejler eller afbrydes det, er ordren ukendt: der skrives igen)."""
+    alle, st, foer = hass.data.setdefault(f"{DOMAIN}_ordrer", {}), hass.states.get(eid), _frisk(hass, eid)
+    set_ = list(dict.fromkeys([st.state if st else None, *((foer[0], *foer[1]) if foer else ())]))[:6]  # (flere ordrer i træk: alle de tidligere)
+    alle[eid] = (None, set_, dt_util.utcnow().timestamp())
+    await kald
+    alle[eid] = (v, set_, dt_util.utcnow().timestamp())
 
 
 def kanal_data(hass: HomeAssistant) -> dict | None:
@@ -116,12 +162,16 @@ class MellemKontakt(_Mellemled, SwitchEntity):
         s = self._spec() or {}
         # "til" kun ved ændring: står inverterens EGEN entitet allerede der, skrives intet (reguleringen tænder hvert 30. s – audit 3/12 A4).
         # Inverterens tilstand, ikke en husket: genstarter den på "fra", sendes ordren igen. "Fra" sendes altid
-        if til and (st := self.hass.states.get(s.get("e") or "")) is not None and st.state == ("Grid" if s.get("art") == "valg" else "on"):
+        # – og 1.1.10: ikke, når Wattlas' egen seneste ordre var "fra" (så er visningen en ældre læsning)
+        v = "on" if til else "off"
+        if (til and (st := self.hass.states.get(s.get("e") or "")) is not None and st.state == ("Grid" if s.get("art") == "valg" else "on")
+                and not modsagt(self.hass, self.entity_id, v)):
             return
         if s.get("art") == "valg":  # Deyes valgmenu pr. program: til = Grid, fra = Disabled
-            await self._kald("select", "select_option", {"option": "Grid" if til else "Disabled"})
+            kald = self._kald("select", "select_option", {"option": "Grid" if til else "Disabled"})
         else:
-            await self._kald("switch", "turn_on" if til else "turn_off", {})
+            kald = self._kald("switch", "turn_on" if til else "turn_off", {})
+        await ordre(self.hass, self.entity_id, v, kald)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._saet(True)
@@ -169,7 +219,7 @@ class MellemTal(_Mellemled, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         delt = (self._spec() or {}).get("delt")  # parallel: halvdelen til masteren, rundet ned
-        await self._kald("number", "set_value", {"value": math.floor(value / 2) if delt else value})
+        await ordre(self.hass, self.entity_id, value, self._kald("number", "set_value", {"value": math.floor(value / 2) if delt else value}))
 
 
 def lav(hass: HomeAssistant, dom: str) -> list:

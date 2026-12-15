@@ -25,6 +25,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 
 from . import indstilling
 from .const import PAAKRAEVET, STYRING_FRA
+from .mellemled_entitet import modsagt, ordre
 from .strompris import KOERSLER, Beskrivelse, Laeser, Resultat, er_tal, logbog, tal
 from .udloesere import efter_start
 
@@ -160,7 +161,7 @@ def _kanal_ok(hass: HomeAssistant) -> bool:
 
 
 def _netladning_fra(hass: HomeAssistant) -> bool:
-    return _L(hass).st(NETLADNING) == "off" and all(_L(hass).st(p) == "off" for p in PROGRAMMER)
+    return all(_L(hass).st(e) == "off" and not modsagt(hass, e, "off") for e in (NETLADNING, *PROGRAMMER))
 
 
 def _givet_tilbage(hass: HomeAssistant) -> bool:
@@ -196,11 +197,14 @@ def _som_husket(hass: HomeAssistant, b: dict) -> bool:
     hukommelsen glemmes ikke (oprydningen prøver igen; review 1.1.9)."""
     from .noedstop_plan import KONTAKTER, ORDEN
     L = _L(hass)
-    return all(_led_som(hass, k, b[k]) if k in KONTAKTER else abs(tal(L.st(f"number.{k}"), -99999) - b[k]) < 0.1 for k in ORDEN)
+    return all(_led_som(hass, k, b[k]) if k in KONTAKTER else abs(tal(L.st(f"number.{k}"), -99999) - b[k]) < 0.1
+               and not modsagt(hass, f"number.{k}", b[k]) for k in ORDEN)
 
 
 def _led_som(hass: HomeAssistant, u: str, v: str) -> bool:
     """Et led står som husket: til/fra gennem mellemleddet – Deyes eget ladevalg (fx med generator) direkte i inverteren."""
+    if modsagt(hass, f"switch.{u}", v):  # (1.1.10: en ældre læsning er ikke et bevis)
+        return False
     if v in ("on", "off"):
         return _L(hass).st(f"switch.{u}") == v
     from . import mellemled, opsaetning
@@ -269,7 +273,7 @@ async def skriv_tal(hass: HomeAssistant, entitet: str, vaerdi: Any) -> None:
     if _skygge(hass):
         _skygge_meld(hass, entitet, v)
         return  # (Skygge – skriver ikke til inverteren.)
-    if abs(float(L.st(entitet)) - v) > 0.1:
+    if abs(float(L.st(entitet)) - v) > 0.1 or modsagt(hass, entitet, v):
         await hass.services.async_call("number", "set_value", {"entity_id": [entitet], "value": v}, blocking=True)
         if not await vent(hass, [entitet], lambda: abs(tal(_L(hass).st(entitet), -99999) - v) < 0.1, VENT_S):
             _LOGGER.debug("Wattlas: %s viste ikke %s inden for 15 s", entitet, v)  # (continue_on_timeout: false – scriptet stoppede stille)
@@ -283,7 +287,7 @@ async def netopladning_fra(hass: HomeAssistant) -> None:
         _skygge_meld(hass, NETLADNING, "off")
         return  # (Skygge – netladningen slås ikke fra.)
     for e in (NETLADNING, *PROGRAMMER):
-        if _L(hass).st(e) != "off":
+        if _L(hass).st(e) != "off" or modsagt(hass, e, "off"):  # (1.1.10: HA kan vise "fra" i op til 5 min, mens inverteren lader)
             await _coe(hass.services.async_call("switch", "turn_off", {"entity_id": [e]}, blocking=True))
 
 
@@ -339,7 +343,7 @@ async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt:
     if await normale(hass, reserve_gemt, aflad_gemt):
         await batterisalg._glem(hass)
     L = _L(hass)
-    if L.st("switch.wattlas_solsalg") == "off" and L.st(STYRING) == "off":
+    if (L.st("switch.wattlas_solsalg") == "off" or modsagt(hass, "switch.wattlas_solsalg", "on")) and L.st(STYRING) == "off":
         await _coe(hass.services.async_call("switch", "turn_on", {"entity_id": ["switch.wattlas_solsalg"]}, blocking=True))
 
 
@@ -360,8 +364,8 @@ async def _egne(hass: HomeAssistant, b: dict) -> bool:
             await _coe(hass.services.async_call("switch", "turn_on" if b[k] == "on" else "turn_off", {"entity_id": [f"switch.{k}"]}, blocking=True))
         else:  # (Deyes egen ladning – mellemleddet kan kun Grid/Disabled)
             from . import mellemled, opsaetning
-            await _coe(hass.services.async_call("select", "select_option", {"entity_id": mellemled.spec(opsaetning(hass))[k]["e"], "option": b[k]},
-                                                blocking=True))
+            await _coe(ordre(hass, f"switch.{k}", b[k], hass.services.async_call(
+                "select", "select_option", {"entity_id": mellemled.spec(opsaetning(hass))[k]["e"], "option": b[k]}, blocking=True)))
     if fejl is not None:
         raise fejl
     return _som_husket(hass, b)

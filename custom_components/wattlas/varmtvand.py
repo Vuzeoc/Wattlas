@@ -220,7 +220,9 @@ async def trin(hass: HomeAssistant, vent_s: float = VENT_S) -> None:
     elif boost and foer != "" and not oensket:
         if kontakt:
             await kald(dom, "turn_off", {"entity_id": ent}, blocking=True)
-        if valgliste and (paa or st == "unknown") and foer in opts:  # (ikke over et valg, brugeren selv har sat imens)
+        # (ikke over et valg, brugeren selv har sat imens. Står den allerede på valget fra før, sendes det alligevel – én gang: visningen kan være en
+        # ældre læsning end boosten; 1.1.10)
+        if valgliste and (paa or st in ("unknown", foer)) and foer in opts:
             await kald(dom, "select_option", {"entity_id": ent, "option": foer}, blocking=True)
 
         def af() -> bool:

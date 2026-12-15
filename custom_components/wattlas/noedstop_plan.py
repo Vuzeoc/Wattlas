@@ -6,7 +6,7 @@ Deye-familien får de direkte kald til inverteren, som `emhass_selvforbrug` ende
 udgangspunkter, port/prototype_noedstop/test_plan_tvilling.py). De andre kanaler får selvforbruget gennem kernen (wattlas.selvforbrug, kontrol.py – kaldet springes over,
 når integrationen er død), og deres egen styring slipper inverteren, når Wattlas ikke styrer. Kanalerne med styring i Python
 (kanalstyring.py) får desuden "slip": de direkte kald, der slipper inverteren, når integrationen er død.
-Et kald er [domæne, tjeneste, data(, hvis)]: tekster i data og hvis er skabeloner, der regnes ved afspilningen.
+Et kald er [domæne, tjeneste, data(, hvis(, hvis første gang))]: tekster i data og hvis er skabeloner, der regnes ved afspilningen.
 """
 from __future__ import annotations
 
@@ -64,10 +64,17 @@ def brugerens(tekst: str | None) -> dict | None:
 
 def som_tekst(L: Laeser, spec: dict) -> str | None:
     """Inverterens værdier nu (gennem mellemleddene; spec = mellemled.spec) som tekst – None, hvis én ikke kan læses (så overtager Wattlas ikke)."""
+    from .mellemled_entitet import overskrevet
     dele = []
     for k in ORDEN:
         v = L.st(_eid(k))
-        if spec[k]["art"] == "valg" and (raa := L.st(spec[k]["e"])) not in MELLEM:
+        raa = L.st(spec[k]["e"]) if spec[k]["art"] == "valg" else ""
+        # 1.1.10: lige efter en tilbagelevering kan HA vise Wattlas' værdier igen (en ældre læsning, op til 5 min) – de er ikke dine. Så gælder
+        # den værdi, Wattlas lige har sat tilbage
+        # (i tvivl = fra: en netladning, HA viser som fra, huskes aldrig som tændt)
+        if (o := overskrevet(L.hass, _eid(k), v)) is not None and not (k in NETLADNING and v == "off" and o in ("on", "Both")):
+            v = raa = o
+        if spec[k]["art"] == "valg" and raa not in (*MELLEM, "on", "off"):
             if "," in raa:
                 return None
             dele.append(raa)
@@ -141,14 +148,20 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
                 else ["select", "select_option", {"entity_id": wm, "option": egen}, f"{{{{ not is_state('{wm}', {egen!r}) }}}}"]]
         ude = (f"has_value('{wm}') and {ude} and [states('{at.batt}') | float(0), -(states('{at.net}') | float(0))]"
                f" | min <= 300")  # (batterisalg.MARGEN_W)
-    kald += [k for u in NETLADNING if not (bruger and bruger[u] != "off")
-             for k in _kald(hass, proxier[u]["turn_off"], hvis=f"{{{{ not ({_indre(proxier[u]['availability'])}) or ({_indre(proxier[u]['state'])}) }}}}")]
+    for u in (u for u in NETLADNING if not (bruger and bruger[u] != "off")):
+        til = f"not ({_indre(proxier[u]['availability'])}) or ({_indre(proxier[u]['state'])})"
+        for k in _kald(hass, proxier[u]["turn_off"], hvis=f"{{{{ {til} }}}}"):
+            # (første gang også, når HA viser "fra": det kan den gøre i op til 5 min, mens inverteren lader (1.1.10) – men ikke over dit eget
+            # ladevalg uden net, fx med generator)
+            kald.append([*k, f"{{{{ {til} or states('{k[2]['entity_id']}') in ['off', 'Disabled'] }}}}"])
     soc, w = min_soc(reserve, storm), aflad(aflad_w)
     if maks_w is not None:
         w = min(w, int(maks_w))
     def tal(u: str, v) -> list:  # kun når tallet ikke allerede står – planen afspilles hvert minut, til tjekket holder (audit 4/12 B5)
+        # – men første gang altid: HA kan vise et tal fra før Wattlas' seneste skrivning (1.1.10)
         p = proxier[u]
-        return _kald(hass, p["set_value"], v, hvis=f"{{{{ ({_indre(p['state'])}) | float(-1) != {v}{' and ' + ude if ude else ''} }}}}")
+        return [[*k, f"{{{{ {ude or 'true'} }}}}"]
+                for k in _kald(hass, p["set_value"], v, hvis=f"{{{{ ({_indre(p['state'])}) | float(-1) != {v}{' and ' + ude if ude else ''} }}}}")]
     if bruger:  # (præcis dine egne – også 0 W, hvis du selv havde det)
         for u in ORDEN[len(KONTAKTER):]:
             kald += tal(u, bruger[u])
@@ -261,8 +274,10 @@ def varmtvand(hass) -> list:
         return [[dom, "turn_off", {"entity_id": ent}, f"{{{{ {klar} }}}}"]]
     if dom in ("select", "input_select") and foer:  # kun hvis den stadig står på Wattlas' valg – eller er "unknown" (myUplink efter et udfald)
         b = chr(0xAD)  # (blød bindestreg: valget sammenlignes uden, som varmtvand.py)
+        # (første gang også, når den viser valget fra før: visningen kan være ældre end boosten; 1.1.10)
         return [[dom, "select_option", {"entity_id": ent, "option": foer},
-                 f"{{{{ (states('{ent}') | replace('{b}', '')) in [{valg.replace(b, '')!r}, 'unknown'] and {foer!r} in (state_attr('{ent}', 'options') or []) }}}}"]]
+                 *(f"{{{{ (states('{ent}') | replace('{b}', '')) in {[valg.replace(b, ''), 'unknown', *x]} and {foer!r} in (state_attr('{ent}', 'options') or []) }}}}"
+                   for x in ([], [foer.replace(b, '')]))]]
     return []
 
 

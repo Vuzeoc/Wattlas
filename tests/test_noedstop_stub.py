@@ -268,6 +268,45 @@ async def main():
         assert len(kald) == n, e
         hass.states.async_set(e, {'input_boolean.emhass_opstart_klar': 'on', 'script.emhass_start': 'off', OV: 'on'}[e])
     await hass.async_stop(force=True)
+    # 1.1.10: gik et kald ikke igennem, er inverteren måske ikke i selvforbrug – beskeden siger det, og der prøves igen næste minut, til det lykkes
+    fejler = {'number.inv_p1_soc'}
+    hass, ns, kald = await opsaet(PLAN, Kerne(), fejler=fejler)
+    NU[0] += 200; await ns.minut(); n = len(kald)
+    assert n and any('svarede ikke på alt' in b for b in beskeder(hass)) and not any('er sat i selvforbrug' in b for b in beskeder(hass)), beskeder(hass)
+    S.pn.async_dismiss(hass, 'wattlas_reguleringsvagt')
+    NU[0] += 60; await ns.minut(); assert len(kald) > n, 'vagten gav op efter et kald, der fejlede'
+    assert not any('regulere' in b for b in beskeder(hass)), 'beskeden om fejlen kommer én gang, ikke hvert minut'
+    fejler.clear(); NU[0] += 60; await ns.minut(); n = len(kald)
+    NU[0] += 60; await ns.minut(); assert len(kald) == n, 'lykkedes: én gang pr. stop'
+    await hass.async_stop(force=True)
+    # … og netladningens "fra" (egen betingelse første gang) sendes, til det er nået frem, selv om HA viser "fra" (en ældre læsning) – derefter kun efter
+    # visningen. Så længe et kald fejler, er inverteren ikke givet tilbage
+    plan = {**PLAN, 'inverter': [['switch', 'turn_off', {'entity_id': 'switch.inv_netladning'}, "{{ is_state('switch.inv_netladning', 'on') }}",
+                                  "{{ is_state('switch.inv_netladning', 'on') or is_state('switch.inv_netladning', 'off') }}"],
+                                 ['number', 'set_value', {'entity_id': 'number.inv_p1_soc', 'value': 15}, '{{ false }}']]}
+    for kerne in (Kerne(), None):
+        fejler = {'switch.inv_netladning'}
+        hass, ns, kald = await opsaet(plan, kerne, fejler=fejler, tilst=(('switch.inv_netladning', 'off'),))
+        kald.clear(); ns._naaet.clear(); ns.plan = {**plan, 'overtaget': True, 'tjek': '{{ true }}', 'tjek_mild': '{{ true }}'}
+        NU[0] += 400; await ns.minut()
+        assert [k[2] for k in kald if k[2].endswith(('netladning', 'p1_soc'))][:1] == ['switch.inv_netladning'], (kerne, kald)
+        assert 'number.inv_p1_soc' not in [k[2] for k in kald], 'en almindelig betingelse gælder også første gang'
+        n = len(beskeder(hass)); kald.clear(); NU[0] += 60; await ns.minut()
+        assert 'switch.inv_netladning' in [k[2] for k in kald] and ns.plan['overtaget'] is True, (kerne, 'kaldet fejlede: prøves igen, og ikke givet tilbage', kald)
+        assert not any('er sat i selvforbrug' in b for b in beskeder(hass)) and len(beskeder(hass)) == n, beskeder(hass)
+        fejler.clear(); kald.clear(); NU[0] += 60; await ns.minut()
+        assert 'switch.inv_netladning' in [k[2] for k in kald], (kerne, 'prøves, til det er nået frem', kald)
+        assert ns.plan['overtaget'] is (kerne is not None) and any('er sat i selvforbrug' in b for b in beskeder(hass)), (kerne, beskeder(hass))
+        kald.clear(); ns.plan = {**ns.plan, 'overtaget': True}; ns.vagt_udloest = False; NU[0] += 60; await ns.minut()
+        assert 'switch.inv_netladning' not in [k[2] for k in kald], (kerne, 'nået frem: kun efter visningen', kald)
+        for nulstil in (ns.runde, lambda: S.async_setup_entry(hass, None)):  # (en gennemført runde/kernen kører igen: næste stop begynder forfra)
+            if kerne is None:
+                break
+            if (r := nulstil()) is not None:
+                await r
+            kald.clear(); NU[0] += 400; ns.vagt_udloest = False; await ns.minut()
+            assert 'switch.inv_netladning' in [k[2] for k in kald], ('forfra', kald)
+        await hass.async_stop(force=True)
     # 8b) fase 8: vagten med integrationens egne flag (switch.emhass_har_overtaget, switch.emhass_opstart_klar) og kernens kørsler (ingen
     #     script-entitet: start-kørslen melder selv, om den kører) – fyrer efter 3 min; ikke, mens start kører; ikke uden kørsler (kernen er ikke klar)
     import types
@@ -338,6 +377,13 @@ async def main():
     kald.clear(); hass.states.async_set('select.vvb_boost', 'One-time increase', {'options': ['1.50', 'One-time increase']})
     ns.plan = {'varmtvand': vv['select.vvb_boost']}; await ns._afspil('varmtvand')
     assert kald == [('select', 'select_option', {'entity_id': 'select.vvb_boost', 'option': '1.50'})], kald  # (tekst, ikke 1.5)
+    # 1.1.10: viser den valget fra før (måske ældre end boosten), sendes det én gang
+    for n in (1, 0):
+        if n:
+            ns._naaet.clear()
+        kald.clear(); hass.states.async_set('select.vvb_boost', '1.50', {'options': ['1.50', 'One-time increase']}); await ns._afspil('varmtvand')
+        assert len(kald) == n, kald
+    ns._naaet.clear()
     kald.clear(); hass.states.async_set('select.vvb_boost', '3 hr', {'options': ['1.50', 'One-time increase', '3 hr']}); await ns._afspil('varmtvand')
     assert kald == [], 'brugeren har selv skiftet: rør ikke valget'
     # planen regnes straks, når varmtvandet hæves (ikke først om et minut): ellers mangler tilbagestillingen, hvis HA genstartes lige efter

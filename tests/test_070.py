@@ -457,6 +457,10 @@ async def boost_test():
     from custom_components.wattlas.kerne import _varmtvand_tilbage
     await _varmtvand_tilbage(hass); await hass.async_block_till_done()
     assert vp() == 'Off' and foer() == '' and hass.states.get('switch.wattlas_varmtvand').state == 'off', 'fjernet: tilbage'
+    # 1.1.10: viser listen det gamle valg (måske ældre end boosten), sendes det alligevel, før hukommelsen ryddes
+    await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(11000); await koer(); assert vp() == BOOST
+    S('select.vp_boost', 'Off', OPT); n = len(kald); await _varmtvand_tilbage(hass); await hass.async_block_till_done()
+    assert len(kald) == n + 1 and foer() == '', ('fjernet, mens listen viser det gamle valg', kald[n:])
     # … men har brugeren selv valgt noget andet imens, står det
     await k('switch', 'turn_on', entity_id='switch.wattlas_varmtvand'); await pause(11000); await koer(); assert vp() == BOOST
     S('select.vp_boost', '3 hr', OPT); await _varmtvand_tilbage(hass); await hass.async_block_till_done()

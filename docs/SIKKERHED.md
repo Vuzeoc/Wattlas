@@ -31,6 +31,8 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
   stående, til Home Assistant kører igen. **Deye, SunMate, Growatt SPF og Sonnen har ingen nedtælling**: de fortsætter med det sidste
   program (se [STYREKANALER.md](STYREKANALER.md)). Growatt SPH (1.1.3) har heller ingen, men Wattlas bruger korte tidsvinduer: inverteren
   stopper selv inden for 1½ time – er Home Assistant nede i flere døgn, gentages vinduet dog dagligt.
+- **En gammel visning er ikke et bevis (1.1.10, Deye og SunMate):** siger Wattlas' egen seneste ordre (op til 10 minutter gammel) noget andet
+  end det, Home Assistant viser, skrives der igen, og inverteren regnes ikke som givet tilbage.
 - **Få skrivninger:** der skrives kun, når en værdi faktisk ændres (afrundet), for at skåne inverterens hukommelse.
 - **Tilsidesættelser udløber** altid (højst 24 timer) – også hvis udløbet sættes direkte på entiteten: ligger det længere ude, stoppes
   tilsidesættelsen (1.1.2).

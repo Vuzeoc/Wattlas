@@ -98,6 +98,7 @@ async def kanal(mappe, runder):
         res = {}
         for suf in ('_y', ''):
             await gendan(); kald.clear()
+            hass.data.pop('wattlas_ordrer', None)  # bevidst forskel (1.1.10): en frisk modsat ordre – test_forsinket
             try:
                 await hass.services.async_call(dom(u), tj, {'entity_id': f'{dom(u)}.{u}{suf}', **extra}, blocking=True)
                 r = 'ok'
