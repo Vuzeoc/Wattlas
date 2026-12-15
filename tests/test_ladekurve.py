@@ -29,7 +29,7 @@ def ur(t):
     dt_util.now, dt_util.utcnow = (lambda tz=None: t.astimezone(tz) if tz else t), (lambda: t.astimezone(dt_util.UTC))
 
 
-def kurve_data(baand: dict, t=T0, n=8):
+def kurve_data(baand: dict, t=T0, n=12):
     """Lagerets form: {bånd: [[ts, W], …]} – n ens målinger pr. bånd."""
     return {str(b): [[int(t.timestamp()) - 60 * i, w] for i in range(n)] for b, w in baand.items()}
 
@@ -60,13 +60,13 @@ async def maalingen():
     for navn, a in (('5 % tab', dict(sensor__emhass_m_battery_output_w_power=str(-150 * 55 * .95))),
                     ('20 A mindre, men 87 %', dict(sensor__emhass_m_battery_output_w_power=str(-130 * 55))),
                     ('14 A forskel', dict(number__wattlas_netladestroem='40', sensor__emhass_m_battery_output_w_power=str(-26 * 55))),
-                    ('bedt < 1500 W', dict(number__wattlas_netladestroem='25', sensor__emhass_m_battery_output_w_power='0')),
+                    ('bedt < 1500 W', dict(number__wattlas_netladestroem='25', sensor__emhass_m_battery_output_w_power='-300')),
                     ('netladning fra', dict(switch__wattlas_netladning='off')), ('SOC ukendt', dict(sensor__emhass_m_battery_soc='unknown')),
                     ('effekt utilgængelig', dict(sensor__emhass_m_battery_output_w_power='unavailable')), ('spænding 60 V', dict(sensor__emhass_m_battery_voltage='60')),
                     ('spænding mangler', dict(sensor__emhass_m_battery_voltage='unknown')), ('ladestrøm tekst', dict(number__wattlas_netladestroem='x')),
-                    ('SOC over 100', dict(sensor__emhass_m_battery_soc='101')),
+                    ('SOC over 100', dict(sensor__emhass_m_battery_soc='101')), ('SOC under 0', dict(sensor__emhass_m_battery_soc='-1')),
                     # ved programmets mål (planens mål i hele 5 %) stopper inverteren selv – det er ikke BMS'en (review)
-                    ('ved målet 95 %', dict(number__emhass_plan_soc='92', sensor__emhass_m_battery_soc='94', sensor__emhass_m_battery_output_w_power='0')),
+                    ('ved målet 95 %', dict(number__emhass_plan_soc='92', sensor__emhass_m_battery_soc='94', sensor__emhass_m_battery_output_w_power='-600')),
                     ('målet ukendt', dict(number__emhass_plan_soc='unknown'))):
         saet(**a); frem()
         assert K.maaling(BE.Laeser(hass)) is None, navn
@@ -80,8 +80,28 @@ async def maalingen():
     # 1.1.6: hele SOC-området (live 9/12: BMS'en tog kun 152 A fra 33 % – 1.1.5 lærte kun fra 85 %, og planen regnede med 14 kW)
     for soc, b in (('5', 0), ('33', 30), ('84.9', 80), ('85', 85), ('89.9', 85), ('95', 95), ('97.9', 95), ('98', 98), ('98.9', 98)):
         saet(sensor__emhass_m_battery_soc=soc); assert K.maaling(BE.Laeser(hass))[0] == b, soc
-    saet(sensor__emhass_m_battery_output_w_power='800')  # (aflader trods netladning: taget 0)
-    assert K.maaling(BE.Laeser(hass)) == (90, 0.0)
+    # 1.1.10 (live 13/12 02:47): HA viste netladningen "til", men inverteren stod på "fra" (forsinket aflæsning) – batteriet ladede slet ikke,
+    # og 0 W blev lært som batteriets grænse ved 20 %. Uden ladning er der ingen måling
+    for navn, a in (('live 13/12', dict(number__wattlas_netladestroem='65', sensor__emhass_m_battery_soc='20', sensor__emhass_m_battery_voltage='53',
+                                        sensor__emhass_m_battery_output_w_power='10', number__emhass_plan_soc='23.67')),
+                    ('aflader', dict(sensor__emhass_m_battery_output_w_power='800')), ('140 W', dict(sensor__emhass_m_battery_output_w_power='-140'))):
+        saet(**a); frem()
+        assert K.maaling(BE.Laeser(hass)) is None, navn
+    saet(sensor__emhass_m_battery_output_w_power='-509'); frem()
+    assert K.maaling(BE.Laeser(hass)) == (90, 509.0), 'næsten fuldt: BMS\'ens lille strøm er en måling'
+    # grænsen: 150 W er en måling, 149 W er ikke
+    for w, godt in ((150, True), (149, False)):
+        saet(sensor__emhass_m_battery_output_w_power=str(-w)); frem()
+        assert (K.maaling(BE.Laeser(hass)) is not None) is godt, w
+    # … og aldrig, mens Wattlas' egen seneste ordre siger noget andet end HA (en ældre læsning; solen kan lade batteriet imens)
+    saet(); frem()
+    t = nu[0].timestamp()
+    for e, v, godt in (('switch.wattlas_netladning', 'off', False), ('switch.wattlas_netladning', 'on', True),
+                       ('number.wattlas_netladestroem', 10.0, False), ('number.wattlas_netladestroem', 150.0, True),
+                       ('number.wattlas_netladestroem', 151.0, True)):  # (151: to invertere i parallel deler – HA viser 150)
+        hass.data['wattlas_ordrer'] = {e: (v, [None], t)}
+        assert (K.maaling(BE.Laeser(hass)) is not None) is godt, (e, v)
+    hass.data.pop('wattlas_ordrer')
     # læringen: i lageret, højst N pr. bånd, skrivningen sat i gang
     saet()
     for i in range(K.N + 5):
@@ -101,10 +121,16 @@ async def kurven():
     hass.data[I.LAGER] = (Lager(), {})
     assert K.kurve(hass, nu) == {}, 'intet lært: ingen kurve'
     d = hass.data[I.LAGER][1]
-    # 90-percentil: 10 målinger 1000…10000 W → 10000; faldende opad (95 > 90 → 90's); gulv; for få målinger
-    d[K.NOEGLE] = {'85': [[nu - i, 1000 * (i + 1)] for i in range(10)], '90': [[nu, 6000]] * 6, '95': [[nu, 7000]] * 6, '98': [[nu, 100]] * 6}
-    assert K.kurve(hass, nu) == {85: 10000, 90: 6000, 95: 6000, 98: K.GULV_W}, K.kurve(hass, nu)
-    d[K.NOEGLE] = {'90': [[nu, 6000]] * (K.MIN_N - 1)}
+    # 90-percentil: 10 målinger 1000…10000 W → 10000; faldende opad (1.1.10: 95 tog 7000, så 90 kan også); gulv; for få målinger
+    M = K.MIN_N
+    d[K.NOEGLE] = {'85': [[nu - i, 1000 * (i + 1)] for i in range(10)], '90': [[nu, 6000]] * M, '95': [[nu, 7000]] * M, '98': [[nu, 300]] * M}
+    assert K.kurve(hass, nu) == {85: 10000, 90: 7000, 95: 7000, 98: K.GULV_W}, K.kurve(hass, nu)
+    # 1.1.10: en falsk "til" varer til Solarmans næste læsning (300 s) – højst 8 målinger efter de 90 s. Det må ikke alene blive en kurve
+    d[K.NOEGLE] = {'20': [[nu, 2700]] * ((300 + 30 - K.STABIL_S) // 30)}
+    assert K.kurve(hass, nu) == {}, 'ét forsinket aflæst forløb er ikke nok'
+    d[K.NOEGLE] = {'20': [[nu, 0]] * 20}
+    assert K.kurve(hass, nu) == {}, 'gemte 0 W fra før 1.1.10 bruges ikke – heller ikke mange, og uden højere bånd'
+    d[K.NOEGLE] = {'90': [[nu, 6000]] * 9}  # (grænsen er 10: ét forløb kan give 8, og der er én at give af)
     assert K.kurve(hass, nu) == {}, 'for få målinger'
     d[K.NOEGLE] = {'90': [[nu, 6000]] * K.MIN_N}
     assert K.kurve(hass, nu) == {90: 6000, 95: 6000, 98: 6000}, 'båndene over arver (grænsen falder kun opad); under 90: ingen grænse'
@@ -125,7 +151,7 @@ async def kurven():
     K.laer(hass, BE.Laeser(hass))
     assert d[K.NOEGLE]['95'] == [[nu, 2100], [int(nu + K.STABIL_S + 1), 2000]], d[K.NOEGLE]
     await hass.async_stop(force=True)
-    print('Kurven: 90-percentil, faldende opad, gulv, mindst 6, glemsel efter 14 dage (kan stige igen), ødelagt lager = ingen: OK')
+    print('Kurven: 90-percentil, faldende opad, gulv, mindst 10, glemsel efter 14 dage (kan stige igen), ødelagt lager = ingen: OK')
 
 
 def tabellen():
@@ -349,7 +375,26 @@ def hele_omraadet():
     print(f'Hele området: grænse fra 30 % i kurve, tabel (fra {min(r)} %) og fuld kl. ({m:.0f} min fra 15 %): OK')
 
 
+def live_1312():
+    """1.1.10: lageret fra det rigtige anlæg 15/12 – 7 målinger på 0 W ved 20 % (netladningen stod kun på "til" i HA) gjorde kurven til
+    gulvet (500 W) fra 20 % og op: batteriet nåede 39–43 % i stedet for 99 %."""
+    nu = T0.timestamp()
+    top = [7940, 7855, 7811, 7619, 7177, 6641, 6365, 5815, 4467, 4269, 3361, 8356, 8359, 8377, 8377, 8383, 8212, 7618, 7506, 7190, 6190, 5408, 3985, 3058, 2581]
+    naesten = [2462, 2409, 2313, 2241, 1157, 1143, 533, 521, 996, 600, 588, 576, 532, 509]
+    for falsk in (0, 300, 2700):  # (0 = live; 300/2700 W: en falsk måling over grænsen for "lader" – de højere bånd beviser, at batteriet kan mere)
+        data = {'20': [falsk] * 7, '30': [8290] * 39, '40': [8290] * 40, '50': [8300] * 40, '60': [8335] * 22, '70': [8358] * 37, '80': [8356] * 13,
+                '85': [8355] * 27, '90': top, '95': naesten}
+        for n in (7, 20):
+            data['20'] = [falsk] * n
+            k = K.kurve(types.SimpleNamespace(data={I.LAGER: (Lager(), {K.NOEGLE: {b: [[nu, w] for w in v] for b, v in data.items()}})}), nu)
+            assert k.get(20, 99999) >= 8290 and 8290 <= k[30] == k[80] < 8400 and 8200 < k[90] < 8400 and 2000 < k[95] < 2500, (falsk, n, k)
+            t = K.tabel(k, CL, KAP)
+            assert LH._brok(t, 0.4) > 8200 / CL, (falsk, n, t[:3])
+    print(f'Live 13/12: 0–2700 W uden rigtig ladning ændrer ikke kurven (30 %: {k[30]:.0f} W, 95 %: {k[95]:.0f} W): OK')
+
+
 asyncio.run(maalingen())
+live_1312()
 hele_omraadet()
 asyncio.run(laering_i_reguleringen())
 asyncio.run(kurven())

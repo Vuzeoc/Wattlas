@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import math
 
+from .mellemled_entitet import modsagt
 from .strompris import Laeser, er_tal, tal
 
 BAAND = (0, 10, 20, 30, 40, 50, 60, 70, 80, 85, 90, 95, 98)  # SOC-båndenes nedre kant (%): finere i toppen, hvor BMS'en skruer ned
 N = 40                    # de nyeste målinger pr. bånd
-MIN_N = 6                 # færre = båndet bruges ikke (ét kort forløb à 3 min er nok – 90-percentilen er den høje side)
+# færre = båndet bruges ikke. 10: en forsinket aflæsning (Solarman læser indstillingerne hvert 300. s – HA kan vise en gammel ladestrøm så længe)
+# giver højst 8 falske målinger i ét forløb efter STABIL_S (1.1.10; før 6). Flere forløb: Wattlas' egen ordre modsiger visningen (maaling)
+MIN_N = 10
+LADER_W = 150             # batteriet lader overhovedet (som reguleringen). Under: inverteren er (næsten altid) slet ikke i gang (1.1.10)
 ALDER_S = 14 * 86400      # ældre målinger glemmes: planen beder så kun om kurven, og "bad om mere" sker ikke igen – uden glemsel kunne den aldrig stige
 GULV_W = 500              # aldrig lavere: ellers kan planen ikke nå sit højeste niveau (stormen, slut-niveauet), og hver plan fejlede
 STABIL_S = 90             # netladningen og ladestrømmen uændret så længe (Wattlas skruer op med 10 A pr. 30 s – ellers målinger midt i optrapningen)
@@ -31,6 +35,9 @@ def maaling(L: Laeser) -> tuple[int, float] | None:
     sw, a = L._s("switch.wattlas_netladning"), L._s("number.wattlas_netladestroem")
     if sw is None or a is None or sw.state != "on" or not er_tal(a.state):
         return None
+    # (1.1.10: HA viser en ældre læsning – inverteren fik en anden ordre. 1 A: to invertere i parallel får halvdelen hver, rundet ned)
+    if modsagt(L.hass, sw.entity_id, "on") or all(modsagt(L.hass, a.entity_id, float(a.state) + x) for x in (0, 1)):
+        return None
     nu = L.nu()
     if (nu - sw.last_changed).total_seconds() < STABIL_S or (nu - a.last_changed).total_seconds() < STABIL_S:
         return None
@@ -42,9 +49,10 @@ def maaling(L: Laeser) -> tuple[int, float] | None:
     if not float(soc) < math.ceil(tal(L.st("number.emhass_plan_soc"), 0) / 5) * 5 - 1:
         return None
     bedt, taget = float(a.state) * float(vb), -float(b)  # (batteriet: + = afladning)
-    if bedt < 1500 or not taget < 0.85 * bedt or bedt - taget < 15 * float(vb):
+    # (1.1.10, live 13/12: HA viste netladningen "til" i 5 min, mens inverteren stod på "fra" – 0 W blev lært som batteriets grænse)
+    if taget < LADER_W or bedt < 1500 or not taget < 0.85 * bedt or bedt - taget < 15 * float(vb):
         return None
-    return max(x for x in BAAND if float(soc) >= x), max(0.0, taget)
+    return max(x for x in BAAND if float(soc) >= x), taget
 
 
 def _data(hass) -> dict:
@@ -67,13 +75,18 @@ def laer(hass, L: Laeser) -> None:
 
 def kurve(hass, nu: float) -> dict[int, float]:
     """{bånd: største ladeeffekt (W, batterisiden)} – 90-percentilen af båndets målinger, tvunget faldende opad, mindst GULV_W. Et bånd uden nok
-    målinger arver båndet under sig (grænsen falder kun opad); under det laveste lærte bånd: ingen grænse. Tom = ingen kurve."""
-    d, ud, forrige = _data(hass), {}, math.inf
-    for b in BAAND:
+    målinger arver båndet under sig (grænsen falder kun opad); under det laveste lærte bånd: ingen grænse. Tom = ingen kurve.
+    1.1.10: et bånd regnes mindst så højt som det højeste bånd over det – et for lavt tal trak før alle båndene over sig ned og holdt sig selv i
+    live (planen bad ikke om mere). Prisen: tager batteriet virkelig mindre lavt nede (fx koldt), regner planen dér som uden kurve."""
+    d, maalt, hoejest, ud, forrige = _data(hass), {}, 0.0, {}, math.inf
+    for b in reversed(BAAND):
         v = sorted(float(x[1]) for x in d.get(str(b)) or []
-                   if isinstance(x, list) and len(x) == 2 and er_tal(x[0]) and er_tal(x[1]) and nu - float(x[0]) < ALDER_S)
+                   if isinstance(x, list) and len(x) == 2 and er_tal(x[0]) and er_tal(x[1]) and nu - float(x[0]) < ALDER_S
+                   and float(x[1]) >= LADER_W)  # (også de gemte fra før 1.1.10)
         if len(v) >= MIN_N:
-            forrige = min(forrige, max(GULV_W, v[min(len(v) - 1, int(0.9 * len(v)))]))
+            maalt[b] = hoejest = max(hoejest, GULV_W, v[min(len(v) - 1, int(0.9 * len(v)))])
+    for b in BAAND:
+        forrige = maalt.get(b, forrige)
         if forrige < math.inf:
             ud[b] = forrige
     return ud
