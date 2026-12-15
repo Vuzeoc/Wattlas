@@ -26,7 +26,8 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   afvises stadig
 - **Pris og batteriniveau:** i en halvtime, hvor batteriet og elnettet deles om huset, er nettets andel nu grå. Før var den lilla som
   *Lader fra net*, så det lignede en opladning i den dyre tid
-- Rettelserne er prøvet i test med en simuleret inverter, ikke på en rigtig
+- Prøvet på en rigtig Deye (Solarman): den rettede ladekurve i planen, og styringen slået fra og til, mens der ikke blev ladet fra nettet.
+  Resten – også at stoppe midt i en netladning, hvor Home Assistant viser en gammel værdi – er kun prøvet i test med en simuleret inverter
 
 ## 1.1.9 – dine egne værdier tilbage, Growatt med solax_modbus 2026.12.01
 - **Deye (alle tre slags) og SunMate: dine egne værdier i inverteren huskes og sættes tilbage.** Før skrev Wattlas selvforbrugets værdier
