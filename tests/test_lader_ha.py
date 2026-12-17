@@ -1041,6 +1041,11 @@ async def main():
     for skrevet, taget, laert in ((206, 6600, 412), (412, 3300, 206)):
         await saet('number', BW, value=skrevet); await ny(); await til('lad_nu'); st = await maal(taget, 14)
         assert bw() == laert and st.attributes['p_maks_w'] == laert * 16, ('lært', skrevet, taget, bw(), st)
+    # … en lader uden "stik": en gæsts 11 kW gælder kun til næste "klar kl.", så lærer Wattlas din egen bil igen
+    await saet('number', BW, value=206); await ny(status=None); await til('lad_nu'); await maal(11040, 14)
+    assert bw() == 690, bw()
+    hass.data[M.NOEGLE].frist = dt_util.now() - timedelta(minutes=1); await maal(3300, 14)
+    assert bw() == 206, ('gæstens tal hænger ikke', bw())
     # … og det bliver aldrig til mere, end laderen kan
     await trin(2, bil=False); await saet('number', BW, value=1000); await ny(); await til('klar'); st = await trin(1)
     assert st.attributes['p_maks_w'] == 11040, ('højst laderens effekt', st)

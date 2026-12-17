@@ -73,8 +73,8 @@ gemmer den IP-adresse, kaldet kommer fra, i 3 måneder. Vælger du at taste selv
 Data: Energinet (www.energidataservice.dk), CC BY 4.0.
 
 **Hvad sender Wattlas, når den henter benzinprisen?**
-Kun hvis din bil er sat op som plug-in-hybrid: ét kald i timen til `mobility-prices.ok.dk` efter OK's åbne prisliste. Der sendes intet om dig, huset eller bilen, men OK kan
-se den IP-adresse, kaldet kommer fra. Slå *Hent benzinprisen automatisk* fra i *Konfigurer → Bilen*, så sendes intet.
+Kun for en plug-in-hybrid: ét kald i timen til `mobility-prices.ok.dk` efter OK's åbne prisliste. Der sendes intet om dig, huset eller bilen, men OK kan se den IP-adresse,
+kaldet kommer fra. Slå *Hent benzinprisen automatisk* fra i *Konfigurer → Bilen*, så stopper kaldene. Første gang du sætter en plug-in-hybrid op, hentes prisen én gang som forslag, før du kan slå det fra.
 
 **Hvorfor kan Wattlas ikke hente mit netselskabs tarif?**
 Den skal være *Nettarif C* (husholdninger) med de tre tidsrum 0–6, 6–17/21–24 og 17–21. Er der fejl på listen, er prisen 0, eller står

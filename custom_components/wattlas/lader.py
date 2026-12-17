@@ -325,10 +325,10 @@ class Styring:
         kwh, siden = float(d["bil_kwh"]), ladet - self.soc[1]
         return v, logik.bil_rest(v, maal, kwh, siden), logik.bil_rest(v, sol, kwh, siden)
 
-    async def _maal_bil(self, nu: float, antal: int, effekt, tilsluttet, soc) -> float | None:
+    async def _maal_bil(self, nu: float, antal: int, effekt, ny_ladning: bool, soc) -> float | None:
         """Den forventede ladeeffekt pr. ampere (W), på en trefaset lader: skrevet af brugeren eller målt, og husket til næste ladning. None = som laderen.
         Kun til ladetiden og planen – strømmen, pladsen på faserne og vagten bruger det aldrig, så en gæst får altid laderens fulde strøm."""
-        if tilsluttet is False:
+        if ny_ladning:
             self.bil_top = (0, 0, 0.0)
         if antal == 1 or self.d.get("bil_soc") and soc is None:  # … en gæst: din bils tal bruges og ændres ikke
             return None
@@ -425,7 +425,7 @@ class Styring:
             await self.hass.services.async_call("switch", "turn_off", {"entity_id": TUR})  # (går videre til den gamle hjælper i vinduet)
         # lader bilen kun på én fase (mange biler), regnes tiden ud fra det målte, ikke fra opsætningens faser
         antal_e = 1 if antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
-        bil_w = await self._maal_bil(nu, antal, effekt, tilsluttet, soc)
+        bil_w = await self._maal_bil(nu, antal, effekt, tilsluttet is False or ny_periode, soc)
         faerdig, noed = logik.noedvendig(rest, maks, *((1, bil_w) if bil_w else (antal_e, volt)), timer) if maks > 0 else (False, False)
         # plug-in-hybrid (1.1.12): er strømmen dyrere end benzin – eller kendes prisen ikke – lades der ikke fra nettet, heller ikke for at nå
         # fristen (bilen kører resten på benzin). Kun et nej: alle grænser og vagter er de samme, og "Lad nu" er brugerens eget valg
