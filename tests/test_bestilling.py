@@ -244,8 +244,8 @@ async def laster():
 
     ekstra = []
 
-    def bil(koeb, maks_kr, rest=10, st='klar'):
-        S('sensor.wattlas_lader', st, {'tilsluttet': True, 'rest_kwh': rest, 'p_maks_w': 10000, 'klar': (nu[0] + timedelta(hours=4, minutes=1)).strftime('%H:%M'),
+    def bil(koeb, maks_kr, rest=10, st='klar', p=10000):
+        S('sensor.wattlas_lader', st, {'tilsluttet': True, 'rest_kwh': rest, 'p_maks_w': p, 'klar': (nu[0] + timedelta(hours=4, minutes=1)).strftime('%H:%M'),
                                        **({} if maks_kr == 'ingen' else {'maks_kr': maks_kr})}, timestamp=nu[0].timestamp())
         ud = BE.fb_ekstra(BE.Laeser(hass), None, {'intervaller': 48, 'pv': [0.0] * 48, 'koeb': koeb, 'salg': [0.0] * 48}, {'ok': True, 'liste': [500]}, {'maximum_power_from_grid': 17000})
         ekstra[:] = [ud]
@@ -254,6 +254,7 @@ async def laster():
     dt_util.now = lambda tz=None: nu[0]
     dyrt, blandet = [5.0] * 48, [5.0, 5.0, 3.0, 5.0, 3.0] + [5.0] * 43
     assert bil(dyrt, 'ingen') == bil(dyrt, None) == bil(dyrt, 5.0) == (1.0, 0, 8), (bil(dyrt, 'ingen'), bil(dyrt, None), bil(dyrt, 5.0))
+    assert bil(dyrt, None, rest=2, p=1236) == (2.0, 0, 8) and not bil(dyrt, None, p=1000), ('6 A på én fase er også en ladning (1.1.13)', bil(dyrt, None, rest=2, p=1236))
     assert bil(blandet, 3.0) == (1.0, 2, 5), bil(blandet, 3.0)
     assert bil(blandet, 3.0, rest=30) == (1.0, 2, 5), ('aldrig flere timer end de billige', bil(blandet, 3.0, rest=30))
     assert bil(blandet, 3.0, rest=4) == (0.5, 2, 3), bil(blandet, 3.0, rest=4)

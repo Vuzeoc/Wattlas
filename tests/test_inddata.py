@@ -221,7 +221,7 @@ async def lader():
     hass = await ny_hass()
     blok = next(x for x in yaml.safe_load((REPO / 'tests/tvilling/wattlas_lader.yaml').read_text(encoding='utf-8'))['template'] if 'triggers' in x)
     g, b = blok['sensor'][0], next(x for x in ID.SENSORER if x.haendelse == 'wattlas_lader')
-    assert (b.noegle, b.navn, b.ikon) == (g['unique_id'], g['name'], g['icon']) and set(ID._LADER_FELTER) | {'tid'} == set(g['attributes']) | {'maks_kr'}  # (maks_kr: ny i 1.1.12)
+    assert (b.noegle, b.navn, b.ikon) == (g['unique_id'], g['name'], g['icon']) and set(ID._LADER_FELTER) | {'tid'} == set(g['attributes']) | {'benzin', 'maks_kr', 'bil_w_pr_a'}  # (nye i 1.1.12 og 1.1.13)
     rnd = random.Random(61)
     vaelg = lambda *x: rnd.choice(x)  # noqa: E731
     ur, nu = dt_util.now, [dt_util.now()]

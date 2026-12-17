@@ -135,9 +135,9 @@ ANDRE: tuple[Hjaelper, ...] = (
     # 1.1.2 (valgt 6/12): bilen og salget fra batteriet. "bil" (standard): lader bilen over 1 kW, holder salget pause · "vagt": salget
     # fortsætter, og laderens vagt "uden for målingen" venter imens (husets måling viser ca. 50 W under et salg) – batterisalg.py, lader.py
     Hjaelper("select", "wattlas_lader_ved_salg", "Wattlas · elbil-lader ved salg fra batteriet", "mdi:car-electric", valg=("bil", "vagt"), ny=True),
-    # 1.1.12: plug-in-hybrid – "Klar til tid" lader kun, når strømmen er billigere end benzin (lader_logik.benzin_graense). Mindst 5: en pris, der
+    # 1.1.12: plug-in-hybrid – "Auto" lader kun, når strømmen er billigere end benzin (lader_logik.benzin_graense). Mindst 5: en pris, der
     # aldrig er sat, giver en lav grænse (lader mindre), aldrig en høj
-    Hjaelper("number", "wattlas_lader_benzinpris", "Wattlas · benzinpris (plug-in-hybrid)", "mdi:gas-station", 5, 40, 0.05, "box", "kr./l", ny=True),
+    Hjaelper("number", "wattlas_lader_benzinpris", "Wattlas · benzinpris (plug-in-hybrid)", "mdi:gas-station", 5, 40, 0.01, "box", "kr./l", ny=True),
     # 1.1.5: skånsom ladning – planen lader højst med denne effekt, når det næsten ikke koster noget (bestilling.skaansom); 0 = fra (som før)
     Hjaelper("number", "wattlas_skaansom_ladeeffekt_w", "Wattlas · skånsom ladning (0 = fra)", "mdi:battery-heart-variant", 0, 50000, 500, "box", "W",
              ny=True),
@@ -209,6 +209,8 @@ DRIFT: tuple[Hjaelper, ...] = (
     Hjaelper("datetime", "wattlas_alle_vaek_siden", "Wattlas · alle væk siden"),
     *_fb(1), *_fb(2), *_fb(3),
     _n("wattlas_lader_ladet", "Wattlas · elbil-lader ladet", 0, 500, 0.01, "kWh", "mdi:counter"),
+    # 1.1.13: en bil, der kun bruger én af laderens tre faser – målt ved ladningen (lader._maal_bil). Kun til ladetiden og planen. 0 = som laderen
+    Hjaelper("number", "wattlas_lader_bil_w_pr_a", "Wattlas · elbil-lader, forventet ladeeffekt pr. ampere", None, 0, 1000, 1, "box", "W", ny=True, standard=0),
     Hjaelper("number", "wattlas_lader_reserve", "Wattlas · elbil-lader venter på plads", None, 0, 100000, 1, "box", "W", initial=0.0),
     Hjaelper("select", "wattlas_tilsidesaettelse", "Wattlas · tilsidesættelse", "mdi:hand-back-right", valg=("ingen", "lad", "ingen_netladning", "gem", "brug", "saelg")),
     _n("wattlas_tilsidesaet_soc", "Wattlas · lad til", 20, 100, 5, "%", "mdi:battery-arrow-up", "slider"),

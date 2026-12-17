@@ -2,6 +2,18 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.13 – forventet ladeeffekt og automatisk benzinpris
+- **Elbil: ladetiden passer nu for en bil, der kun lader på én fase** (mange plug-in-hybrider). Før regnede Wattlas med laderens tre faser, indtil bilen var i gang:
+  16 A blev vist som 11 kW, også når bilen kun tager godt 3 kW, og bilen kunne gå for sent i gang til at blive færdig
+  - Nyt felt på fanen Elbil: **Forventet ladeeffekt** (kW). Skriv den selv, eller lad Wattlas måle den, første gang bilen lader. Tager bilen mere eller mindre, end du skrev, retter Wattlas tallet
+  - Tallet bruges kun til ladetiden og planen. Det sænker aldrig strømmen: en gæst med en trefaset bil får laderens fulde strøm
+- **Plug-in-hybrid: benzinprisen hentes nu automatisk** hver time – listeprisen på Blyfri 95 hos OK. Det gælder også, hvis du allerede har sat en plug-in-hybrid op.
+  Vil du skrive prisen selv eller sætte den med en automation, så slå det fra i *Konfigurer → Bilen*. Uden en plug-in-hybrid hentes intet
+- ***Højeste strøm* på fanen Elbil hedder nu *Laderens maks***. Den gælder alle biler
+- ***Klar til tid* hedder nu *Auto*** og står først. Den virker som før
+- **Growatt:** vejledningen siger nu, at Growatts egen AI-styring (*Smart AI*) skal være slået fra, før Wattlas styrer
+- **Prøvet sådan:** laderprøven er kørt på en rigtig lader med en rigtig plug-in-hybrid (én fase). En hel ladning med planen er ikke kørt på en rigtig bil endnu
+
 ## 1.1.12 – plug-in-hybrid: strøm mod benzin
 - **Plug-in-hybrid: *Klar til tid* kan lade kun, når strøm er billigere end benzin.** Skriv bilens forbrug på strøm og benzin under *Konfigurer → Bilen*, og
   benzinprisen på fanen Elbil. Wattlas viser grænsen i kr./kWh. I dyrere timer lades der ikke, heller ikke for at nå at blive fuld – resten kører du på benzin

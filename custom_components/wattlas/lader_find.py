@@ -8,7 +8,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .lader import Styring, _tal, kun_strom
+from . import indstilling
+from .lader import BIL_W, Styring, _tal, kun_strom
 
 # platform → navn. Kun ladere, der kan mere end at blive læst
 MAERKER = {"easee": "Easee", "zaptec": "Zaptec", "goecharger_api2": "go-e", "wallbox": "Wallbox", "ocpp": "OCPP", "garo_wallbox": "Garo", "chargeamps": "Charge Amps",
@@ -194,6 +195,8 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
                 # 8 → 6 A: den skal også være faldet mindst 1 A. En bil, der selv holder sig på 7 A, passer ellers med begge dele
                 fald = lambda w: foerst < saa or any(w0 - w >= k * volt and w / (k * volt) <= saa + 1.5 for k in faser)  # noqa: E731
                 r["strom"] = await vent(lambda w: passer(w, saa - 1.5, saa + 1.5) and fald(w), VENT_S)
+                if r["strom"] and antal == 3 and (w := s._effekt()):  # så ladetiden passer fra første ladning (lader._maal_bil)
+                    await indstilling.saet(hass, BIL_W, round(w / saa))
         if r["start"] and await vent(lambda w: _foelger(s._v(HUS), hus0, w), HUS_S):
             hus1, w1 = s._v(HUS), s._effekt()
     except Exception as e:  # noqa: BLE001 – enhver fejl fra laderens integration er et svar, ikke et nedbrud (stoppet nedenfor skal altid nås)

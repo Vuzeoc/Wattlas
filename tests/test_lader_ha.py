@@ -632,6 +632,7 @@ async def main():
     S('sensor.ocpp_st', 'Available'); await o.stop()  # står stille: intet at stoppe
     S('sensor.ocpp_st', 'SuspendedEVSE'); await o.stop()  # pausen efter 0 A: ingen falsk fejl
     # én fase på en trefaset lader: "klar" regner ud fra det målte (11 A × 230 V, ikke × 3)
+    await saet('number', 'number.wattlas_lader_bil_w_pr_a', value=0)  # (ingen bil husket)
     await ny(); await til('lad_nu'); await trin(2)
     S('sensor.lader_w', 16 * 230, {'unit_of_measurement': 'W'}); st = await trin_raa()
     assert st.attributes['p_maks_w'] < 4000, ('én fase', st.attributes['p_maks_w'])
@@ -992,6 +993,70 @@ async def main():
     fysik['adlyd_a'] = False; fysik['a'] = 16 / 3; await trin3(2, hus=500)
     assert hass.data[M.NOEGLE].sendt < 16 and hass.data[M.NOEGLE].en_fase_n < 3, ('A4: pladsen som trefaset til det er set', hass.data[M.NOEGLE].sendt)
     fysik['adlyd_a'] = True
+    # 1.1.13: det, bilen tager på én fase, huskes til næste ladning – kun til ladetiden og planen. Målt på en rigtig bil: 6 A = 1300 W, 16 A = 3300 W
+    S('number.wattlas_fase_graense_a', 23); S('number.wattlas_sikring_a', 25); S('sensor.wattlas_lader_plan', 0); fysik['sol'] = 0
+    BW = 'number.wattlas_lader_bil_w_pr_a'
+
+    def bw():
+        return float(hass.states.get(BW).state)
+
+    async def maal(w, n):  # laderen melder w watt i n trin
+        for _ in range(n):
+            S('sensor.lader_w', w, {'unit_of_measurement': 'W'}); S('sensor.wattlas_elbil_effekt', w); S('sensor.emhass_m_load_w_totalpower', 1500 + w)
+            for i in (1, 2, 3):  # god plads på faserne: her prøves kun målingen
+                S(f'sensor.emhass_m_external_ct_w_l{i}', 500)
+            st = await trin_raa()
+        return st
+    await saet('number', BW, value=0); await saet('number', 'number.wattlas_lader_ladet', value=0)
+    S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=4)).strftime('%H:%M:%S'))
+    await ny(); await til('klar'); st = await trin(2)
+    assert not fysik['til'] and (st.attributes['p_maks_w'], st.attributes['bil_w_pr_a']) == (11040, None), ('ukendt bil: som laderen', st)
+    await til('lad_nu'); await maal(1500, 3)
+    assert bw() == 0, 'ikke, mens strømmen lige er sat'
+    st = await maal(3300, 14)
+    assert bw() == 206 and st.attributes['p_maks_w'] == 3296, (bw(), st)
+    await maal(900, 5)
+    assert bw() == 206, 'et næsten fuldt batteri er ikke bilens grænse'
+    # … næste dag: kendt fra start. 20 kWh på 4 timer nås kun ved at begynde nu (som trefaset ventede den på planen)
+    await trin(2, bil=False); await saet('number', 'number.wattlas_lader_ladet', value=0); await ny(); await til('klar'); st = await trin(1)
+    assert (st.attributes['p_maks_w'], st.attributes['bil_w_pr_a'], st.attributes['w_pr_a']) == (3296, 206, 690), ('solen starter stadig som tre faser', st)
+    assert st.attributes['noed'] and fysik['til'] and fysik['a'] == 16, ('lader nu for at nå det – med laderens fulde strøm', st)
+    await saet('number', 'number.wattlas_lader_maks_a', value=6); st = await trin(1)
+    assert st.attributes['p_maks_w'] == 1236, ('6 A på én fase', st)
+    await saet('number', 'number.wattlas_lader_maks_a', value=16)
+    # … strømmen, pladsen og vagten er de samme, uanset hvad der er husket: en trefaset gæst får laderens fulde 16 A, og tallet retter sig selv
+    spor = {}
+    for v in (0, 206):
+        await saet('number', BW, value=v); await ny(); await til('lad_nu'); spor[v] = []
+        for _ in range(14):
+            st = await trin(1, hus=2500); spor[v].append((st.attributes['ordre_a'], st.attributes['plads_a'], st.attributes['w_pr_a'], fysik['a'], hass.data[M.NOEGLE].en_fase_n))
+    assert spor[0] == spor[206] and spor[0][-1][3] > 6, spor
+    assert bw() == 690 and st.attributes['p_maks_w'] == 11040 and not problem('lader_over_graense'), (bw(), st)
+    await ny(); await til('lad_nu'); await trin(6); await maal(16 * 230, 14)
+    assert fysik['til'] and hass.data[M.NOEGLE].sendt == 16 and bw() == 690, ('en trefaset bil mod fuldt batteri tager også en tredjedel: ikke enfaset', bw())
+    # … en ny ladning, der begynder med et næsten fuldt batteri, ændrer heller ikke tallet
+    await saet('number', BW, value=206); await ny(); await til('lad_nu'); await maal(900, 14)
+    assert hass.data[M.NOEGLE].sendt and bw() == 206, ('næsten fuldt fra start', bw())
+    # … dit eget tal (Forventet ladeeffekt på kortet) er et udgangspunkt: tager bilen mere eller mindre, lærer Wattlas det
+    for skrevet, taget, laert in ((206, 6600, 412), (412, 3300, 206)):
+        await saet('number', BW, value=skrevet); await ny(); await til('lad_nu'); st = await maal(taget, 14)
+        assert bw() == laert and st.attributes['p_maks_w'] == laert * 16, ('lært', skrevet, taget, bw(), st)
+    # … og det bliver aldrig til mere, end laderen kan
+    await trin(2, bil=False); await saet('number', BW, value=1000); await ny(); await til('klar'); st = await trin(1)
+    assert st.attributes['p_maks_w'] == 11040, ('højst laderens effekt', st)
+    # … er din egen bil i Home Assistant, rører en gæst ikke dens tal
+    await saet('number', BW, value=206); S('sensor.bil_soc', 50); S('binary_sensor.bil_stik', 'off')
+    await ny(**BIL); await til('lad_nu'); st = await trin(14)
+    assert bw() == 206 and (st.attributes['p_maks_w'], st.attributes['bil_w_pr_a']) == (11040, None), ('gæst', bw(), st)
+    S('binary_sensor.bil_stik', 'on'); await ny(**BIL); st = await trin(1)
+    assert st.attributes['p_maks_w'] == 3296, ('din egen bil igen', st)
+    await saet('number', BW, value=412); await saet('number', 'number.wattlas_lader_maal', value=100); S('sensor.bil_soc', 95)
+    await ny(**BIL); await til('lad_nu'); await maal(3300, 14)
+    assert hass.data[M.NOEGLE].sendt and bw() == 412, ('næsten fuld: bilen skruer selv ned, det læres ikke', bw())
+    S('sensor.bil_soc', 50); await maal(3300, 5)
+    assert bw() == 206, ('… men ellers', bw())
+    await saet('number', BW, value=0)
+    print('Det, bilen tager, huskes – kun til ladetid og plan: OK')
     # audit 4/12 C5: en halvt opsat kerne (nødstoppet aktivt) – laderens styring skriver ikke imod nødstoppets stop
     await ny(); await til('lad_nu'); n = len(kald)
     hass.data['wattlas_noedstop'] = types.SimpleNamespace(doed=True)

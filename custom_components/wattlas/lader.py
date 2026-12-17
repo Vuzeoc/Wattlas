@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from . import lader_logik as logik
 from .const import DOMAIN, FEJL_GRUND
 from . import indstilling
-from . import batterisalg, fasevagt, kontrol
+from . import batterisalg, benzin, fasevagt, kontrol
 from .strompris import Laeser
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ IKKE_LADER_S = 180   # tager bilen ikke imod i så lang tid, holdes pause (fuld,
 PROEV_IGEN_S = 1800
 MAALER_S = 100       # så længe ventes der på en måling, der er nyere end ordren
 SVAR_S = 8           # bilens reaktionstid
+BIL_S = 30           # så længe skal strømmen have stået stille, før det tæller, hvad bilen tager
 UDENFOR_S = 60       # så længe må laderen trække, uden at husets måling viser det
 REGULER_S = 30       # "Bilen går forud": reguleringen sættes højst så ofte i gang (som dens eget ur – +10 A pr. kørsel)
 LANGSOM_S = 900      # sky-ladere hæves højst hvert kvarter (sænkes altid straks)
@@ -47,6 +48,7 @@ FEJL = {"faulted", "error", "fault"}  # laderen melder selv en fejl (OCPP: Fault
 BENZIN_GRUND, PRIS_GRUND = "benzin er billigst", "elprisen mangler"
 UDE_S = 180          # så længe skal bilens placering sige "ikke hjemme", før den tror på det (et hop i GPS'en nulstiller ellers det ladede)
 BENZIN, KOEB, SALG = "number.wattlas_lader_benzinpris", "sensor.emhass_ui_koebspris", "sensor.emhass_ui_salgspris"
+BIL_W = "number.wattlas_lader_bil_w_pr_a"
 NOEGLE = f"{DOMAIN}_lader"  # hass.data: den kørende styring
 EGEN = f"{DOMAIN}_lader_efterladt"  # hass.data: laderen, en lukket styring efterlod (opsætning, egen strøm, stoppet?) – til den næste eller til fjernelse
 # hass.data: laderen, prøven efterlod på 0 A ({"d", "egen", "efterladt"}): overtages kun af en styring af samme lader – aldrig givet fri af sig selv
@@ -229,6 +231,7 @@ class Styring:
         self.sendt_nu, self.sendt_tid = -1e9, dt_util.utcnow()
         self.frist = None  # den seneste "klar kl."
         self.skygge = False  # det seneste trin var i skygge (intet sendt – husk.sat er kun det, Wattlas ville)
+        self.bil_top = (0, 0, 0.0)  # ladningens højeste måling: (faser, A, W pr. A)
         self.en_fase_n = 0  # målinger i træk, hvor bilen lader på én fase (trefaset lader); fra 3 huskes det, til bilen kobles fra
 
     # --- aflæsning ---
@@ -322,6 +325,23 @@ class Styring:
         kwh, siden = float(d["bil_kwh"]), ladet - self.soc[1]
         return v, logik.bil_rest(v, maal, kwh, siden), logik.bil_rest(v, sol, kwh, siden)
 
+    async def _maal_bil(self, nu: float, antal: int, effekt, tilsluttet, soc) -> float | None:
+        """Den forventede ladeeffekt pr. ampere (W), på en trefaset lader: skrevet af brugeren eller målt, og husket til næste ladning. None = som laderen.
+        Kun til ladetiden og planen – strømmen, pladsen på faserne og vagten bruger det aldrig, så en gæst får altid laderens fulde strøm."""
+        if tilsluttet is False:
+            self.bil_top = (0, 0, 0.0)
+        if antal == 1 or self.d.get("bil_soc") and soc is None:  # … en gæst: din bils tal bruges og ændres ikke
+            return None
+        husket = self._v(BIL_W, 0.0)
+        if self.sendt and effekt and nu - self.sendt_nu >= BIL_S and self._ny_maaling(nu) and (soc is None or soc < 90) and (w := effekt / self.sendt) >= 0.75 * MAAL_V:
+            # det højeste gælder: mod fuldt batteri tager bilen mindre
+            self.bil_top = max(self.bil_top, (round(w / MAAL_V), self.sendt, w))
+            ny = round(self.bil_top[2])
+            if abs(ny - husket) > 0.05 * husket:
+                await indstilling.saet(self.hass, BIL_W, ny)
+                husket = ny
+        return min(husket, antal * MAAL_V) or None
+
     def _timer(self) -> tuple[float, str, bool]:
         """Timer til "klar kl.", klokkeslættet, og om fristen lige er passeret (så begynder en ny periode)."""
         s = self.hass.states.get(indstilling.eid(self.hass, "time.wattlas_lader_klar"))
@@ -405,7 +425,8 @@ class Styring:
             await self.hass.services.async_call("switch", "turn_off", {"entity_id": TUR})  # (går videre til den gamle hjælper i vinduet)
         # lader bilen kun på én fase (mange biler), regnes tiden ud fra det målte, ikke fra opsætningens faser
         antal_e = 1 if antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
-        faerdig, noed = logik.noedvendig(rest, maks, antal_e, volt, timer) if maks > 0 else (False, False)
+        bil_w = await self._maal_bil(nu, antal, effekt, tilsluttet, soc)
+        faerdig, noed = logik.noedvendig(rest, maks, *((1, bil_w) if bil_w else (antal_e, volt)), timer) if maks > 0 else (False, False)
         # plug-in-hybrid (1.1.12): er strømmen dyrere end benzin – eller kendes prisen ikke – lades der ikke fra nettet, heller ikke for at nå
         # fristen (bilen kører resten på benzin). Kun et nej: alle grænser og vagter er de samme, og "Lad nu" er brugerens eget valg
         maks_kr = logik.benzin_graense(self._v(BENZIN), self.d.get("bil_benzin"), self.d.get("bil_el"))
@@ -413,7 +434,7 @@ class Styring:
         # solens overskud pr. fase, bilen lader på (antal_e: tre, til en enfaset bil er målt): det, huset ikke selv bruger, og som planen ikke lader husbatteriet med (planens tal, ikke det målte – bilen ændrer det målte)
         styrer = all(Laeser(self.hass).st(e) == "on" for e in ("switch.emhass_styring_aktiv", "switch.emhass_har_overtaget", "switch.emhass_plan_gyldig"))
         batt = max(0.0, -self._v("number.emhass_plan_batteri_w", 0.0)) if styrer else 0.0  # en gammel planværdi tæller ikke
-        # Solladning: brugerens tilskud fra net/batteri lægges oven i (0 = kun sol). Ikke i "Klar til tid", hvor solen skal være gratis
+        # Solladning: brugerens tilskud fra net/batteri lægges oven i (0 = kun sol). Ikke i "Auto", hvor solen skal være gratis
         tilskud = min(max(0.0, self._v(TILSKUD, 0.0)), TILSKUD_MAKS_W) if tilstand == "sol" and not dyr else 0.0
         sol = (self._v("sensor.emhass_solproduktion_samlet", 0.0) - self._v("sensor.emhass_m_load_w_totalpower", 1e9) + egen - batt + tilskud) / (antal_e * volt)
         if batterisalg.saelger(self.hass):  # 1.1.0: under salg fra batteriet er husets måling upålidelig (målt 46–69 W) – intet soloverskud
@@ -440,7 +461,7 @@ class Styring:
         uden_maaling = effekt is None and not ordre
         await self._reserve(0 if skygge or ordre is None or uden_maaling or grund in ("bilen tager ikke imod", "effekten mangler", "hviler", "over grænsen", "ikke prøvet", FEJL_GRUND) else logik._oensket(ind), ordre or 0)
         self._meld({"grund": grund, "ordre_a": ordre, "effekt_w": None if effekt is None else round(effekt), "plads_a": None if rum is None else round(rum, 1),
-                    "tilsluttet": tilsluttet, "rest_kwh": round(rest, 1), "bil_soc": soc, "bil_km": self._v(self.d.get("bil_km") or "") if soc is not None else None, "klar": klar, "p_maks_w": round(maks * antal_e * volt), "min_a": mini, "graense_a": graense, "w_pr_a": round(antal_e * volt), "noed": ind.noed and tilstand == "klar", "maks_kr": maks_kr,
+                    "tilsluttet": tilsluttet, "rest_kwh": round(rest, 1), "bil_soc": soc, "bil_km": self._v(self.d.get("bil_km") or "") if soc is not None else None, "klar": klar, "benzin": benzin.status(self.hass, self.d), "p_maks_w": round(maks * (bil_w or antal_e * volt)), "bil_w_pr_a": bil_w, "min_a": mini, "graense_a": graense, "w_pr_a": round(antal_e * volt), "noed": ind.noed and tilstand == "klar", "maks_kr": maks_kr,
                     "skygge": skygge, "fejl": self.fejl, "fast_a": fast, "hold_kan": self.hold_kan})
 
     def _undtagelser(self, nu: float, ordre, grund, effekt, egen, tilsluttet):
@@ -587,7 +608,7 @@ class Styring:
 
     def _meld(self, d: dict) -> None:
         minut = int(monotonic() // 60)
-        if self.meldt != (noegle := (d["grund"], d["ordre_a"], d["tilsluttet"], minut)):
+        if self.meldt != (noegle := (d["grund"], d["ordre_a"], d["tilsluttet"], d["bil_w_pr_a"], minut)):
             self.meldt = noegle
             self.hass.bus.async_fire("wattlas_lader", d)
 

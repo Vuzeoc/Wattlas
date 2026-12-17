@@ -22,7 +22,7 @@ from homeassistant.helpers.check_config import async_check_ha_config_file
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from . import indstilling, installer, lader, lader_find, maalekilde, tariffer
+from . import benzin, indstilling, installer, lader, lader_find, maalekilde, tariffer
 from .hjaelpere import nyt
 from .const import AI_ENTITET as AI
 from .const import aftryk, DOMAIN, EMHASS_SLUG, FLYT_VED_STOP, GAMLE, GENSTART, INGEN_SOL, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
@@ -1103,7 +1103,8 @@ class WattlasOptionsFlow(OptionsFlow):
         if user_input is not None:
             fejl = self._vaelg_bil(d, user_input)
             if not user_input["hybrid"]:
-                d.pop("bil_el", None), d.pop("bil_benzin", None)
+                for k in ("bil_el", "bil_benzin", "bil_benzin_auto"):
+                    d.pop(k, None)
             if not fejl:
                 self._lader, self._hybrid = d, user_input["hybrid"]
                 return await (self.async_step_bil_ok() if d.get("bil_soc") or self._hybrid else self._gem_bil(d))
@@ -1118,18 +1119,21 @@ class WattlasOptionsFlow(OptionsFlow):
             tal = {k: float(user_input[k]) for k in ("bil_el", "bil_benzin")} if self._hybrid else {}
             ny = {k: v for k, v in {**d, **ha, **tal}.items() if v is not None}
             if self._hybrid:
+                ny.pop("bil_benzin_auto", None)
+                if not user_input["benzin_auto"]:  # (til, medmindre den er slået fra)
+                    ny["bil_benzin_auto"] = False
                 await self.hass.services.async_call("number", "set_value", {"entity_id": lader.BENZIN, "value": user_input["benzinpris"]}, blocking=True)
             return await self._gem_bil(ny)
         if d.get("bil_soc"):
             valg = lambda k, dom, **x: {vol.Optional(k, description={"suggested_value": d.get(k)}): sel.EntitySelector(sel.EntitySelectorConfig(domain=dom, **x))}  # noqa: E731
             felter |= valg("bil_stik", "binary_sensor") | valg("bil_hjem", "device_tracker") | valg("bil_km", "sensor", device_class="distance")
         if self._hybrid:
-            pris = self.hass.states.get(lader.BENZIN)
             foer = bool((self.config_entry.data.get("lader") or {}).get("bil_el"))  # (aldrig sat: talfeltets mindste er ikke et forslag)
+            pris = s.state if foer and (s := self.hass.states.get(lader.BENZIN)) else await benzin.hent(self.hass)
             tal = lambda k, v, lo, hi, trin, enhed: {vol.Required(k, description={"suggested_value": v}): sel.NumberSelector(sel.NumberSelectorConfig(  # noqa: E731
                 min=lo, max=hi, step=trin, unit_of_measurement=enhed, mode=sel.NumberSelectorMode.BOX))}
             felter |= (tal("bil_el", d.get("bil_el") or lader_find.bil_el(self.hass, d.get("bil_soc") or ""), 5, 60, 0.1, "kWh/100 km")
-                       | tal("bil_benzin", d.get("bil_benzin"), 1, 30, 0.1, "l/100 km") | tal("benzinpris", pris.state if foer and pris else None, 5, 40, 0.05, "kr./l"))
+                       | tal("bil_benzin", d.get("bil_benzin"), 1, 30, 0.1, "l/100 km") | {vol.Required("benzin_auto", default=d.get("bil_benzin_auto") is not False): sel.BooleanSelector()} | tal("benzinpris", pris, 5, 40, 0.01, "kr./l"))
         return self.async_show_form(step_id="bil_ok", data_schema=vol.Schema(felter))
 
     async def _gem_bil(self, d: dict) -> ConfigFlowResult:
@@ -1139,6 +1143,7 @@ class WattlasOptionsFlow(OptionsFlow):
         d = {k: v for k, v in nu.items() if not k.startswith("bil_")} | {k: v for k, v in d.items() if k.startswith("bil_")}
         self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "lader": d})
         lader.ny_bil(self.hass, self.config_entry)
+        self.hass.async_create_task(benzin.opdater(self.hass, self.config_entry))
         if ny:  # (ellers kan 50 % være brugerens eget valg)
             await self._bil_maal(d, True)
         return self.async_create_entry(data={})

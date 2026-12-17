@@ -7,7 +7,7 @@ integrationernes kode, ikke prøvet på hver lader.
 ## Kom i gang
 1. **Sæt laderen op i Home Assistant** (Indstillinger → Enheder og tjenester), så du kan se dens effekt.
 2. **Wattlas → Konfigurer → *Elbil-lader: lad Wattlas styre den*.** Vælg din lader på listen. Wattlas finder selv resten.
-3. **Skriv antal faser og højeste strøm.** Er du i tvivl: lidt under laderens egen sikring (16 A-gruppe → 15 A).
+3. **Skriv antal faser og laderens maks.** Er du i tvivl: lidt under laderens egen sikring (16 A-gruppe → 15 A).
 4. **Prøv laderen.** Sæt stikket i bilen, og lad Wattlas starte, justere og stoppe. Det tager 2–5 minutter. Prøven ser også, at husets forbrug
    stiger og falder med laderen – det viser, at laderen sidder bag Wattlas' måler. **Uden en gennemført prøve lader Wattlas ikke bilen.** Bliv i nærheden: virker stop ikke,
    så tag stikket ud.
@@ -21,7 +21,7 @@ Har du bilen i Home Assistant, så vælg dens **batteri i %** i samme vindue, og
 Så vælger du *lad til 80 %* i stedet for kWh. Bilens tal vises kun, når den sidder i laderen; sidder en gæst i laderen, bruges kWh. Er bilens tal
 gamle, regner Wattlas det ladede med.
 
-**To grænser i *Klar til tid*** (når bilen er i Home Assistant): *Lad til* gælder strøm fra nettet, *Sol op til* gratis sol – fx 80 % fra nettet og
+**To grænser i *Auto*** (når bilen er i Home Assistant): *Lad til* gælder strøm fra nettet, *Sol op til* gratis sol – fx 80 % fra nettet og
 100 % på sol. *Sol op til* er aldrig lavere end *Lad til*. Gratis sol er det, huset ikke selv bruger, og som planen ikke lader husbatteriet med.
 **100 % til næste tur** løfter målet til 100 % og slår fra af sig selv, når bilen er fuld eller kobles fra. *Solladning* lader som før, til bilen selv stopper.
 
@@ -31,19 +31,22 @@ Melder bilen sig kort ud, eller mangler dens tal, regner Wattlas videre fra den 
 
 ## Plug-in-hybrid: strøm mod benzin
 En plug-in-hybrid behøver ikke være fuld – den kan køre på benzin. Derfor kan Wattlas lade den kun, når strømmen er billigst:
-1. *Konfigurer → Bilen*: slå *Bilen er en plug-in-hybrid* til, og skriv forbruget på strøm (kWh/100 km), på benzin (l/100 km) og benzinprisen.
-2. Vælg *Klar til tid* på fanen Elbil. Dér står grænsen, og dér retter du benzinprisen. Den kan også sættes af en automation (`number.wattlas_lader_benzinpris`).
+1. *Konfigurer → Bilen*: slå *Bilen er en plug-in-hybrid* til, og skriv forbruget på strøm (kWh/100 km) og på benzin (l/100 km).
+2. Vælg *Auto* på fanen Elbil. Dér står grænsen og benzinprisen.
+
+**Benzinprisen hentes automatisk** (fra 1.1.13): listeprisen på Blyfri 95 hos OK, ved start og hver time. Tanker du et andet sted eller med rabat, så slå *Hent benzinprisen automatisk* fra
+i *Konfigurer → Bilen*. Så retter du den selv på fanen Elbil, eller du sætter den med en automation (`number.wattlas_lader_benzinpris`). Kan prisen ikke hentes, eller ser svaret forkert ud, bruges den seneste.
 
 **Sådan regnes grænsen:** benzinpris × l/100 km ÷ (kWh/100 km ÷ 0,9). Eksempel: 13 kr./l, 7 l/100 km og 25 kWh/100 km giver 3,28 kr./kWh. De 0,9 er et skøn over ladetabet.
 Wattlas sammenligner med prisen på strøm fra nettet, også når husbatteriet dækker en del af bilen. Sol, der ellers blev solgt, sammenlignes med salgsprisen.
 
 | Tilstand | For en plug-in-hybrid |
 |---|---|
-| **Klar til tid** | de billigste timer under grænsen. Når bilen ikke at blive fuld, lades der ikke i dyre timer for at nå det |
+| **Auto** | de billigste timer under grænsen. Når bilen ikke at blive fuld, lades der ikke i dyre timer for at nå det |
 | **Solladning** | som ellers, men tilskuddet fra net og batteri bruges ikke, når strømmen er dyrere end benzin |
 | **Lad nu** | lader uanset prisen |
 
-Mangler elprisen i mere end 2 minutter, lades der ikke fra nettet i *Klar til tid*. Har du kvarterpriser, regner planen i halve timer, men laderen følger prisen i hvert kvarter:
+Mangler elprisen i mere end 2 minutter, lades der ikke fra nettet i *Auto*. Har du kvarterpriser, regner planen i halve timer, men laderen følger prisen i hvert kvarter:
 den kan holde pause i et dyrt kvarter. Bruger du EMHASS, kan planen også lægge bilen i dyre timer mellem to billige – laderen springer dem over, så bilen kan få mindre end planlagt.
 Wattlas' lette hjerne bruger kun de billige timer. Service, slid og afgifter på bilen er ikke regnet med.
 
@@ -51,8 +54,8 @@ Wattlas' lette hjerne bruger kun de billige timer. Service, slid og afgifter på
 | Tilstand | Hvad den gør |
 |---|---|
 | **Lad nu** | fuld strøm med det samme |
-| **Klar til tid** | så mange kWh, du vælger, i de billigste timer og færdig til klokkeslættet. Nås det ikke ellers, lades der uanset prisen (ikke en plug-in-hybrid, se ovenfor). Imellem lader den på gratis sol (overskud, der ellers sælges), når der er nok til laveste strøm. Ved *Energi* står, hvor længe det cirka tager ved fuld strøm |
-| **Solladning** | strøm, huset ikke selv bruger, plus det **tilskud fra net/batteri**, du vælger (0 W = kun sol). Uden tilskud kræver den overskud til laderens laveste strøm (6 A: ca. 1,4 kW på én fase, 4,1 kW på tre). Med 3 kW tilskud starter en trefaset lader ved ca. 1,1 kW overskud. Appen viser, hvornår den starter og når fuld strøm. **Er tilskuddet større end laderens laveste effekt, lader den også uden sol** – til den pris, strømmen har. Vil du have de billige timer, så brug *Klar til tid*. Lader bilen kun på én fase, regnes solen efter den fase, når ladningen er i gang |
+| **Auto** (før 1.1.13: *Klar til tid*) | så mange kWh, du vælger, i de billigste timer og færdig til klokkeslættet. Nås det ikke ellers, lades der uanset prisen (ikke en plug-in-hybrid, se ovenfor). Imellem lader den på gratis sol (overskud, der ellers sælges), når der er nok til laveste strøm. Ved *Energi* står, hvor længe det cirka tager ved fuld strøm |
+| **Solladning** | strøm, huset ikke selv bruger, plus det **tilskud fra net/batteri**, du vælger (0 W = kun sol). Uden tilskud kræver den overskud til laderens laveste strøm (6 A: ca. 1,4 kW på én fase, 4,1 kW på tre). Med 3 kW tilskud starter en trefaset lader ved ca. 1,1 kW overskud. Appen viser, hvornår den starter og når fuld strøm. **Er tilskuddet større end laderens laveste effekt, lader den også uden sol** – til den pris, strømmen har. Vil du have de billige timer, så brug *Auto*. Lader bilen kun på én fase, regnes solen efter den fase, når ladningen er i gang |
 | **Stop** | stopper ladningen og holder laderen stoppet – også hvis den startes et andet sted |
 | **Slip laderen** | Wattlas slipper laderen og sender intet. **En ladning, der er i gang, kører videre** – vælg *Stop* for at stoppe. Brug laderens eller bilens egen app |
 
@@ -102,11 +105,11 @@ fra nettet, viger det for bilen.
   - *RemoteStop* stoppede ikke bilen (den ladede videre på 6 A). Wattlas stopper derfor med 0 A.
   - Samme lader over Modbus kunne starte og skrue på strømmen, men ikke stoppe. Brug OCPP, hvis din lader kan begge dele.
 - **Home Assistants OCPP-integration** er prøvet i en test-installation mod en falsk OCPP-lader: prøven, lad nu, stop, start igen, skygge og genstart af Home Assistant.
-  Den rigtige lader er endnu ikke kørt gennem Home Assistants OCPP-integration.
+  Den rigtige lader og en plug-in-hybrid har også bestået *Prøv laderen* gennem den: start, 6 A, 8 A og stop. En hel ladning er ikke kørt endnu.
 - **Easee, Zaptec, Wallbox og de andre på listen** er kun prøvet i de automatiske tests med falske ladere.
   Easee blev rettet i 1.1.11, efter at prøven fejlede hos en bruger. Rettelsen bygger på Easees egen beskrivelse og er ikke prøvet på en rigtig Easee endnu.
 
-- **Plug-in-hybrid og laderens egen fejl (1.1.12)** er prøvet i de automatiske tests og i en test-installation med en falsk lader og bil, ikke på en rigtig ladning endnu.
+- **Plug-in-hybrid (strøm mod benzin) og laderens egen fejl** er prøvet i de automatiske tests og i en test-installation med en falsk lader og bil, ikke på en rigtig ladning endnu.
 
 ## Sikkerhed
 - **Wattlas tror på målingen, ikke på svaret.** Stopper bilen ikke, sendes stop igen, og du får besked. Trækker den mere, end Wattlas bad om, stoppes den.
@@ -115,6 +118,9 @@ fra nettet, viger det for bilen.
   passer med den bestilte på én fase, og den ene fase bærer den) og regner så pladsen som den mindste plads på faserne plus hele bilens strøm – sikkert, uanset hvilken
   fase bilen sidder på. Er bilen set på én fase tre målinger i træk, regner vagten for "trak mere strøm, end Wattlas bad om" også med én fase,
   til bilen kobles fra.
+- **Forventet ladeeffekt** på fanen Elbil er det, din bil tager (kW). Skriv den selv, eller lad Wattlas måle den, første gang bilen lader. Den er ikke en grænse: skriver du 3,3 kW, og bilen tager 6,6, retter
+  Wattlas tallet, og omvendt. Er bilen næsten fuld (90 % eller mere), læres der ikke, for så tager den mindre. Tallet bruges kun til ladetiden og planen. Strømmen følger altid *Laderens maks*, så en gæst får det hele.
+  Er din egen bil ikke i Home Assistant, kan Wattlas ikke kende forskel på den og en gæsts: tallet retter sig, så snart en anden bil lader.
 - **Genstarter eller går Home Assistant ned, kører laderen videre på den sidste strøm**, til Wattlas er tilbage (ved en genstart typisk 1–2 minutter). Wattlas prøver at
   stoppe den, når Home Assistant lukker, men med OCPP når det ikke frem. Sæt derfor altid laderens egen maksstrøm til det, gruppen tåler.
 - I skygge vises kun, hvad Wattlas ville gøre – laderen får intet, heller ikke når Home Assistant lukker.

@@ -79,7 +79,7 @@ def batteri_fuldt(L: Laeser) -> Resultat:
 
 
 SKYGGE_K = "switch.wattlas_skygge"
-_LADER_FELTER = ("bil_km", "bil_soc", "effekt_w", "fast_a", "fejl", "graense_a", "hold_kan", "klar", "maks_kr", "min_a", "noed", "ordre_a", "p_maks_w", "plads_a",
+_LADER_FELTER = ("benzin", "bil_km", "bil_soc", "bil_w_pr_a", "effekt_w", "fast_a", "fejl", "graense_a", "hold_kan", "klar", "maks_kr", "min_a", "noed", "ordre_a", "p_maks_w", "plads_a",
                  "rest_kwh", "skygge", "tilsluttet", "w_pr_a")
 
 

@@ -64,7 +64,7 @@ class Husk:
 
 def _oensket(i: Ind) -> int:
     """Det, brugeren og planen vil have, uden hensyn til pladsen. Fuld strøm eller ingenting (sol: det, solen rækker til).
-    "Klar til tid" tager også gratis sol uden for de planlagte timer, til bilen har nået solens grænse."""
+    "Auto" tager også gratis sol uden for de planlagte timer, til bilen har nået solens grænse."""
     if i.tilsluttet is False or i.tilstand not in ("lad_nu", "klar", "sol"):
         return 0
     if i.tilstand == "lad_nu":

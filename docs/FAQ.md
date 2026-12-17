@@ -72,6 +72,10 @@ mislykkes, og når du vælger netselskab). Ingen adresse, målernummer eller nø
 gemmer den IP-adresse, kaldet kommer fra, i 3 måneder. Vælger du at taste selv, sendes intet.
 Data: Energinet (www.energidataservice.dk), CC BY 4.0.
 
+**Hvad sender Wattlas, når den henter benzinprisen?**
+Kun hvis din bil er sat op som plug-in-hybrid: ét kald i timen til `mobility-prices.ok.dk` efter OK's åbne prisliste. Der sendes intet om dig, huset eller bilen, men OK kan
+se den IP-adresse, kaldet kommer fra. Slå *Hent benzinprisen automatisk* fra i *Konfigurer → Bilen*, så sendes intet.
+
 **Hvorfor kan Wattlas ikke hente mit netselskabs tarif?**
 Den skal være *Nettarif C* (husholdninger) med de tre tidsrum 0–6, 6–17/21–24 og 17–21. Er der fejl på listen, er prisen 0, eller står
 selskabet der ikke, beholder Wattlas de seneste tal og viser en reparation, hvis hentning er slået til. Tast dem selv imens.

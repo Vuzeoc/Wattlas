@@ -281,6 +281,8 @@ Forudsætninger:
 - Lokal forbindelse. **Growatts sky virker ikke:** den opdaterer hvert 5. minut, og fasegrænsen kræver målinger, der
   højst er 90 sekunder gamle.
 - *VPP Status* = *Enabled* i solax_modbus (Growatts tilladelse til fjernstyring, register 30100).
+- **Slå Growatts egen AI-styring (*Smart AI*) fra, før du lader Wattlas styre.** En ejer af en SPH 10000 oplyser, at den lader og holder batteriet, selv om
+  *VPP Remote Control* står på *Disabled*. Wattlas kan derfor ikke se, at den kører, og advarer ikke om den.
 - Trefaset inverter (X3). Enfasede MIN TL-XH understøttes ikke; enfaset SPH og SPF har hver sin kanal (nedenfor).
 - Prøvet mod solax_modbus 2026.11.04 i test. **solax_modbus 2026.12.01** gav VPP-entiteterne nye nøgler: efter en opdatering får de nye
   ofte et andet entity_id (fx `..._2`), og de gamle står som utilgængelige. Wattlas (1.1.9) finder de nye i samme forbindelse som batteriets
@@ -332,7 +334,7 @@ Sådan styres:
   - Bygget efter solax_modbus **2026.11.04**. I den nyeste kode (2026.12.01) findes *VPP Allow AC charging* ikke på en GEN3, og så kan kanalen ikke
     bruges: opsætningen melder, at den mangler, og en kanal, der allerede kører, stopper og går i selvforbrug.
   - Har solax_modbus ikke *VPP AC Charge Max Power 2* på din model (som i 2026.11.04), er der intet loft i kW for ladning fra nettet. 100 % i *VPP Power* ser ud til at være
-    inverterens mærkeeffekt (prøven ovenfor), men det er ikke målt ved ladning. Procenten regnes derfor af mindst 10 kW: der lades aldrig mere fra nettet, end
+    inverterens mærkeeffekt (prøven ovenfor). Ved ladning oplyser en ejer af en SPH 10000, at +5 % i hånden gav ca. 490 W. Procenten regnes derfor af mindst 10 kW: der lades aldrig mere fra nettet, end
     Wattlas beder om, men en mindre SPH lader langsommere, end den kunne. Salget regnes på samme måde. Kommando-tjekket ovenfor gælder også her.
   - Simuleret, også med en inverter, der først starter fjernstyringen, når *VPP Time* skrives, mens *VPP Remote Control* er slået til. **Ikke kørt gennem Wattlas på en rigtig trefaset SPH.**
 

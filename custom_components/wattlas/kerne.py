@@ -29,7 +29,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.typing import ConfigType
 
-from . import ai_overvaagning, anlaegstjek, diagnose, drift, emhass, forbrugere, fravaer, haendelser, inddata, indstilling, installer, lader, noedstop_plan, okonomi, overvaagning, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
+from . import ai_overvaagning, anlaegstjek, benzin, diagnose, drift, emhass, forbrugere, fravaer, haendelser, inddata, indstilling, installer, lader, noedstop_plan, okonomi, overvaagning, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
 from . import batterisalg, kanal_sensorer, kanalstyring, kontrol, mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .strompris import Laeser
@@ -446,6 +446,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(async_at_started(hass, tarif))
     # shortcut: ny dato ses op til en time efter midnat; et fast klokkeslæt ville få alle installationer til at kalde Energinet samtidig
     entry.async_on_unload(async_track_time_interval(hass, tarif, timedelta(hours=1)))
+    async def benzinpris(_nu) -> None:  # 1.1.13: kun for en plug-in-hybrid (benzin.til)
+        await benzin.opdater(hass, entry)
+    entry.async_on_unload(async_at_started(hass, benzinpris))
+    entry.async_on_unload(async_track_time_interval(hass, benzinpris, timedelta(hours=1)))
     # vagt mod anden styring: ved start og hver time (automationer kan være genindlæst)
     entry.async_on_unload(async_at_started(hass, vagt.tjek))
     async def vagt_tjek(_nu) -> None:

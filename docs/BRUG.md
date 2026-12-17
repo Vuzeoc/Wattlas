@@ -235,7 +235,7 @@ starter 2 og 3 ikke imens. Er der for lidt plads, slukkes det højeste nummer f�
 over hovedsikringen – eller fasegrænsen, hvis hovedsikringen ikke er sat – slukkes alle efter 1 minut.
 Kan planen ikke regnes med dem, regnes den først uden forbrugerne og derefter også uden elbilen – appen viser *ok (uden forbruger)*.
 
-**Elbil-laderen er ikke en fleksibel forbruger.** Den styres for sig (fanen Elbil) og har sin egen fasevagt. I *Klar til tid* er bilen
+**Elbil-laderen er ikke en fleksibel forbruger.** Den styres for sig (fanen Elbil) og har sin egen fasevagt. I *Auto* er bilen
 allerede med i planen sammen med batteriet og forbrugerne, så den skal ikke også sættes op her.
 
 **Elbilen må ikke tømme husbatteriet:** vælg laderens effekt (W eller kW) under Indstillinger → Enheder og tjenester → Wattlas → Konfigurer →

@@ -276,7 +276,7 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
         if ed <= nu:
             ed += timedelta(days=1)
         es = max(1, min(int((ed.timestamp() - nu.timestamp()) / 1800), n_int))
-        et = min(int(math.ceil(tal(ev.attributes.get("rest_kwh"), 0) * 2000 / ep)) / 2, es / 2) if ep >= 1300 else 0
+        et = min(int(math.ceil(tal(ev.attributes.get("rest_kwh"), 0) * 2000 / ep)) / 2, es / 2) if ep >= 1100 else 0  # (6 A på én fase ved 205 V er 1230 W)
         if er_tal(mk := ev.attributes.get("maks_kr")):  # plug-in-hybrid: kun de halve timer, hvor strøm er billigere end benzin – laderen afviser resten
             billige = [i for i, kr in enumerate(prognose_["koeb"][:es]) if kr <= float(mk)]
             if et := min(et, len(billige) / 2):

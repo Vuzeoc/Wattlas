@@ -527,7 +527,7 @@ const ST = {'binary_sensor.wattlas_konfigureret': 'on', 'binary_sensor.wattlas_f
   'sensor.emhass_ui_koebspris': 2.5, 'sensor.hus_strompris_kontant': 2, 'number.wattlas_fase_graense_a': 20, 'sensor.emhass_m_external_ct_w_l1': 1500, 'sensor.wattlas_elbil_effekt': 1000, 'sensor.emhass_m_inverter_temperature': 49,
   'sensor.emhass_m_inverter_status': '<b>x</b>', 'switch.wattlas_skygge': 'off', 'switch.emhass_styring_aktiv': 'on', 'number.wattlas_lader_maal': 80,
   'sensor.wattlas_lader': {state: 'faserne', attributes: {tid: new Date().toISOString(), tilsluttet: true, bil_soc: 55, rest_kwh: 17.5, ordre_a: 6}}, 'select.wattlas_lader_tilstand': 'klar', 'time.wattlas_lader_klar': '06:30:00',
-  'number.wattlas_lader_ladet': 11.4, 'sensor.wattlas_lader_plan': {state: 'x', attributes: {deferrables_schedule: [0, 2000, 2000].map((w, i) => ({date: new Date(new Date(nu + 864e5).setHours(1, 30 * i, 0, 0)).toISOString(), wattlas_lader_plan: w}))}}};
+  'number.wattlas_lader_ladet': 11.4, 'number.wattlas_lader_maks_a': 16, 'number.wattlas_lader_bil_w_pr_a': 0, 'sensor.wattlas_lader_plan': {state: 'x', attributes: {deferrables_schedule: [0, 2000, 2000].map((w, i) => ({date: new Date(new Date(nu + 864e5).setHours(1, 30 * i, 0, 0)).toISOString(), wattlas_lader_plan: w}))}}};
 const dage = [...Array(70)].map((_, i) => ({d: dag(69 - i), pv: 10, b: 5, s: 1, ch: 4, dis: 3, bl: 0, bs: 0, bh: 0}));
 const h = {...hass(ST), callWS: async m => { if (m.type === 'call_service') return {response: {dage}}; kald.push([m.statistic_ids[0], m.period, Math.round((nu - new Date(m.start_time)) / 864e5)]);
   if (svar === 'fejl') throw new Error('x'); return {[m.statistic_ids[0]]: [1000, 4000, null, 2500].map((v, i) => ({start: nu - 4e6 + i * 3e5, end: nu - 4e6 + (i + 1) * 3e5, mean: v}))}; }};
@@ -553,7 +553,12 @@ tryk('boks', 'bat'); ud.offline = [t().includes('Inverteren svarer ikke'), /Over
 // plug-in-hybrid og laderens egen fejl (1.1.12)
 tryk('boksluk'); { const s = h.states, lad = (state, a = {}) => ({state, attributes: {tid: new Date().toISOString(), tilsluttet: true, rest_kwh: 10, ordre_a: 0, p_maks_w: 11040, ...a}}), side = (l, til = 'klar') => { const k2 = new (reg.get('energi-app-card'))(); k2.setConfig({tabs: ['lader']});
   k2.shadowRoot.querySelector = () => null; k2.hass = {...h, states: {...s, 'sensor.wattlas_lader': l, 'select.wattlas_lader_tilstand': {state: til, attributes: {}}, 'number.wattlas_lader_benzinpris': {state: '13', attributes: {min: 5, max: 40, step: 0.05}}}}; return k2.shadowRoot.innerHTML.replace(/<style>.*?<\/style>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); };
-  ud.hybrid = side(lad('benzin er billigst', {maks_kr: 3.28})); ud.hybridNu = side(lad('lader', {maks_kr: 3.28}), 'lad_nu'); ud.ikkeHybrid = side(lad('venter', {maks_kr: null})); ud.prisVaek = side(lad('elprisen mangler', {maks_kr: 3.28}));
+  ud.enfase = side(lad('venter', {w_pr_a: 690, bil_w_pr_a: 206, graense_a: 16, min_a: 6, bil_soc: 50})); ud.trefase = side(lad('venter', {w_pr_a: 690, bil_w_pr_a: null, graense_a: 16, min_a: 6, bil_soc: 50}));
+  { const felt = (w, wA) => { const k3 = new (reg.get('energi-app-card'))(), g = []; k3.setConfig({tabs: ['lader']}); k3.shadowRoot.querySelector = () => null;
+      k3.hass = {...h, callService: (...a) => g.push(a), states: {...s, 'sensor.wattlas_lader': lad('venter', {w_pr_a: wA, graense_a: 16, min_a: 6, bil_w_pr_a: w || null}), 'number.wattlas_lader_bil_w_pr_a': {state: String(w), attributes: {}}}};
+      const m = k3.shadowRoot.innerHTML.match(/data-set="(num\|number\.wattlas_lader_bil_w_pr_a\|[\d.]+)" value="([\d.]+)"/); return [m, k3, g]; };
+    const [m, k3, g] = felt(206, 690); k3.shadowRoot._l.change({target: {dataset: {set: m[1]}, value: '3.3'}}); ud.gem = g; ud.felt = [m[2], felt(0, 690)[0][2], !!felt(0, 230)[0], k3.shadowRoot.innerHTML.includes('Wattlas retter selv tallet, når bilen lader')]; }
+  ud.hybrid = side(lad('benzin er billigst', {maks_kr: 3.28})); ud.hybridNu = side(lad('lader', {maks_kr: 3.28}), 'lad_nu'); ud.benzinOk = side(lad('venter', {maks_kr: 3.28, benzin: 'ok'})); ud.benzinGl = side(lad('venter', {maks_kr: 3.28, benzin: 'gammel'})); ud.ikkeHybrid = side(lad('venter', {maks_kr: null})); ud.prisVaek = side(lad('elprisen mangler', {maks_kr: 3.28}));
   s['number.wattlas_lader_tilskud_w'] = {state: '3000', attributes: {}}; ud.tilskud = [1, 3.28].map(m => side(lad('venter', {maks_kr: m, w_pr_a: 690, min_a: 6, graense_a: 16}), 'sol')); delete s['number.wattlas_lader_tilskud_w']; ud.laderfejl = side(lad('laderen melder fejl'));
   k.hass = {...h, states: {...s, 'sensor.wattlas_lader': lad('benzin er billigst', {maks_kr: 3.28})}}; tryk('boks', 'ev'); ud.evHybrid = t(); tryk('boksluk');
   ud.plan = [10, 60].map(m => { k.hass = {...h, states: {...s, 'sensor.wattlas_lader_plan': {...s['sensor.wattlas_lader_plan'], last_updated: new Date(nu - m * 6e4).toISOString()}}}; tryk('boks', 'ev'); const p = t().includes('Planlagt 01:30'); tryk('boksluk'); return p; }); k.hass = h; }
@@ -569,7 +574,7 @@ assert p.returncode == 0, p.stderr[-2000:]
 b = json.loads(p.stdout.strip().splitlines()[-1])
 assert b['knapper'] == ['inv', 'sol', 'net', 'hus', 'bat', 'ev'], ('cirklerne er knapper', b['knapper'])
 for k, med in {'sol': ['Lige nu 3,0 kW Producerer'], 'net': ['4,0 kW Køber', 'Købspris nu 2,50 kr./kWh', 'Købt i dag 12,0 kWh', 'Fase L1 1,5 kW', 'Grænse pr. fase 20 A (ca. 4,6 kW)'],
-               'hus': ['4,0 kW 10,00 kr. i timen med elbilen', 'Brugt i dag 20,0 kWh', '– fra elnettet 9,2 kWh'], 'ev': ['1,0 kW Lader – skruet ned, så faserne holder', 'Ladet i alt 0,6 kWh', 'Koster lige nu 2,00 kr. i timen', 'Valgt Klar til tid', 'Bilens batteri 55 %', 'Lad til 80 %',
+               'hus': ['4,0 kW 10,00 kr. i timen med elbilen', 'Brugt i dag 20,0 kWh', '– fra elnettet 9,2 kWh'], 'ev': ['1,0 kW Lader – skruet ned, så faserne holder', 'Ladet i alt 0,6 kWh', 'Koster lige nu 2,00 kr. i timen', 'Valgt Auto', 'Bilens batteri 55 %', 'Lad til 80 %',
                                                                                               'Mangler 17,5 kWh', 'Klar kl. 06:30', 'Planlagt 01:30, 02:00', 'Strøm 6 A', 'Ladet siden tilslutning 11,4 kWh'],
                'bat': ['81 % Lader 2,0 kW', 'Højeste 4.000 % Laveste 1.000 % Gennemsnit 2.500 %', 'Over reserven 7,4 kWh', 'Reserve 20 %', 'Tid fuld kl.', 'Opladet i dag 2,8 kWh', 'Afladet i dag 9,7 kWh'],
                'inv': ['49,0 °C Online', 'Wattlas styrer ja']}.items():
@@ -577,7 +582,13 @@ for k, med in {'sol': ['Lige nu 3,0 kW Producerer'], 'net': ['4,0 kW Køber', 'K
 assert 'Højeste 4,0 kW Laveste 1,0 kW Gennemsnit 2,5 kW' in b['net'] and 'Spænding' not in b['bat'], ('W vises i kW; højvolts beregningsspænding vises ikke', b)
 assert b['bil'] == ['8 kWh', '8 kWh', [['sensor.wattlas_elbil_effekt', 'hour', 30], ['sensor.wattlas_elbil_effekt', 'hour', 366]]], ('bilens måned og år: timerne lagt sammen', b['bil'])
 assert all(x in b['hybrid'] for x in ('Venter: strømmen er dyrere end benzin lige nu', 'Benzinpris', '3,28 kr./kWh', 'lige nu 2,50', '13,00 kr./l', 'kører du resten på benzin')), b['hybrid']
+assert '− 13,00 kr./l +' in b['hybrid'] and 'hentes selv' not in b['hybrid'], ('taster selv', b['hybrid'])
+assert 'hentes selv hos OK (Blyfri 95, listepris)' in b['benzinOk'] and 'den seneste pris bruges' in b['benzinGl'], (b['benzinOk'], b['benzinGl'])
+assert all('13,00 kr./l' in b[k] and '13,00 kr./l +' not in b[k] for k in ('benzinOk', 'benzinGl')), 'hentes prisen, kan den ikke rettes på kortet'
 assert 'Lad nu lader uanset prisen' in b['hybridNu'] and 'Lad nu lader uanset prisen' not in b['hybrid'] and not re.search('enzin', b['ikkeHybrid']), ('kun en hybrid ser benzinprisen', b['ikkeHybrid'])
+assert all(x in b['enfase'] for x in ('Auto Lad nu', 'Laderens maks gælder alle biler · højst 16 A (opsætningen)', 'Forventet ladeeffekt kW, din bil tager ved 16 A', 'ved 3,3 kW')), b['enfase']
+assert '0 = som laderen, til Wattlas har målt bilen' in b['trefase'] and 'ved 11,0 kW' in b['trefase'], b['trefase']
+assert b['felt'] == ['3.3', '0', False, True] and b['gem'] == [['number', 'set_value', {'entity_id': 'number.wattlas_lader_bil_w_pr_a', 'value': 206}]], ('kW på kortet gemmes som W pr. A', b['felt'], b['gem'])
 assert 'Venter: elprisen mangler' in b['prisVaek'], b['prisVaek']
 assert 'bruges ikke lige nu: strømmen er dyrere end benzin' in b['tilskud'][0] and 'bruges ikke lige nu' not in b['tilskud'][1] and 'nettet eller husbatteriet' in b['tilskud'][1], b['tilskud']
 assert 'Laderen melder selv en fejl' in b['laderfejl'] and 'Wattlas lader ikke, før fejlen er væk' in b['laderfejl'] and 'Wattlas lader ikke, før' not in b['hybrid'], b['laderfejl']
