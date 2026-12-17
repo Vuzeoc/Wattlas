@@ -109,6 +109,16 @@ const delt = [...Array(4)].map((_, i) => ({b: 2900, g: i ? 0 : 200, pv: 0, l: i 
 const hd = plan(delt);
 ud.netdel = [(hd.match(/elnettet 0,2 kW<\/title>/g) || []).length, tekst(hd).includes('Elnettet dækker en del af huset (0,1 kWh kl.'), (tekst(plan(hvile)).match(/Elnettet dækker en del/g) || []).length];
 const dele = [...hd.matchAll(/y="([\d.]+)" width="[\d.]+" height="([\d.]+)" rx="2" fill="(#\w+)" opacity=".85"><title>[^<]*elnettet 0,2 kW<\/title>/g)].map(m => [+m[1], +m[2], m[3]]);
+// 1.1.13: elbilens plan – halvtime 1, 2 og 5 à 3600 W (mangler 4 kWh); batteriet forsyner huset i 5, og bilens køb er ikke husets del fra elnettet
+ud.svag = [-343, -4000].map(b => { const g = plan([...Array(4)].map(() => ({b, g: 1000 - b, pv: 0, l: 1000, soc: 50, buy: 2, sell: 0.5}))); return [(g.match(/opacity=".35"/g) || []).length, g.includes('svag = under 1 kW')]; });
+{ const S = [...Array(8)].map((_, i) => ({b: i === 5 ? 1000 : 0, g: (i === 5 ? 0 : 1000) + ([1, 2, 5].includes(i) ? 3600 : 0), pv: 0, l: 1000, soc: 50, buy: 2, sell: 0.5})), t0 = Math.floor(Date.now() / 1800e3) * 1800e3;
+  const hm = i => { const x = new Date(t0 + i * 1800e3); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
+  const ev = (til, min, rest) => ({'select.wattlas_lader_tilstand': til, 'time.wattlas_lader_klar': '06:00:00', 'sensor.wattlas_lader': {state: 'venter', attributes: {rest_kwh: rest}},
+    'sensor.wattlas_lader_plan': {state: '0', last_updated: new Date(Date.now() - min * 6e4).toISOString(), attributes: {deferrables_schedule: S.map((s, i) => ({date: new Date(t0 + i * 1800e3).toISOString(), wattlas_lader_plan: [1, 2, 5].includes(i) ? '3600.0' : '0.0'}))}}});
+  const g = plan(S, ev('klar', 1, 4)), x = tekst(g), n = h => (h.match(/elbilen lader: 3,6 kW<\/title>/g) || []).length;
+  ud.bil = [n(g), x.includes(`${hm(1)}–${hm(3)}, ${hm(5)}–${hm(6)}`), x.includes('Får 4,0 kWh til gns. 2,00 kr. pr. kWh, i alt ca. 8 kr.'), x.includes('klar kl. 06:00'), (g.match(/til elbilen: 3,6 kW/g) || []).length, !x.includes('Elnettet dækker en del'),
+    x.includes('uden batteri 19 kr.'), n(plan(S, ev('lad_nu', 1, 4))), n(plan(S, ev('klar', 60, 4))), /lbilen/.test(tekst(plan(S))), /NaN|undefined/.test(g), tekst(plan(S, ev('klar', 1, null))).includes('Får 5,4 kWh'),
+    ['Lader fra solen', 'Lader fra elnettet'].map(n => tekst(plan(S.map((s, i) => i === 1 ? {...s, b: -3000, pv: 4000, g: 3600} : s), ev('klar', 1, 4))).includes(n + ' i ')).join()]; }  // batteriet tager solen, bilen nettet
 ud.opt = ['Optimal', 'Optimal (Incumbent)', 'Optimal (Relaxed)', 'Infeasible'].map(s => +tekst(plan(hvile, {'sensor.optim_status': s})).match(/(\d)\/\d tjek bestået/)[1]);
 ud.netfarve = [dele.map(d => d[2]), Math.abs(dele[1][0] + dele[1][1] - dele[0][0]) < 0.01, dele[1][1] >= 3 && dele[0][1] > dele[1][1], hd.includes('Batteri forsyner (grå top')];
 // ---- app-kortet
@@ -452,6 +462,8 @@ assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og n
 assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
 assert ud['r11'] == [2, False, False, True, True], ('1.1.1: engangsregelens fra/til og udløbet', ud['r11'])
 assert ud['netdel'] == [2, True, 1], ('1.1.5: del fra elnettet i en halvtime, hvor batteriet forsyner', ud)
+assert ud['svag'] == [[4, True], [0, False]], ('1.1.13: en lille opladning tegnes svagt', ud['svag'])
+assert ud['bil'] == [3, True, True, True, 3, True, True, 0, 0, False, False, True, 'true,false'], ('1.1.13: elbilens plan i Planens logik', ud['bil'])
 assert ud['opt'][0] == ud['opt'][1] == ud['opt'][2] + 1 == ud['opt'][3] + 1 and ud['optChip'] == [True, True, False], ('1.1.10: Optimal (Incumbent) er en brugbar plan', ud)
 assert ud['netfarve'] == [['#34d399', '#64748b'], True, True, True], ('1.1.10: nettets andel er grå oven på batteriets grønne – ikke lilla som Lader fra net', ud)
 assert ud['c7sm'] == [True, True] and ud['k10sm'] == [True, False, True], ('1.1.1: SunMate – tallet 0 mellem min og max', ud)
@@ -561,6 +573,10 @@ tryk('boksluk'); { const s = h.states, lad = (state, a = {}) => ({state, attribu
   ud.hybrid = side(lad('benzin er billigst', {maks_kr: 3.28})); ud.hybridNu = side(lad('lader', {maks_kr: 3.28}), 'lad_nu'); ud.benzinOk = side(lad('venter', {maks_kr: 3.28, benzin: 'ok'})); ud.benzinGl = side(lad('venter', {maks_kr: 3.28, benzin: 'gammel'})); ud.ikkeHybrid = side(lad('venter', {maks_kr: null})); ud.prisVaek = side(lad('elprisen mangler', {maks_kr: 3.28}));
   s['number.wattlas_lader_tilskud_w'] = {state: '3000', attributes: {}}; ud.tilskud = [1, 3.28].map(m => side(lad('venter', {maks_kr: m, w_pr_a: 690, min_a: 6, graense_a: 16}), 'sol')); delete s['number.wattlas_lader_tilskud_w']; ud.laderfejl = side(lad('laderen melder fejl'));
   k.hass = {...h, states: {...s, 'sensor.wattlas_lader': lad('benzin er billigst', {maks_kr: 3.28})}}; tryk('boks', 'ev'); ud.evHybrid = t(); tryk('boksluk');
+  // 1.1.13: planen som tidsrum, kWh (højst det, bilen mangler) og pris – uden pris, når en halvtime mangler den
+  { const d = i => new Date(new Date(nu + 864e5).setHours(2, 30 * i, 0, 0)).toISOString(), P = [0, 1, 2, 5].map(i => ({date: d(i), wattlas_lader_plan: '3600.0'})), pr = n => ({state: '0', attributes: {unit_load_cost_forecasts: [...Array(n)].map((_, i) => ({date: d(i), unit_load_cost: i === 5 ? '4' : '2'}))}});
+    const v = (rest, n) => { s['sensor.wattlas_lader_plan'] = {state: 'x', attributes: {deferrables_schedule: P}}; s['sensor.unit_load_cost'] = pr(n); return side(lad('venter', {rest_kwh: rest})).match(/planlagt: .*? kWh( · ca\. \S+ kr\.)?/)?.[0]; };
+    const gl = s['sensor.wattlas_lader_plan']; ud.tidsrum = [v(40, 6), v(4, 6), v(40, 5)]; s['sensor.wattlas_lader_plan'] = {...gl, attributes: {deferrables_schedule: []}}; ud.tidsrum.push(side(lad('venter')).includes('ingen timer i planen lige nu')); s['sensor.wattlas_lader_plan'] = gl; delete s['sensor.unit_load_cost']; }
   ud.plan = [10, 60].map(m => { k.hass = {...h, states: {...s, 'sensor.wattlas_lader_plan': {...s['sensor.wattlas_lader_plan'], last_updated: new Date(nu - m * 6e4).toISOString()}}}; tryk('boks', 'ev'); const p = t().includes('Planlagt 01:30'); tryk('boksluk'); return p; }); k.hass = h; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
@@ -575,7 +591,7 @@ b = json.loads(p.stdout.strip().splitlines()[-1])
 assert b['knapper'] == ['inv', 'sol', 'net', 'hus', 'bat', 'ev'], ('cirklerne er knapper', b['knapper'])
 for k, med in {'sol': ['Lige nu 3,0 kW Producerer'], 'net': ['4,0 kW Køber', 'Købspris nu 2,50 kr./kWh', 'Købt i dag 12,0 kWh', 'Fase L1 1,5 kW', 'Grænse pr. fase 20 A (ca. 4,6 kW)'],
                'hus': ['4,0 kW 10,00 kr. i timen med elbilen', 'Brugt i dag 20,0 kWh', '– fra elnettet 9,2 kWh'], 'ev': ['1,0 kW Lader – skruet ned, så faserne holder', 'Ladet i alt 0,6 kWh', 'Koster lige nu 2,00 kr. i timen', 'Valgt Auto', 'Bilens batteri 55 %', 'Lad til 80 %',
-                                                                                              'Mangler 17,5 kWh', 'Klar kl. 06:30', 'Planlagt 01:30, 02:00', 'Strøm 6 A', 'Ladet siden tilslutning 11,4 kWh'],
+                                                                                              'Mangler 17,5 kWh', 'Klar kl. 06:30', 'Planlagt 01:30–02:30', 'Strøm 6 A', 'Ladet siden tilslutning 11,4 kWh'],
                'bat': ['81 % Lader 2,0 kW', 'Højeste 4.000 % Laveste 1.000 % Gennemsnit 2.500 %', 'Over reserven 7,4 kWh', 'Reserve 20 %', 'Tid fuld kl.', 'Opladet i dag 2,8 kWh', 'Afladet i dag 9,7 kWh'],
                'inv': ['49,0 °C Online', 'Wattlas styrer ja']}.items():
     assert all(x in b[k] for x in med), ('boksens tal', k, b[k])
@@ -592,6 +608,7 @@ assert b['felt'] == ['3.3', '0', False, True] and b['gem'] == [['number', 'set_v
 assert 'Venter: elprisen mangler' in b['prisVaek'], b['prisVaek']
 assert 'bruges ikke lige nu: strømmen er dyrere end benzin' in b['tilskud'][0] and 'bruges ikke lige nu' not in b['tilskud'][1] and 'nettet eller husbatteriet' in b['tilskud'][1], b['tilskud']
 assert 'Laderen melder selv en fejl' in b['laderfejl'] and 'Wattlas lader ikke, før fejlen er væk' in b['laderfejl'] and 'Wattlas lader ikke, før' not in b['hybrid'], b['laderfejl']
+assert b['tidsrum'] == ['planlagt: 02:00–03:30, 04:30–05:00 · 7,2 kWh · ca. 18 kr.', 'planlagt: 02:00–03:30, 04:30–05:00 · 4,0 kWh · ca. 10 kr.', 'planlagt: 02:00–03:30, 04:30–05:00 · 7,2 kWh', True], ('1.1.13: elbilens plan som tidsrum', b['tidsrum'])
 assert b['plan'] == [True, False], ('en plan, bilen ikke længere er med i, vises ikke', b['plan'])
 assert 'Lader under 3,28 kr./kWh (benzin)' in b['evHybrid'] and 'Lader under' not in b['ev'], b['evHybrid']
 assert b['gammel'].strip() == 'lige nu 2,00 kr. i timen', ('en gammel melding fra laderen: kun den målte effekt', b['gammel'])

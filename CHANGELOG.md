@@ -9,6 +9,9 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   - Tallet bruges kun til ladetiden og planen. Det sænker aldrig strømmen: en gæst med en trefaset bil får laderens fulde strøm
 - **Plug-in-hybrid: benzinprisen hentes nu automatisk** hver time – listeprisen på Blyfri 95 hos OK. Det gælder også, hvis du allerede har sat en plug-in-hybrid op.
   Vil du skrive prisen selv eller sætte den med en automation, så slå det fra i *Konfigurer → Bilen*. Uden en plug-in-hybrid hentes intet
+- **Du kan se, hvornår bilen skal lade.** Under *Klar kl.* på fanen Elbil står tidsrum, kWh og cirka hvad det koster, i stedet for en liste af klokkeslæt.
+  I *Planens logik* har bilen sin egen farve i begge grafer, sin egen forklaring og tæller med i *uden batteri*
+- ***Planens logik*: en opladning på under 1 kW tegnes svagt.** Søjlens højde er prisen, så en meget lille opladning lignede før en hel ladetime
 - ***Højeste strøm* på fanen Elbil hedder nu *Laderens maks***. Den gælder alle biler
 - ***Klar til tid* hedder nu *Auto*** og står først. Den virker som før
 - **Growatt:** vejledningen siger nu, at Growatts egen AI-styring (*Smart AI*) skal være slået fra, før Wattlas styrer

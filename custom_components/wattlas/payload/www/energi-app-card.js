@@ -609,11 +609,11 @@ class EnergiAppCard extends HTMLElement {
             <rect x="8" y="8" width="${(106 * Math.max(0, Math.min(100, x.soc)) / 100).toFixed(1)}" height="48" rx="8" fill="${C.bat}" opacity=".8"/>${res !== null ? `<line x1="${8 + 1.06 * res}" x2="${8 + 1.06 * res}" y1="8" y2="56" stroke="#fff" stroke-width="1.5" stroke-dasharray="3 3"/>` : ''}</svg>`,
           fakta: [['Over reserven', kwh(x.bK)], ['Reserve', v(res, nf(res) + ' %')], ['Tid', x.eta || null], ['Opladet i dag', kwh(x.ch)], ['Afladet i dag', kwh(x.dis)], ['Strømmen i batteriet', pris(x.batPris)],
             ['Temperatur', gr(x.bT)], ['Temperatur i rummet', gr(x.rT)], ['Spænding', v(x.bV, nf(x.bV, 1) + ' V')]]}),
-        ev: () => { const l = x.frisk ? this.st('sensor.wattlas_lader') : null, y = l?.attributes || {}, til = l ? st('select.wattlas_lader_tilstand') : null, plan = til === 'klar' ? this.laderPlan() : [];  // (uden frisk lader: kun den målte effekt)
+        ev: () => { const l = x.frisk ? this.st('sensor.wattlas_lader') : null, y = l?.attributes || {}, til = l ? st('select.wattlas_lader_tilstand') : null, plan = til === 'klar' ? this.laderPlan() : null;  // (uden frisk lader: kun den målte effekt)
           return {navn: 'Elbil', ikon: 'mdi:car-electric', c: C.ev, stort: kw(x.evW), under: esc(GRUND[l?.state] || (x.evW > 50 ? 'Lader' : 'Lader ikke')), id: 'sensor.wattlas_elbil_effekt', ladet: true, dage: [['Ladet', C.ev, r => r.kwh]],
             fakta: [['Koster lige nu', x.evW > 50 && x.husK !== null ? nf(x.evW / 1000 * x.husK, 2) + ' kr. i timen' : null], ['Valgt', LADVALG[til] || null], ['Bilens batteri', v(x.bilSoc, nf(x.bilSoc) + ' %')],
               ['Lad til', v(x.bilSoc, (st('switch.wattlas_lader_tur') === 'on' ? 100 : nf(this.n('number.wattlas_lader_maal'))) + ' %')], ['Mangler', l && !isNaN(x.bilSoc) ? kwh(y.rest_kwh) : null],
-              ['Klar kl.', til === 'klar' ? esc((st('time.wattlas_lader_klar') || '–').slice(0, 5)) : null], ['Lader under', til === 'klar' && y.maks_kr != null && !isNaN(parseFloat(y.maks_kr)) ? nf(parseFloat(y.maks_kr), 2) + ' kr./kWh (benzin)' : null], ['Planlagt', plan.length ? plan.slice(0, 4).join(', ') + (plan.length > 4 ? ' …' : '') : null],
+              ['Klar kl.', til === 'klar' ? esc((st('time.wattlas_lader_klar') || '–').slice(0, 5)) : null], ['Lader under', til === 'klar' && y.maks_kr != null && !isNaN(parseFloat(y.maks_kr)) ? nf(parseFloat(y.maks_kr), 2) + ' kr./kWh (benzin)' : null], ['Planlagt', plan && plan.tid],
               ['Strøm', v(y.ordre_a, nf(y.ordre_a) + ' A')], ['Ladet siden tilslutning', l ? kwh(this.n('number.wattlas_lader_ladet')) : null]],
             link: this.shadowRoot.querySelector('nav [data-v="lader"]') ? ['lader', 'Åbn Elbil'] : null}; },
         inv: () => ({navn: 'Inverter', ikon: 'mdi:sine-wave', c: C.cyan, stort: gr(x.invT) || '–', under: online ? 'Online' : 'Offline', id: 'sensor.emhass_m_inverter_temperature', enhed: '°C',
@@ -745,9 +745,15 @@ class EnergiAppCard extends HTMLElement {
 
     // ---------- ELBIL (laderen; lader.py styrer, kortet viser og sætter hjælperne) ----------
     // de halve timer, planen lader bilen i: ['23:00', …]
-    laderPlan() { if (Date.now() - new Date(this.st('sensor.wattlas_lader_plan')?.last_updated) > 27e5) return [];  // (planen rykker hver halve time: ældre = bilen er ikke med i den længere, fx når ingen timer er billigere end benzin)
-      return (this.a('sensor.wattlas_lader_plan', 'deferrables_schedule') || []).filter(r => parseFloat(r.wattlas_lader_plan ?? r.p_deferrable1 ?? r.p_deferrable0) > 50).map(r => new Date(r.date)).filter(d => d > Date.now() - 18e5)
-      .map(d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')); }
+    laderPlan() { const l = this.st('sensor.wattlas_lader_plan');  // {tid: '02:00–05:30', kwh, kr} eller null
+      if (Date.now() - new Date(l?.last_updated) > 27e5) return null;  // (planen rykker hver halve time: ældre = bilen er ikke med i den længere, fx når ingen timer er billigere end benzin)
+      const R = (l?.attributes?.deferrables_schedule || []).map(r => [new Date(r.date).getTime(), parseFloat(r.wattlas_lader_plan ?? r.p_deferrable1 ?? r.p_deferrable0)]).filter(([d, w]) => w > 50 && d > Date.now() - 18e5);
+      if (!R.length) return null;
+      const P = new Map((this.a('sensor.unit_load_cost', 'unit_load_cost_forecasts') || []).map(r => [new Date(r.date).getTime(), parseFloat(r.unit_load_cost)])), W = R.reduce((a, [, w]) => a + w, 0);
+      const hm = d => { const x = new Date(d); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); }, T = [];
+      R.forEach(([d]) => { if (T.length && T[T.length - 1][1] === d) T[T.length - 1][1] = d + 18e5; else T.push([d, d + 18e5]); });
+      const kwh = Math.min(W / 2000, parseFloat(this.a('sensor.wattlas_lader', 'rest_kwh')) || Infinity), kr = kwh * R.reduce((a, [d, w]) => a + w * (P.get(d) ?? NaN), 0) / W;  // højst det, bilen mangler: den sidste halve time fyldes sjældent helt ud
+      return {tid: T.map(x => x.map(hm).join('–')).join(', '), kwh, kr: isNaN(kr) ? null : kr}; }
     lader() {
       const st = this.st('sensor.wattlas_lader'), x = st?.attributes || {}, til = this.st('select.wattlas_lader_tilstand')?.state || 'fra';
       const tal = id => { const n = parseFloat(this.st(id)?.state); return isNaN(n) ? 0 : n; };
@@ -779,7 +785,7 @@ class EnergiAppCard extends HTMLElement {
         ${bilSoc !== null ? `<div class="set"><div><b>Bilen: ${nf(bilSoc)} %${x.bil_km != null && !isNaN(x.bil_km) ? ` · ${nf(x.bil_km)} km` : ''}</b><span>lad til · mangler ${nf(x.rest_kwh || 0, 1)} kWh${lt(Number(x.rest_kwh))}</span></div>${this.st('switch.wattlas_lader_tur')?.state === 'on' ? '<em>100 %</em>' : trin('wattlas_lader_maal', 5, nf(tal('number.wattlas_lader_maal')) + ' %')}</div>
         ${til === 'klar' && this.avanceret() && this.harSol() && this.st('number.wattlas_lader_sol_maal') ? `<div class="set"><div><b>Sol op til</b><span>gratis sol, der ellers ville blive solgt – aldrig under "lad til"</span></div>${trin('wattlas_lader_sol_maal', 5, nf(Math.max(tal('number.wattlas_lader_sol_maal'), tal('number.wattlas_lader_maal'))) + ' %')}</div>` : ''}
         ${til === 'klar' && (this.avanceret() || this.st('switch.wattlas_lader_tur')?.state === 'on') && this.st('switch.wattlas_lader_tur') ? `<div class="set"><div><b>100 % til næste tur</b><span>slår fra af sig selv, når bilen er fuld eller kobles fra</span></div><button class="sw ${this.st('switch.wattlas_lader_tur')?.state === 'on' ? 'on' : ''}" data-a="tog" data-v="switch.wattlas_lader_tur"><i></i></button></div>` : ''}` : ''}
-        ${til === 'klar' ? `<div class="set"><div><b>Klar kl.</b><span>${plan.length ? 'planlagt: ' + plan.join(', ') : 'ingen timer i planen lige nu'}</span></div><input class="inp" type="time" data-set="time|time.wattlas_lader_klar" value="${tid}"></div>${bilSoc !== null ? '' : `
+        ${til === 'klar' ? `<div class="set"><div><b>Klar kl.</b><span>${plan ? `planlagt: ${plan.tid} · ${nf(plan.kwh, plan.kwh < 10 ? 1 : 0)} kWh${plan.kr === null ? '' : ` · ca. ${nf(plan.kr)} kr.`}` : 'ingen timer i planen lige nu'}</span></div><input class="inp" type="time" data-set="time|time.wattlas_lader_klar" value="${tid}"></div>${bilSoc !== null ? '' : `
         <div class="set"><div><b>Energi</b><span>så meget skal bilen have · mangler ${nf(mangler, 1)} kWh${lt(mangler)}</span></div>${trin('wattlas_lader_kwh', 5, nf(tal('number.wattlas_lader_kwh')) + ' kWh')}</div>`}` : ''}
         ${x.fast_a ? '' : `<div class="set"><div><b>Laderens maks</b><span>gælder alle biler · højst ${nf(gA)} A (opsætningen)</span></div>${trin('wattlas_lader_maks_a', 1, nf(maksA) + ' A', gA)}</div>`}
         ${x.fast_a || !(wA > 345 || gemt > 0) || !this.st('number.wattlas_lader_bil_w_pr_a') ? '' : `<div class="set"><div><b>Forventet ladeeffekt</b><span>kW, din bil tager ved ${nf(gA)} A · kun til ladetid og plan, aldrig en grænse · ${gemt > 0 ? 'Wattlas retter selv tallet, når bilen lader' : '0 = som laderen, til Wattlas har målt bilen'}</span></div><input class="inp" type="number" min="0" max="${Math.ceil(gA * 0.69)}" step="0.1" data-set="num|number.wattlas_lader_bil_w_pr_a|${1000 / gA}" value="${Math.round(gemt * gA / 100) / 10}"></div>`}

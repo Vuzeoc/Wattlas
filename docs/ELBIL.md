@@ -50,6 +50,14 @@ Mangler elprisen i mere end 2 minutter, lades der ikke fra nettet i *Auto*. Har 
 den kan holde pause i et dyrt kvarter. Bruger du EMHASS, kan planen også lægge bilen i dyre timer mellem to billige – laderen springer dem over, så bilen kan få mindre end planlagt.
 Wattlas' lette hjerne bruger kun de billige timer. Service, slid og afgifter på bilen er ikke regnet med.
 
+## Se, hvornår bilen skal lade
+I *Auto* står planen under *Klar kl.* på fanen Elbil, fx *planlagt: 02:00–05:30 · 12 kWh · ca. 21 kr.* Prisen er regnet, som om al strømmen kommer fra nettet. Planen regnes om hvert 5. minut og kan flytte sig.
+*Planens logik* viser bilen i begge grafer sammen med husbatteriet:
+
+![Elbilen i Planens logik](billeder/elbil-plan.png)
+
+Planen kender den samlede importgrænse, men ikke de enkelte faser. Er der ikke plads på faserne til både bil og batteri, går bilen forud, og batteriet får mindre end planlagt.
+
 ## Tilstande
 | Tilstand | Hvad den gør |
 |---|---|

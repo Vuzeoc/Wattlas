@@ -446,8 +446,9 @@ Kun til aflæsning. Inverterens indstillinger ændres i inverteren eller Solarma
 Fanen ligger på Wattlas lige efter Live (før 1.1.0: på Wattlas Styring). Viser, hvad EMHASS har planlagt for de næste 24–48 timer, og hvorfor:
 
 - nøgletal for perioden: forventet regning, køb, sol, batteri og prisspænd
-- **Pris og batteriniveau**: én søjle pr. halve time, farvet efter hvad batteriet gør
+- **Pris og batteriniveau**: én søjle pr. halve time, farvet efter hvad batteriet gør. Højden er prisen, ikke mængden. Lader batteriet med under 1 kW, er søjlen svag
 - **Energi pr. halvtime**: sol, net, batteri og salg
+- **Elbilen** (kun når den er med i planen, i *Auto*): en stribe under søjlerne i den første graf, sin egen del af søjlen i den anden, og tidsrum, kWh og pris i forklaringen
 - **Hvorfor gør planen sådan?**: hver periode forklaret med priser og regnestykke
 - **Tjek – er planen fornuftig?**: 7 automatiske tjek, fx at reserven holdes, at netopladning ligger i de billigste
   timer, og at solstrøm først sælges, når batteriet er fuldt
@@ -474,7 +475,7 @@ Luk den med krydset, *Esc* eller et tryk uden for boksen.
 | **Elnet** | om du køber eller sælger, købs- og salgsprisen nu, købt og solgt i dag, hver fase og grænsen pr. fase. I grafen for døgn og uge er køb over 0 og salg under 0 |
 | **Hus** | hvor strømmen kommer fra lige nu, hvad den koster, og hvor meget af dagens forbrug der kom fra sol, batteri og elnet |
 | **Batteri** | hvor fuldt det er (den stiplede streg er reserven), kWh over reserven, hvornår det er fuldt eller når reserven, opladet og afladet i dag, prisen på strømmen i batteriet, temperatur og spænding |
-| **Elbil** | det, laderen gør, det du har valgt, bilens batteri, hvad der mangler, og de planlagte timer. Cirklen er der kun, når bilen er sat til eller lader |
+| **Elbil** | det, laderen gør, det du har valgt, bilens batteri, hvad der mangler, og hvornår den skal lade. Cirklen er der kun, når bilen er sat til eller lader |
 | **Inverteren** (logoet i midten) | temperatur, status, og om Wattlas styrer. Her er der kun døgn og uge |
 
 Tal, din inverter eller bil ikke melder, bliver ikke vist. *Måned* er de seneste 30 dage, og *År* er de seneste 12 måneder.

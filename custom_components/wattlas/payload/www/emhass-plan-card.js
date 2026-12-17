@@ -6,12 +6,14 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
   const VERSION = '1.2.0';
   // Tab er faste; batteri, reserve, slut-SOC, slid og net-loft læses fra Wattlas-indstillingerne (wattlas_styring.yaml)
   const P = {cap: 0, minSoc: 15, slutSoc: 30, eff: 0.95, slid: 0.25, maxNet: 0};
-  const C = {sol: '#ffb547', net: '#a78bfa', hus: '#38bdf8', bat: '#34d399', ok: '#22c55e', warn: '#f59e0b', err: '#ef4444', mut: '#64748b', blue: '#3b82f6', salg: '#f472b6'};
+  const C = {sol: '#ffb547', net: '#a78bfa', hus: '#38bdf8', bat: '#34d399', ok: '#22c55e', warn: '#f59e0b', err: '#ef4444', mut: '#64748b', blue: '#3b82f6', salg: '#f472b6', ev: 'var(--primary-text-color)'};
   const nf = (v, d = 0) => v === null || v === undefined || isNaN(v) ? '–' : Number(v).toLocaleString('da-DK', {minimumFractionDigits: d, maximumFractionDigits: d});
   const kr = (v, d = 2) => nf(v, d) + ' kr.';
   const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const dag = t => { const d = new Date(t), n = new Date(); const dd = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / 864e5);
     return dd === 0 ? 'i dag' : dd === 1 ? 'i morgen' : ['søn', 'man', 'tir', 'ons', 'tor', 'fre', 'lør'][d.getDay()]; };
+  // halve timer i træk samles: [02:00, 02:30, 04:00] → "02:00–03:00, 04:00–04:30"
+  const perioder = T => { const r = []; T.forEach(t => { if (r.length && r[r.length - 1][1] === t) r[r.length - 1][1] = t + 18e5; else r.push([t, t + 18e5]); }); return r.map(([a, b]) => hm(a) + '–' + hm(b)).join(', '); };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const RT = P.eff * P.eff; // tab ind og ud
@@ -42,15 +44,18 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       put('sensor.soc_batt_forecast', 'battery_scheduled_soc', 'soc_batt_forecast', 'soc');
       put('sensor.unit_load_cost', 'unit_load_cost_forecasts', 'unit_load_cost', 'buy');
       put('sensor.unit_prod_price', 'unit_prod_price_forecasts', 'unit_prod_price', 'sell');
-      const now = Date.now();
+      const now = Date.now(), ev = this._hass.states['sensor.wattlas_lader_plan'];
+      // elbilen (1.1.13): som fanen Elbil – kun i Auto, og en plan, der ikke er fornyet i 45 min, gælder ikke længere
+      if (this._hass.states['select.wattlas_lader_tilstand']?.state === 'klar' && now - new Date(ev?.last_updated) < 27e5) (ev.attributes.deferrables_schedule || []).forEach(r => {
+        const o = m.get(new Date(r.date).getTime()), v = parseFloat(r.wattlas_lader_plan ?? r.p_deferrable1 ?? r.p_deferrable0); if (o && v > 50) o.ev = v; });
       return [...m.values()].filter(s => s.t + 1800e3 > now && s.b !== undefined).sort((a, b) => a.t - b.t).map(s => {
-        const b = s.b || 0, g = s.g || 0;
+        const b = s.b || 0, g = s.g || 0, gh = g - (s.ev || 0);  // gh: uden elbilens køb
         // batteriet sælger (1.1.0): afladning, der går ud på nettet ud over solens overskud – kun med styringens regel (batterisalg.grund: mindst
         // 600 W afladning og eksport ud over solen), ellers sker salget ikke (audit 5/12 B6/C7)
         s.bs = b >= 600 && -g >= Math.max(0, s.pv || 0) + 600 ? Math.max(0, Math.min(b, -g - Math.max(0, (s.pv || 0) - (s.l || 0)))) : 0;
-        s.akt = b < -150 ? (g > 150 && g > (s.l || 0) + 150 ? 'netlad' : 'sollad') : s.bs > 150 ? 'bsalg' : b > 150 ? 'aflad' : 'hvile';
+        s.akt = b < -150 ? (gh > 150 && gh > (s.l || 0) + 150 ? 'netlad' : 'sollad') : s.bs > 150 ? 'bsalg' : b > 150 ? 'aflad' : 'hvile';
         // batteriet forsyner, men nettet dækker en del af huset (batteriet rækker ikke til hele den dyre periode, eller afladningsgrænsen)
-        s.netdel = s.akt === 'aflad' && g > 150 ? g / (g + b) : 0;
+        s.netdel = s.akt === 'aflad' && gh > 150 ? gh / (gh + b) : 0;
         if (g < -150) s.salg = true;
         return s; });
     }
@@ -75,7 +80,7 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       const impK = sum(s => kwh(Math.max(0, s.g || 0))), expK = sum(s => kwh(Math.max(0, -(s.g || 0))));
       const impKr = sum(s => kwh(Math.max(0, s.g || 0)) * (s.buy || 0)), expKr = sum(s => kwh(Math.max(0, -(s.g || 0))) * (s.sell || 0));
       const disK = sum(s => kwh(Math.max(0, s.b || 0))), chK = sum(s => kwh(Math.max(0, -(s.b || 0))));
-      const udenKr = sum(s => { const r = (s.l || 0) - (s.pv || 0); return r > 0 ? kwh(r) * (s.buy || 0) : -kwh(-r) * (s.sell || 0); });
+      const udenKr = sum(s => { const r = (s.l || 0) + (s.ev || 0) - (s.pv || 0); return r > 0 ? kwh(r) * (s.buy || 0) : -kwh(-r) * (s.sell || 0); });
       const medKr = impKr - expKr + disK * P.slid;
       const socs = S.map(s => s.soc).filter(v => v !== undefined), socMin = Math.min(...socs), socSlut = socs[socs.length - 1];
       const buys = S.map(s => s.buy).filter(v => v !== undefined);
@@ -108,7 +113,7 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
         }
         if (x.akt === 'aflad') {
           const kilde = tidl.length ? ladePris(tidl[tidl.length - 1]) / RT + P.slid : null;
-          const delt = x.s.filter(s => s.netdel), netK = delt.reduce((a, s) => a + kwh(s.g), 0);
+          const delt = x.s.filter(s => s.netdel), netK = delt.reduce((a, s) => a + kwh(s.g - (s.ev || 0)), 0);
           return `Strømmen koster gns. <b>${kr(p)}</b> fra elnettet. Batteriet leverer ${nf(e, 1)} kWh i stedet` +
             (kilde !== null ? ` til ca. <b>${kr(kilde)}</b> pr. kWh (netladet strøm inkl. tab og slid) → sparer <b style="color:${C.ok}">${kr(p - kilde)}</b> pr. kWh.` : ` – strømmen i batteriet er allerede betalt${sol ? ' (eller sol)' : ''}, så kun slid på ${kr(P.slid)} tæller.`) +
             (delt.length ? ` Elnettet dækker en del af huset (${nf(netK, 1)} kWh kl. ${delt.map(s => hm(s.t)).join(', ')}): batteriet rækker ikke til hele perioden (eller må ikke aflade mere), så strømmen købes, hvor den er billigst.` : '');
@@ -116,7 +121,12 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
         const næste = senere[0];
         return `Prisen (gns. ${kr(p)}) er ikke høj nok til, at det betaler sig at bruge batteriet nu` + (næste ? ` – strømmen gemmes til ${dag(næste.s[0].t)} kl. ${hm(næste.s[0].t)}, hvor den er dyrere.` : '.');
       };
-      const segHtml = seg.map((x, i) => `<li><div class="si" style="background:${farve[x.akt]}22;color:${farve[x.akt]}"><ha-icon icon="${ikon[x.akt]}"></ha-icon></div>
+      // elbilen: højst det, den mangler (den sidste halve time fyldes sjældent helt ud)
+      const evS = S.filter(s => s.ev), evW = evS.reduce((a, s) => a + s.ev, 0), evK = Math.min(kwh(evW), parseFloat(this.a('sensor.wattlas_lader', 'rest_kwh')) || Infinity), evP = evS.reduce((a, s) => a + s.ev * (s.buy || 0), 0) / evW;
+      const evHtml = evS.length ? `<li><div class="si" style="background:var(--secondary-background-color);color:${C.ev}"><ha-icon icon="mdi:car-electric"></ha-icon></div>
+        <div><div class="sh"><b>Elbilen lader</b><span>${dag(evS[0].t)} ${perioder(evS.map(s => s.t))}</span></div>
+        <p>Får ${nf(evK, 1)} kWh til gns. <b>${kr(evP)}</b> pr. kWh, i alt ca. <b>${kr(evK * evP, 0)}</b> Den skal være klar kl. ${esc((this._hass.states['time.wattlas_lader_klar']?.state || '').slice(0, 5))}. Er der ikke plads på faserne til både bil og batteri, går bilen forud, og batteriet får mindre end planlagt.</p></div></li>` : '';
+      const segHtml = evHtml + seg.map((x, i) => `<li><div class="si" style="background:${farve[x.akt]}22;color:${farve[x.akt]}"><ha-icon icon="${ikon[x.akt]}"></ha-icon></div>
         <div><div class="sh"><b>${navn[x.akt]}</b><span>${dag(x.s[0].t)} ${hm(x.s[0].t)}–${hm(x.s[x.s.length - 1].t + 1800e3)} · SOC ${nf(x.s[0].soc)} → ${nf(x.s[x.s.length - 1].soc)} %</span></div>
         <p>${forklar(x, i)}</p></div></li>`).join('');
 
@@ -167,14 +177,14 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
         <tr><td>Husprognose</td><td>Sidste 8 døgn halvtime for halvtime, justeret for udetemperatur – ${nf(lK, 1)} kWh</td></tr>
         <tr><td>Priser</td><td>Spotpris + nettarif (lav/høj/spids) + elafgift + moms (køb) · spot − gebyrer (salg)</td></tr>
         <tr><td>Genberegning</td><td>Hvert 5. minut med friske målinger · styringen følger planen hvert 30. sekund</td></tr></tbody></table>`;
-      const rows = S.map(s => `<tr><td>${dag(s.t)} ${hm(s.t)}</td><td>${nf(s.buy, 2)}</td><td>${nf(s.sell, 2)}</td>${sol ? `<td>${nf((s.pv || 0) / 1000, 1)}</td>` : ''}<td>${nf((s.l || 0) / 1000, 1)}</td>
+      const rows = S.map(s => `<tr><td>${dag(s.t)} ${hm(s.t)}</td><td>${nf(s.buy, 2)}</td><td>${nf(s.sell, 2)}</td>${sol ? `<td>${nf((s.pv || 0) / 1000, 1)}</td>` : ''}<td>${nf((s.l || 0) / 1000, 1)}</td>${evS.length ? `<td>${nf((s.ev || 0) / 1000, 1)}</td>` : ''}
         <td style="color:${(s.b || 0) < -150 ? C.net : (s.b || 0) > 150 ? C.bat : 'inherit'}">${nf(-(s.b || 0) / 1000, 1)}</td><td>${nf((s.g || 0) / 1000, 1)}</td><td>${nf(s.soc)} %</td>
         <td><span class="tag" style="background:${farve[s.akt]}33;color:${farve[s.akt]}">${navn[s.akt].replace('Batteriet ', '')}</span></td></tr>`).join('');
-      const tabel = `<button class="lnk" data-a="tabel">${this._open ? 'Skjul' : 'Vis'} alle ${S.length} halvtimer ›</button>${this._open ? `<div class="scroll"><table class="tbl"><thead><tr><th>Tid</th><th>Køb kr.</th><th>Salg kr.</th>${sol ? '<th>Sol kW</th>' : ''}<th>Hus kW</th><th>Batteri ind kW</th><th>Net kW</th><th>SOC</th><th>Handling</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
+      const tabel = `<button class="lnk" data-a="tabel">${this._open ? 'Skjul' : 'Vis'} alle ${S.length} halvtimer ›</button>${this._open ? `<div class="scroll"><table class="tbl"><thead><tr><th>Tid</th><th>Køb kr.</th><th>Salg kr.</th>${sol ? '<th>Sol kW</th>' : ''}<th>Hus kW</th>${evS.length ? '<th>Elbil kW</th>' : ''}<th>Batteri ind kW</th><th>Net kW</th><th>SOC</th><th>Handling</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
       const card = (t, i, inner, x = '') => `<section class="card ${x}"><h3><ha-icon icon="${i}"></ha-icon>${t}</h3>${inner}</section>`;
       return top + kpis +
-        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ...(sol ? [['Lader fra sol', C.sol]] : []), ['Batteri forsyner (grå top = del fra elnettet)', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
-        card('Energi pr. halvtime', 'mdi:chart-timeline-variant', effekt + this.legend([...(sol ? [['Sol', C.sol]] : []), ['Fra elnettet', C.net], ['Fra batteriet', C.bat], ['Ind i batteriet', '#7c3aed'], ['Solgt', C.salg], ['Husforbrug', C.hus]])) +
+        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([[S.some(s => s.akt === 'netlad' && s.b > -1000) ? 'Lader fra net (svag = under 1 kW)' : 'Lader fra net', C.net], ...(sol ? [['Lader fra sol', C.sol]] : []), ['Batteri forsyner (grå top = del fra elnettet)', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ...(evS.length ? [['Elbilen lader (stribe under søjlerne)', C.ev]] : []), ['Batteriniveau (højre akse)', C.hus]])) +
+        card('Energi pr. halvtime', 'mdi:chart-timeline-variant', effekt + this.legend([...(sol ? [['Sol', C.sol]] : []), ['Fra elnettet', C.net], ['Fra batteriet', C.bat], ...(evS.length ? [['Til elbilen', C.ev]] : []), ['Ind i batteriet', '#7c3aed'], ['Solgt', C.salg], ['Husforbrug', C.hus]])) +
         `<div class="g2">${card('Hvorfor gør planen sådan?', 'mdi:head-question-outline', `<ul class="seg">${segHtml}</ul>`)}
         <div class="stack">${card('Tjek – er planen fornuftig?', 'mdi:clipboard-check-outline', `<ul class="chk">${tjek.map(([ok, t, d]) => `<li><ha-icon icon="${ok ? 'mdi:check-circle' : 'mdi:alert-circle'}" style="color:${ok ? C.ok : C.warn}"></ha-icon><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>`)}
         ${card('Det regner EMHASS ud fra', 'mdi:calculator-variant-outline', grundlag)}</div></div>` +
@@ -183,12 +193,13 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
 
     legend(items) { return `<div class="legend">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`; }
 
+    // søjlens højde er prisen, ikke mængden: en opladning under 1 kW tegnes svagt, så den ikke ligner en rigtig ladetime (1.1.13)
     // søjler = købspris farvet efter handling, linje = SOC (højre akse 0-100 %)
     prisGraf(S, W) {
       const H = 280, L = 46, R = 44, T = 14, B = 30, n = S.length, bw = (W - L - R) / n;
       const mx = Math.ceil(Math.max(...S.map(s => s.buy || 0)) * 2) / 2 || 1;
       const y = v => T + (H - T - B) * (1 - v / mx), ys = v => T + (H - T - B) * (1 - v / 100);
-      const f = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
+      const svag = s => s.akt === 'netlad' && s.b > -1000, f = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
       let g = '';
       for (let k = 0; k <= 4; k++) { const v = mx * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${nf(v, 1)}</text><text x="${W - R + 6}" y="${y(v) + 4}" class="ax">${nf(k * 25)}%</text>`; }
       g += `<line x1="${L}" x2="${W - R}" y1="${ys(P.minSoc)}" y2="${ys(P.minSoc)}" stroke="${C.err}" stroke-dasharray="3 4" stroke-width="1"/>`;
@@ -196,8 +207,9 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       S.forEach((s, i) => { const x = L + i * bw, v = s.buy || 0;
         // nettets andel som grå top på søjlen (mindst 3 px, så en lille andel kan ses) – lilla er kun opladning (1.1.10)
         const del = s.netdel ? ` · batteri ${nf((s.b || 0) / 1000, 1)} kW + elnettet ${nf((s.g || 0) / 1000, 1)} kW` : '', hb = H - B - y(v), nh = s.netdel ? Math.min(hb, Math.max(3, hb * s.netdel)) : 0;
-        g += `<rect x="${x + 1}" y="${y(v) + nh}" width="${Math.max(1, bw - 2)}" height="${hb - nh}" rx="2" fill="${f[s.akt]}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %${del}</title></rect>`;
+        g += `<rect x="${x + 1}" y="${y(v) + nh}" width="${Math.max(1, bw - 2)}" height="${hb - nh}" rx="2" fill="${f[s.akt]}" opacity="${svag(s) ? '.35' : '.85'}"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %${del}</title></rect>`;
         if (s.netdel) g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${nh}" rx="2" fill="${C.mut}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}${del}</title></rect>`;
+        if (s.ev) g += `<rect x="${x}" y="${H - B + 2}" width="${bw}" height="5" fill="${C.ev}"><title>${hm(s.t)} elbilen lader: ${nf(s.ev / 1000, 1)} kW</title></rect>`;
         if (i % every === 0) g += `<text x="${x + bw / 2}" y="${H - 10}" class="ax" text-anchor="middle">${hm(s.t)}</text>`;
         if (i && new Date(s.t).getHours() === 0 && new Date(s.t).getMinutes() === 0) g += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - B}" stroke="var(--secondary-text-color)" stroke-dasharray="2 3"/><text x="${x + 4}" y="${T + 10}" class="ax">${dag(s.t)}</text>`; });
       g += `<polyline points="${S.map((s, i) => `${L + i * bw + bw / 2},${ys(s.soc || 0)}`).join(' ')}" fill="none" stroke="${C.hus}" stroke-width="3" stroke-linejoin="round"/>`;
@@ -211,15 +223,16 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
     effektGraf(S, W) {
       const H = 300, L = 46, R = 14, T = 14, B = 30, n = S.length, bw = (W - L - R) / n;
       const op = S.map(s => [Math.min(s.pv || 0, (s.l || 0) + Math.max(0, -(s.b || 0)) + Math.max(0, -(s.g || 0))), Math.max(0, s.g || 0), Math.max(0, s.b || 0)]);
+      op.forEach((o, i) => { let r = S[i].ev || 0; o[3] = 0; for (const k of [1, 0, 2]) { const v = Math.min(r, Math.max(0, o[k])); o[k] -= v; o[3] += v; r -= v; } });  // elbilens del af det, der kommer ind: først fra nettet
       const ned = S.map(s => [Math.max(0, -(s.b || 0)), Math.max(0, -(s.g || 0))]);
-      const top = Math.max(...op.map(a => a[0] + a[1] + a[2]), ...S.map(s => s.l || 0), 1) / 1000, bund = Math.max(...ned.map(a => a[0] + a[1]), 0) / 1000;
+      const top = Math.max(...op.map(a => a[0] + a[1] + a[2] + a[3]), ...S.map(s => s.l || 0), 1) / 1000, bund = Math.max(...ned.map(a => a[0] + a[1]), 0) / 1000;
       const mx = Math.ceil(top / 2) * 2, mn = -Math.ceil(bund / 2) * 2;
       const y = v => T + (H - T - B) * (1 - (v - mn) / ((mx - mn) || 1));
       let g = '';
       for (let k = 0; k <= 5; k++) { const v = mn + (mx - mn) * k / 5; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${nf(v, 0)}</text>`; }
       const every = Math.max(1, Math.ceil(n * 44 / W));
       S.forEach((s, i) => { const x = L + i * bw + 1, w = Math.max(1, bw - 2);
-        let acc = 0; [[op[i][0], C.sol, 'sol'], [op[i][1], C.net, 'fra nettet'], [op[i][2], C.bat, 'fra batteriet']].forEach(([v, c, nm]) => { v /= 1000; if (v <= 0) return;
+        let acc = 0; [[op[i][0], C.sol, 'sol'], [op[i][1], C.net, 'fra nettet'], [op[i][2], C.bat, 'fra batteriet'], [op[i][3], C.ev, 'til elbilen']].forEach(([v, c, nm]) => { v /= 1000; if (v <= 0) return;
           g += `<rect x="${x}" y="${y(acc + v)}" width="${w}" height="${y(acc) - y(acc + v)}" fill="${c}"><title>${hm(s.t)} ${nm}: ${nf(v, 1)} kW</title></rect>`; acc += v; });
         acc = 0; [[ned[i][0], '#7c3aed', 'ind i batteriet'], [ned[i][1], C.salg, 'solgt']].forEach(([v, c, nm]) => { v /= 1000; if (v <= 0) return;
           g += `<rect x="${x}" y="${y(-acc)}" width="${w}" height="${y(-acc - v) - y(-acc)}" fill="${c}"><title>${hm(s.t)} ${nm}: ${nf(v, 1)} kW</title></rect>`; acc += v; });
