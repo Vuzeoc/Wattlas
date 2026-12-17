@@ -253,6 +253,75 @@ async def main():
     o = flow(); await o.async_step_lader({'lader': v2c})
     await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False})
     assert 'bil_soc' not in o._lader, 'ryddet igen'
+    # 1.1.12: Konfigurer → Bilen – uden at prøve laderen igen; laderens eget valg og en kørende styring røres ikke
+    o = flow(); r = await o.async_step_bil()
+    assert r['step_id'] == 'bil' and 'bil' in (await flow().async_step_init())['menu_options'], r
+    r = await o.async_step_bil({'hybrid': True, 'bil_soc': 'sensor.bil_battery_level', 'bil_kwh': 2})
+    assert r['errors'] == {'bil_kwh': 'bil_kwh'}, r
+    styr, laderen = hass.data[M.NOEGLE], {k: x for k, x in entry.data['lader'].items() if not k.startswith('bil_')}
+    await hass.services.async_call('select', 'select_option', {'entity_id': 'select.wattlas_lader_tilstand', 'option': 'stop'}, blocking=True)
+    r = await o.async_step_bil({'hybrid': True, 'bil_soc': 'sensor.bil_battery_level', 'bil_kwh': 17})
+    felter = {str(k): (k.description or {}).get('suggested_value') for k in r['data_schema'].schema}
+    assert r['step_id'] == 'bil_ok' and felter == {'bil_stik': 'binary_sensor.bil_plugged_in', 'bil_hjem': None, 'bil_km': 'sensor.bil_range', 'bil_el': None, 'bil_benzin': None, 'benzinpris': None}, felter
+    r = await o.async_step_bil_ok({'bil_stik': 'binary_sensor.bil_plugged_in', 'bil_hjem': 'device_tracker.bil', 'bil_el': 25, 'bil_benzin': 7, 'benzinpris': 13.5})
+    k = entry.data['lader']
+    assert r['type'] == 'create_entry' and k == {**laderen, 'bil_soc': 'sensor.bil_battery_level', 'bil_kwh': 17.0, 'bil_stik': 'binary_sensor.bil_plugged_in',
+                                                 'bil_hjem': 'device_tracker.bil', 'bil_el': 25.0, 'bil_benzin': 7.0}, ('rækkevidden ryddet', k)
+    assert hass.data[M.NOEGLE] is styr and styr.d == k and hass.states.get('select.wattlas_lader_tilstand').state == 'stop', 'styringen fortsætter'
+    assert hass.states.get('number.wattlas_lader_benzinpris').state == '13.5'
+    # 1.1.12: kun forbruget rettes midt i en ladning: det ladede huskes, og et valgt mål på 50 % røres ikke. En anden bil begynder forfra
+    styr.soc = (50.0, 1.0)
+    await hass.services.async_call('number', 'set_value', {'entity_id': 'number.wattlas_lader_maal', 'value': 50}, blocking=True)
+    o = flow(); await o.async_step_bil({'hybrid': True, 'bil_soc': 'sensor.bil_battery_level', 'bil_kwh': 17})
+    await o.async_step_bil_ok({'bil_stik': 'binary_sensor.bil_plugged_in', 'bil_hjem': 'device_tracker.bil', 'bil_el': 24, 'bil_benzin': 7, 'benzinpris': 13.5})
+    assert styr.soc == (50.0, 1.0) and styr.d['bil_el'] == 24 and float(hass.states.get('number.wattlas_lader_maal').state) == 50, (styr.soc, styr.d)
+    o = flow(); await o.async_step_bil({'hybrid': True, 'bil_soc': 'sensor.bil_battery_level', 'bil_kwh': 17})
+    await o.async_step_bil_ok({'bil_stik': 'binary_sensor.bil_plugged_in', 'bil_hjem': 'device_tracker.bil', 'bil_el': 25, 'bil_benzin': 7, 'benzinpris': 13.5})
+    o = flow(); await o.async_step_lader({'lader': v2c})
+    await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False, 'bil_soc': 'sensor.anden_bil', 'bil_kwh': 60})
+    assert not {'bil_el', 'bil_benzin', 'bil_hjem'} & set(o._lader), ('en anden bil: ikke den gamles forbrug', o._lader)
+    # laderen vælges igen: bilen beholdes med brugerens egne rettelser
+    o = flow(); await o.async_step_lader({'lader': v2c})
+    await o.async_step_lader_ok({'faser': '3', 'maks_a': 15, 'ret': False, 'bil_soc': 'sensor.bil_battery_level', 'bil_kwh': 17})
+    assert {a: x for a, x in o._lader.items() if a.startswith('bil_')} == {a: x for a, x in k.items() if a.startswith('bil_')}, o._lader
+    # hybrid uden bilen i HA, og fra igen
+    o = flow(); r = await o.async_step_bil({'hybrid': True})
+    assert {str(x) for x in r['data_schema'].schema} == {'bil_el', 'bil_benzin', 'benzinpris'}, r
+    await o.async_step_bil_ok({'bil_el': 20, 'bil_benzin': 6, 'benzinpris': 14})
+    assert entry.data['lader'] == {**laderen, 'bil_el': 20.0, 'bil_benzin': 6.0} and styr.soc == (None, 0.0), entry.data['lader']
+    r = await flow().async_step_bil({'hybrid': False})
+    assert r['type'] == 'create_entry' and entry.data['lader'] == laderen and styr.d == laderen, entry.data['lader']
+    # beviset fra prøven tages tilbage, mens vinduet er åbent: det må ikke komme igen
+    o = flow(); await o.async_step_bil({'hybrid': True})
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'lader': {**laderen, 'proevet': False, 'inde': False}})
+    await o.async_step_bil_ok({'bil_el': 20, 'bil_benzin': 6, 'benzinpris': 14})
+    assert entry.data['lader']['proevet'] is False and entry.data['lader']['inde'] is False, entry.data['lader']
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'lader': laderen})
+    # en plug-in-hybrid: rækkevidden på strøm, placeringen og forbruget
+    lader(hass, 'bilmaerke2', [('sensor', 'fuel_range', '700', {'unit_of_measurement': 'km'}), ('sensor', 'total_range', '760', {'unit_of_measurement': 'km'}),
+                               ('sensor', 'ev_range_while_charging', '70', {'unit_of_measurement': 'km'}), ('sensor', 'ev_range', '60', {'unit_of_measurement': 'km'}),
+                               ('sensor', 'battery_level', '61', {'unit_of_measurement': '%', 'device_class': 'battery'}), ('sensor', 'ev_consumption', '25.5', {'unit_of_measurement': 'kWh/100km'}),
+                               ('device_tracker', 'location', 'home', {}), ('binary_sensor', 'plugged_in', 'on', {'device_class': 'plug'})], 'hybrid')
+    assert F.bil_fra(hass, 'sensor.hybrid_battery_level') == {'bil_soc': 'sensor.hybrid_battery_level', 'bil_stik': 'binary_sensor.hybrid_plugged_in', 'bil_km': 'sensor.hybrid_ev_range',
+                                                              'bil_hjem': 'device_tracker.hybrid_location'}, F.bil_fra(hass, 'sensor.hybrid_battery_level')
+    assert F.bil_el(hass, 'sensor.hybrid_battery_level') == 25.5 and F.bil_el(hass, 'sensor.bil_battery_level') is None and F.bil_el(hass, '') is None
+    # rutens mål er ikke bilens placering, og er der flere, gættes der ikke
+    lader(hass, 'bilmaerke3', [('sensor', 'battery_level', '61', {'unit_of_measurement': '%', 'device_class': 'battery'}), ('device_tracker', 'route', 'not_home', {}),
+                               ('device_tracker', 'location', 'home', {})], 'rute')
+    lader(hass, 'bilmaerke4', [('sensor', 'battery_level', '61', {'unit_of_measurement': '%', 'device_class': 'battery'}), ('device_tracker', 'a', 'home', {}),
+                               ('device_tracker', 'b', 'home', {})], 'to')
+    assert F.bil_fra(hass, 'sensor.rute_battery_level')['bil_hjem'] == 'device_tracker.rute_location' and 'bil_hjem' not in F.bil_fra(hass, 'sensor.to_battery_level')
+    # laderen melder fejl: ingen prøve
+    S('sensor.v2c_fejl', 'Faulted')
+    assert await F.proev(hass, {**d[v2c], 'status': 'sensor.v2c_fejl', 'faser': 3}, sov) == {'fejl': 'laderfejl'}
+    assert await F.proev(hass, {**d[v2c], 'effekt': 'sensor.findes_ikke', 'status': 'sensor.v2c_fejl', 'faser': 3}, sov) == {'fejl': 'laderfejl'}, 'fejlen siges først'
+    # ingen lader: siges
+    gl = entry.data
+    hass.config_entries.async_update_entry(entry, data={k: x for k, x in gl.items() if k != 'lader'})
+    r = await flow().async_step_bil()
+    assert r['type'] == 'abort' and r['reason'] == 'bil_uden_lader', r
+    hass.config_entries.async_update_entry(entry, data=gl)
+    print('Konfigurer → Bilen (hybrid, uden ny prøve, beholdes, rækkevidde på strøm): OK')
     ægte = F.proev
     for svar, gemt in (({'start': True, 'strom': True, 'stop': True, 'inde': True}, True), ({'start': True, 'strom': False, 'stop': True, 'inde': True}, 'kun til/fra'),
                        ({'start': True, 'strom': True, 'stop': False, 'inde': True}, False), ({'fejl': 'plads'}, False),

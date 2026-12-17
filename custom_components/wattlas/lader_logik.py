@@ -179,6 +179,14 @@ def bil_rest(soc: float, maal: float, bil_kwh: float, ladet_siden: float) -> flo
     return max(0.0, (maal - soc) / 100 * bil_kwh / TAB - max(0.0, ladet_siden))
 
 
+def benzin_graense(pris: float | None, benzin: float | None, el: float | None) -> float | None:
+    """Plug-in-hybrid: den højeste pris på strøm (kr./kWh fra laderen), hvor en km på strøm ikke er dyrere end på benzin. pris i kr./l, benzin i
+    l/100 km, el i kWh/100 km fra bilens batteri (ladetabet lægges til). None = ikke en hybrid. Kendes benzinprisen ikke, er grænsen 0 (ingen ladning)."""
+    if not benzin or not el or benzin <= 0 or el <= 0:
+        return None
+    return round(max(0.0, pris or 0.0) * benzin * TAB / el, 2)
+
+
 def noedvendig(rest: float, maks_a: int, antal: int, volt: float, timer: float) -> tuple[bool, bool]:
     """(færdig, nød): nød = resten (kWh) nås kun ved at lade fuldt fra nu af, med en halv times og 10 % luft."""
     if rest <= 0.05:

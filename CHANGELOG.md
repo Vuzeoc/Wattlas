@@ -2,6 +2,24 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.12 – plug-in-hybrid: strøm mod benzin
+- **Plug-in-hybrid: *Klar til tid* kan lade kun, når strøm er billigere end benzin.** Skriv bilens forbrug på strøm og benzin under *Konfigurer → Bilen*, og
+  benzinprisen på fanen Elbil. Wattlas viser grænsen i kr./kWh. I dyrere timer lades der ikke, heller ikke for at nå at blive fuld – resten kører du på benzin
+  - Kender Wattlas ikke elprisen, lades der ikke fra nettet i *Klar til tid*
+  - *Lad nu* lader stadig uanset prisen. I *Solladning* bruges tilskuddet fra nettet eller husbatteriet ikke i timer, hvor benzin er billigst
+  - Har du ikke en plug-in-hybrid, er intet ændret
+- **Nyt punkt: *Konfigurer → Bilen*.** Vælg eller ret bilen uden at prøve laderen igen. Prøver du laderen igen, beholdes bilen
+- **Bilens procent bruges kun, når bilen er hjemme**, hvis bilen har sin placering i Home Assistant. Før var det nok, at stikket sad i bilen, også et andet sted.
+  Har du allerede valgt bilen, så åbn *Konfigurer → Bilen* og vælg dens placering
+- **Rækkevidden på strøm vælges før den samlede** med benzin. Du kan også selv vælge den
+- *Planlagt* på fanen Elbil viser ikke længere gamle timer, når bilen ikke er med i planen mere
+- **Wattlas viser, når laderen selv melder en fejl** (OCPP: *Faulted*), og starter den ikke imens. Før stod der bare *Stoppet* eller *Venter*
+  - Viser Home Assistant stadig den sidste effekt, mens laderen melder fejl, tæller den ikke længere med i *Ladet*, og laderen skal ikke prøves igen bagefter
+- **Historik på Anlægstjek viser kun det, du ikke har læst.** Læste hændelser ligger under *Vis læste*, hvor der også står, hvor mange af dem der stadig er i gang
+- **Bilens seneste procent huskes ved korte udfald.** Faldt bilens sky ud, kunne Wattlas gå over til det valgte antal kWh og starte en bil, der var færdig
+- **Prøvet sådan:** hybrid-ladningen og laderens egen fejl er prøvet i tests og i en test-installation af Home Assistant med en falsk lader og bil. Ikke på en
+  rigtig bil eller lader endnu
+
 ## 1.1.11 – overvågning af hele anlægget, historik og valgfri AI
 - **Ny side: *Anlægstjek* i Wattlas Styring.** Wattlas finder selv målingerne på inverteren og sammenligner dem med det, der er normalt hos dig: strenge,
   batterier, netspænding, inverterens tab og temperatur, varmepumpe, husets forbrug og elbil-laderen. Siden viser, hvad der overvåges, og hvad der ikke kan

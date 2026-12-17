@@ -580,6 +580,7 @@
           "priser": "Priser og tariffer",
           "elbil": "Elbil: laderens måling (når Wattlas ikke styrer laderen)",
           "lader": "Elbil-lader: lad Wattlas styre den",
+          "bil": "Bilen: batteri i %, plug-in-hybrid og benzinpris",
           "sonnen": "SonnenBatterie: adresse og token",
           "inverter2": "Ekstra inverter uden batteri (inverter 2)",
           "overvaagning": "Overvågning: varmepumpe, ekstra enheder og fravalg",
@@ -762,6 +763,36 @@
           "maks_a": "Laderens egen sikring minus lidt luft: 16 A-gruppe → 15 A, hvis du er i tvivl. Aldrig mere end gruppen tåler."
         }
       },
+      "bil": {
+        "title": "Din bil",
+        "description": "Har du bilen i Home Assistant, så vælg dens **batteri i %** og skriv batteriets størrelse. Så kan du vælge *lad til 80 %* i stedet for kWh.\n\n**Plug-in-hybrid:** Wattlas kan sammenligne strøm med benzin og kun lade i *Klar til tid*, når strømmen er billigst. Det kræver ikke, at bilen er i Home Assistant.\n\nLaderen skal ikke prøves igen.",
+        "data": {
+          "bil_soc": "Bilens batteri i % (kun hvis bilen er i Home Assistant)",
+          "bil_kwh": "Bilens batteri i kWh",
+          "hybrid": "Bilen er en plug-in-hybrid"
+        },
+        "data_description": {
+          "bil_kwh": "Det, der kan bruges af batteriet – ofte lidt mindre end tallet i brochuren."
+        }
+      },
+      "bil_ok": {
+        "title": "Mere om bilen",
+        "description": "Ret det, der er forkert, og lad resten stå.\n\nFor en plug-in-hybrid regner Wattlas sådan: benzinpris × liter pr. 100 km, delt med den strøm, de samme 100 km koster fra laderen (bilens forbrug + 10 % tab). Grænsen i kr./kWh står bagefter på fanen *Elbil*, hvor du også kan rette benzinprisen.",
+        "data": {
+          "bil_stik": "Er stikket i bilen?",
+          "bil_hjem": "Bilens placering",
+          "bil_km": "Rækkevidde på strøm",
+          "bil_el": "Forbrug på strøm",
+          "bil_benzin": "Forbrug på benzin",
+          "benzinpris": "Benzinpris"
+        },
+        "data_description": {
+          "bil_hjem": "Så regnes bilens procent kun med, når bilen er hjemme – ikke når den lader et andet sted. Wattlas ser kun, om den er hjemme.",
+          "bil_km": "Har bilen flere, så vælg den uden benzin.",
+          "bil_el": "Se bilens kørecomputer. Foreslået, hvis bilen selv melder det.",
+          "bil_benzin": "Når den kører på benzin alene. Kørecomputerens gennemsnit er tit for lavt, fordi strømmen er regnet med."
+        }
+      },
       "lader_roller": {
         "title": "Hvad er hvad?",
         "description": "Kun *Effekt* skal udfyldes, plus enten en kontakt, to knapper eller et strøm-tal. Er du i tvivl, så lad feltet stå tomt.",
@@ -846,6 +877,7 @@
     },
     "abort": {
       "install_fejl": "Installationen blev ikke gennemført: {fejl}",
+      "bil_uden_lader": "Vælg først din lader under *Elbil-lader: lad Wattlas styre den*. Bilen hører til laderen.",
       "genstart_foerst": "Genstart Home Assistant først – Wattlas' nye filer er ikke indlæst endnu.",
       "lader_styret": "Wattlas styrer allerede din lader og kender dens måling. *Kun fra elnettet* slås til og fra på fanen Elbil i appen.",
       "lader_ikke_styret": "{svar}\n\nWattlas styrer ikke laderen. {efter} Se guiden *Elbil-lader* for, hvad laderen skal kunne."

@@ -278,7 +278,8 @@ async def forbindelse():
     import aiohttp
     hass = await ny_hass()
     hass.config_entries.async_entries = lambda d=None: [types.SimpleNamespace(data={'emhass_noegle': 'x', 'emhass_adresse': 'http://emhass:5000'})]
-    kald = types.SimpleNamespace(hass=hass, data={'handling': 'publish-data', 'data': {}})
+    kald = types.SimpleNamespace(hass=hass, data={'handling': 'publish-data', 'data': {'a': 1, E.HALVE_TIMER: [None, [2]]}})
+    sendt = []
 
     class Svar:
         status = 200
@@ -289,7 +290,7 @@ async def forbindelse():
     def session(fejl):
         n = []
         def post(*a, **k):
-            n.append(1)
+            n.append(1); sendt[:] = [k['json']]
             if len(n) <= len(fejl):
                 raise fejl[len(n) - 1]
             return Svar()
@@ -305,6 +306,7 @@ async def forbindelse():
             except HomeAssistantError:
                 r = 'fejl'
             assert r == ventet and len(n) == forsoeg, (fejl, r, len(n))
+            assert E.HALVE_TIMER not in sendt[0] and sendt[0] == {'a': 1}, ('Wattlas\' eget felt sendes ikke til EMHASS', sendt)
     finally:
         E.async_get_clientsession = ur
     await hass.async_stop(force=True)

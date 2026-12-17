@@ -39,6 +39,13 @@ for daarlig in ({'faser_w': [1, 2]}, {'faser_v': [230, 230, 0]}, {'faser_v': [23
     assert plads(**{'faser_w': [0, 0, 0], 'faser_v': V3, 'graense_a': 20, 'import_w': 0, 'importloft_w': 12000, 'egen_w': 0, 'antal': 3, **daarlig}) is None, daarlig
 print('Plads på faserne og under importloftet: OK')
 
+# --- plug-in-hybrid (1.1.12): højeste pris på strøm, før benzin er billigere ---
+G = L.benzin_graense
+assert G(13, 7, 25) == 3.28 and G(13.5, 5, 18) == 3.38  # kr./l × l/100 km × 0,9 ÷ kWh/100 km
+assert all(G(13, b, e) is None for b, e in ((None, 25), (7, None), (0, 25), (7, 0), (-7, 25), (7, -25)))  # ikke en hybrid: ingen grænse
+assert G(None, 7, 25) == G(0, 7, 25) == G(-5, 7, 25) == 0  # ukendt benzinpris: lader ikke i stedet for at gætte
+print('Plug-in-hybrid, grænsen: OK')
+
 # --- tilstande ---
 for til, kw, svar in (('fra', {}, None), ('vrøvl', {}, None), ('stop', {}, 0), ('lad_nu', {}, 16), ('klar', {}, 0), ('klar', {'plan': True}, 16), ('klar', {'noed': True}, 16),
                       ('klar', {'plan': True, 'noed': True, 'faerdig': True}, 0), ('sol', {}, 0), ('sol', {'sol_a': 5.9}, 0), ('sol', {'sol_a': 9.7}, 9), ('sol', {'sol_a': 40}, 16),

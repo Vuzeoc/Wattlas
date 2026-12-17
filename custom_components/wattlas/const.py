@@ -13,6 +13,8 @@ FLYT_VED_STOP = "wattlas_flyt_ved_stop"  # hass.data: en ældre versions pakker 
 EMHASS_SLUG = "5b918bf2_emhass"
 # 1.1.2: reparationen "styringen slået fra efter en nedgradering" (kerne.py opretter, kontrol.py fjerner, når brugeren slår styringen til)
 STYRING_FRA = "styring_fra_nedgradering"
+FEJL_GRUND = "laderen melder fejl"  # sensor.wattlas_lader, når laderen selv melder en fejl (lader, bestilling, afvigelser)
+HALVE_TIMER = "wattlas_halve_timer"  # kun til den lette hjerne: de tilladte halve timer pr. last. EMHASS kender den ikke og får den ikke
 
 # Knapper til det, der mangler (my.home-assistant.io åbner den rigtige side i brugerens egen HA)
 LINK = {

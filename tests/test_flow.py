@@ -796,7 +796,7 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     om = hass.config_entries.options
     r = await om.async_init(entry.entry_id)
-    assert r['type'] == 'menu' and set(r['menu_options']) == {'hjerne', 'forbindelser', 'batteri', 'elnet', 'netselskab', 'priser', 'elbil', 'lader', 'overvaagning', 'ai'}, r
+    assert r['type'] == 'menu' and set(r['menu_options']) == {'hjerne', 'forbindelser', 'batteri', 'elnet', 'netselskab', 'priser', 'elbil', 'lader', 'bil', 'overvaagning', 'ai'}, r
     # 1.1.11: Overvågning – alle felter er valgfri, valgene ligger på opsætningen, og et tomt felt fjerner dem igen
     for valgt, gemt in (({'varmepumpe': 'sensor.vp', 'fravalgt': ['sensor.emhass_m_load_w_totalpower']},) * 2, ({}, {})):
         a = await om.async_configure((await om.async_init(entry.entry_id))['flow_id'], {'next_step_id': 'overvaagning'})

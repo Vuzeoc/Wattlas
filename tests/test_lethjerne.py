@@ -176,6 +176,14 @@ async def ha():
 
     async def kald(handling, data):
         return (await hass.services.async_call('wattlas', 'emhass', {'handling': handling, 'data': data}, blocking=True, return_response=True))
+    # 1.1.12: elbilen som plug-in-hybrid må kun få de halve timer, den har lov til – heller ikke når en anden last har taget de billige
+    from custom_components.wattlas import emhass as E
+    from custom_components.wattlas import lethjerne as LH
+    h = bestil(load_cost_forecast=[5.0, 5.0, 1.0] + [5.0] * 6 + [1.0] + [5.0] * 38, maximum_power_from_grid=7000, number_of_deferrable_loads=2, nominal_power_of_deferrable_loads=[2000, 5000],
+               operating_hours_of_each_deferrable_load=[1, 1], start_timesteps_of_each_deferrable_load=[0, 2], end_timesteps_of_each_deferrable_load=[N, 10],
+               **{E.HALVE_TIMER: [None, [2, 9]]})
+    laster = LH.optimer(h, 0.0)['laster']
+    assert [i for i, w in enumerate(laster[1]) if w] == [2, 9], laster[1]
     cid = [dict(entity_id='sensor.p_deferrable0', unit_of_measurement='W', friendly_name='Wattlas fleksibel forbruger'),
            dict(entity_id='sensor.wattlas_lader_plan', unit_of_measurement='W', friendly_name='Wattlas elbil')]
     d = bestil(load_cost_forecast=[1.0] * 16 + [4.0] * 16 + [2.0] * 16, number_of_deferrable_loads=2, nominal_power_of_deferrable_loads=[2000, 3000],

@@ -218,7 +218,14 @@ def ladning():
     assert en([(60, 16, 11000.0), (40, 16, 3700.0)], soc=90)[0]['fald'] is None, 'over 80 % skruer bilen selv ned'
     assert en([(20, 16, 11000.0), (5, 16, 0.0), (20, 16, 11000.0)])[0]['afbrud'] == 1
     assert en([(20, 16, 11000.0), (5, 0, 0.0), (20, 16, 11000.0)])[0]['afbrud'] == 0, 'stoppet af Wattlas'
+    assert en([(20, 16, 11000.0), (60, 0, 0.0), (20, 16, 11000.0)], soc=60)[0]['afbrud'] == 0, 'venter på prisen (plug-in-hybrid): ikke et udfald'
     assert en([(5, 16, 11000.0)])[0] is None, 'for kort'
+    # 1.1.12: laderens egne fejl midt i ladningen tælles, selv om Wattlas selv beder om 0 A imens. Uden for ladningen tælles de ikke
+    L, n = A.Ladning(), 0
+    for grund, minutter, w in (('lader', 20, 11000.0), (A.FEJL_GRUND, 2, 11000.0), ('lader', 10, 11000.0), (A.FEJL_GRUND, 3, 0.0), ('hviler', 5, 0.0), (A.FEJL_GRUND, 1, 0.0), ('lader', 20, 11000.0)):
+        for _ in range(minutter):
+            L.tag({'grund': grund, 'ordre_a': 16 if w else 0, 'effekt_w': w, 'tilsluttet': True}, t0 + timedelta(minutes=n)); n += 1
+    assert L.nu()['afbrud'] == 2 and L.tag({'ordre_a': 0, 'effekt_w': 0, 'tilsluttet': False}, t0 + timedelta(minutes=n))['afbrud'] == 2 and L.fejl == 0, L.fejl
     L = A.Ladning()
     assert L.tag({'effekt_w': None}, t0) is None and L.tag({'effekt_w': 0, 'tilsluttet': True}, t0) is None and not L.r
     for n in range(30):

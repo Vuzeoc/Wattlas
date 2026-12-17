@@ -18,7 +18,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import lethjerne
-from .const import DOMAIN
+from .const import DOMAIN, HALVE_TIMER
 
 _LOGGER = logging.getLogger(__name__)
 TIMEOUT_S = {"naive-mpc-optim": 120, "publish-data": 60}  # de eneste kald, tjenesten kan lave
@@ -41,7 +41,7 @@ async def _kald(call: ServiceCall) -> dict:
     handling = call.data["handling"]
     for forsoeg in (1, 2):
         try:
-            async with async_get_clientsession(hass).post(f"{adresse}/action/{handling}", json=call.data["data"],
+            async with async_get_clientsession(hass).post(f"{adresse}/action/{handling}", json={k: v for k, v in call.data["data"].items() if k != HALVE_TIMER},
                                                           headers={"Authorization": f"Bearer {noegle}"},
                                                           timeout=aiohttp.ClientTimeout(total=TIMEOUT_S[handling])) as r:
                 return {"status": r.status, "content": await r.text(errors="replace")}

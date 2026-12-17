@@ -1,6 +1,6 @@
 # Audit 4/12 E1: kortets historik henter det hele igen, når appen har stået åben over et døgn uden at hente (bærbar i dvale fredag → mandag).
 # Det byggede kort køres i node med en lille falsk browser. Kør: python tests/test_kort_historik.py
-import os, pathlib, shutil, subprocess, sys, tempfile
+import os, pathlib, re, shutil, subprocess, sys, tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 node = shutil.which('node')
@@ -346,9 +346,15 @@ for (const [n, loft] of [['impmax', 17000], ['impmax0', 0]]) { const kald = [], 
       {callWS: async m => { if (m.type === 'call_service' && m.service === 'haendelser') { ws.push(m); return svar(); } return m.type === 'call_service' ? {response: {dage: []}} : {}; }, callService: async (...x) => { ks.push(x); }});
     globalThis.location.hash = '#tjek'; const x = new App(); x.setConfig({tabs: S2}); x.hass = S(1); await vent(30);
     const html = () => { x._last = 0; x._render(); return x.shadowRoot.innerHTML; }, his = () => { const h = html(); return h.slice(h.indexOf('class="his"'), h.indexOf('class="card graf"')); }, tryk = (k, v) => x._klik({target: {closest: () => ({dataset: {a: k, v}})}}), antal = h => (h.match(/data-a="his"/g) || []).length;
-    const h0 = his(), n0 = ws.length; html(); x.hass = S(1); await vent(10); const n1 = ws.length; x._last = 0; x.hass = S(2); await vent(10); const n2 = ws.length;
+    const hl = his(); tryk('hislaest'); const h0 = his(), n0 = ws.length; html(); x.hass = S(1); await vent(10); const n1 = ws.length; x._last = 0; x.hass = S(2); await vent(10); const n2 = ws.length;
     ud.his = [n0 === 1 && n1 === 1 && n2 === 2 && ws[0].return_response === true, h0.includes('Historik (1 ulæst)') && antal(h0) === 10 && (h0.match(/>Besked · /g) || []).length === 7 && (h0.match(/mdi:check-circle/g) || []).length === 1 && h0.includes('Afsluttet af dig · Bekræftet') && h0.includes('Vis flere (5)') && h0.includes('24 måneder') && !/NaN|undefined|null/.test(h0), h0.includes('&lt;b&gt;Lidt strøm') && !h0.includes('<b>Lidt strøm</b>') && !h0.includes('Linje 1') && h0.includes('2 gange') && h0.includes('Inverter 2')];
+    // læste er foldet væk, til man beder om dem (hl = før trykket); knappen siger, hvor mange der stadig er i gang
+    ud.his.push(antal(hl) === 1 && hl.includes('Lidt strøm') && hl.includes('Vis læste (14)') && !hl.includes('Vis flere') && h0.includes('Skjul læste'));
     tryk('hismere'); ud.his.push(antal(his()) === 15);
+    // den, man åbner, bliver stående, til den lukkes; den næste, man åbner, folder den væk
+    { tryk('hislaest'); const ks0 = ks.length; tryk('his', 'a1'); const aaben = his(); tryk('his', 'a1'); const lukket = his(); x._hisF.alvor = 'fejl'; const fejl = his(); x._hisF.alvor = '';
+      ud.his.push(antal(aaben) === 1 && aaben.includes('aria-expanded="true"><b>') && aaben.includes('Vis læste (14)'), antal(lukket) === 0 && lukket.includes('Alle hændelser her er læst') && lukket.includes('Vis læste (15, heraf 1 i gang)'), antal(fejl) === 0 && fejl.includes('Vis læste (1)'));
+      x._his.find(h => h.id === 'a1').laest = false; ks.length = ks0; tryk('hislaest'); }
     tryk('his', 'a1'); const h1 = his(); ud.his.push(JSON.stringify(ks) === '[["wattlas","haendelse",{"handling":"laest","id":"a1"}]]', h1.includes('Linje 1\n&lt;script&gt;2') && h1.includes('(3 gange, senest') && h1.includes('Målt 43 %, forventet 92,5 %') && h1.includes('&lt;i&gt;G') && h1.includes('value="&quot;&gt;&lt;img src=x&gt;"') && !h1.includes('<img src=x') && !h1.includes('<script>2'),
       h1.includes('Det er mit eget valg') && h1.includes('data-v="ignorer|a1"') && h1.includes('data-v="fejlagtig|a1"') && h1.includes('aria-expanded="true"') && !h1.includes('ulæst)'));
     // "Det er mit eget valg" kun, når der er en hændelse, som ikke er overstået (ellers er der intet at afslutte)
@@ -379,7 +385,7 @@ for (const [n, loft] of [['impmax', 17000], ['impmax0', 0]]) { const kald = [], 
     const x = await ny(), h = html(x), del = h.slice(h.indexOf('Hvad overvåges'));
     ud.ov = [n === 1, h.includes('Streng 1: Leverer strøm') && h.includes('Streng &lt;script&gt;1') && !h.includes('Streng <script>1'), h.includes('Sammenlignet og normalt (1)') && h.includes('Kan ikke sammenlignes endnu (1)') && h.includes('Mangler &lt;u&gt;ladninger'), h.includes('Målinger, der læses (1)') && h.includes('Målinger, der ikke kan overvåges (1)') && h.includes('Streng &lt;b&gt;1') && h.includes('Fravalgt &lt;i&gt;af dig.'),
       del.includes('1.042 dage') && !del.includes('gemmes ikke') && !/NaN|undefined|null/.test(del.slice(0, 2500))];
-    for (const [id, med] of [['a', true], ['b', false], ['c', false], ['d', false]]) { x._hisId = id; ud.ov.push(html(x).includes('data-v="med_vilje|' + id + '"') === med); } ud.ov.push(html(x).includes('Måles ikke mere'));
+    for (const [id, med] of [['a', true], ['b', false], ['c', false], ['d', false]]) { x._hisId = id; ud.ov.push(html(x).includes('data-v="med_vilje|' + id + '"') === med); } x._hisL = true; ud.ov.push(html(x).includes('Måles ikke mere'));
     x._ovT = Date.now() - 37e5; o = {...o, gemmes: false, regler: []}; html(x); await vent(10); ud.ov.push(n === 2 && html(x).includes('så de gemmes ikke, før') && html(x).includes('ved at lære'));
     x._ovT = 0; o = {...o, maalinger: []}; html(x); await vent(10); ud.ov.push(html(x).includes('ikke læst målingerne endnu') && Math.abs(Date.now() - x._ovT - 33e5) < 5e3); x._ovT = 0; o = null; html(x); await vent(10); ud.ov.push(html(x).includes('Kunne ikke hentes.'));
     const m = n; ud.ov.push(!html(await ny({})).includes('Hvad overvåges') && n === m); }
@@ -435,7 +441,7 @@ assert all(ud['ai']) and len(ud['ai']) == 11 and ud['spai'] == [1, True, True, T
 assert all(ud['tidl']) and len(ud['tidl']) == 4, ('1.1.11: en lavere opladning, der ikke er overstået', ud['tidl'])
 assert ud['top'] == ['Batteri 2 &lt;i&gt;', '2 advarsler er i gang', 'Wattlas holder øje med én ting', 'Wattlas har lagt mærke til én ting', 'Alt ser normalt ud', 'Ingen afvigelser i det, der kunne tjekkes',
                      'Lavere opladning end normalt 5/3–7/3', 'Batteri 2 &lt;i&gt;'], ('1.1.11: det øverste på Anlægstjek', ud['top'])
-assert all(ud['his']) and len(ud['his']) == 21, ('1.1.11: historikken på Anlægstjek', ud['his'], ud['hisf'])
+assert all(ud['his']) and len(ud['his']) == 25, ('1.1.11: historikken på Anlægstjek', ud['his'], ud['hisf'])
 assert all(ud['ov']) and len(ud['ov']) == 14, ('1.1.11: Hvad overvåges', ud['ov'])
 assert all(ud['graf']) and len(ud['graf']) == 3, ('1.1.11: grafens plads på Anlægstjek', ud['graf'])
 assert all(ud['d3']) and len(ud['d3']) == 13, ('1.1.11: historikken i 3D: tal, huller, afvigelser og boks', ud['d3'])
@@ -544,6 +550,13 @@ k._boksS = {}; tryk('boks', 'bat'); await vent(5); ud.fejl = t().includes('Måli
 // offline siges i boksen; kendes målingerne ikke, står linjerne der ikke
 k.hass = {...h, states: {...h.states, 'binary_sensor.wattlas_forbindelse': {state: 'off', attributes: {}}, 'number.wattlas_reserve': {state: 'unknown', attributes: {}}, 'sensor.emhass_ui_energi_til_raadighed': {state: 'unavailable', attributes: {}}}};
 tryk('boks', 'bat'); ud.offline = [t().includes('Inverteren svarer ikke'), /Over reserven|Reserve /.test(t())];
+// plug-in-hybrid og laderens egen fejl (1.1.12)
+tryk('boksluk'); { const s = h.states, lad = (state, a = {}) => ({state, attributes: {tid: new Date().toISOString(), tilsluttet: true, rest_kwh: 10, ordre_a: 0, p_maks_w: 11040, ...a}}), side = (l, til = 'klar') => { const k2 = new (reg.get('energi-app-card'))(); k2.setConfig({tabs: ['lader']});
+  k2.shadowRoot.querySelector = () => null; k2.hass = {...h, states: {...s, 'sensor.wattlas_lader': l, 'select.wattlas_lader_tilstand': {state: til, attributes: {}}, 'number.wattlas_lader_benzinpris': {state: '13', attributes: {min: 5, max: 40, step: 0.05}}}}; return k2.shadowRoot.innerHTML.replace(/<style>.*?<\/style>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); };
+  ud.hybrid = side(lad('benzin er billigst', {maks_kr: 3.28})); ud.hybridNu = side(lad('lader', {maks_kr: 3.28}), 'lad_nu'); ud.ikkeHybrid = side(lad('venter', {maks_kr: null})); ud.prisVaek = side(lad('elprisen mangler', {maks_kr: 3.28}));
+  s['number.wattlas_lader_tilskud_w'] = {state: '3000', attributes: {}}; ud.tilskud = [1, 3.28].map(m => side(lad('venter', {maks_kr: m, w_pr_a: 690, min_a: 6, graense_a: 16}), 'sol')); delete s['number.wattlas_lader_tilskud_w']; ud.laderfejl = side(lad('laderen melder fejl'));
+  k.hass = {...h, states: {...s, 'sensor.wattlas_lader': lad('benzin er billigst', {maks_kr: 3.28})}}; tryk('boks', 'ev'); ud.evHybrid = t(); tryk('boksluk');
+  ud.plan = [10, 60].map(m => { k.hass = {...h, states: {...s, 'sensor.wattlas_lader_plan': {...s['sensor.wattlas_lader_plan'], last_updated: new Date(nu - m * 6e4).toISOString()}}}; tryk('boks', 'ev'); const p = t().includes('Planlagt 01:30'); tryk('boksluk'); return p; }); k.hass = h; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
 with tempfile.TemporaryDirectory() as d:
@@ -563,6 +576,13 @@ for k, med in {'sol': ['Lige nu 3,0 kW Producerer'], 'net': ['4,0 kW Køber', 'K
     assert all(x in b[k] for x in med), ('boksens tal', k, b[k])
 assert 'Højeste 4,0 kW Laveste 1,0 kW Gennemsnit 2,5 kW' in b['net'] and 'Spænding' not in b['bat'], ('W vises i kW; højvolts beregningsspænding vises ikke', b)
 assert b['bil'] == ['8 kWh', '8 kWh', [['sensor.wattlas_elbil_effekt', 'hour', 30], ['sensor.wattlas_elbil_effekt', 'hour', 366]]], ('bilens måned og år: timerne lagt sammen', b['bil'])
+assert all(x in b['hybrid'] for x in ('Venter: strømmen er dyrere end benzin lige nu', 'Benzinpris', '3,28 kr./kWh', 'lige nu 2,50', '13,00 kr./l', 'kører du resten på benzin')), b['hybrid']
+assert 'Lad nu lader uanset prisen' in b['hybridNu'] and 'Lad nu lader uanset prisen' not in b['hybrid'] and not re.search('enzin', b['ikkeHybrid']), ('kun en hybrid ser benzinprisen', b['ikkeHybrid'])
+assert 'Venter: elprisen mangler' in b['prisVaek'], b['prisVaek']
+assert 'bruges ikke lige nu: strømmen er dyrere end benzin' in b['tilskud'][0] and 'bruges ikke lige nu' not in b['tilskud'][1] and 'nettet eller husbatteriet' in b['tilskud'][1], b['tilskud']
+assert 'Laderen melder selv en fejl' in b['laderfejl'] and 'Wattlas lader ikke, før fejlen er væk' in b['laderfejl'] and 'Wattlas lader ikke, før' not in b['hybrid'], b['laderfejl']
+assert b['plan'] == [True, False], ('en plan, bilen ikke længere er med i, vises ikke', b['plan'])
+assert 'Lader under 3,28 kr./kWh (benzin)' in b['evHybrid'] and 'Lader under' not in b['ev'], b['evHybrid']
 assert b['gammel'].strip() == 'lige nu 2,00 kr. i timen', ('en gammel melding fra laderen: kun den målte effekt', b['gammel'])
 assert not b['raa'] and not b['skaev'] and b['lukket'], ('navne skrives som tekst; intet NaN; boksen fjernes igen', b)
 assert b['kald'] == [[e, '5minute', 1] for e in ('sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_grid_out_total_power', 'sensor.emhass_m_load_w_totalpower', 'sensor.emhass_m_battery_soc',

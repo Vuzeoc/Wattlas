@@ -27,7 +27,8 @@ if (!customElements.get('emhass-plan-card' + ENDELSE)) import('./emhass-plan-car
   const GRUND = {fra: 'Wattlas har sluppet laderen', stop: 'Stoppet', starter: 'Starter', lader: 'Lader', faserne: 'Lader – skruet ned, så faserne holder', 'lidt plads': 'Lader på laveste strøm – lidt plads på faserne',
     'ingen plads': 'Venter: for lidt plads på faserne', 'over sikring': 'Holder igen: en fase er over hovedsikringen', hviler: 'Holder en kort pause', venter: 'Venter på de billige timer', sol: 'Venter på sol',
     'færdig': 'Færdig', frakoblet: 'Ingen bil tilsluttet', 'status ukendt': 'Laderen svarer ikke lige nu', 'målinger mangler': 'Venter: husets målinger mangler', 'bilen tager ikke imod': 'Bilen tager ikke imod (fuld, eller dens egen tidsplan)',
-    'effekten mangler': 'Stoppet: laderen melder ikke sin effekt. Prøver igen om lidt', 'uden for målingen': 'Stoppet: laderen ses ikke i husets måling', 'ikke prøvet': 'Stoppet: kør prøven under Konfigurer → Elbil-lader', 'grænser': 'Højeste strøm er ikke sat'};
+    'effekten mangler': 'Stoppet: laderen melder ikke sin effekt. Prøver igen om lidt', 'uden for målingen': 'Stoppet: laderen ses ikke i husets måling', 'ikke prøvet': 'Stoppet: kør prøven under Konfigurer → Elbil-lader', 'grænser': 'Højeste strøm er ikke sat',
+    'laderen melder fejl': 'Laderen melder selv en fejl', 'benzin er billigst': 'Venter: strømmen er dyrere end benzin lige nu', 'elprisen mangler': 'Venter: elprisen mangler'};
   const LADVALG = {lad_nu: 'Lad nu', klar: 'Klar til tid', sol: 'Solladning', stop: 'Stop', fra: 'Slip laderen'};
   const kw = w => w >= 1000 ? nf(w / 1000, 1) + ' kW' : nf(w) + ' W';
   const dagLast = r => r.pv + r.b - r.s - r.ch + r.dis;  // dagens husforbrug ud fra tællerne
@@ -292,6 +293,7 @@ class EnergiAppCard extends HTMLElement {
         Promise.resolve(this._hass.callService('wattlas', 'spoerg_ai', {})).then(slut, slut); }
       else if (a === 'aivis') { this._aiVis = !this._aiVis; this._aiT = 0; }
       else if (a === 'hisst') this._hisF.status = v;
+      else if (a === 'hislaest') this._hisL = !this._hisL;
       else if (a === 'hismere') this._hisN = (this._hisN || 10) + 20;
       else if (a === 'hisret') { this._hisRet(...v.split('|')); return; }
       else if (a === 'his') { this._hisId = this._hisId === v ? null : v; const h = (this._his || []).find(x => x.id === v); if (this._hisId && h && !h.laest) { h.laest = true; this._hisRet('laest', v); } }  // (åbnet = læst)
@@ -611,7 +613,7 @@ class EnergiAppCard extends HTMLElement {
           return {navn: 'Elbil', ikon: 'mdi:car-electric', c: C.ev, stort: kw(x.evW), under: esc(GRUND[l?.state] || (x.evW > 50 ? 'Lader' : 'Lader ikke')), id: 'sensor.wattlas_elbil_effekt', ladet: true, dage: [['Ladet', C.ev, r => r.kwh]],
             fakta: [['Koster lige nu', x.evW > 50 && x.husK !== null ? nf(x.evW / 1000 * x.husK, 2) + ' kr. i timen' : null], ['Valgt', LADVALG[til] || null], ['Bilens batteri', v(x.bilSoc, nf(x.bilSoc) + ' %')],
               ['Lad til', v(x.bilSoc, (st('switch.wattlas_lader_tur') === 'on' ? 100 : nf(this.n('number.wattlas_lader_maal'))) + ' %')], ['Mangler', l && !isNaN(x.bilSoc) ? kwh(y.rest_kwh) : null],
-              ['Klar kl.', til === 'klar' ? esc((st('time.wattlas_lader_klar') || '–').slice(0, 5)) : null], ['Planlagt', plan.length ? plan.slice(0, 4).join(', ') + (plan.length > 4 ? ' …' : '') : null],
+              ['Klar kl.', til === 'klar' ? esc((st('time.wattlas_lader_klar') || '–').slice(0, 5)) : null], ['Lader under', til === 'klar' && y.maks_kr != null && !isNaN(parseFloat(y.maks_kr)) ? nf(parseFloat(y.maks_kr), 2) + ' kr./kWh (benzin)' : null], ['Planlagt', plan.length ? plan.slice(0, 4).join(', ') + (plan.length > 4 ? ' …' : '') : null],
               ['Strøm', v(y.ordre_a, nf(y.ordre_a) + ' A')], ['Ladet siden tilslutning', l ? kwh(this.n('number.wattlas_lader_ladet')) : null]],
             link: this.shadowRoot.querySelector('nav [data-v="lader"]') ? ['lader', 'Åbn Elbil'] : null}; },
         inv: () => ({navn: 'Inverter', ikon: 'mdi:sine-wave', c: C.cyan, stort: gr(x.invT) || '–', under: online ? 'Online' : 'Offline', id: 'sensor.emhass_m_inverter_temperature', enhed: '°C',
@@ -743,7 +745,8 @@ class EnergiAppCard extends HTMLElement {
 
     // ---------- ELBIL (laderen; lader.py styrer, kortet viser og sætter hjælperne) ----------
     // de halve timer, planen lader bilen i: ['23:00', …]
-    laderPlan() { return (this.a('sensor.wattlas_lader_plan', 'deferrables_schedule') || []).filter(r => parseFloat(r.wattlas_lader_plan ?? r.p_deferrable1 ?? r.p_deferrable0) > 50).map(r => new Date(r.date)).filter(d => d > Date.now() - 18e5)
+    laderPlan() { if (Date.now() - new Date(this.st('sensor.wattlas_lader_plan')?.last_updated) > 27e5) return [];  // (planen rykker hver halve time: ældre = bilen er ikke med i den længere, fx når ingen timer er billigere end benzin)
+      return (this.a('sensor.wattlas_lader_plan', 'deferrables_schedule') || []).filter(r => parseFloat(r.wattlas_lader_plan ?? r.p_deferrable1 ?? r.p_deferrable0) > 50).map(r => new Date(r.date)).filter(d => d > Date.now() - 18e5)
       .map(d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')); }
     lader() {
       const st = this.st('sensor.wattlas_lader'), x = st?.attributes || {}, til = this.st('select.wattlas_lader_tilstand')?.state || 'fra';
@@ -751,7 +754,9 @@ class EnergiAppCard extends HTMLElement {
       const VALG = [['lad_nu', 'mdi:flash'], ['klar', 'mdi:clock-end'], ['sol', 'mdi:weather-sunny'], ['stop', 'mdi:stop'], ['fra', 'mdi:hand-back-right-off']].filter(([k]) => k !== 'sol' || this.harSol() || this.st('select.wattlas_lader_tilstand')?.state === 'sol');
       const FORKLAR = {lad_nu: 'Lader med fuld strøm med det samme. Skrues kun ned, når faserne kræver det.', klar: 'Lægger energien i de billigste timer og er færdig til tiden. Nås det ikke ellers, lades der uanset prisen.' + (this.harSol() ? ' Imellem tager den gratis sol.' : ''),
         sol: 'Lader med strøm, huset ikke selv bruger – plus det tilskud fra nettet eller husbatteriet, du vælger. 0 W = kun sol.', stop: 'Stopper ladningen og holder laderen stoppet – også hvis den startes et andet sted.', fra: 'Wattlas slipper laderen og sender intet. En ladning, der er i gang, kører videre – vil du stoppe den, så vælg Stop. Brug laderens eller bilens egen app.'};
-      const plan = this.laderPlan();
+      const plan = this.laderPlan(), maksKr = x.maks_kr == null || isNaN(parseFloat(x.maks_kr)) ? null : parseFloat(x.maks_kr);  // plug-in-hybrid: over denne pris er benzin billigst
+      if (maksKr !== null) FORKLAR.klar = 'Lægger energien i de billigste timer før fristen, men kun når strømmen er billigere end benzin. Når den ikke at blive fuld, kører du resten på benzin.' + (this.harSol() ? ' Imellem tager den gratis sol.' : '');
+      const prisNu = parseFloat(this.st('sensor.emhass_ui_koebspris')?.state);
       const tid = (this.st('time.wattlas_lader_klar')?.state || '07:00:00').slice(0, 5), kw = Number(x.effekt_w) > 50 ? nf(x.effekt_w / 1000, 1) + ' kW' : '0 kW';
       const trin = (id, d, vis, loft = '') => `<div class="stp"><button data-a="num" data-v="number.${id}|-${d}|${loft}">−</button><em>${vis}</em><button data-a="num" data-v="number.${id}|${d}|${loft}">+</button></div>`;
       const bilSoc = x.tilsluttet === true && x.bil_soc != null && !isNaN(parseFloat(x.bil_soc)) ? parseFloat(x.bil_soc) : null;
@@ -762,11 +767,14 @@ class EnergiAppCard extends HTMLElement {
       const maksA = x.fast_a ? minA : Math.min(tal('number.wattlas_lader_maks_a'), gA);
       const pw = wA > 0 ? maksA * wA : Number(x.p_maks_w), lt = kwh => { const s = ladetid(kwh, pw); return s ? ` · ${(s + ' ved ' + nf(pw / 1000, 1) + ' kW').replace(/ /g, ' ')}` : ''; };  // knækker ikke midt i skønnet
       const mangler = Math.max(0, tal('number.wattlas_lader_kwh') - tal('number.wattlas_lader_ladet')), tilskud = tal('number.wattlas_lader_tilskud_w');
+      const tilskudNu = maksKr !== null && !(prisNu <= maksKr) ? 0 : tilskud;  // (som laderen: en plug-in-hybrid får ikke tilskud i dyre timer)
       return this.card('Elbil', `<div class="cmp"><div><span>Lige nu</span><b>${kw}</b></div><div><span>Ladet</span><b>${nf(tal('number.wattlas_lader_ladet'), 1)} kWh</b></div><div><span>Strøm</span><b>${x.ordre_a == null ? '–' : nf(x.ordre_a) + ' A'}</b></div></div>
         <p class="note" style="margin:10px 0"><b>${esc(GRUND[st?.state] || st?.state || '–')}</b> · ${bil}${x.skygge ? ' · skygge: vises kun' : ''}${x.noed ? ' · lader nu for at nå det til tiden' : ''}</p>
         <div class="seg" style="flex-wrap:wrap">${VALG.map(([k, i]) => `<button class="${til === k ? 'on' : ''}" data-a="lt" data-v="${k}"><ha-icon icon="${i}"></ha-icon> ${LADVALG[k]}</button>`).join('')}</div>
+        ${st?.state === 'laderen melder fejl' ? '<p class="note" style="color:#fb7185">Wattlas lader ikke, før fejlen er væk. Se på laderen og i dens app – er dens STOP-knap trykket ind, skal den nulstilles på selve laderen. Kommer fejlen af sig selv, så få laderen set efter.</p>' : ''}
         <p class="note">${FORKLAR[til] || ''}</p>
-        ${til === 'sol' && this.st('number.wattlas_lader_tilskud_w') ? `<div class="set"><div><b>Tilskud fra net/batteri</b><span>${[solstart(minA * wA, pw, tilskud), tilskud > 0 ? 'fra ' + (x.hold_kan !== false && this.st('switch.wattlas_elbil_hold')?.state === 'on' ? 'nettet (Kun fra elnettet)' : 'nettet eller husbatteriet') : '0 = kun sol'].filter(Boolean).join(' · ')}</span></div>${trin('wattlas_lader_tilskud_w', 500, nf(tilskud / 1000, 1) + ' kW')}</div>` : ''}
+        ${maksKr !== null && this.st('number.wattlas_lader_benzinpris') ? `<div class="set"><div><b>Benzinpris</b><span>strøm under ${nf(maksKr, 2)} kr./kWh er billigere end benzin${isNaN(prisNu) ? '' : ` · lige nu ${nf(prisNu, 2)}`}${til === 'lad_nu' ? ' · Lad nu lader uanset prisen' : ''}</span></div>${trin('wattlas_lader_benzinpris', 0.1, nf(tal('number.wattlas_lader_benzinpris'), 2) + ' kr./l')}</div>` : ''}
+        ${til === 'sol' && this.st('number.wattlas_lader_tilskud_w') ? `<div class="set"><div><b>Tilskud fra net/batteri</b><span>${[solstart(minA * wA, pw, tilskudNu), tilskud > 0 && !tilskudNu ? (isNaN(prisNu) ? 'bruges ikke lige nu: elprisen mangler' : 'bruges ikke lige nu: strømmen er dyrere end benzin') : tilskud > 0 ? 'fra ' + (x.hold_kan !== false && this.st('switch.wattlas_elbil_hold')?.state === 'on' ? 'nettet (Kun fra elnettet)' : 'nettet eller husbatteriet') : '0 = kun sol'].filter(Boolean).join(' · ')}</span></div>${trin('wattlas_lader_tilskud_w', 500, nf(tilskud / 1000, 1) + ' kW')}</div>` : ''}
         ${bilSoc !== null ? `<div class="set"><div><b>Bilen: ${nf(bilSoc)} %${x.bil_km != null && !isNaN(x.bil_km) ? ` · ${nf(x.bil_km)} km` : ''}</b><span>lad til · mangler ${nf(x.rest_kwh || 0, 1)} kWh${lt(Number(x.rest_kwh))}</span></div>${this.st('switch.wattlas_lader_tur')?.state === 'on' ? '<em>100 %</em>' : trin('wattlas_lader_maal', 5, nf(tal('number.wattlas_lader_maal')) + ' %')}</div>
         ${til === 'klar' && this.avanceret() && this.harSol() && this.st('number.wattlas_lader_sol_maal') ? `<div class="set"><div><b>Sol op til</b><span>gratis sol, der ellers ville blive solgt – aldrig under "lad til"</span></div>${trin('wattlas_lader_sol_maal', 5, nf(Math.max(tal('number.wattlas_lader_sol_maal'), tal('number.wattlas_lader_maal'))) + ' %')}</div>` : ''}
         ${til === 'klar' && (this.avanceret() || this.st('switch.wattlas_lader_tur')?.state === 'on') && this.st('switch.wattlas_lader_tur') ? `<div class="set"><div><b>100 % til næste tur</b><span>slår fra af sig selv, når bilen er fuld eller kobles fra</span></div><button class="sw ${this.st('switch.wattlas_lader_tur')?.state === 'on' ? 'on' : ''}" data-a="tog" data-v="switch.wattlas_lader_tur"><i></i></button></div>` : ''}` : ''}
@@ -924,7 +932,8 @@ class EnergiAppCard extends HTMLElement {
       const S = {aktiv: 'Aktiv', overstaaet: 'Overstået', ignoreret: 'Ignoreret'}, K = {beregning: 'Målt direkte', statistik: 'Sammenlignet med det normale', ai: 'Fundet af AI'};
       const f = this._hisF = this._hisF || {status: 'alle', omr: '', alvor: '', dage: ''}, omr = [...new Set(this._his.flatMap(h => [h.omraade, h.enhed]).filter(Boolean))].sort();
       const siden = f.dage ? Date.now() - Number(f.dage) * 864e5 : 0, slut = h => h.perioder[h.perioder.length - 1][1];
-      const l = this._his.filter(h => (f.status === 'alle' || h.status === f.status) && (!f.omr || f.omr === h.omraade || f.omr === h.enhed) && (!f.alvor || f.alvor === h.alvor) && (!slut(h) || new Date(slut(h)) >= siden));
+      const alle = this._his.filter(h => (f.status === 'alle' || h.status === f.status) && (!f.omr || f.omr === h.omraade || f.omr === h.enhed) && (!f.alvor || f.alvor === h.alvor) && (!slut(h) || new Date(slut(h)) >= siden));
+      const gemt = alle.filter(h => h.laest && h.id !== this._hisId), l = this._hisL ? alle : alle.filter(h => !gemt.includes(h)), igang = gemt.filter(h => h.status === 'aktiv').length;  // (læste er foldet væk; den åbne bliver stående, til den lukkes)
       const valg = (k, o) => `<select class="inp" data-his="${k}" aria-label="${o[0][1]}">${o.map(([v, n]) => `<option value="${esc(v)}" ${f[k] === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
       const ulaest = this._his.filter(h => !h.laest).length, vis = this._hisN || 10, knap = (h, id, n) => `<button class="act" data-a="hisret" data-v="${h}|${esc(id)}">${n}</button>`;
       const tal = x => typeof x === 'number' ? nf(x, Number.isInteger(x) ? 0 : 1) : esc(x ?? '–');
@@ -942,9 +951,9 @@ class EnergiAppCard extends HTMLElement {
           <button class="hisk" data-a="his" data-v="${esc(h.id)}" aria-expanded="${aab}"><b>${esc(h.titel)}</b><span>${en ? 'Besked' : ok && h.afsluttet_af === 'dig' ? 'Afsluttet af dig' : ok && h.afsluttet_af === 'maales_ikke' ? 'Måles ikke mere' : S[h.status] || ''} · ${n} · ${esc(h.enhed || h.omraade)} · ${p[1] ? kl(p[1]) : 'siden ' + kl(p[0])}${h.perioder.length > 1 ? ` · ${nf(h.perioder.length)} gange` : ''}${h.fejlagtig ? ' · Fejlagtig' : ''}${h.laest ? '' : ' · Ulæst'}</span></button>${aab ? mere(h) : ''}</div></li>`; }).join('');
       return kort(`Historik${ulaest ? ` (${nf(ulaest)} ulæst${ulaest === 1 ? '' : 'e'})` : ''}`, `<div class="toolbar">${this.seg('hisst', [['alle', 'Alle'], ['aktiv', 'Aktive'], ['overstaaet', 'Overståede'], ['ignoreret', 'Ignorerede']], f.status)}
         ${valg('omr', [['', 'Hele anlægget'], ...omr.map(x => [x, x])])}${valg('alvor', [['', 'Al alvor'], ...Object.entries(A).map(([k, x]) => [k, x[2]])])}${valg('dage', [['', 'Hele tiden'], ['7', 'Sidste 7 dage'], ['30', 'Sidste 30 dage'], ['90', 'Sidste 90 dage'], ['365', 'Sidste år']])}</div>
-        ${rk ? `<ul class="alarm">${rk}</ul>` : note(this._his.length ? 'Ingen hændelser passer til dit valg.' : 'Der er ingen hændelser endnu.')}
-        <div class="toolbar">${l.length > vis ? `<button class="act" data-a="hismere">Vis flere (${nf(l.length - vis)})</button>` : ''}${ulaest ? knap('alle_laest', '', 'Markér alle som læst') : ''}</div>
-        ${note(`Aktive hændelser bliver stående, til de er løst. Overståede gemmes i ${nf(this.n('number.wattlas_historik_maaneder') || 12)} måneder. At ignorere eller markere en hændelse ændrer intet i styringen, og sikkerhedsbeskeder bliver ved med at komme.${st.attributes.gemmes === false ? ' <b>Historikken kunne ikke læses, da Home Assistant startede, så nye hændelser gemmes ikke, før Home Assistant er genstartet.</b>' : ''}`)}`);
+        ${rk ? `<ul class="alarm">${rk}</ul>` : note(gemt.length ? 'Alle hændelser her er læst.' : this._his.length ? 'Ingen hændelser passer til dit valg.' : 'Der er ingen hændelser endnu.')}
+        <div class="toolbar" style="margin-top:10px">${l.length > vis ? `<button class="act" data-a="hismere">Vis flere (${nf(l.length - vis)})</button>` : ''}${gemt.length ? `<button class="act" data-a="hislaest" aria-expanded="${!!this._hisL}">${this._hisL ? 'Skjul læste' : `Vis læste (${nf(gemt.length)}${igang ? `, heraf ${nf(igang)} i gang` : ''})`}</button>` : ''}${ulaest ? knap('alle_laest', '', 'Markér alle som læst') : ''}</div>
+        ${note(`En hændelse er læst, når du har åbnet den. Aktive bliver i historikken, til de er løst. Overståede gemmes i ${nf(this.n('number.wattlas_historik_maaneder') || 12)} måneder. At ignorere eller markere en hændelse ændrer intet i styringen, og sikkerhedsbeskeder bliver ved med at komme.${st.attributes.gemmes === false ? ' <b>Historikken kunne ikke læses, da Home Assistant startede, så nye hændelser gemmes ikke, før Home Assistant er genstartet.</b>' : ''}`)}`);
     }
     tjek() {  // 1.1.11: Wattlas' seks tjek (hos alle) og – kun med en valgt AI – AI'ens kort (aiKort)
       const st = this.st('sensor.wattlas_anlaegstjek'), a = st?.attributes || {}, u = a.u, f = a.f, fund = a.fund || [], tj = a.tjek || [];

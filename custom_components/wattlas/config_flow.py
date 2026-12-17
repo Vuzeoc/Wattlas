@@ -106,9 +106,11 @@ LADER_FEJL = {"maalinger": "Wattlas kan ikke se husets faser lige nu. Prøv igen
               "plads": "Der er for lidt plads på faserne til en sikker prøve. Prøv igen, når der bruges mindre strøm (fx når varmepumpen holder pause, og batteriet ikke lader).",
               "frakoblet": "Laderen melder, at bilen ikke er tilsluttet. Sæt stikket i bilen, og prøv igen.",
               "effekt": "Laderens effekt kan ikke læses lige nu.", "effekt_ingen": "Laderen melder ikke sin effekt, mens den lader, så Wattlas kan ikke se, om den adlyder. Bruger du OCPP: genindlæs integrationen, eller vælg målingerne selv (Power.Active.Import).",
+              "laderfejl": "Laderen melder selv en fejl. Se på laderen og i dens app – er dens STOP-knap trykket ind, skal den nulstilles på laderen. Kommer fejlen af sig selv, så få laderen set efter.",
               "lader_allerede": "Bilen lader allerede. Stop den i laderens app, og prøv igen."}
 LADER_TILSTAND, LADER_MAKS, LADER_MAAL = "select.wattlas_lader_tilstand", "number.wattlas_lader_maks_a", "number.wattlas_lader_maal"
 LADER_SOL = "number.wattlas_lader_sol_maal"
+BIL_HA = ("bil_soc", "bil_kwh", "bil_stik", "bil_hjem", "bil_km")  # det, der følger med bilens batteri-sensor
 
 
 def _fundne_ladere(hass) -> list[tuple[str, str]]:
@@ -793,7 +795,7 @@ class WattlasOptionsFlow(OptionsFlow):
     Inverteren (styrekanalen) skiftes ved at fjerne Wattlas og tilføje den igen."""
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["hjerne", "forbindelser", "batteri", "elnet", "netselskab", "priser", "elbil", "lader", "overvaagning", "ai"]
+        return self.async_show_menu(step_id="init", menu_options=["hjerne", "forbindelser", "batteri", "elnet", "netselskab", "priser", "elbil", "lader", "bil", "overvaagning", "ai"]
                                     + (["sonnen"] if self.config_entry.data.get("kanal") == "sonnen" else [])
                                     + (["inverter2"] if self.config_entry.data.get("inverter2") else []))
 
@@ -1039,17 +1041,21 @@ class WattlasOptionsFlow(OptionsFlow):
                 return await self._gem_lader(None)
             if valg == "anden":
                 return await self.async_step_lader_enhed()
-            self._lader = dict(fundet[valg][1])
+            self._lader = self._med_bil(fundet[valg][1])
             return await self.async_step_lader_ok()
         valg = [sel.SelectOptionDict(value=k, label=n) for k, (n, _) in sorted(fundet.items(), key=lambda x: x[1][0])]
         valg += [sel.SelectOptionDict(value="anden", label="Min lader er ikke på listen"), sel.SelectOptionDict(value="ingen", label="Wattlas skal ikke styre en lader")]
         return self.async_show_form(step_id="lader", data_schema=vol.Schema({
             vol.Required("lader", default=next(iter(fundet), "anden")): sel.SelectSelector(sel.SelectSelectorConfig(options=valg, mode=sel.SelectSelectorMode.LIST))}))
 
+    def _med_bil(self, d: dict) -> dict:
+        """Den valgte lader med den bil, der allerede er valgt: den skal ikke vælges igen, fordi laderen prøves igen."""
+        return {**d, **{k: v for k, v in (self.config_entry.data.get("lader") or {}).items() if k.startswith("bil_")}}
+
     async def async_step_lader_enhed(self, user_input=None) -> ConfigFlowResult:
         """Laderen er ikke på listen: vælg dens enhed (eller ingen, så peges der på hver ting for sig)."""
         if user_input is not None:
-            self._lader = lader_find.fra_enhed(self.hass, user_input["enhed"]) if user_input.get("enhed") else {"slags": "entiteter"}
+            self._lader = self._med_bil(lader_find.fra_enhed(self.hass, user_input["enhed"]) if user_input.get("enhed") else {"slags": "entiteter"})
             return await self.async_step_lader_roller()
         # kun enheder med en effektmåler: en lader skal kunne vise, hvad den trækker (ellers står tv, router og kort også på listen)
         return self.async_show_form(step_id="lader_enhed", data_schema=vol.Schema({
@@ -1060,12 +1066,7 @@ class WattlasOptionsFlow(OptionsFlow):
         til, strom = lader_find.kan(self.hass, d)
         if user_input is not None:
             d["faser"], d["maks_a"] = int(user_input["faser"]), int(user_input["maks_a"])
-            for k in ("bil_soc", "bil_stik", "bil_km", "bil_kwh"):
-                d.pop(k, None)
-            if soc := user_input.get("bil_soc"):
-                d.update(lader_find.bil_fra(self.hass, soc), bil_kwh=float(user_input.get("bil_kwh") or 0))
-                if not 5 <= d["bil_kwh"] <= 250:
-                    fejl = {"bil_kwh": "bil_kwh"}
+            fejl = self._vaelg_bil(d, user_input)
             if not fejl:
                 return await (self.async_step_lader_roller() if user_input.get("ret") else self.async_step_lader_proev())
         s = self.hass.states.get(d.get("strom", ""))
@@ -1074,10 +1075,86 @@ class WattlasOptionsFlow(OptionsFlow):
         return self.async_show_form(step_id="lader_ok", errors=fejl, data_schema=vol.Schema({
             vol.Required("faser", default=str(d.get("faser") or 3)): sel.SelectSelector(sel.SelectSelectorConfig(options=["3", "1"], translation_key="faser")),
             vol.Required("maks_a", default=d.get("maks_a") or min(16, loft)): sel.NumberSelector(sel.NumberSelectorConfig(min=6, max=loft, step=1, unit_of_measurement="A", mode=sel.NumberSelectorMode.BOX)),
-            vol.Optional("bil_soc", description={"suggested_value": d.get("bil_soc")}): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="battery")),
-            vol.Optional("bil_kwh", description={"suggested_value": d.get("bil_kwh")}): sel.NumberSelector(sel.NumberSelectorConfig(min=5, max=250, step=1, unit_of_measurement="kWh", mode=sel.NumberSelectorMode.BOX)),
+            **self._bil_felter(d),
             vol.Required("ret", default=False): sel.BooleanSelector()}),
             description_placeholders={"effekt": ja(d.get("effekt")), "status": ja(d.get("status")), "til": ja(til), "strom": ja(strom)})
+
+    def _vaelg_bil(self, d: dict, svar: dict) -> dict:
+        """Bilens batteri og størrelse ind i d. Er det en anden bil (eller ingen), findes resten på den nye bils enhed. Giver fejlene."""
+        soc = svar.get("bil_soc")
+        if soc != d.get("bil_soc"):
+            for k in (*BIL_HA, *(("bil_el", "bil_benzin") if soc and d.get("bil_soc") else ())):  # (en anden bil: heller ikke den gamles forbrug)
+                d.pop(k, None)
+            if soc:
+                d.update(lader_find.bil_fra(self.hass, soc))
+        if soc:
+            d["bil_kwh"] = float(svar.get("bil_kwh") or 0)
+            return {} if 5 <= d["bil_kwh"] <= 250 else {"bil_kwh": "bil_kwh"}
+        return {}
+
+    # --- bilen (1.1.12): kan vælges og ændres uden at prøve laderen igen ---
+    async def async_step_bil(self, user_input=None) -> ConfigFlowResult:
+        gemt = self.config_entry.data.get("lader") or {}
+        if not gemt.get("effekt"):
+            return self.async_abort(reason="bil_uden_lader")
+        if self.hass.states.get(lader.BENZIN) is None:
+            return self.async_abort(reason="genstart_foerst")
+        d, fejl = dict(gemt), {}
+        if user_input is not None:
+            fejl = self._vaelg_bil(d, user_input)
+            if not user_input["hybrid"]:
+                d.pop("bil_el", None), d.pop("bil_benzin", None)
+            if not fejl:
+                self._lader, self._hybrid = d, user_input["hybrid"]
+                return await (self.async_step_bil_ok() if d.get("bil_soc") or self._hybrid else self._gem_bil(d))
+        return self.async_show_form(step_id="bil", errors=fejl, data_schema=vol.Schema({
+            **self._bil_felter(d), vol.Required("hybrid", default=user_input["hybrid"] if user_input else bool(d.get("bil_el"))): sel.BooleanSelector()}))
+
+    async def async_step_bil_ok(self, user_input=None) -> ConfigFlowResult:
+        """Det, Wattlas fandt om bilen, og – for en plug-in-hybrid – tallene, der afgør, hvornår benzin er billigst."""
+        d, felter = self._lader, {}
+        if user_input is not None:
+            ha = {k: user_input.get(k) for k in ("bil_stik", "bil_hjem", "bil_km")} if d.get("bil_soc") else {}
+            tal = {k: float(user_input[k]) for k in ("bil_el", "bil_benzin")} if self._hybrid else {}
+            ny = {k: v for k, v in {**d, **ha, **tal}.items() if v is not None}
+            if self._hybrid:
+                await self.hass.services.async_call("number", "set_value", {"entity_id": lader.BENZIN, "value": user_input["benzinpris"]}, blocking=True)
+            return await self._gem_bil(ny)
+        if d.get("bil_soc"):
+            valg = lambda k, dom, **x: {vol.Optional(k, description={"suggested_value": d.get(k)}): sel.EntitySelector(sel.EntitySelectorConfig(domain=dom, **x))}  # noqa: E731
+            felter |= valg("bil_stik", "binary_sensor") | valg("bil_hjem", "device_tracker") | valg("bil_km", "sensor", device_class="distance")
+        if self._hybrid:
+            pris = self.hass.states.get(lader.BENZIN)
+            foer = bool((self.config_entry.data.get("lader") or {}).get("bil_el"))  # (aldrig sat: talfeltets mindste er ikke et forslag)
+            tal = lambda k, v, lo, hi, trin, enhed: {vol.Required(k, description={"suggested_value": v}): sel.NumberSelector(sel.NumberSelectorConfig(  # noqa: E731
+                min=lo, max=hi, step=trin, unit_of_measurement=enhed, mode=sel.NumberSelectorMode.BOX))}
+            felter |= (tal("bil_el", d.get("bil_el") or lader_find.bil_el(self.hass, d.get("bil_soc") or ""), 5, 60, 0.1, "kWh/100 km")
+                       | tal("bil_benzin", d.get("bil_benzin"), 1, 30, 0.1, "l/100 km") | tal("benzinpris", pris.state if foer and pris else None, 5, 40, 0.05, "kr./l"))
+        return self.async_show_form(step_id="bil_ok", data_schema=vol.Schema(felter))
+
+    async def _gem_bil(self, d: dict) -> ConfigFlowResult:
+        nu = self.config_entry.data.get("lader") or {}
+        ny = not nu.get("bil_soc")
+        # kun bilens felter: styringen kan have taget prøvens bevis tilbage, mens vinduet var åbent
+        d = {k: v for k, v in nu.items() if not k.startswith("bil_")} | {k: v for k, v in d.items() if k.startswith("bil_")}
+        self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "lader": d})
+        lader.ny_bil(self.hass, self.config_entry)
+        if ny:  # (ellers kan 50 % være brugerens eget valg)
+            await self._bil_maal(d, True)
+        return self.async_create_entry(data={})
+
+    async def _bil_maal(self, d: dict, ny: bool) -> None:
+        """Gode startværdier for "lad til" og "sol op til", når de aldrig er sat."""
+        maal, sol = self.hass.states.get(LADER_MAAL), self.hass.states.get(LADER_SOL)
+        if d.get("bil_soc") and maal is not None and maal.state in ("50", "50.0"):  # aldrig sat: 80 % er et godt sted at begynde
+            await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_MAAL, "value": 80}, blocking=True)
+        if d.get("bil_soc") and ny and sol is not None and sol.state in ("50", "50.0"):  # ny bil eller lader: gratis sol må fylde bilen
+            await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_SOL, "value": 100}, blocking=True)
+
+    @staticmethod
+    def _bil_felter(d: dict) -> dict:
+        return {vol.Optional("bil_soc", description={"suggested_value": d.get("bil_soc")}): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="battery")),
+                vol.Optional("bil_kwh", description={"suggested_value": d.get("bil_kwh")}): sel.NumberSelector(sel.NumberSelectorConfig(min=5, max=250, step=1, unit_of_measurement="kWh", mode=sel.NumberSelectorMode.BOX))}
 
     async def async_step_lader_roller(self, user_input=None) -> ConfigFlowResult:
         d, fejl = self._lader, {}
@@ -1198,12 +1275,7 @@ class WattlasOptionsFlow(OptionsFlow):
             data["lader"] = d
             await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_MAKS, "value": d.get("maks_a") or 16}, blocking=True)
             await self.hass.services.async_call("text", "set_value", {"entity_id": ELBIL, "value": d["effekt"]}, blocking=True)
-            maal = self.hass.states.get(LADER_MAAL)
-            if d.get("bil_soc") and maal is not None and maal.state in ("50", "50.0"):  # aldrig sat: 80 % er et godt sted at begynde
-                await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_MAAL, "value": 80}, blocking=True)
-            sol = self.hass.states.get(LADER_SOL)
-            if d.get("bil_soc") and not self.config_entry.data.get("lader") and sol is not None and sol.state in ("50", "50.0"):  # ny lader: gratis sol må fylde bilen
-                await self.hass.services.async_call("number", "set_value", {"entity_id": LADER_SOL, "value": 100}, blocking=True)
+            await self._bil_maal(d, not self.config_entry.data.get("lader"))
         await self.hass.services.async_call("select", "select_option", {"entity_id": LADER_TILSTAND, "option": "fra"}, blocking=True)
         self.hass.config_entries.async_update_entry(self.config_entry, data=data)
         await lader.aktiver(self.hass, self.config_entry)

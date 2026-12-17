@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 from statistics import median
 from typing import Any
 
-from .const import ADV, DRIFTSFEJL, OBS
+from .const import ADV, DRIFTSFEJL, FEJL_GRUND, OBS
 
 _LOGGER = logging.getLogger(__name__)
 SMAA_DAGE = 14          # kendes færre gode dage end det, er en afvigelse fra det normale kun en observation
@@ -171,16 +171,19 @@ class Ladning:
 
     def __init__(self) -> None:
         self.r: list[tuple[datetime, int, float, float | None]] = []
+        self.fejl, self.i_fejl = 0, False  # laderens egne fejl midt i ladningen (Wattlas beder selv om 0 A imens, så de ses ikke på ordren)
 
     def tag(self, d: Mapping, nu: datetime) -> dict | None:
         """En melding. Giver ladningens tal, når den er slut."""
+        foer, self.i_fejl = self.i_fejl, d.get("grund") == FEJL_GRUND
+        self.fejl += self.i_fejl and not foer and bool(self.r) and self.r[-1][2] > 500
         w = d.get("effekt_w")
         if w is None or not self.r and (w <= 500 or d.get("tilsluttet") is False):
             return None
         if not self.r or nu - self.r[-1][0] >= timedelta(seconds=45):
             self.r.append((nu, int(d.get("ordre_a") or 0), w, d.get("bil_soc")))
         if d.get("tilsluttet") is False or len(self.r) >= 4000 or nu - max((x[0] for x in self.r if x[2] > 500), default=nu) > timedelta(hours=3):
-            ud, self.r = self.nu(), []
+            ud, self.r, self.fejl = self.nu(), [], 0
             return ud
         return None
 
@@ -194,7 +197,7 @@ class Ladning:
                 stykker.append([])
             stykker[-1].append(x)
         pr: dict[str, list[float]] = {}
-        fald, afbrud = None, 0
+        fald, afbrud = None, self.fejl
         for st in stykker:
             if st[0][1] < 6:
                 continue

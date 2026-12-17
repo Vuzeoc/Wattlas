@@ -236,6 +236,40 @@ async def laster():
         ens += 1
     dt_util.now = ur
     assert all(x > 100 for k, x in udfald.items() if k != 'hh_gulv') and udfald['hh_gulv'] > 20, udfald
+    # 1.1.12: plug-in-hybrid – planen får kun de halve timer under grænsen, og ingen bil, når laderen melder fejl
+    from custom_components.wattlas.lader import FEJL_GRUND
+    for e in list(hass.states.async_entity_ids()):
+        hass.states.async_remove(e)
+    S('select.wattlas_lader_tilstand', 'klar')
+
+    ekstra = []
+
+    def bil(koeb, maks_kr, rest=10, st='klar'):
+        S('sensor.wattlas_lader', st, {'tilsluttet': True, 'rest_kwh': rest, 'p_maks_w': 10000, 'klar': (nu[0] + timedelta(hours=4, minutes=1)).strftime('%H:%M'),
+                                       **({} if maks_kr == 'ingen' else {'maks_kr': maks_kr})}, timestamp=nu[0].timestamp())
+        ud = BE.fb_ekstra(BE.Laeser(hass), None, {'intervaller': 48, 'pv': [0.0] * 48, 'koeb': koeb, 'salg': [0.0] * 48}, {'ok': True, 'liste': [500]}, {'maximum_power_from_grid': 17000})
+        ekstra[:] = [ud]
+        return ud and tuple(ud[f'{k}_of_each_deferrable_load'][0] for k in ('operating_hours', 'start_timesteps', 'end_timesteps'))
+    nu[0] = nu[0].replace(hour=10, minute=0, second=0, microsecond=0)
+    dt_util.now = lambda tz=None: nu[0]
+    dyrt, blandet = [5.0] * 48, [5.0, 5.0, 3.0, 5.0, 3.0] + [5.0] * 43
+    assert bil(dyrt, 'ingen') == bil(dyrt, None) == bil(dyrt, 5.0) == (1.0, 0, 8), (bil(dyrt, 'ingen'), bil(dyrt, None), bil(dyrt, 5.0))
+    assert bil(blandet, 3.0) == (1.0, 2, 5), bil(blandet, 3.0)
+    assert bil(blandet, 3.0, rest=30) == (1.0, 2, 5), ('aldrig flere timer end de billige', bil(blandet, 3.0, rest=30))
+    assert bil(blandet, 3.0, rest=4) == (0.5, 2, 3), bil(blandet, 3.0, rest=4)
+    assert ekstra[0]['wattlas_halve_timer'] == [[2, 4]], ekstra[0]
+    samlet = [5.0, 2.9, 2.9, 2.0, 2.9] + [5.0] * 43  # (det billigste ligger midt i et billigt stykke: hele stykket er vinduet)
+    assert bil(samlet, 3.0, rest=4) == (0.5, 1, 5), bil(samlet, 3.0, rest=4)
+    spredt = [5.0, 2.9, 5.0, 2.0, 5.0, 2.0, 5.0, 2.9] + [5.0] * 40  # (de billigste hænger ikke sammen: fra den første til den sidste billige)
+    assert bil(spredt, 3.0) == (1.0, 1, 8), bil(spredt, 3.0)
+    # EMHASS kender ét vindue: rummer ét billigt stykke de billigste timer, bruges kun det (2,0 ligger alene og er for lidt)
+    assert bil([2.9, 5.0, 2.0, 2.1, 2.2, 5.0, 2.9, 2.9] + [5.0] * 40, 3.0, rest=10) == (1.0, 2, 5), bil([2.9, 5.0, 2.0, 2.1, 2.2, 5.0, 2.9, 2.9] + [5.0] * 40, 3.0, rest=10)
+    assert bil([2.0, 5.0, 5.0, 2.0] + [5.0] * 44, 3.0) == (1.0, 0, 4), 'de billigste ligger hver for sig: fra den første til den sidste'
+    assert bil(dyrt, 'ingen') and 'wattlas_halve_timer' not in ekstra[0], 'ikke en hybrid: kaldet er som før'
+    assert bil(dyrt, 4.99) == {} and bil([5.0] * 10 + [1.0] * 38, 3.0) == {}, 'ingen billige timer før fristen'
+    assert bil(dyrt, 'ingen', st=FEJL_GRUND) == {}, 'laderen melder fejl'
+    dt_util.now = ur
+    print('Plug-in-hybrid i planen (kun billige halve timer før fristen) og en lader med fejl: OK')
     print(f'Bestillingens udskydelige laster og hvad-hvis = scriptet ({ens} sammenligninger, {udfald}): OK')
     await hass.async_stop(force=True)
 

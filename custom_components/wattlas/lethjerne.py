@@ -51,16 +51,17 @@ def _laster(d: dict, n: int, h: float, last: list[float], pv: list[float], koeb:
             til = int((d.get("end_timesteps_of_each_deferrable_load") or [n] * antal)[k] or n)
         except (KeyError, IndexError, TypeError, ValueError):
             raise PlanFejl(f"fleksibel last {k} er ikke beskrevet helt") from None
-        spec.append((p, timer, max(0, fra), min(n, til if til > 0 else n), math.ceil(timer / h - 1e-9)))
+        kun = (d.get("wattlas_halve_timer") or [None] * antal)[k]  # (const.HALVE_TIMER: en plug-in-hybrid lader kun i de billige)
+        spec.append((p, timer, max(0, fra), min(n, til if til > 0 else n), math.ceil(timer / h - 1e-9), kun))
 
     def laeg(orden: tuple[int, ...]) -> list[list[float]]:
         plan = [[0.0] * n for _ in range(antal)]
         rest = [p - l for p, l in zip(pv, last)]  # soloverskud, der er tilbage (negativ: det, nettet skal levere)
         for k in orden:
-            p, timer, fra, til, trin = spec[k]
+            p, timer, fra, til, trin, kun = spec[k]
             if p <= 0 or trin <= 0:
                 continue
-            mulige = [i for i in range(fra, til) if p - rest[i] <= imp + 1e-6]  # med lasten: nettet leverer højst importloftet
+            mulige = [i for i in range(fra, til) if p - rest[i] <= imp + 1e-6 and (kun is None or i in kun)]  # med lasten: nettet leverer højst importloftet
             if trin > len(mulige):
                 raise PlanFejl(f"fleksibel last {k}: {timer} timer kan ikke nås inden for vinduet og under importloftet")
             # merudgiften: den del, solens overskud dækker, koster salgsprisen (sol, der ellers blev solgt), resten købsprisen

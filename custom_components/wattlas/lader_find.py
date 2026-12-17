@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .lader import Styring, kun_strom
+from .lader import Styring, _tal, kun_strom
 
 # platform → navn. Kun ladere, der kan mere end at blive læst
 MAERKER = {"easee": "Easee", "zaptec": "Zaptec", "goecharger_api2": "go-e", "wallbox": "Wallbox", "ocpp": "OCPP", "garo_wallbox": "Garo", "chargeamps": "Charge Amps",
@@ -107,7 +107,7 @@ def fra_enhed(hass: HomeAssistant, enhed: str) -> dict:
 
 
 def bil_fra(hass: HomeAssistant, soc: str) -> dict:
-    """Ud fra bilens batteri-sensor findes stikket og rækkevidden på samme enhed."""
+    """Ud fra bilens batteri-sensor findes stikket, rækkevidden og bilens placering på samme enhed."""
     reg = er.async_get(hass)
     e = reg.async_get(soc)
     andre = er.async_entries_for_device(reg, e.device_id) if e and e.device_id else []
@@ -116,7 +116,20 @@ def bil_fra(hass: HomeAssistant, soc: str) -> dict:
             and (st(x).attributes.get("device_class") == "plug" or re.search(r"plug|cable|charger_connected|stik", _noegle(x)))]
     km = [x for x in andre if x.domain == "sensor" and st(x) is not None and st(x).attributes.get("unit_of_measurement") in ("km", "mi")
           and re.search(r"range|r.kkevidde|remaining_distance", _noegle(x))]
-    return {"bil_soc": soc, **({"bil_stik": stik[0].entity_id} if stik else {}), **({"bil_km": km[0].entity_id} if km else {})}
+    # en plug-in-hybrid har flere: helst den på strøm alene, og ikke et skøn under ladning eller strøm og benzin lagt sammen
+    km.sort(key=lambda x: (not re.search(r"electric|elektrisk|(?<![a-z])ev(?![a-z])", _noegle(x)), bool(re.search(r"total|estimat|predict|fuel|tank|charging", _noegle(x)))))
+    hjem = [x for x in andre if x.domain == "device_tracker" and st(x) is not None and not re.search(r"route|destination", _noegle(x))]
+    hjem = hjem if len(hjem) == 1 else []  # (flere: så gættes der ikke – den vælges under Konfigurer → Bilen)
+    return {k: v[0].entity_id for k, v in (("bil_stik", stik), ("bil_km", km), ("bil_hjem", hjem)) if v} | {"bil_soc": soc}
+
+
+def bil_el(hass: HomeAssistant, soc: str) -> float | None:
+    """Bilens eget forbrug på strøm (kWh/100 km), hvis den melder det – kun et forslag i opsætningen."""
+    reg = er.async_get(hass)
+    e = reg.async_get(soc)
+    tal = [_tal(s) for x in (er.async_entries_for_device(reg, e.device_id) if e and e.device_id else []) if (s := hass.states.get(x.entity_id)) is not None
+           and str(s.attributes.get("unit_of_measurement")).replace(" ", "").lower() == "kwh/100km"]
+    return next((v for v in tal if v and 5 <= v <= 60), None)
 
 
 # --- prøven ---
@@ -140,6 +153,8 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
     rum, over, _ = s._plads(0.0, antal)
     if rum is None:
         return {"fejl": "maalinger"}
+    if s.melder_fejl():  # (først: under en fejl kan effekten mangle eller hænge)
+        return {"fejl": "laderfejl"}
     if s._effekt() is None:
         return {"fejl": "effekt"}
     if s._effekt() > 300:

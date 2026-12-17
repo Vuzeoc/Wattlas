@@ -383,6 +383,9 @@ får du højst en ny besked hver 7. dag. En bekræftet driftsfejl, der kommer ig
 Her samles alt, Wattlas har meldt eller lagt mærke til. Tryk på en linje for at se, hvad der er målt, hvad der var forventet, hvornår det stod på, mulige årsager og
 de beskeder, der er sendt.
 
+Listen viser kun det, du ikke har læst. En hændelse er læst, når du har åbnet den, eller når du trykker *Markér alle som læst*. Læste hændelser ligger under
+*Vis læste*, hvor der også står, hvor mange af dem der stadig er i gang. Bliver en læst hændelse mere alvorlig, eller kommer den igen, er den ulæst igen.
+
 | Alvor | Betyder |
 |---|---|
 | *Information* | Noget, der er sket, eller som ikke kan regnes efter |
@@ -395,7 +398,7 @@ de beskeder, der er sendt.
 - **Det er med vilje**: du har selv ændret noget, fx fjernet et panel. Wattlas begynder at sammenligne forfra
 - **Kendt årsag**: dit eget notat. Det bliver aldrig sendt til en AI
 
-Aktive hændelser forsvinder ikke af alder. Overståede gemmes i 12 måneder, eller længere med *Gem overståede hændelser i*. At ignorere eller markere noget ændrer intet
+Aktive hændelser bliver i historikken, til årsagen er væk, også når de er læst. Overståede gemmes i 12 måneder, eller længere med *Gem overståede hændelser i*. At ignorere eller markere noget ændrer intet
 i styringen, og sikkerhedsbeskeder bliver ved med at komme.
 
 
@@ -454,12 +457,33 @@ Står et tjek gult, så læs forklaringen under det. Det er ikke nødvendigvis e
 ## Wattlas (appen)
 | Fane | Indhold |
 |---|---|
-| **Live** | energiflowet lige nu (også *Batteri → elnet*, når batteriet sælger), hvad strømmen koster, sparet i dag, *Fremad* (hvor længe batteriet rækker og den billigste time) og dagen time for time. Tryk på en cirkel for tallet lige nu, en graf (døgn, uge, måned, år) og flere tal |
+| **Live** | energiflowet lige nu (også *Batteri → elnet*, når batteriet sælger), hvad strømmen koster, sparet i dag, *Fremad* (hvor længe batteriet rækker og den billigste time) og dagen time for time. [Tryk på en cirkel](#tryk-på-en-cirkel) for at se mere |
 | **Planens logik** | planen for de næste 24–48 timer og hvorfor (se ovenfor) |
 | **Økonomi** | sparet pr. dag, uge, måned og år, målet (dagens plan; ellers et fast mål), tilbagebetalingstid, en række for salget (i dag, uge, måned, år, i alt, gns. salgspris, egetforbrug af sol), salget de sidste 30 dage og resultater pr. dag |
 | **Historik** | produktion, forbrug, salg, køb og batteri pr. måned, 30 dage eller år |
 | **Elpris** | købs- og salgspris time for time i dag og i morgen, inkl. tariffer |
 | **Solprognose** | prognose mod målt produktion i dag og de næste dage, og (i avanceret) *Plan mod virkelighed*: planen fra kl. 23:50 aftenen før mod det, der blev målt i går, for sol, forbrug og regning |
+
+### Tryk på en cirkel
+Cirklerne på *Live* er knapper. Tryk på en, så åbner en boks med tallet lige nu, en graf og flere tal. Øverst i boksen vælger du *Døgn*, *Uge*, *Måned* eller *År*.
+Luk den med krydset, *Esc* eller et tryk uden for boksen.
+
+| Cirkel | Det viser boksen |
+|---|---|
+| **Sol** | hvor strømmen går hen lige nu, hvert anlæg for sig, produceret i dag, og prognosen for i dag og i morgen |
+| **Elnet** | om du køber eller sælger, købs- og salgsprisen nu, købt og solgt i dag, hver fase og grænsen pr. fase. I grafen for døgn og uge er køb over 0 og salg under 0 |
+| **Hus** | hvor strømmen kommer fra lige nu, hvad den koster, og hvor meget af dagens forbrug der kom fra sol, batteri og elnet |
+| **Batteri** | hvor fuldt det er (den stiplede streg er reserven), kWh over reserven, hvornår det er fuldt eller når reserven, opladet og afladet i dag, prisen på strømmen i batteriet, temperatur og spænding |
+| **Elbil** | det, laderen gør, det du har valgt, bilens batteri, hvad der mangler, og de planlagte timer. Cirklen er der kun, når bilen er sat til eller lader |
+| **Inverteren** (logoet i midten) | temperatur, status, og om Wattlas styrer. Her er der kun døgn og uge |
+
+Tal, din inverter eller bil ikke melder, bliver ikke vist. *Måned* er de seneste 30 dage, og *År* er de seneste 12 måneder.
+
+| Batteri | Sol |
+|---|---|
+| ![Boksen Batteri](billeder/boks_batteri.png) | ![Boksen Sol](billeder/boks_sol.png) |
+| **Elnet** | **Hus** |
+| ![Boksen Elnet](billeder/boks_elnet.png) | ![Boksen Hus](billeder/boks_hus.png) |
 
 Søndag aften kommer der en ugerapport som besked. Den gemmes også og står som *Sidste uge* øverst på fanen Økonomi, til næste søndag –
 også når beskeden er swipet væk. I Home Assistants beskeder står kun den nyeste ugerapport (fast id).

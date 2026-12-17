@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import DOMAIN, FEJL_GRUND, HALVE_TIMER
 from . import indstilling, ladekurve
 from .batterisalg import tilladt
 from .inddata import heltal
@@ -254,7 +254,7 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
     et klokkeslæt (effekten under det, importloftet har plads til oven på husets højeste forbrug – en last, der ikke kan nås, gør hele
     planen uløselig). Som variablen `fb_ekstra`."""
     nu, n_int = L.nu(), heltal(prognose_["intervaller"], 0)
-    laster = []
+    laster, ef, billige = [], 0, None  # ef: elbilens første halve time
     for i in range(1, 4):
         f = f"wattlas_forbruger{i}"
         aktiv = L.st(f"switch.{f}_aktiv") == "on"
@@ -269,7 +269,7 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
             laster.append([P, min(rest, slut / 2), slut, "p_deferrable0" if i == 1 else f"{f}_plan", "Wattlas fleksibel forbruger" + ("" if i == 1 else f" {i}")])
     ev = L.hass.states.get("sensor.wattlas_lader")
     if (L.st("select.wattlas_lader_tilstand") == "klar" and ev is not None and (nu - ev.last_reported).total_seconds() < 300
-            and ev.attributes.get("tilsluttet") != False and tal(ev.attributes.get("rest_kwh"), 0) > 0.1):  # noqa: E712
+            and ev.state != FEJL_GRUND and ev.attributes.get("tilsluttet") != False and tal(ev.attributes.get("rest_kwh"), 0) > 0.1):  # noqa: E712
         hp = max(tal(x, 0) for x in hus_["liste"]) if hus_["ok"] else 3000
         ep = int(math.floor(min(tal(ev.attributes.get("p_maks_w"), 0), tal(basis_["maximum_power_from_grid"], 0) - hp)))
         ed = _today_at(L, ev.attributes.get("klar") or "07:00")
@@ -277,16 +277,32 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
             ed += timedelta(days=1)
         es = max(1, min(int((ed.timestamp() - nu.timestamp()) / 1800), n_int))
         et = min(int(math.ceil(tal(ev.attributes.get("rest_kwh"), 0) * 2000 / ep)) / 2, es / 2) if ep >= 1300 else 0
+        if er_tal(mk := ev.attributes.get("maks_kr")):  # plug-in-hybrid: kun de halve timer, hvor strøm er billigere end benzin – laderen afviser resten
+            billige = [i for i, kr in enumerate(prognose_["koeb"][:es]) if kr <= float(mk)]
+            if et := min(et, len(billige) / 2):
+                # EMHASS kender kun ét vindue. Ligger de billigste halve timer i ét billigt stykke, er det vinduet (så kan bilen ikke havne i dyre
+                # timer imellem) – ellers fra den første til den sidste billige. Den lette hjerne får selve listen (HALVE_TIMER)
+                bedst = sorted(billige, key=lambda i: (prognose_["koeb"][i], i))[:int(et * 2)]
+                ef, sidst = min(bedst), max(bedst)
+                if all(i in billige for i in range(ef, sidst)):
+                    while ef - 1 in billige:
+                        ef -= 1
+                    while sidst + 1 in billige:
+                        sidst += 1
+                else:
+                    ef, sidst = billige[0], billige[-1]
+                es = sidst + 1
         if et > 0:
             laster.append([ep, et, es, "wattlas_lader_plan", "Wattlas elbil"])
     n = len(laster)
     if not n:
         return {}
     return {"number_of_deferrable_loads": n, "nominal_power_of_deferrable_loads": [x[0] for x in laster], "minimum_power_of_deferrable_loads": [0] * n,
-            "operating_hours_of_each_deferrable_load": [x[1] for x in laster], "start_timesteps_of_each_deferrable_load": [0] * n,
+            "operating_hours_of_each_deferrable_load": [x[1] for x in laster], "start_timesteps_of_each_deferrable_load": [ef if x[3] == "wattlas_lader_plan" else 0 for x in laster],
             "end_timesteps_of_each_deferrable_load": [x[2] for x in laster], "treat_deferrable_load_as_semi_cont": [True] * n,
             "set_deferrable_load_single_constant": [False] * n, "set_deferrable_startup_penalty": [0] * n, "set_deferrable_max_startups": [0] * n,
-            "custom_deferrable_forecast_id": [{"entity_id": f"sensor.{x[3]}", "unit_of_measurement": "W", "friendly_name": x[4]} for x in laster]}
+            "custom_deferrable_forecast_id": [{"entity_id": f"sensor.{x[3]}", "unit_of_measurement": "W", "friendly_name": x[4]} for x in laster],
+            **({HALVE_TIMER: [billige if x[3] == "wattlas_lader_plan" else None for x in laster]} if billige else {})}
 
 
 def hh_ekstra(L: Laeser, hh: Any, soc: float, maks: float, soc_init: float | None = None) -> dict:

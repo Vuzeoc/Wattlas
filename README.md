@@ -8,6 +8,13 @@ hvidevarer. Alt kører lokalt hos dig selv, og koden er åben.
 
 ![Wattlas live: energiflow mellem sol, elnet, hus og batteri](docs/billeder/live.png)
 
+**Tryk på en cirkel**, så åbner en boks med tallet lige nu, en graf for døgn, uge, måned eller år og flere tal. Det gælder sol, elnet, hus, batteri, elbil og
+inverteren i midten. Se [hvad der står i hver boks](docs/BRUG.md#tryk-på-en-cirkel).
+
+| Batteriet, seneste døgn | Solen, seneste 30 dage |
+|---|---|
+| ![Boksen Batteri med niveauet det seneste døgn](docs/billeder/boks_batteri.png) | ![Boksen Sol med produktionen pr. dag](docs/billeder/boks_sol.png) |
+
 > ⚠️ **ALPHA.** Wattlas styrer din inverter og dit batteri. Læs [SIKKERHED.md](docs/SIKKERHED.md), før du slår styringen til.
 > Du bruger det på eget ansvar.
 >
@@ -172,11 +179,11 @@ Tilsidesættelsen udløber altid af sig selv. Øverst står, hvad styringen gør
 
 ### På telefonen
 
-| Live | Økonomi | Styring | Planens logik | Elbil |
-|---|---|---|---|---|
-| ![Live på telefon](docs/billeder/mobil/live.jpg) | ![Økonomi på telefon](docs/billeder/mobil/okonomi.jpg) | ![Styring på telefon](docs/billeder/mobil/styring.jpg) | ![Planens logik på telefon](docs/billeder/mobil/plan.jpg) | ![Elbil på telefon](docs/billeder/mobil/elbil.jpg) |
+| Live | Tryk på batteriet | Økonomi | Styring | Planens logik | Elbil |
+|---|---|---|---|---|---|
+| ![Live på telefon](docs/billeder/mobil/live.jpg) | ![Boksen Batteri på telefon](docs/billeder/mobil/boks.jpg) | ![Økonomi på telefon](docs/billeder/mobil/okonomi.jpg) | ![Styring på telefon](docs/billeder/mobil/styring.jpg) | ![Planens logik på telefon](docs/billeder/mobil/plan.jpg) | ![Elbil på telefon](docs/billeder/mobil/elbil.jpg) |
 
-*Skærmbillederne er fra en rigtig installation (Deye via Solarman, 1.1.1, december – derfor lidt sol), med husets egne tal. Planens logik viser en plan, der sælger fra batteriet i morgenspidsen (indstillingen *Må sælge fra batteriet* er slået til). Billederne fra telefonen og elbilen under opladning er fra 0.5.0 (gammelt logo og faner). Siden Anlægstjek kom til i 1.1.11 og er ikke med i menuen på de ældre billeder.*
+*Billederne af Live, boksene og Anlægstjek er fra et simuleret hus. De andre er fra en rigtig installation (Deye via Solarman, 1.1.1, december – derfor lidt sol), med husets egne tal. Planens logik viser en plan, der sælger fra batteriet i morgenspidsen (indstillingen *Må sælge fra batteriet* er slået til). De andre billeder fra telefonen er fra 0.5.0 (gammelt logo og faner). Siden Anlægstjek kom til i 1.1.11 og er ikke med i menuen på de ældre billeder.*
 
 ## Hvilke invertere
 
