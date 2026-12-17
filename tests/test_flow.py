@@ -1,6 +1,7 @@
 # Wattlas' opsætning, overførsel af indstillinger, opdatering og fjernelse i en rigtig (minimal) Home Assistant.
 # Kør: python tests/test_flow.py   (kræver: pip install homeassistant)
 import asyncio, json, os, pathlib, shutil, sys, tempfile, time, types
+from unittest.mock import patch
 if sys.platform == 'win32':  # Home Assistant importerer to moduler, der kun findes på Linux
     for m in ('fcntl', 'resource'):
         mod = types.ModuleType(m); mod.__getattr__ = lambda n: (lambda *a, **k: (0, 0)); sys.modules[m] = mod
@@ -806,6 +807,14 @@ async def main():
         assert a['type'] == 'create_entry' and entry.data['overvaag'] == gemt and not kald, (a, entry.data.get('overvaag'), kald)
     # 1.1.11: Spørg AI – man vælger selv sin AI (kun dem, der kan svare med tal og tekst), og et tomt felt slår den fra
     from custom_components.wattlas import ai_overvaagning as AIO
+    with patch.dict(sys.modules, {'homeassistant.components.ai_task': None}):  # ingen AI i Home Assistant: vinduet åbner alligevel og henter ikke modulet
+        a = await om.async_configure((await om.async_init(entry.entry_id))['flow_id'], {'next_step_id': 'ai'})
+        assert a['step_id'] == 'ai' and next(v for k, v in a['data_schema'].schema.items() if str(k) == 'ai').config['filter'] == [{'domain': ['ai_task']}], a
+    try:
+        import homeassistant.components.ai_task  # noqa: F401
+    except ImportError:  # (GitHub har kun selve homeassistant, ikke delenes egne krav)
+        sys.modules['homeassistant.components.ai_task'] = types.SimpleNamespace(AITaskEntityFeature=types.SimpleNamespace(GENERATE_DATA=types.SimpleNamespace(value=1)))
+    hass.config.components.add('ai_task')
     standard_ai = {'tit': 'manuel', 'ekstra': False, 'maks': 1, 'omfang': 'normal'}
     for valgt, gemt, valg in (({'ai': 'ai_task.min_ai'}, 'ai_task.min_ai', standard_ai), ({'ai': 'ai_task.min_ai', 'tit': 'to_daglige', 'ekstra': True, 'maks': 3.0, 'omfang': 'udvidet'}, 'ai_task.min_ai', {'tit': 'to_daglige', 'ekstra': True, 'maks': 3, 'omfang': 'udvidet'}),
                              ({}, '', {'tit': 'to_daglige', 'ekstra': True, 'maks': 3, 'omfang': 'udvidet'})):

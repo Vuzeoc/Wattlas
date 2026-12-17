@@ -1,9 +1,10 @@
 # Audit 4/12 E1: kortets historik henter det hele igen, når appen har stået åben over et døgn uden at hente (bærbar i dvale fredag → mandag).
 # Det byggede kort køres i node med en lille falsk browser. Kør: python tests/test_kort_historik.py
-import pathlib, shutil, subprocess, sys, tempfile
+import os, pathlib, shutil, subprocess, sys, tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 node = shutil.which('node')
+os.environ['TZ'] = 'Europe/Copenhagen'  # kortet viser browserens egen tid (GitHub kører i UTC)
 if not node:
     print('(node findes ikke – kortets historik ikke prøvet)')
     sys.exit(0)

@@ -837,9 +837,11 @@ class WattlasOptionsFlow(OptionsFlow):
             ai_overvaagning.forfra(self.hass)
             return self.async_create_entry(data={})
         liste = lambda n, x: sel.SelectSelector(sel.SelectSelectorConfig(options=list(x), translation_key=n, mode=sel.SelectSelectorMode.LIST))  # noqa: E731
+        # kun AI'er, der kan svare med tekst. HA henter ai_task-modulet for at kende navnet: gør det kun, når den kører (ellers er der ingen AI at vælge)
+        kan = {"supported_features": ["ai_task.AITaskEntityFeature.GENERATE_DATA"]} if "ai_task" in self.hass.config.components else {}
         return self.async_show_form(step_id="ai", data_schema=vol.Schema({
             vol.Optional("ai", description={"suggested_value": _tekst(self.hass, AI)}): sel.EntitySelector(
-                sel.EntitySelectorConfig(filter=[sel.EntityFilterSelectorConfig(domain="ai_task", supported_features=["ai_task.AITaskEntityFeature.GENERATE_DATA"])])),
+                sel.EntitySelectorConfig(filter=[sel.EntityFilterSelectorConfig(domain="ai_task", **kan)])),
             vol.Required("tit", default=valgt["tit"]): liste("ai_tit", ai_overvaagning.TIT),
             vol.Required("ekstra", default=valgt["ekstra"]): sel.BooleanSelector(),
             vol.Required("maks", default=valgt["maks"]): sel.NumberSelector(sel.NumberSelectorConfig(min=1, max=10, step=1, mode="box")),
