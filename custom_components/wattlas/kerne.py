@@ -6,6 +6,7 @@ overfører indstillingerne fra opsætningen og rydder op efter ældre versioners
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib.util
 import logging
 import re
@@ -28,7 +29,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.typing import ConfigType
 
-from . import diagnose, drift, emhass, forbrugere, fravaer, inddata, indstilling, installer, lader, noedstop_plan, okonomi, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
+from . import ai_overvaagning, anlaegstjek, diagnose, drift, emhass, forbrugere, fravaer, haendelser, inddata, indstilling, installer, lader, noedstop_plan, okonomi, overvaagning, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
 from . import batterisalg, kanal_sensorer, kanalstyring, kontrol, mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .strompris import Laeser
@@ -261,6 +262,7 @@ def _fjern_automationer(hass: HomeAssistant) -> None:
 
 
 KORT_STI = "/wattlas_static"          # app-kortene leveres fra integrationens egen mappe (payload/www) – ikke kopieret til /config/www
+KORT_V = VERSION + "-" + hashlib.sha256(b"".join(f.read_bytes() for f in sorted((HER / "payload" / "www").glob("*.js")))).hexdigest()[:8]  # (nyt indhold = ny adresse)
 KORT_URL = f"{DOMAIN}_kort_url"        # hass.data: den indlæste adresse (fjernes igen ved unload, så en genindlæsning ikke dobbelt-indlæser)
 KORT_STIER = f"{DOMAIN}_kort_stier"    # hass.data: stien er registreret (kan kun ske én gang pr. HA-kørsel)
 
@@ -276,8 +278,8 @@ async def _paneler(hass: HomeAssistant, d: dict) -> None:
         titel, ikon = PANELER[sti]
         frontend.async_remove_panel(hass, sti, warn_if_unknown=False)
         try:
-            await panel_custom.async_register_panel(hass, frontend_url_path=sti, webcomponent_name="wattlas-panel", sidebar_title=titel, sidebar_icon=ikon,
-                                                    module_url=f"{KORT_STI}/wattlas-panel.js?v={VERSION}", config={"kort": kort})
+            await panel_custom.async_register_panel(hass, frontend_url_path=sti, webcomponent_name="wattlas-panel" + re.sub(r"[^a-z0-9]+", "-", f"?v={KORT_V}"), sidebar_title=titel, sidebar_icon=ikon,
+                                                    module_url=f"{KORT_STI}/wattlas-panel.js?v={KORT_V}", config={"kort": kort})
         except ValueError as e:  # fx et dashboard fra en ældre version med samme adresse, til HA er genstartet
             _LOGGER.warning("Wattlas: panelet %s kunne ikke oprettes endnu (%s) – det kommer efter næste genstart", sti, e)
 
@@ -287,7 +289,7 @@ async def _kort(hass: HomeAssistant) -> None:
     if not hass.data.get(KORT_STIER) and getattr(hass, "http", None) is not None:
         await hass.http.async_register_static_paths([StaticPathConfig(KORT_STI, str(HER / "payload" / "www"), cache_headers=False)])
         hass.data[KORT_STIER] = True
-    url = f"{KORT_STI}/energi-app-card.js?v={VERSION}"  # versionen i adressen: en opdatering henter det nye kort
+    url = f"{KORT_STI}/energi-app-card.js?v={KORT_V}"  # versionen i adressen: en opdatering henter det nye kort
     if hass.data.get(KORT_URL) != url and "frontend" in hass.config.components:  # (frontenden findes altid i en rigtig HA, ikke i testene)
         add_extra_js_url(hass, url)
         hass.data[KORT_URL] = url
@@ -305,6 +307,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         _LOGGER.warning("Wattlas: de installerede pakker kunne ikke læses (%s)", e)
     _fra_skabeloner(hass)  # de flyttede skabeloners registreringer, før sensorerne oprettes (samme entity_id)
     async_at_started(hass, _fjern_automationer)
+    try:
+        await haendelser.opret(hass)  # 1.1.11: historikken – før den første besked. Den lytter kun: kan den ikke sættes op, kører resten uden
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Wattlas: historikken kunne ikke sættes op")
     tjenester.opret(hass)  # det, der før var scripts (fase 5½) – før sensorerne: findes en Wattlas-sensor, findes tjenesterne også
     await indstilling.opret(hass, config)  # indstillinger og sensorer: lever, så længe HA kører (se indstilling.py)
     # det, der før var automationer (fase 5), lever som dem, så længe HA kører – uafhængigt af en genindlæsning eller deaktivering af opsætningen
@@ -316,6 +322,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     statusbeskeder.opret_forbindelse(hass)  # "inverteren svarer ikke" (fase 5; før en automation)
     okonomi.opret_bogfoering(hass)  # gårsdagens besparelse bogføres (fase 5; før en automation)
     okonomi.opret_ugerapport(hass)  # søndagens energirapport (fase 5; før en automation)
+    anlaegstjek.opret(hass)  # 1.1.11: siden Anlægstjek (læser tal og skriver på siden – styrer intet)
+    try:
+        await overvaagning.opret(hass)  # 1.1.11: overvågningen af hele anlægget (læser målinger, skriver i historikken, sender en besked – styrer intet)
+        await ai_overvaagning.opret(hass)  # 1.1.11: den valgfri AI (fra, til brugeren vælger en)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Wattlas: overvågningen kunne ikke sættes op")
     tariffer.opret_paamindelse(hass)  # påmindelsen på tariffernes skiftedage (fase 5; før en automation)
     inddata.opret_sidst_fuld(hass)  # "batteriet sidst fuldt" til fuldladningen (fase 5; før en automation)
     diagnose.opret_log(hass)  # diagnose-loggen og batterigrænsernes log (fase 5; før automationer)
@@ -613,6 +625,11 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     selvforbrug = await _giv_tilbage(hass)
     await lader.slip_ved_fjernelse(hass, entry)
     indstilling.fjern(hass)  # først nu: ovenfor læses og skrives de stadig
+    for m in (haendelser, overvaagning, ai_overvaagning):
+        try:
+            await m.fjern(hass)
+        except Exception:  # noqa: BLE001 (de andre slettes, og fjernelsen gennemføres alligevel)
+            _LOGGER.exception("Wattlas: historikken kunne ikke slettes")
     try:
         backup = await hass.async_add_executor_job(installer.afinstaller, hass.config.config_dir)
     except Exception:  # noqa: BLE001 (audit 6/12, som stubben: fx en configuration.yaml, der ikke kan læses – kvitteringen og oprydningen skal med)

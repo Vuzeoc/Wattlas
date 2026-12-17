@@ -173,21 +173,31 @@ class Ocpp(Entiteter):
 
 class Easee(Entiteter):
     """Kun den dynamiske grænse (flygtig): de andre gemmes i laderens flash og slides."""
+    a: int | None = None  # den seneste grænse, der kom igennem
 
-    async def graense(self, a: int) -> None:
-        await self._kald("easee", "set_charger_dynamic_limit", {"device_id": self.d["enhed"], "current": int(a)})
+    async def graense(self, a: int, stod_der: bool = False) -> None:
+        try:
+            await self._kald("easee", "set_charger_dynamic_limit", {"device_id": self.d["enhed"], "current": int(a)})
+        except AttributeError as e:
+            # easee_hass (2026.11) fejler sådan og sender intet, når HA allerede viser tallet (en lader, der ikke findes, giver 'NoneType'). HA's tal
+            # kan være gammelt, så det er kun i orden ved start, stop, slip og en gentagelse (vagten ser på den målte effekt, om den virkede). En
+            # ændring, der ikke blev sendt, er en fejl: _udfoer stopper så laderen
+            if not stod_der or "'bool' object has no attribute 'set_dynamic_charger_current'" not in str(e):
+                raise
 
-    async def _kontakt(self, til: bool) -> None:
-        await self._kald("easee", "action_command", {"device_id": self.d["enhed"], "action_command": "resume" if til else "pause"})
+    async def lad(self, a: int, start: bool) -> None:
+        # pause er en grænse på 0 A, så et tal over 0 starter igen. Aldrig "resume": den nulstiller grænsen, og bilen ville lade på fuld strøm
+        await self.graense(a, start or a == self.a)
+        self.a = a
 
     async def stop(self) -> None:
         try:
-            await self._kontakt(False)
+            await self._kald("easee", "action_command", {"device_id": self.d["enhed"], "action_command": "pause"})
         finally:  # også 0 A, hvis "pause" accepteres uden at blive udført
-            await self.graense(0)
+            await self.graense(0, True)
 
     async def slip(self) -> None:
-        await self.graense(32)  # tjenestens højeste: laderens egne faste grænser gælder så igen
+        await self.graense(32, True)  # tjenestens højeste: laderens egne faste grænser gælder så igen
 
 
 SLAGS = {"entiteter": Entiteter, "ocpp": Ocpp, "easee": Easee}
@@ -515,6 +525,8 @@ class Styring:
             if ladet:
                 await indstilling.saet(self.hass, e, 0)
                 ladet = 0.0
+        if tilsluttet and self.tilsluttet_foer is False and self.d["slags"] == "easee" and self.sendt == 0:
+            self.skylder_stop = True  # Easee glemmer grænsen på 0 A, når stikket tages ud: send stop igen, så bilen ikke selv går i gang
         if tilsluttet is not None:
             self.tilsluttet_foer = tilsluttet
         if self.foer is not None and effekt is not None and effekt > 0:
@@ -583,14 +595,38 @@ async def _ikke_fri(hass: HomeAssistant) -> None:
         _LOGGER.warning("Wattlas: beskeden om elbil-laderen kunne ikke vises: %s", e)
 
 
-async def _slip(hass: HomeAssistant, gl: dict) -> None:
+async def _slip(hass: HomeAssistant, gl: dict) -> bool:
     try:
         lader = SLAGS[gl["d"]["slags"]](hass, gl["d"])
         lader.egen = gl.get("egen")
         await lader.slip()
+        return True
     except Exception as e:  # noqa: BLE001 – fjernelsen/skiftet skal gennemføres alligevel
         _LOGGER.warning("Wattlas: laderen kunne ikke gives tilbage: %s", e)
         await _ikke_fri(hass)
+        return False
+
+
+async def giv_fri(hass: HomeAssistant, entry: ConfigEntry, d: dict, egen) -> str:
+    """1.1.11: brugeren giver selv laderen fri efter en afvist prøve (sker aldrig af sig selv). Er den samme lader gemt fra før, går
+    styringen i "Slip laderen" og slipper den selv – ellers stoppede den den igen. Svaret er en af teksterne i config_flow.LADER_FRI."""
+    s = hass.data.get(NOEGLE)
+    s = s if s and _samme(s.d, d) else None
+    w = (s or Styring(hass, type("E", (), {"data": {**entry.data, "lader": d}})()))._effekt()
+    if w is None or w >= logik.TOMGANG_W:
+        return "effekt"  # trækker den stadig strøm (eller kan det ikke ses), holder den laveste strøm måske igen: den skrues ikke op
+    if d["slags"] == "entiteter" and (s.lader.egen if s else egen) is None:
+        return "ukendt"  # strømmen fra før kendes ikke: slip() ville intet sende
+    if s is None:
+        if not await _slip(hass, {"d": d, "egen": egen}):
+            return "fejl"
+        hass.data.pop(PROEVE, None)
+        return "ok"
+    await indstilling.saet(hass, "select.wattlas_lader_tilstand", "fra")
+    async with s.laas:  # (et trin i gang: vent på det)
+        s.sendt = 0  # prøven stoppede den
+    await s.trin()
+    return "ok" if s.sendt is None else "igen"
 
 
 async def aktiver(hass: HomeAssistant, entry: ConfigEntry) -> None:

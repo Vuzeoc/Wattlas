@@ -1543,6 +1543,17 @@ async def salgsstart_113():
     for _ in range(4):
         await runde(hass, V, **k)
     assert ('valg', WM, EF) not in V.log and V.st(BS.AKTIV) == 'off' and not any(x[1] == BS.AKTIV for x in V.log)         and not issue(hass, BS.IND) and not issue(hass, BS.LOFT), skriv(V)
+    # 1.1.11: det samme, når eksportloftet holder effekten under huset + MIN_W (2300 + 600 > 2800) – og ved 2900 W sælges der. Også efter en
+    # nedskruning i halvtimen (ned_loft)
+    for loft, ned, salg in ((2800, None, False), (2900, None, True), (10000, 2800, False), (10000, 2900, True)):
+        hass, V = await ny(afladning=True, hus=2300)
+        V.S('number.wattlas_maks_eksport_w', loft)
+        if ned:
+            BS._d(hass).update(ned_loft=ned, ned_til=V.nu.timestamp() + 1800)
+        assert (BS.grund(Laeser(hass), v_(V, **k)) is None) == salg, (loft, ned, BS.grund(Laeser(hass), v_(V, **k)))
+        for _ in range(4):
+            await runde(hass, V, **k)
+        assert (('valg', WM, EF) in V.log) == salg and not issue(hass, BS.IND) and not issue(hass, BS.LOFT), (loft, ned, skriv(V))
     hass, V = await ny(afladning=True, hus=2300)
     V.S(BS.PV, 'unknown')
     assert BS.grund(Laeser(hass), v_(V, **k)) is not None, 'ukendt hus = intet salg'

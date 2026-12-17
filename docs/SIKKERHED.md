@@ -44,7 +44,7 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
   overskuddet (fasen: overskuddet × 3 – en trefaset inverter fordeler ligeligt, for en enfaset er × 3 det forsigtige – + 300 W), holdt nede
   resten af halvtimen, og aldrig skruet op over den værste fases plads; er målingen ikke under grænsen inden 20 s, eller står effekten
   allerede på 600 W, stoppes der, og der prøves først igen næste halve time. Før et salg starter, startes der ikke over grænserne. Står huset
-  selv for planens afladning, forsøges der ikke (1.1.3). Wattlas' eksportloft regnes aldrig højere end inverterens eget salgsloft (Deye via
+  selv for planens afladning, forsøges der ikke (1.1.3) – heller ikke, når eksportloftet holder effekten under huset + 600 W (1.1.11). Wattlas' eksportloft regnes aldrig højere end inverterens eget salgsloft (Deye via
   Solarman: *Max Sell Power*). Der sælges kun mindst 600 W (ellers
   kan stoppet ikke skelnes på målingen), netladningen er altid slået fra først, og efter tre mislykkede forsøg i træk sælges der ikke
   resten af programperioden. Står inverteren i Export First, som ikke er Wattlas' salg, skriver Wattlas aldrig sine normale

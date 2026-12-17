@@ -1,9 +1,10 @@
 # Elbil-lader: findes den af sig selv, hele opsætningen i Konfigurer, prøven med målt effekt, og planens anden last i EMHASS-kaldet.
 # Kør: python tests/test_lader_flow.py   (kræver: pip install homeassistant)
-import asyncio
+import asyncio, json, re
 from datetime import timedelta
 
 from test_flow import REPO, ny_hass
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.template import Template
@@ -76,6 +77,7 @@ async def main():
 
     async def tj(call):
         if call.domain == 'number':
+            fys.setdefault('ordrer', []).append(call.data['value'])
             if fys['lyd_a']:
                 fys['a'] = call.data['value']
             if fys.get('kun_tal'):  # en lader uden kontakt: lader, når tallet er over 0
@@ -101,6 +103,7 @@ async def main():
         return await F.proev(hass, {**d[v2c], 'faser': 3}, sov)
     assert await proev() == {'start': True, 'strom': True, 'stop': True, 'inde': True} and not fys['til'], fys
     assert fys['a'] == 16, ('prøven giver brugerens strøm tilbage', fys)
+    assert fys['ordrer'][:2] == [6, 8], ('kun Easee starter på 8 A', fys['ordrer'])
     assert await proev(f1=True) == {'start': True, 'strom': True, 'stop': True, 'inde': True}, 'enfaset bil på trefaset lader: målingen passer på én fase'
     # Fable-review 3/12 fund 1: laderen før CT'en – husets forbrug følger den ikke, så dens strøm må aldrig regnes med i pladsen
     assert await proev(ude=True) == {'start': True, 'strom': True, 'stop': True, 'inde': False} and not fys['til'], 'uden for målingen'
@@ -133,7 +136,77 @@ async def main():
     r = await F.proev(hass, {**kun_tal, 'faser': 3}, sov)
     assert r == {'start': True, 'strom': True, 'stop': True, 'inde': True, 'nul_a': True, 'egen': 16} and fys['a'] == 0, (r, fys)
     fys['kun_tal'] = False
-    assert (await proev(lyd_stop=False))['stop'] is False
+    # 1.1.11: Easee (en bruger 16/12: Start ✓, Strøm ✗, Stop ✗). Falsk lader efter Easees dokumentation: den dynamiske grænse 0 = pause, 'resume' NULSTILLER
+    # grænsen; easee_hass fejler, når HA allerede viser tallet. forsinket: laderens og husets måling kommer så mange målinger senere (skyen)
+    e = {}
+
+    def e_verden():
+        w = min(e['graense'], 16) * 690 if e['graense'] >= 6 and not e['ladeplan'] else 0
+        if e.get('doev') and e['ladet'] and e['graense'] < e['doev']:
+            w = e['doev'] * 690  # laderen adlyder ikke
+        e['ladet'] = e['ladet'] or w > 0
+        e['maks'] = max(e['maks'], w)
+        e['w'].append(w)
+        maalt = e['w'][max(0, len(e['w']) - 1 - e['forsinket'])]
+        S('sensor.eas_power', maalt / 1000, {**W, 'unit_of_measurement': 'kW'})
+        maalt = e['w'][max(0, len(e['w']) - 1 - e['forsinket'] - e['hus_forsinket'])]
+        for i in (1, 2, 3):
+            S(f'sensor.emhass_m_external_ct_w_l{i}', e['hus'] + e.get('last', 0) * (w > 0 or e['efter']) + maalt / 3)
+        S('sensor.emhass_m_grid_out_total_power', 3 * e['hus'] + maalt); S('sensor.emhass_m_load_w_totalpower', 3 * e['hus'] + maalt)
+
+    async def e_tj(call):
+        c = call.data.get('action_command', call.data.get('current'))
+        e['log'].append(c)
+        if e.get('stopfejl') and c in ('pause', 0):
+            e['stopfejl'] -= c == 0
+            e['fejltid'] = e['ur']
+            raise HomeAssistantError('ingen forbindelse')
+        e['stoptid'] += [e['ur']] if c == 'pause' else []
+        e['efter'] = e['efter'] or c == 'pause'  # (last: en anden last, der tænder med laderen og bliver ved – hovedsikringen er stadig overskredet efter stoppet)
+        if c == e['vist']:  # det, HA viser – ikke nødvendigvis det, laderen har
+            raise AttributeError("'bool' object has no attribute 'set_dynamic_charger_current'")
+        e['graense'] = e['vist'] = {'pause': 0, 'resume': 32}.get(c, c)
+    for t in ('set_charger_dynamic_limit', 'action_command'):
+        hass.services.async_register('easee', t, e_tj)
+
+    async def e_sov(_s):
+        e['ur'] += _s
+        e_verden()
+        await asyncio.sleep(0)
+
+    async def e_proev(**k):
+        e.clear(); e.update({'graense': 0, 'vist': 0, 'hus': 300, 'forsinket': 0, 'hus_forsinket': 0, 'ladeplan': False, 'log': [], 'w': [], 'maks': 0, 'ladet': False, 'efter': False, 'stoptid': [], 'ur': 0, **k}); e_verden()
+        S('sensor.eas_easee_status', 'awaiting_start')
+        return await F.proev(hass, {**d[eas], 'faser': 3}, e_sov)
+    r = await e_proev()
+    assert r == {'start': True, 'strom': True, 'stop': True, 'inde': True, 'nul_a': True} and e['graense'] == 0, (r, e['log'])
+    assert 'resume' not in e['log'] and e['maks'] <= 8 * 690, ('aldrig fuld strøm under prøven', e['log'], e['maks'])
+    assert e['log'][:2] == [8, 6], ('Easee: start på 8 A og ned til 6 A', e['log'])
+    assert (await e_proev(forsinket=10, hus=2500)) == r, 'målinger gennem skyen'
+    r = await e_proev(vist=8)  # HA's tal er gammelt: ordren sendes ikke, og prøven siger Start ✗ – ikke en teknisk fejl
+    assert 'fejl' not in r and not r['start'] and e['graense'] == 0, r
+    r = await e_proev(doev=7.3)  # bilen holder sig selv på 7,3 A: det passer med både 8 og 6 A
+    assert r['start'] and r['strom'] is False and e['log'][:2] == [8, 6], ('en lader, der ikke går ned, bliver ikke godkendt', r, e['log'])
+    # over hovedsikringen, og det første stop kom ikke igennem: nyt stop med det samme, ikke om 30 s
+    r = await e_proev(hus=2500, last=3000, stopfejl=1)
+    assert r['stop'] and e['stoptid'][0] == e['fejltid'], ('nyt stop straks', e['stoptid'], e['fejltid'])
+    r = await e_proev(ladeplan=True)
+    assert r == {'start': False, 'strom': False, 'stop': False, 'inde': False, 'nul_a': True}, ('ladeplan', r)
+    # hovedsikringen overskrides under prøven, og laderens måling er bagud: der stoppes straks, og stoppet ses alligevel (før: Stop ✗)
+    r = await e_proev(hus=2500, last=3000, forsinket=8)
+    assert r['start'] and r['stop'] and 'pause' in e['log'], ('over hovedsikringen', r, e['log'])
+    # husets måling er længere om det end laderens: stadig over hovedsikringen lige efter stoppet, men placeringen er bevist
+    r = await e_proev(hus=2500, last=3000, hus_forsinket=5)
+    assert r['stop'] and r['inde'], ('huset bagud', r, e['log'])
+    # meget langsom sky: det sidste stop ventes helt ud
+    r = await e_proev(hus=2500, last=3000, forsinket=33)
+    assert r['stop'] and e['log'].count('pause') == 3, ('sidste stop', r, e['log'])
+    # … men virker stoppet ikke, sendes det igen efter højst 30 s – ikke først efter 110
+    r = await e_proev(hus=2500, last=3000, doev=8)
+    assert r['stop'] is False and e['log'].count('pause') == 3, ('stop sendes igen', r, e['log'])
+    assert e['stoptid'][1] - e['stoptid'][0] <= 33 and e['stoptid'][2] - e['stoptid'][1] <= 33, ('stop igen inden for ca. 30 s', e['stoptid'])
+    r = await proev(lyd_stop=False)  # stoppet kunne ikke bekræftes: det siges (ikke "Intet er ændret"), og brugerens strøm huskes
+    assert r['stop'] is False and r['uvis'] is True and r['egen'] == 16 and not r.get('nul_a'), r
     assert await proev(lyd_start=False) == {'start': False, 'strom': False, 'stop': False, 'inde': False}
     assert await proev(hus=3400) == {'fejl': 'plads'} and (await proev(hus=2500))['stop'] and await proev(til=True) == {'fejl': 'lader_allerede'}
     S('binary_sensor.emhass_ui_data_frisk', 'off')
@@ -218,6 +291,7 @@ async def main():
     # audit 3/12 B3: teksten – står laderen på 0 A efter prøven, siges det (og brugerens strøm fra før), ikke "Intet er ændret"; en afvist prøve
     # gives aldrig fri af sig selv, en godkendt og gemt overtages, så "Slip laderen" giver den fri
     for svar, ventet in (({'start': True, 'strom': True, 'stop': True, 'inde': False, 'nul_a': True, 'egen': 16}, 'stoppet på 0 A efter prøven (før prøven: 16 A)'),
+                         ({'start': True, 'strom': True, 'stop': False, 'inde': False, 'uvis': True, 'egen': 16}, 'kunne ikke se, at laderen stoppede'),
                          ({'start': True, 'strom': True, 'stop': True, 'inde': False}, 'Intet er ændret'), ({'fejl': 'plads'}, 'Intet er ændret'),
                          ({'start': True, 'strom': True, 'stop': True, 'inde': True, 'nul_a': True, 'egen': 16}, None)):
         async def falsk(*_):
@@ -230,14 +304,98 @@ async def main():
         await o.async_step_lader_proev({'proev': True}); await asyncio.sleep(.05); await o.async_step_lader_koer()
         r = await o.async_step_lader_resultat()
         if ventet:
-            assert r['type'] == 'abort' and ventet in r['description_placeholders']['efter'], (svar, r)
+            assert r['type'] == ('menu' if svar.get('nul_a') or svar.get('uvis') else 'abort') and ventet in r['description_placeholders']['efter'], (svar, r)
             assert not (hass.data.get(M.PROEVE) or {}).get('efterladt'), 'afvist: aldrig givet fri af sig selv'
-            assert (M.PROEVE in hass.data) == bool(svar.get('nul_a')) and not (M.NOEGLE in hass.data and hass.data[M.NOEGLE].sendt is not None), 'afvist: ikke givet fri'
+            assert (M.PROEVE in hass.data) == bool(svar.get('nul_a') or svar.get('uvis')) and not (M.NOEGLE in hass.data and hass.data[M.NOEGLE].sendt is not None), 'afvist: ikke givet fri'
         else:
             assert 'stoppet på 0 A' in r['description_placeholders']['raad'] and 'Slip laderen' in r['description_placeholders']['raad'], r
             r = await o.async_step_lader_resultat({})
             s = hass.data[M.NOEGLE]
             assert r['type'] == 'create_entry' and s.sendt == 0 and s.lader.egen == 16 and M.PROEVE not in hass.data, ('godkendt: overtaget', s.sendt, s.lader.egen)
+    hass.data.pop(M.PROEVE, None)
+    # 1.1.11 (opgave 4): en afvist prøve efterlader laderen på 0 A, og uden en gemt lader findes "Slip laderen" ikke – brugeren vælger selv i dialogen
+    tal_lader = {'slags': 'entiteter', 'effekt': 'sensor.v2c_charge_power', 'strom': 'number.fri_a', 'faser': 3, 'maks_a': 16}
+    sat = []
+
+    async def saet_a(call):
+        if call.data['entity_id'] == 'number.fri_a' or call.data['entity_id'] == ['number.fri_a']:
+            if sat == ['nede']:
+                raise HomeAssistantError('laderen svarer ikke')
+            sat.append(call.data['value'])
+    S('number.fri_a', 0, A)
+    hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != 'lader'})
+    gl_tj = hass.services._services['number']['set_value']
+    hass.services.async_register('number', 'set_value', saet_a)
+    afvist = {'start': True, 'strom': False, 'stop': True, 'inde': True, 'nul_a': True, 'egen': 13}
+    for svar in (afvist, {**afvist, 'stop': False, 'nul_a': False, 'uvis': True}, {'fejl': 'ValueError: x', 'start': False, 'strom': False, 'stop': False, 'inde': False, 'nul_a': True, 'egen': 13}):
+        for valg in ('lader_fri', 'lader_staa', 'nede'):
+            o = flow(); o._lader = dict(tal_lader); o._svar = svar; sat[:] = ['nede'] if valg == 'nede' else []
+            hass.data[M.PROEVE] = {'d': dict(tal_lader), 'egen': 13}
+            r = await o.async_step_lader_resultat()
+            assert r['type'] == 'menu' and r['menu_options'] == ['lader_fri', 'lader_staa'] and sat in ([], ['nede']), ('intet gives fri af sig selv', r, sat)
+            efter = r['description_placeholders']['efter']
+            assert '0 A (før prøven: 13 A)' in efter or 'på 0 A efter prøven (før prøven: 13 A)' in efter, efter
+            assert ('kunne ikke se, at laderen stoppede' in efter) == bool(svar.get('uvis')), (svar, efter)
+            r = await getattr(o, 'async_step_' + ('lader_fri' if valg == 'nede' else valg))()
+            efter = r['description_placeholders']['efter']
+            assert 'gemt fra før' not in efter and r['type'] == 'abort' and 'lader' not in entry.data, r
+            if valg == 'lader_fri':
+                assert sat == [13] and 'er givet fri og' in efter and M.PROEVE not in hass.data, ('brugerens strøm tilbage', sat, efter)
+            elif valg == 'nede':
+                assert 'tog ikke imod og er **ikke** givet fri' in efter and M.PROEVE in hass.data, efter
+            else:
+                assert sat == [] and 'laderens egen app' in efter and M.PROEVE in hass.data, ('lad den stå: intet sendt', sat, efter)
+    # gennem HA's egen dialogstyring: menuen vises, kan hentes igen og vælges (VM 16/12: trinnet manglede, og HA svarede 500)
+    svar = {**afvist, 'inde': False}
+
+    async def falsk(*_):
+        await asyncio.sleep(.03)
+        return svar
+    F.proev, om, sat[:] = falsk, hass.config_entries.options, []
+    r = await om.async_init(entry.entry_id); f = r['flow_id']
+    r = await om.async_configure(f, {'next_step_id': 'lader'}); r = await om.async_configure(f, {'lader': v2c})
+    assert r['step_id'] == 'lader_ok', r
+    r = await om.async_configure(f, {'faser': '3', 'maks_a': 15, 'ret': False}); r = await om.async_configure(f, {'proev': True})
+    for _ in range(50):
+        if r['type'] != 'progress':
+            break
+        await asyncio.sleep(.02); r = await om.async_configure(f)
+    assert r['type'] == 'menu' and (await om.async_configure(f))['step_id'] == 'lader_afvist', r
+    om._progress[f]._lader = dict(tal_lader)
+    r = await om.async_configure(f, {'next_step_id': 'lader_fri'})
+    assert r['type'] == 'abort' and sat == [13] and 'er givet fri og' in r['description_placeholders']['efter'], (r, sat)
+    # … og det samme for alle andre trin: hvert vist trin findes på klassen
+    kilde = (REPO / 'custom_components' / 'wattlas' / 'config_flow.py').read_text(encoding='utf-8')
+    assert not [x for x in set(re.findall(r'step_id="(\w+)"', kilde)) if f'async_step_{x}(' not in kilde]
+    # menuens tekster findes, med de samme valg og pladsholdere som koden
+    tekst = json.loads((REPO / 'custom_components' / 'wattlas' / 'strings.json').read_text(encoding='utf-8'))['options']['step']['lader_afvist']
+    assert set(tekst['menu_options']) == {'lader_fri', 'lader_staa'} and {'{svar}', '{efter}'} == set(re.findall(r'{\w+}', tekst['description'])), tekst
+    # gemt fra før: det siges, at Wattlas skifter til "Slip laderen"
+    hass.config_entries.async_update_entry(entry, data={**entry.data, 'lader': dict(tal_lader)})
+    o = flow(); o._lader = dict(tal_lader); o._svar = afvist
+    assert 'gemt fra før' in (await o.async_step_lader_resultat())['description_placeholders']['efter']
+    hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != 'lader'})
+    # strømmen fra før kendes ikke: siges, i stedet for "er givet fri" uden at have sendt noget
+    o = flow(); o._lader = dict(tal_lader); o._svar = {**afvist, 'egen': None}; sat[:] = []
+    assert (await o.async_step_lader_resultat())['type'] == 'menu'
+    assert 'kender ikke strømmen fra før' in (await o.async_step_lader_fri())['description_placeholders']['efter'] and sat == []
+    # trækker den stadig strøm, eller kan det ikke ses: den skrues ikke op igen (den laveste strøm er det eneste, der holder igen)
+    foer_w = hass.states.get('sensor.v2c_charge_power')
+    for w in ('4140', 'unavailable'):
+        o = flow(); o._lader = dict(tal_lader); o._svar = {**afvist, 'uvis': True, 'nul_a': False}; sat[:] = []
+        await o.async_step_lader_resultat(); S('sensor.v2c_charge_power', w, foer_w.attributes)
+        assert 'trækker strøm' in (await o.async_step_lader_fri())['description_placeholders']['efter'] and sat == [], (w, sat)
+    S('sensor.v2c_charge_power', foer_w.state, foer_w.attributes)
+    # stoppet ikke bekræftet på en lader med kun en kontakt: advarslen, men ingen strøm at give tilbage
+    o = flow(); o._lader = {'slags': 'entiteter', 'effekt': 'sensor.v2c_charge_power', 'til_fra': 'switch.x', 'faser': 3, 'maks_a': 16}
+    o._svar = {**afvist, 'stop': False, 'nul_a': False, 'uvis': True, 'egen': None}
+    r = await o.async_step_lader_resultat()
+    assert r['type'] == 'abort' and 'kunne ikke se, at laderen stoppede' in r['description_placeholders']['efter'] and '0 A' not in r['description_placeholders']['efter'], r
+    # stop-knap og tal, men ingen start: uden et bekræftet tal kan den ikke startes igen
+    S('button.kun_stop', 'unknown')
+    o = flow(); o._lader = {**tal_lader, 'stop': 'button.kun_stop'}; o._svar = {'start': True, 'strom': False, 'stop': True, 'inde': True}
+    assert (await o.async_step_lader_resultat())['type'] == 'abort'
+    hass.services._services['number']['set_value'] = gl_tj
     hass.data.pop(M.PROEVE, None)
     # fund 12: kun en start-knap + et strøm-tal, der kan sættes til 0 – strømmen bekræftes ikke: uden tallet kan laderen ikke stoppes, så den gemmes ikke
     hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != 'lader'})

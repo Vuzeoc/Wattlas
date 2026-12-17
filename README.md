@@ -17,6 +17,9 @@ Wattlas lader [EMHASS](https://emhass.readthedocs.io/) lægge en plan for de næ
 nettarif, solprognose og husets forbrug. Wattlas følger planen hvert 30. sekund og skriver kun til inverteren, når noget skal ændres.
 Hårde grænser for sikringer, batteri og fase-strøm gælder altid, uanset hvad planen siger.
 
+**Der er ingen AI, der styrer.** Planen bliver regnet ud. En AI kan vælges til som hjælp til at finde fejl, men den kan ikke ændre noget – se
+[Anlægstjek og AI](#anlægstjek-og-ai).
+
 ## Hvorfor Wattlas
 
 Mange anlæg kommer med en færdig AI-styring fra leverandøren. Wattlas blev til, fordi den slags styring faldt ud for tit,
@@ -30,7 +33,7 @@ tog beslutninger, man ikke kunne få forklaret, og ikke kunne arbejde sammen med
 | **Sikringerne** | Lader ofte uden at se på, hvad huset bruger imens | Grænse pr. fase og samlet loft, som du selv sætter |
 | **Resten af huset** | Kun det udstyr, leverandøren har valgt | Alt, Home Assistant kender, kan kobles på: varmepumper, termostater, ladestander, hvidevarer |
 | **Din kontrol** | Få indstillinger | Tilsidesættelser med ét tryk, faste regler og hvad-hvis-beregning |
-| **Dine data** | Typisk hos leverandøren | Bliver i dit hus |
+| **Dine data** | Typisk hos leverandøren | Bliver i dit hus. Vælger du selv en AI på nettet, får den timetal for dine målinger, så tit som du har valgt |
 | **Koden** | Lukket | Open source – du kan se og ændre alt |
 | **Nye ønsker** | Du venter på leverandøren | Opret et issue – gode forslag bygges ind |
 
@@ -52,7 +55,8 @@ Wattlas er open source. Idéer og ønsker er meget velkomne – opret et issue, 
 | **Ferie og storm** | Ferie med hjemkomst-dato (standby i ferien, klar når I kommer hjem), "alle er væk", stormvarsel (Meteoalarm/DMI og vindstød), der fylder batteriet |
 | **Hvad-hvis** | Beregn planen med andre indstillinger uden at røre den rigtige styring |
 | **Fleksible forbrugere** | Lad planen lægge op til tre apparater (fx varmtvandsbeholder eller pool) i de bedste timer via en kontakt i HA |
-| **App** | To dashboards: *Wattlas* (live-energiflow, planens logik, økonomi, historik, elpris, solprognose) og *Wattlas Styring* (styring, elbil, regler, overvågning med de seneste beskeder, teknik) |
+| **App** | To dashboards: *Wattlas* (live-energiflow, planens logik, økonomi, historik, elpris, solprognose) og *Wattlas Styring* (styring, elbil, regler, overvågning med de seneste beskeder, Anlægstjek, teknik) |
+| **Anlægstjek** | Sammenligner strenge, batterier, faser, varmepumpe og forbrug med det, der er normalt hos dig, og gemmer det, den finder, i en historik |
 | **Økonomi** | Sparet i dag/uge/måned/i alt mod et dagligt mål ud fra planen, salget (kr. og kWh, de sidste 30 dage), tilbagebetalingstid, rekorder, ugerapport søndag aften |
 
 ## Elbil (eksperimentel)
@@ -63,6 +67,70 @@ Se [docs/ELBIL.md](docs/ELBIL.md).
 
 | ![Bilen på forsiden](docs/billeder/live_elbil.png) | ![Elbil-fanen](docs/billeder/elbil.png) |
 |---|---|
+
+## Anlægstjek og AI
+
+Jeg har lavet Anlægstjek, fordi jeg selv har oplevet fejl på mit anlæg, som ikke giver en fejlmelding.
+
+Hvis det ene af to batterier falder ud, kan det andet stadig blive ladet op til 100 %. Det ser ud til, at alt fungerer, selv om halvdelen af
+batterikapaciteten er væk. Det samme gælder, hvis en solcellestreng pludselig giver mindre end normalt, eller bilen kun lader med 3 kW, selv om den plejer at
+lade med 11 kW.
+
+Den slags vil jeg gerne have Wattlas til at opdage, så man slipper for selv at gennemgå sine målinger hver dag.
+
+![Anlægstjek i Wattlas Styring](docs/billeder/anlaegstjek.png)
+
+*Billederne i dette afsnit er fra et simuleret hus. Det ene batteri er sat ud af drift 10/12.*
+
+**Wattlas regner selv.** Den finder målingerne på din inverter i Home Assistant og sammenligner dem med det, der er normalt hos dig: strenge, batterier, faser,
+inverter, varmepumpe, husets forbrug og elbil-laderen – det, du har. Det er almindelige regnestykker, og de kræver ingen AI.
+- Det, der kan ses direkte, meldes med det samme, fx en streng uden spænding, mens de andre har sol
+- Det gradvise kræver flere dage eller uger at sammenligne med
+- Siden viser også det, der *ikke* kan overvåges hos dig, og hvorfor
+
+**Alt gemmes i en historik**: hvad der skete, hvornår det begyndte, hvad der er målt, og om det er normalt igen. Aktive hændelser bliver stående, til de er løst.
+Overståede gemmes i mindst 12 måneder.
+
+| ![Historik over hændelser](docs/billeder/haendelser.png) | ![Batterihistorik i 3D](docs/billeder/batteri_3d.png) |
+|---|---|
+
+### Skal jeg bruge AI?
+Nej. Det er frivilligt og slået fra, til du selv vælger en. Wattlas virker også uden.
+
+Vælger du en, læser den de samme målinger og peger på ting, Wattlas ikke har en regel for. Wattlas regner hvert fund efter, før det bliver vist. Holder det ikke,
+bliver det smidt væk.
+
+![Spørg AI på Anlægstjek](docs/billeder/ai_analyse.png)
+
+*Det samme simulerede hus, men med begge batterier i drift og 1.600 W ekstra forbrug midt på dagen fra 8/12. Svaret er fra Google Gemini.*
+
+### Hvad styrer AI'en?
+Ingenting. Den kan hverken ændre indstillinger, starte eller stoppe opladning eller ændre den plan, Wattlas har beregnet.
+
+Wattlas finder den billigste løsning ved at regne på elpriser, nettarif, solprognose og husets forbrug. Jeg ønsker ikke, at en AI skal gætte sig til, hvornår mit
+batteri skal lades op, eller hvornår jeg skal sælge strøm.
+
+### Hvad bliver sendt, og hvor tit?
+- Du vælger selv AI'en blandt dem, der er sat op i Home Assistant, fx Google Gemini eller en model på din egen computer
+- Du vælger selv, hvor tit: kun når du trykker, ugentligt, dagligt eller to gange dagligt. Siden viser antallet af kald
+- Den får tal for målingerne og Wattlas' egne navne for dem (*Streng 1, spænding*). Ingen adresse, entitetsnavne eller noter. Du kan se teksten på siden
+- Bruger du en tjeneste på nettet som Google Gemini, bliver tallene behandlet dér
+
+### Hvor lang tid går der, før det virker?
+Wattlas skal have noget at sammenligne med. Regn med 14 dage, før den kan sige, hvad der er normalt hos dig. Har Home Assistant allerede målt i længere tid,
+bruger den de sidste 60 dage. Et langsomt fald kræver mindst 30 dage. Det, der kan ses direkte, kan den melde, så snart den har set anlægget virke normalt.
+
+### Det kan den ikke
+- Den kan tage fejl begge veje. At der ikke står noget, betyder ikke, at alt er i orden
+- Den siger, hvad der er målt, og hvad det kan skyldes. Den kan ikke se, om en del er defekt
+- Én solcellestreng eller ét batteri alene har ikke et andet at blive sammenlignet med. Vender strengene forskelligt, er sammenligningen usikker, og så kan det ende
+  som en observation uden besked
+- Et pludseligt fald på under ca. 20 % på en streng bliver normalt ikke fundet. Et langsomt fald ses først ved ca. 10 %, og kun på strenge, der vender ens
+- Målinger, som Home Assistant ikke gemmer timetal for, kan ikke overvåges
+
+Reglerne er prøvet på to måneders målinger fra mit eget anlæg (to Deye-invertere) med indlagte fejl og på simulerede anlæg. De er ikke prøvet hos andre endnu.
+
+Mere i [BRUG.md](docs/BRUG.md#wattlas-styring--anlægstjek). Sådan sætter du Google Gemini op: [GEMINI.md](docs/GEMINI.md).
 
 ## Sådan ser det ud
 
@@ -108,7 +176,7 @@ Tilsidesættelsen udløber altid af sig selv. Øverst står, hvad styringen gør
 |---|---|---|---|---|
 | ![Live på telefon](docs/billeder/mobil/live.jpg) | ![Økonomi på telefon](docs/billeder/mobil/okonomi.jpg) | ![Styring på telefon](docs/billeder/mobil/styring.jpg) | ![Planens logik på telefon](docs/billeder/mobil/plan.jpg) | ![Elbil på telefon](docs/billeder/mobil/elbil.jpg) |
 
-*Skærmbillederne er fra en rigtig installation (Deye via Solarman, 1.1.1, december – derfor lidt sol), med husets egne tal. Planens logik viser en plan, der sælger fra batteriet i morgenspidsen (indstillingen *Må sælge fra batteriet* er slået til). Billederne fra telefonen og elbilen under opladning er fra 0.5.0 (gammelt logo og faner).*
+*Skærmbillederne er fra en rigtig installation (Deye via Solarman, 1.1.1, december – derfor lidt sol), med husets egne tal. Planens logik viser en plan, der sælger fra batteriet i morgenspidsen (indstillingen *Må sælge fra batteriet* er slået til). Billederne fra telefonen og elbilen under opladning er fra 0.5.0 (gammelt logo og faner). Siden Anlægstjek kom til i 1.1.11 og er ikke med i menuen på de ældre billeder.*
 
 ## Hvilke invertere
 
@@ -122,7 +190,7 @@ Wattlas taler med inverteren gennem en **styrekanal** – den del af integration
 | SunMate.IO pulse styrer inverteren | **ikke testet** med denne version |
 | Huawei SUN2000 + LUNA2000 med Huawei-elmåler eller EMMA via [Huawei Solar](https://github.com/wlcrs/huawei_solar) | testet mod en simuleret Huawei, **ikke kørt i drift endnu**; EMMA-udgaven er eksperimentel – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | SonnenBatterie via det lokale API v2 (fw 1.40+), bidrag fra [hornbech](https://github.com/hornbech) | **eksperimentel**, ikke kørt i drift; kan ikke stoppe solsalg eller gemme batteriet – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| Growatt MOD/MID TL3-XH (3-faset hybrid, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift; Growatts sky understøttes ikke – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Growatt MOD/MID TL3-XH og 3-faset SPH med VPP (fx SPH 10000TL3 BH-UP), højvolt, lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift; Growatts sky understøttes ikke – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | SolaX X3-Hybrid G4 (3-faset, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Sofar HYD 3-faset (Passive Mode) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Solis hybrid 3-faset (Remote Dispatch, plugin Solis FB00) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift; kræver Remote Dispatch i firmwaren – se [STYREKANALER.md](docs/STYREKANALER.md) |
@@ -134,7 +202,7 @@ Vi har kun en Deye at teste på. Har du en anden inverter, hjælper vi gerne med
 sammen med dig – opret et issue og fortæl, hvilken inverter du har.
 
 Begrænsninger i alpha: 48 V-batterier (spændingsvindue 45–58 V; Huawei-, Growatt-, SolaX-, Sofar- og Solis-kanalen omregner deres højvoltbatteri), 3-faset net (undtagen de enfasede SPF- og SPH-kanaler), dansk nettarif med tre tidsperioder
-(0–6, 6–17/21–24, 17–21), spotpris fra Energi Data Service eller Nordpool og solprognose i kvarterstal (Helios Forecast anbefales; Solcast virker også).
+(0–6, 6–17/21–24, 17–21), spotpris fra Energi Data Service eller Nordpool og solprognose i kvarterstal (Helios Forecast anbefales; Solcast virker også). Har du kun batteri, vælger du *Jeg har ingen solceller* i opsætningen.
 
 ## Kom i gang
 
@@ -147,7 +215,8 @@ Begrænsninger i alpha: 48 V-batterier (spændingsvindue 45–58 V; Huawei-, Gro
    forbruger, regler og planens logik.
 4. [docs/OM_WATTLAS.md](docs/OM_WATTLAS.md) – hvorfor Wattlas findes, sammenligning med en færdig AI-styring og et eksempel fra et rigtigt hus.
 5. [docs/SOLPROGNOSE.md](docs/SOLPROGNOSE.md) – hvorfor Helios Forecast, og hvad en anden prognose skal kunne.
-6. [docs/FAQ.md](docs/FAQ.md)
+6. [docs/GEMINI.md](docs/GEMINI.md) – valgfrit: sæt Google Gemini op som AI til Anlægstjek.
+7. [docs/FAQ.md](docs/FAQ.md)
 
 ## Udvikling
 

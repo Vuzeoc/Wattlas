@@ -1,6 +1,7 @@
 // EMHASS-planens logik – hvad planen bygger på, hvorfor den gør som den gør, og automatiske tjek.
 // Læser kun: sensor.p_batt/p_load/p_pv/p_grid_forecast, soc_batt_forecast, unit_load_cost, unit_prod_price, planvalg.
 // Parametrene nedenfor er de samme, som Wattlas sender til EMHASS (integrationens bestilling.py).
+const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]+/g, '-');  // (som i energi-app-card.js)
 (() => {
   const VERSION = '1.2.0';
   // Tab er faste; batteri, reserve, slut-SOC, slid og net-loft læses fra Wattlas-indstillingerne (wattlas_styring.yaml)
@@ -85,6 +86,7 @@
       const navn = {netlad: 'Lader fra elnettet', sollad: 'Lader fra solen', aflad: 'Batteriet forsyner huset', bsalg: 'Batteriet sælger', hvile: 'Batteriet hviler'};
       const ikon = {netlad: 'mdi:transmission-tower-import', sollad: 'mdi:solar-power-variant', aflad: 'mdi:home-lightning-bolt', bsalg: 'mdi:battery-arrow-down-outline', hvile: 'mdi:pause-circle-outline'};
       const farve = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
+      const sol = this._hass.states['text.wattlas_solprognose_entitet']?.state !== 'ingen' || pvK > 0;  // 1.1.11: "Jeg har ingen solceller"
       // batteriets pris pr. kWh leveret: senest netladede strøm (eller 0 hvis sol) / tab + slid
       const netLad = seg.filter(x => x.akt === 'netlad');
       const ladePris = x => avg(x.s.map(s => s.buy));
@@ -102,13 +104,13 @@
         if (x.akt === 'bsalg') {
           const sp = avg(x.s.map(s => s.sell)), k = x.s.reduce((a, s) => a + kwh(s.bs), 0);
           return `Sælger ${nf(k, 1)} kWh fra batteriet til elnettet til gns. <b>${kr(sp)}</b> – efter afladningens tab og slid <b>${kr(sp * P.eff - P.slid)}</b> pr. kWh. ` +
-            `Det betaler sig, fordi batteriet kan fyldes igen billigere (sol eller billig netstrøm), før strømmen skal bruges i huset. Wattlas sætter inverteren i salgstilstand imens (Export First; på ESPHome Selling first – kun salg på mindst 600 W ud over solen – mindre kan ikke måles sikkert).`;
+            `Det betaler sig, fordi batteriet kan fyldes igen billigere (${sol ? 'sol eller ' : ''}billig netstrøm), før strømmen skal bruges i huset. Wattlas sætter inverteren i salgstilstand imens (Export First; på ESPHome Selling first – kun salg på mindst 600 W ud over solen – mindre kan ikke måles sikkert).`;
         }
         if (x.akt === 'aflad') {
           const kilde = tidl.length ? ladePris(tidl[tidl.length - 1]) / RT + P.slid : null;
           const delt = x.s.filter(s => s.netdel), netK = delt.reduce((a, s) => a + kwh(s.g), 0);
           return `Strømmen koster gns. <b>${kr(p)}</b> fra elnettet. Batteriet leverer ${nf(e, 1)} kWh i stedet` +
-            (kilde !== null ? ` til ca. <b>${kr(kilde)}</b> pr. kWh (netladet strøm inkl. tab og slid) → sparer <b style="color:${C.ok}">${kr(p - kilde)}</b> pr. kWh.` : ` – strømmen i batteriet er allerede betalt (eller sol), så kun slid på ${kr(P.slid)} tæller.`) +
+            (kilde !== null ? ` til ca. <b>${kr(kilde)}</b> pr. kWh (netladet strøm inkl. tab og slid) → sparer <b style="color:${C.ok}">${kr(p - kilde)}</b> pr. kWh.` : ` – strømmen i batteriet er allerede betalt${sol ? ' (eller sol)' : ''}, så kun slid på ${kr(P.slid)} tæller.`) +
             (delt.length ? ` Elnettet dækker en del af huset (${nf(netK, 1)} kWh kl. ${delt.map(s => hm(s.t)).join(', ')}): batteriet rækker ikke til hele perioden (eller må ikke aflade mere), så strømmen købes, hvor den er billigst.` : '');
         }
         const næste = senere[0];
@@ -138,7 +140,7 @@
       }
       tjek.push([billig, 'Netopladningen ligger i de billigste timer', billigTxt]);
       const solSalg = S.filter(s => s.salg && (s.soc || 0) < 97 && s.akt !== 'sollad' && s.akt !== 'bsalg');  // (planlagt salg fra batteriet er ikke solsalg)
-      tjek.push([solSalg.length === 0, 'Solstrøm sælges først, når batteriet er fuldt', solSalg.length ? `${solSalg.length} halvtimer sælger, mens batteriet ikke lader` : 'intet salg før batteriet er fuldt']);
+      if (sol) tjek.push([solSalg.length === 0, 'Solstrøm sælges først, når batteriet er fuldt', solSalg.length ? `${solSalg.length} halvtimer sælger, mens batteriet ikke lader` : 'intet salg før batteriet er fuldt']);
       tjek.push([(alder ?? 99) < 12 && ['Optimal', 'Optimal (Incumbent)'].includes(status), 'Planen er frisk og beregnet', `${esc(status || '?')} · ${nf(alder, 0)} min gammel · ${esc(mode || '')}`]);
       const okN = tjek.filter(x => x[0]).length;
 
@@ -151,7 +153,7 @@
       const kpis = `<div class="kpis">
         ${kpi('Forventet regning', kr(medKr, 0), `uden batteri ${kr(udenKr, 0)} → sparer ${kr(udenKr - medKr, 0)}`, C.ok, 'mdi:cash-check')}
         ${kpi('Køb fra elnettet', nf(impK, 1) + ' kWh', `${kr(impKr, 0)} · gns. ${kr(impK ? impKr / impK : null)}`, C.net, 'mdi:transmission-tower-import')}
-        ${kpi('Sol i perioden', nf(pvK, 1) + ' kWh', `husforbrug ${nf(lK, 1)} kWh`, C.sol, 'mdi:white-balance-sunny')}
+        ${sol ? kpi('Sol i perioden', nf(pvK, 1) + ' kWh', `husforbrug ${nf(lK, 1)} kWh`, C.sol, 'mdi:white-balance-sunny') : kpi('Husforbrug', nf(lK, 1) + ' kWh', 'i perioden', C.sol, 'mdi:home-lightning-bolt')}
         ${kpi('Batteri', `${nf(chK, 1)} / ${nf(disK, 1)} kWh`, `lades / aflades · slid ${kr(disK * P.slid, 0)}`, C.bat, 'mdi:battery-sync')}
         ${kpi('Batteriniveau', `${nf(S[0].soc)} → ${nf(socSlut)} %`, `laveste ${nf(socMin)} %`, C.hus, 'mdi:battery-heart-variant')}
         ${kpi('Elpris i perioden', `${nf(Math.min(...buys), 2)}–${nf(Math.max(...buys), 2)}`, `kr./kWh · spænd ${kr(Math.max(...buys) - Math.min(...buys))}`, C.warn, 'mdi:currency-usd')}</div>`;
@@ -161,18 +163,18 @@
         <tr><td>Tab</td><td>${nf(P.eff * 100)} % ind og ${nf(P.eff * 100)} % ud → ${nf(RT * 100, 1)} % kommer tilbage</td></tr>
         <tr><td>Maks. effekt</td><td>lade ${nf(this.n('sensor.emhass_ui_plan_ladegraense_w') / 1000, 1)} kW · aflade ${nf(this.n('sensor.emhass_ui_afladegraense_w') / 1000, 1)} kW · fra nettet ${nf(P.maxNet / 1000, 0)} kW</td></tr>
         <tr><td>Salg fra batteri</td><td>${this._hass.states['switch.wattlas_batterisalg']?.state === 'on' && ((w, v) => w?.startsWith('number.') ? Number(this.a(w, 'min')) <= Number(v) && Number(v) <= Number(this.a(w, 'max')) : (this.a(w, 'options') || []).includes(v))(this.a('switch.wattlas_batterisalg', 'arbejdstilstand'), this.a('switch.wattlas_batterisalg', 'salgsvalg') || 'Export First') ? `Ja (eksperimentel) – planen sælger ${nf(sum(s => kwh(s.bs)), 1)} kWh fra batteriet i perioden, når salgsprisen efter tab og slid betaler sig.` : (() => { const e = P.eff, hus = buys.map(b => b * e - P.slid), sl = Math.max(...S.map(s => s.sell || 0)) * e - P.slid; return `Nej – kun overskudssol sælges. Efter afladningens tab og slid er en kWh fra batteriet værd ${nf(Math.min(...hus), 2)}–${nf(Math.max(...hus), 2)} kr. i huset og højst ${nf(sl, 2)} kr. solgt. ${sl > Math.min(...hus) ? 'I timer med høj salgspris kan salg betale sig, når batteriet har mere, end huset bruger, før det fyldes igen – prøv Hvad-hvis.' : 'Strømmen er mest værd i huset.'}`; })()}</td></tr>
-        <tr><td>Solprognose</td><td>Solprognose (Wattlas-indstilling) – ${nf(pvK, 1)} kWh i perioden</td></tr>
+        <tr><td>Solprognose</td><td>${sol ? `Solprognose (Wattlas-indstilling) – ${nf(pvK, 1)} kWh i perioden` : 'Ingen solceller (valgt i opsætningen)'}</td></tr>
         <tr><td>Husprognose</td><td>Sidste 8 døgn halvtime for halvtime, justeret for udetemperatur – ${nf(lK, 1)} kWh</td></tr>
         <tr><td>Priser</td><td>Spotpris + nettarif (lav/høj/spids) + elafgift + moms (køb) · spot − gebyrer (salg)</td></tr>
         <tr><td>Genberegning</td><td>Hvert 5. minut med friske målinger · styringen følger planen hvert 30. sekund</td></tr></tbody></table>`;
-      const rows = S.map(s => `<tr><td>${dag(s.t)} ${hm(s.t)}</td><td>${nf(s.buy, 2)}</td><td>${nf(s.sell, 2)}</td><td>${nf((s.pv || 0) / 1000, 1)}</td><td>${nf((s.l || 0) / 1000, 1)}</td>
+      const rows = S.map(s => `<tr><td>${dag(s.t)} ${hm(s.t)}</td><td>${nf(s.buy, 2)}</td><td>${nf(s.sell, 2)}</td>${sol ? `<td>${nf((s.pv || 0) / 1000, 1)}</td>` : ''}<td>${nf((s.l || 0) / 1000, 1)}</td>
         <td style="color:${(s.b || 0) < -150 ? C.net : (s.b || 0) > 150 ? C.bat : 'inherit'}">${nf(-(s.b || 0) / 1000, 1)}</td><td>${nf((s.g || 0) / 1000, 1)}</td><td>${nf(s.soc)} %</td>
         <td><span class="tag" style="background:${farve[s.akt]}33;color:${farve[s.akt]}">${navn[s.akt].replace('Batteriet ', '')}</span></td></tr>`).join('');
-      const tabel = `<button class="lnk" data-a="tabel">${this._open ? 'Skjul' : 'Vis'} alle ${S.length} halvtimer ›</button>${this._open ? `<div class="scroll"><table class="tbl"><thead><tr><th>Tid</th><th>Køb kr.</th><th>Salg kr.</th><th>Sol kW</th><th>Hus kW</th><th>Batteri ind kW</th><th>Net kW</th><th>SOC</th><th>Handling</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
+      const tabel = `<button class="lnk" data-a="tabel">${this._open ? 'Skjul' : 'Vis'} alle ${S.length} halvtimer ›</button>${this._open ? `<div class="scroll"><table class="tbl"><thead><tr><th>Tid</th><th>Køb kr.</th><th>Salg kr.</th>${sol ? '<th>Sol kW</th>' : ''}<th>Hus kW</th><th>Batteri ind kW</th><th>Net kW</th><th>SOC</th><th>Handling</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
       const card = (t, i, inner, x = '') => `<section class="card ${x}"><h3><ha-icon icon="${i}"></ha-icon>${t}</h3>${inner}</section>`;
       return top + kpis +
-        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ['Lader fra sol', C.sol], ['Batteri forsyner (grå top = del fra elnettet)', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
-        card('Energi pr. halvtime', 'mdi:chart-timeline-variant', effekt + this.legend([['Sol', C.sol], ['Fra elnettet', C.net], ['Fra batteriet', C.bat], ['Ind i batteriet', '#7c3aed'], ['Solgt', C.salg], ['Husforbrug', C.hus]])) +
+        card('Pris og batteriniveau', 'mdi:chart-bar', pris + this.legend([['Lader fra net', C.net], ...(sol ? [['Lader fra sol', C.sol]] : []), ['Batteri forsyner (grå top = del fra elnettet)', C.bat], ['Batteriet sælger', C.salg], ['Hviler', C.mut], ['Batteriniveau (højre akse)', C.hus]])) +
+        card('Energi pr. halvtime', 'mdi:chart-timeline-variant', effekt + this.legend([...(sol ? [['Sol', C.sol]] : []), ['Fra elnettet', C.net], ['Fra batteriet', C.bat], ['Ind i batteriet', '#7c3aed'], ['Solgt', C.salg], ['Husforbrug', C.hus]])) +
         `<div class="g2">${card('Hvorfor gør planen sådan?', 'mdi:head-question-outline', `<ul class="seg">${segHtml}</ul>`)}
         <div class="stack">${card('Tjek – er planen fornuftig?', 'mdi:clipboard-check-outline', `<ul class="chk">${tjek.map(([ok, t, d]) => `<li><ha-icon icon="${ok ? 'mdi:check-circle' : 'mdi:alert-circle'}" style="color:${ok ? C.ok : C.warn}"></ha-icon><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>`)}
         ${card('Det regner EMHASS ud fra', 'mdi:calculator-variant-outline', grundlag)}</div></div>` +
@@ -256,6 +258,7 @@
   @container pl (max-width:900px){.g2{grid-template-columns:1fr}.hero{flex-direction:column;align-items:flex-start}}`;
 
   if (!customElements.get('emhass-plan-card')) customElements.define('emhass-plan-card', EmhassPlanCard);
+  if (!customElements.get('emhass-plan-card' + ENDELSE)) customElements.define('emhass-plan-card' + ENDELSE, class extends EmhassPlanCard {});
   window.customCards = window.customCards || [];
   window.customCards.push({type: 'emhass-plan-card', name: 'EMHASS planens logik', description: 'Forklarer EMHASS-planen'});
   console.info('%c EMHASS-PLAN ' + VERSION, 'background:#34d399;color:#000;padding:2px 6px;border-radius:4px');

@@ -19,7 +19,7 @@ viser en knap til det, der mangler. Men har du dem klar, går det hurtigere:
 | **EMHASS-app'en** | regner planen ud | Indstillinger → Apps → tilføj `https://github.com/davidusb-geek/emhass-add-on` → EMHASS → Installér → Start |
 | **Energi Data Service** | spotpriser | Markedsplads → Energi Data Service. Vælg Danmark, dit prisområde og *priser med moms* |
 | **Workday** | arbejdsdage og helligdage | Indstillinger → Enheder og tjenester → Tilføj integration → Workday → Danmark |
-| **Helios Forecast** | solprognose | Markedsplads → Helios Forecast. Opsæt dit anlæg (hældning, retning, kWp) |
+| **Helios Forecast** (kun med solceller) | solprognose | Markedsplads → Helios Forecast. Opsæt dit anlæg (hældning, retning, kWp) |
 | **Din inverters integration** | læse og styre inverteren | Deye: *Solarman* fra Markedspladsen. SunMate: SunMate-integrationen |
 | En **vejr-entitet** | temperatur i husprognosen | Met.no følger med Home Assistant |
 
@@ -91,7 +91,7 @@ med ❌ er klaret – så kan intet gå galt.
 
 - **EMHASS-adresse** er udfyldt automatisk, når app'en blev fundet. Lad den stå.
 - **EMHASS API-nøgle:** den kode, du valgte under *Før du starter*.
-- **Solprognose:** vælg Helios' sensor, der slutter på `_power_now`.
+- **Solprognose:** vælg Helios' sensor, der slutter på `_power_now`. Har du kun batteri, så slå *Jeg har ingen solceller* til i stedet.
 - **Vejr:** vælg dit vejr (fx *Hjem*).
 - **Udetemperatur** er valgfri. Uden den bruges vejrets temperatur.
 

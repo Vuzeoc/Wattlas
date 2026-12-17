@@ -48,7 +48,13 @@ async def main():
         elif call.domain == 'select':
             fysik['til'] = call.data['option'] == '2'
         elif call.domain == 'easee':
-            fysik.setdefault('easee', []).append((call.service, call.data.get('action_command', call.data.get('current'))))
+            ordre = call.data.get('action_command', call.data.get('current'))
+            fysik.setdefault('easee', []).append((call.service, ordre))
+            if ordre == fysik.get('easee_a'):  # easee_hass 2026.11.0: viser HA allerede tallet, fejler tjenesten (og sender intet)
+                raise AttributeError("'bool' object has no attribute 'set_dynamic_charger_current'")
+            fysik['easee_a'] = 0 if ordre == 'pause' else ordre
+            fysik['til'] = fysik['easee_a'] > 0
+            fysik['a'] = fysik['easee_a'] or fysik['a']
         elif call.domain == 'ocpp':
             lim = call.data['custom_profile']['chargingSchedule']['chargingSchedulePeriod'][0]['limit']
             assert type(lim) is int and call.data['custom_profile']['transactionId'] == 42
@@ -527,12 +533,43 @@ async def main():
     await ny(); await til('lad_nu'); await trin(2)
     S('sensor.lader_w', 16 * 230, {'unit_of_measurement': 'W'}); st = await trin_raa()
     assert st.attributes['p_maks_w'] < 4000, ('én fase', st.attributes['p_maks_w'])
-    # Easee: dynamisk grænse og pause/genoptag; slip giver grænsen tilbage
+    # Easee: kun den dynamiske grænse (aldrig resume, der nulstiller den); slip giver grænsen tilbage. 'pause' har sat 0, så tallet 0 fejler – det er ikke en fejl
     await ny(slags='easee', enhed='dev1', strom=None, til_fra=None); fysik['easee'] = []
-    await til('lad_nu'); await trin(); await til('stop'); await trin(); await til('fra'); await trin()
-    assert fysik['easee'][:2] == [('set_charger_dynamic_limit', 16), ('action_command', 'resume')] and ('action_command', 'pause') in fysik['easee'] and fysik['easee'][-1] == ('set_charger_dynamic_limit', 32), fysik['easee']
+    await til('lad_nu'); await trin(); await til('stop'); await trin()
+    assert hass.data[M.NOEGLE].fejl == 0, 'tallet stod der allerede: ikke en fejl fra laderen'
+    await til('fra'); await trin()
+    assert fysik['easee'] == [('set_charger_dynamic_limit', 16), ('action_command', 'pause'), ('set_charger_dynamic_limit', 0), ('set_charger_dynamic_limit', 32)], fysik['easee']
     i = fysik['easee'].index(('action_command', 'pause'))
     assert fysik['easee'][i + 1] == ('set_charger_dynamic_limit', 0), ('Easee-stop: også 0 A', fysik['easee'])
+    # laderen kører højere, end den fik besked på (22 A mod 16, stadig under fasegrænsen på 23): vagten på den målte effekt sender pause
+    await ny(slags='easee', enhed='dev1', strom=None, til_fra=None); fysik.update(easee=[], easee_a=None, hus=0)
+    await til('lad_nu'); await trin(3)
+    assert fysik['easee'] == [('set_charger_dynamic_limit', 16)] and fysik['til'], fysik['easee']
+    fysik['a'] = 22
+    for _ in range(12):
+        await trin()
+    assert fysik['easee'][-2:] == [('action_command', 'pause'), ('set_charger_dynamic_limit', 0)] and problem('lader_over_graense') and not fysik['til'], ('over grænsen: stop, og ikke start igen', fysik['easee'])
+    # huset bruger mere, men HA viser allerede det lavere tal (gammelt), så sænkningen sendes ikke: så stoppes laderen i samme trin
+    await ny(slags='easee', enhed='dev1', strom=None, til_fra=None); fysik.update(easee=[], easee_a=None)
+    await til('lad_nu'); await trin(3); fysik['easee'].clear(); fysik['easee_a'] = 6
+    await trin(hus=(23 - 8.5) * 230)
+    assert fysik['easee'] == [('set_charger_dynamic_limit', 6), ('action_command', 'pause'), ('set_charger_dynamic_limit', 0)] and not fysik['til'], ('usendt sænkning', fysik['easee'])
+    # stikket ud og i: Easee har glemt 0 A, så stop sendes igen i samme trin – men kun én gang
+    await ny(slags='easee', enhed='dev1', strom=None, til_fra=None); fysik.update(easee=[], easee_a=None)
+    await til('lad_nu'); await trin(2); await til('stop'); await trin(2); await trin(bil=False); fysik['easee'].clear(); fysik['easee_a'] = 32
+    await trin(bil=True, til=True, a=16)
+    assert ('action_command', 'pause') in fysik['easee'] and not fysik['til'], ('stikket i igen', fysik['easee'])
+    n = len(fysik['easee']); await trin(5)
+    assert len(fysik['easee']) == n, ('kun én gang', fysik['easee'])
+    # en anden fejl fra integrationen (her: laderen findes ikke) tæller stadig som en fejl
+    class Vaek:
+        async def async_call(self, *_a, **_k):
+            raise AttributeError("'NoneType' object has no attribute 'set_dynamic_charger_current'")
+    e = M.Easee(types.SimpleNamespace(services=Vaek(), states=hass.states), {'enhed': 'dev1'})
+    try:
+        await e.graense(8); raise SystemExit('en lader, der ikke findes, må ikke ligne et udført kald')
+    except AttributeError:
+        pass
     # brugerens egen strøm gives tilbage; HA lukker midt i ladning
     await ny(); S('number.lader_a', 13); fysik['a'] = 13; await til('lad_nu'); await trin(2)
     assert fysik['a'] == 16
@@ -764,6 +801,24 @@ async def main():
     assert fysik['a'] == 0 and M.PROEVE not in hass.data, ('afvist prøve: aldrig givet fri af sig selv', fysik)
     await til('stop'); await trin(2); await til('fra'); await trin(2)
     assert fysik['a'] == 16, ('Stop → Slip laderen: brugerens strøm fra før prøven', fysik)
+    # 1.1.11 (opgave 4): gemt fra før, og brugeren vælger "Giv laderen fri nu" – styringen går i "Slip laderen" og stopper den ikke igen
+    for t in ('fra', 'lad_nu', 'stop'):
+        await til(t); S('number.lader_a', 0); fysik['a'] = 0
+        hass.data[M.PROEVE] = {'d': K, 'egen': 16}
+        await M.aktiver(hass, types.SimpleNamespace(data={'lader': K}))
+        assert await M.giv_fri(hass, types.SimpleNamespace(data={}), K, 16) == 'ok' and fysik['a'] == 16, ('givet fri', t, fysik)
+        await trin(3)
+        assert fysik['a'] == 16 and hass.states.get('select.wattlas_lader_tilstand').state == 'fra', ('ikke stoppet igen', t, fysik)
+    # … laderen svarer ikke: det siges, og styringen prøver igen hvert trin. Trækker den strøm, røres den ikke (heller ikke tilstanden)
+    await til('stop'); S('number.lader_a', 0); fysik['a'] = 0
+    hass.data[M.PROEVE] = {'d': K, 'egen': 16}
+    await M.aktiver(hass, types.SimpleNamespace(data={'lader': K}))
+    S('sensor.lader_w', 4000)
+    assert await M.giv_fri(hass, None, K, 16) == 'effekt' and fysik['a'] == 0 and hass.states.get('select.wattlas_lader_tilstand').state == 'stop'
+    S('sensor.lader_w', 0); fysik['fejl'] = True
+    assert await M.giv_fri(hass, None, K, 16) == 'igen' and fysik['a'] == 0, fysik
+    fysik['fejl'] = False; await trin(2)
+    assert fysik['a'] == 16, ('styringen prøver igen af sig selv', fysik)
     # … godkendt og gemt: "Slip laderen" (tilstanden efter opsætningen) giver den fri
     S('number.lader_a', 0); fysik['a'] = 0
     hass.data[M.PROEVE] = {'d': K, 'egen': 16, 'efterladt': True}

@@ -7,7 +7,7 @@ Rækkefølgen, Wattlas følger: **manuel tilsidesættelse → første aktive reg
 faser, spænding, batteriets strømme og reserve) gælder altid, uanset hvad du vælger.
 
 **Indhold:** [De første dage](#de-første-dage) · [Hverdagen](#hverdagen) · [Styring](#wattlas-styring--styring) ·
-[Regler](#wattlas-styring--regler) · [Overvågning](#wattlas-styring--overvågning) · [Teknik](#wattlas-styring--teknik) ·
+[Regler](#wattlas-styring--regler) · [Overvågning](#wattlas-styring--overvågning) · [Anlægstjek](#wattlas-styring--anlægstjek) · [Teknik](#wattlas-styring--teknik) ·
 [Appen](#wattlas-appen) · [Planens logik](#wattlas--planens-logik) ·
 [Når noget går galt](#når-noget-går-galt) · [Én eller flere invertere](#én-eller-flere-invertere) · [Elbil-lader](ELBIL.md)
 
@@ -127,7 +127,8 @@ arbejdstilstand tilbage – den huskes, før Wattlas skriver første gang. Øver
 
 - **Kun når alt passer:** frisk plan og målinger, positiv salgspris, solsalget ikke stoppet, ingen tilsidesættelse eller regel (undtagen *Sælg batteriet*), storm, elbil-hold
   eller fuldladning, batteriet over planens mål og reserven, under eksportloftet (solen regnes med) og fasegrænsen, ingen import, og huset
-  bruger ikke selv planens afladning (1.1.3). Ellers stoppes salget straks. **Ved fasegrænsen og eksportloftet skrues salget ned i stedet for
+  bruger ikke selv planens afladning (1.1.3). Holder *maks. eksport* effekten så lavt, at den ikke kan dække både huset og 600 W salg, startes
+  salget ikke (1.1.11). Ellers stoppes salget straks. **Ved fasegrænsen og eksportloftet skrues salget ned i stedet for
   at stoppe (1.1.3)** og holdes nede resten af halvtimen; det stopper kun, hvis det ikke hjælper inden for 20 s, hvis effekten allerede står
   på 600 W, eller hvis en fase når hovedsikringen – så prøves der først igen næste halve time.
 - **Effekten (1.1.3):** Deye bruger programmets effekt i Export First som loft for batteriets afladning (målt) – eksporten er effekten minus
@@ -283,7 +284,7 @@ og du får en besked – reguleringen lader stadig op til 80 % før stormen. En 
 (nødvejen, når noget er galt), holder inverteren din reserve (under stormvarsel mindst 80 %).
 
 Til egne automationer: `binary_sensor.wattlas_ferie`, `binary_sensor.wattlas_storm`, `sensor.wattlas_prisniveau` (billig, normal eller dyr – samme
-tredjedele som prisstriben) og `binary_sensor.wattlas_problem` (tændt, når en alarm under *Overvågning* er tændt).
+tredjedele som prisstriben) og `binary_sensor.wattlas_problem` (tændt, når en alarm under *Overvågning* er tændt – i skygge tæller *Styrekanal til inverteren* ikke).
 
 ## Wattlas Styring → Regler
 Faste regler for bestemte tidsrum, fx "hverdage 16–21: gem batteriet".
@@ -314,6 +315,12 @@ Brug hellere **Indstillinger til optimeringen**, hvis det, du vil, kan siges som
 - **Advarsler**: alt grønt = alt i orden. En gul linje fortæller, hvad der er galt (fx manglende plan, gamle målinger,
   høj netbelastning, batteritemperatur). Har du valgt en føler ved batteriet (*Konfigurer → Forbindelser*, valgfri), kommer
   *Koldt ved batteriet*, når den har vist under 5 °C i 30 minutter. Den advarer kun – Wattlas styrer ikke efter den.
+  *Batteriet får for lidt strøm* regnes hver morgen kl. 08:15: har batteriet i nat fået under halvdelen af det, planen fra aftenen før sagde, eller nåede
+  det et meget lavere niveau, end det plejer, og kom ned mod reserven, selv om elpriserne gjorde det værd at lade? Én dag med et lavt niveau er for det meste vejret, så den
+  står kun under Anlægstjek. Sker det igen, kommer advarslen. Regnede planen med, at batteriet var nok til de dyre timer, var det lave niveau meningen, og så
+  kommer den først efter fire dage i træk. Det normale er de sidste 14 dage, hvor det
+  kunne betale sig at lade. Advarslen står, til batteriet er ladet normalt i to dage (dog ikke, mens du selv styrer). Den advarer kun, og den kræver mindst fire døgns historik eller en plan
+  fra aftenen før.
 - **Forbindelser og plan**: målekilde, styrekanal, planens alder og EMHASS-status.
 - **Seneste beskeder**: Wattlas' beskeder de sidste 7 dage (fra logbogen; uden logbog kun den seneste), fx at styringen er stoppet, at
   EMHASS ikke kan genoptage, eller at salget fra batteriet ikke kan stoppes.
@@ -328,6 +335,104 @@ Brug hellere **Indstillinger til optimeringen**, hvis det, du vil, kan siges som
 - **Andre automationer styrer også inverteren** (under Indstillinger → Reparationer): Wattlas ser hver time efter andre
   automationer og scripts, der rører de samme indstillinger i inverteren eller laderen. To styringer skriver oven i
   hinanden. Kun det, der står fast i automationen, kan ses, ikke navne, der bygges i en skabelon.
+
+## Wattlas Styring → Anlægstjek
+Wattlas regner hver morgen kl. 08.20 seks ting efter på den sidste uge, og når du trykker *Tjek nu*:
+- **Opladning**: fik batteriet den strøm, det plejer? (det daglige selvtjek kl. 08.15, se Overvågning)
+- **Målinger**: passer købt, solgt, sol, batteri og forbrug sammen, og passer det betalte med elprisen den dag? Ellers mangler der målinger
+- **Tab i batteriet**: kommer der meget mindre ud, end der kommer ind?
+- **Batteriet i de dyre timer**: er det tomt, fordi reserven er sat højt?
+- **Salg af sol**: sælger du sol billigere, end du køber strøm?
+- **Husets forbrug**: bruger huset meget mere end ugerne før?
+
+Linjen øverst siger, om noget er i gang lige nu. Den ser både på de seks regnestykker og på historikken.
+
+Hvert fund viser regnestykket og det, du selv kan gøre. *Ikke tjekket* betyder, at der ikke er målinger nok, eller at styringen har været slået fra. *Ikke aktuelt* betyder, at det ikke giver
+mening på dit anlæg, fx at reserven allerede er lav.
+
+### Hvad overvåges
+Wattlas finder selv målingerne på din inverter. Kortet viser, hvad der bliver sammenlignet, hvad der mangler at blive lært, og hvad der ikke kan overvåges hos dig
+og hvorfor. Reglerne bruges kun, når målingerne findes:
+
+| Del | Det ser Wattlas efter |
+|---|---|
+| Solcellestrenge | Ingen strøm eller lav spænding, mens de andre har sol · mindre ydelse i forhold til de andre (pludseligt og langsomt) |
+| Solcellerne i alt | Mindre, end prognosen plejer at ramme |
+| Batteri | Mindre kapacitet (pludseligt og langsomt) · ét af flere batterier, der arbejder mindre end de andre · et niveau, der står stille |
+| Elnet | Spænding uden for 207–253 V · en fase, der flytter sig i forhold til de andre |
+| Inverter | Mere tab eller varme end normalt · inverterens egne fejltekster |
+| Hus og varmepumpe | Højere forbrug i de roligste timer · en varmepumpe, der bruger mere ved samme udetemperatur |
+| Elbil-lader (når Wattlas styrer den) | Langsommere ladning end normalt · stop, Wattlas ikke har bedt om |
+| Målinger | En måling, der står stille, mens de andre ændrer sig |
+| Styring | Batteriet følger planen dårligere end før |
+
+- Det, der kan ses direkte, meldes med det samme. Resten kræver mindst 14 gode dage, og et langsomt fald mindst 30. Er der færre, står det højst som
+  *Under observation*, og der sendes ingen besked
+- Vender strengene forskelligt, følger forholdet mellem dem vejret og årstiden. Så kan en forskel i ydelsen ende som *Under observation* i stedet for en advarsel
+- Varmepumpen og husets grundforbrug måles over 7 dage mod de ældste dage med samme udetemperatur. Har Wattlas ikke set 10 af dem endnu, fx i den første kulde, kan
+  den ikke sammenligne
+- Et batteri, hvis effekt står stille på 0 W, kan Wattlas ikke skelne fra et batteri, der holder pause
+- Dage med en fejl kommer ikke med i det normale. Så længe en hændelse er i gang, sammenlignes der med tallene fra før den
+- Begynder noget samtidig med en opdatering eller en ny grænse, er det kun en observation de første tre dage
+- Under *Konfigurer → Overvågning* kan du vælge varmepumpens elmåler, tilføje en ekstra enhed eller fravælge en måling, du ved er forkert
+
+Kun advarsler og driftsfejl giver en besked på telefonen. Bliver den samme ved, kommer der ikke en ny besked, medmindre den bliver alvorligere. Er den væk og kommer igen,
+får du højst en ny besked hver 7. dag. En bekræftet driftsfejl, der kommer igen, siges efter et døgn.
+
+### Historik
+Her samles alt, Wattlas har meldt eller lagt mærke til. Tryk på en linje for at se, hvad der er målt, hvad der var forventet, hvornår det stod på, mulige årsager og
+de beskeder, der er sendt.
+
+| Alvor | Betyder |
+|---|---|
+| *Information* | Noget, der er sket, eller som ikke kan regnes efter |
+| *Under observation* | Det ser anderledes ud, men der er for lidt at gå ud fra |
+| *Advarsel* | Målt eller regnet efter. Se på det |
+| *Bekræftet driftsfejl* | Noget virker ikke, fx ingen kontakt til inverteren |
+
+- **Ignorér**: du kender den. Der kommer ikke flere beskeder, medmindre den bliver klart værre
+- **Markér som fejlagtig**: den passede ikke. Skriv gerne hvorfor. Dagene tæller med som normale igen
+- **Det er med vilje**: du har selv ændret noget, fx fjernet et panel. Wattlas begynder at sammenligne forfra
+- **Kendt årsag**: dit eget notat. Det bliver aldrig sendt til en AI
+
+Aktive hændelser forsvinder ikke af alder. Overståede gemmes i 12 måneder, eller længere med *Gem overståede hændelser i*. At ignorere eller markere noget ændrer intet
+i styringen, og sikkerhedsbeskeder bliver ved med at komme.
+
+
+**Batterihistorik i 3D** viser batteriets niveau time for time de sidste 7, 14 eller 30 dage. Vælg mellem tre visninger af de samme tal:
+- **3D-landskab**: alle dage som én flade. En dag, hvor batteriet ikke blev ladet op, ses som en dal. Fladen går præcis gennem hver times måling. Mellem målingerne
+  er den kun trukket op, og den kommer aldrig over eller under de to målinger, den forbinder
+- **Døgnkurver**: én kurve pr. dag
+- **Varmekort**: ét felt pr. time. Virker også, hvor telefonen eller browseren ikke kan vise 3D
+
+Tryk eller peg på en time for at se tallet, ændringen fra timen før og elprisen. På computer trækker du for at dreje, og efter et klik kan du zoome med hjulet. På
+telefon trykker du først på grafen; tryk *Færdig* for at rulle på siden igen. Dage, hvor batteriet fik for lidt strøm, er orange. Timer uden måling er tomme, ikke 0 %.
+
+Over grafen kan du vælge en anden måling: sol, husforbrug, elbil, fleksible forbrugere, elnet eller elpris. Elbil og forbrugere vises kun, hvis de er sat op.
+Tallene kommer fra Home Assistants egne timetal, og grafen henter intet udefra.
+
+### Spørg AI (valgfri)
+**Den kan ikke ændre eller styre noget.** Vælg en AI under *Indstillinger → Enheder og tjenester → Wattlas → Konfigurer → AI*. Den skal være sat op i Home Assistant
+først. Vejledning til Google Gemini: [GEMINI.md](GEMINI.md).
+
+Sådan foregår det:
+1. Wattlas sender timetal for målingerne på siden og sine egne navne for dem. *Vis det, der sendes* viser teksten
+2. AI'en svarer ved at vælge fra lister: hvilken måling, hvornår på døgnet, siden hvilken dag, højere eller lavere, og en mulig årsag
+3. Wattlas regner efter på lignende dage før. Holder det ikke, bliver det smidt væk. Det, der allerede er meldt, kommer ikke igen
+4. Det, der holder, kommer i historikken. Det bliver kun til en advarsel, når Wattlas' egne tal viser det. AI'en kan ikke selv give en advarsel
+
+Teksterne på siden er skrevet af Wattlas. AI'ens egne formuleringer bliver ikke vist.
+
+- Under 14 dage med målinger giver intet svar
+- Går et kald galt, prøver Wattlas ikke igen med det samme. Den venter længere for hver fejl i træk
+- AI'en husker ikke noget fra gang til gang
+- Den kan overse fejl og pege på noget, der ikke er en
+
+### Forslag i ugerapporten
+Har Wattlas regnet sig frem til noget, du selv kan gøre, står der ét forslag i ugerapporten søndag aften, højst hver 28. dag for det samme. Det er regnet af Wattlas,
+ikke skrevet af en AI, og det kræver ingen AI. Slå det fra med *Forslag i ugerapporten* under Overvågning → Beskeder til telefonen.
+
+Det hele står i `sensor.wattlas_anlaegstjek`. Intet i styringen læser den.
 
 ## Wattlas Styring → Teknik
 Rå tal fra inverteren: strenge (PV) med spænding og strøm, udgang, net og husets last pr. fase, batteriets spænding,
@@ -349,7 +454,7 @@ Står et tjek gult, så læs forklaringen under det. Det er ikke nødvendigvis e
 ## Wattlas (appen)
 | Fane | Indhold |
 |---|---|
-| **Live** | energiflowet lige nu (også *Batteri → elnet*, når batteriet sælger), hvad strømmen koster, sparet i dag, *Fremad* (hvor længe batteriet rækker og den billigste time) og dagen time for time |
+| **Live** | energiflowet lige nu (også *Batteri → elnet*, når batteriet sælger), hvad strømmen koster, sparet i dag, *Fremad* (hvor længe batteriet rækker og den billigste time) og dagen time for time. Tryk på en cirkel for tallet lige nu, en graf (døgn, uge, måned, år) og flere tal |
 | **Planens logik** | planen for de næste 24–48 timer og hvorfor (se ovenfor) |
 | **Økonomi** | sparet pr. dag, uge, måned og år, målet (dagens plan; ellers et fast mål), tilbagebetalingstid, en række for salget (i dag, uge, måned, år, i alt, gns. salgspris, egetforbrug af sol), salget de sidste 30 dage og resultater pr. dag |
 | **Historik** | produktion, forbrug, salg, køb og batteri pr. måned, 30 dage eller år |
@@ -379,7 +484,7 @@ selvforbrug. Du får en besked, og Wattlas prøver selv igen.
 | Gul linje øverst: *ikke færdigindstillet* | startspærren er aktiv | sæt de indstillinger, linjen nævner |
 | *Inverteren svarer ikke* | ingen nye målinger i 10 min | tjek loggeren/WiFi og inverter-integrationen |
 | *Mangler aktuel plan* | EMHASS har ikke lavet en brugbar plan | se beskeden *EMHASS – beregning fejlede* under Notifikationer; tjek EMHASS-app'en, nøglen og at priser og solprognose har data |
-| *EMHASS – prognosedata mangler* | solprognosen har huller | se [SOLPROGNOSE.md](SOLPROGNOSE.md) |
+| *EMHASS – prognosedata mangler* | solprognosen har huller | se [SOLPROGNOSE.md](SOLPROGNOSE.md). Har du ingen solceller, så vælg det under Konfigurer → Forbindelser |
 | *Høj netbelastning* | en fase bruger i 5 minutter mere end hovedsikringen (ikke sat: fasegrænsen + 25 %) under netladning | Wattlas skruer selv ned; sker det tit, så sænk `wattlas_fase_graense_a` |
 | *Periode følger ikke planen* | inverterens tidsprogram svarer ikke til det, Wattlas skrev | tjek at "Time of use" er slået til, og at programtiderne er 01, 05, 09, 13, 17 og 21 |
 | Et tjek i *Planens logik* er gult | planen ser mærkelig ud | læs forklaringen; ofte er det ok (fx små prisforskelle) |
@@ -401,7 +506,7 @@ Har du også en almindelig streng-inverter (fx et ældre anlæg), afhænger det 
 | **På Deyes GEN-/mikroinverter-port** | tæller den automatisk med i solproduktionen (`…_microinverter_power`) og i planen | intet. Valgfrit: vis den i *Teknik* og i energiflowet (se nedenfor) |
 | **Direkte i husets eltavle** (AC-koblet) | Deyes CT ser den som lavere husforbrug. Styringen virker, men uden mere ved Wattlas ikke, at det er sol | vælg *I eltavlen* og dens effekt-sensor i opsætningen , og sørg for at solprognosen dækker begge anlæg |
 
-Slå *Jeg har også en ekstra inverter uden batteri* til i opsætningen (trinnet *Din inverter*, eller **Konfigurer** bagefter), så klarer
+Slå *Jeg har også en ekstra inverter uden batteri* til i opsætningen (trinnet *Din inverter*), så klarer
 Wattlas det hele – også *Teknik*-fanen og energiflowet. Se [BILLEDGUIDE.md](BILLEDGUIDE.md).
 
 Kan streng-inverteren ikke selv begrænse eksport, så kan den afbrydes med et relæ ved negativ salgspris. Se

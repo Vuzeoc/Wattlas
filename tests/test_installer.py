@@ -216,7 +216,7 @@ print('Teknik-fanen kun for Deye og Sonnen: OK')
 # audit 5/12 ekstra 4: Planens logik ligger på Wattlas (Energi) lige efter Live; Styring har den ikke mere
 k = I.kort_config({'kanal': 'deye', 'prefix': 'x'})
 assert k['wattlas-energi']['tabs'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'], k['wattlas-energi']['tabs']
-assert k['wattlas-styring']['tabs'] == ['styring', 'regler', 'overvaagning', 'teknik'], k['wattlas-styring']['tabs']
+assert k['wattlas-styring']['tabs'] == ['styring', 'regler', 'overvaagning', 'tjek', 'teknik'], k['wattlas-styring']['tabs']
 print('Fanerne: Planens logik på Wattlas efter Live: OK')
 # audit 5/12 D1: install.sh (vejen uden Markedspladsen) installerer fra en udgave af repoet
 if shutil.which('sh'):

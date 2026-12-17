@@ -33,6 +33,30 @@ diagnose:
       example: Manuel diagnose
       selector:
         text:
+anlaegstjek:
+nyt_niveau:
+haendelser:
+haendelse:
+  fields:
+    handling:
+      required: true
+      selector:
+        select:
+          options: [laest, ulaest, alle_laest, aarsag, ignorer, ignorer_ikke, fejlagtig, fejlagtig_ikke, med_vilje]
+    id:
+      selector:
+        text:
+    tekst:
+      selector:
+        text:
+          multiline: true
+overvaagning:
+spoerg_ai:
+ai_status:
+  fields:
+    vis:
+      selector:
+        boolean:
 hvadhvis:
   fields:
     reserve:

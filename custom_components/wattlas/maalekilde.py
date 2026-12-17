@@ -48,12 +48,19 @@ GROWATT_VPP = {f"{dom}.min_growatt_{gl}": ny for dom, gl, ny in (
     ("number", "vpp_power", "vpp_power_vpp"), ("number", "vpp_time", "vpp_time_vpp"), ("select", "vpp_remote_control", "vpp_remote_control_vpp"),
     ("select", "vpp_status", "vpp_status_vpp"), ("select", "vpp_allow_ac_charging", "allow_ac_charging_vpp"),
     ("number", "vpp_ac_charge_max_power_2", "ac_charge_max_power_2_vpp"))}
+# 1.1.11: … og de to, der er ens i begge versioner. En enhed, der i HA hedder noget andet end dine sensorer (fx med "Inverter" bagefter), giver dem
+# et andet entity_id – nøglen er den samme
+GROWATT_STYR = {**GROWATT_VPP, "number.min_growatt_grid_export_limit": None, "select.min_growatt_limit_grid_export": None}
 HELE = "="  # (erstatningernes nøgle for hele navne – aldrig en pladsholder)
+# 1.1.11: trefaset GEN3 med VPP (fx SPH 10000TL3 BH-UP): solax_modbus kalder nettets og husets samlede effekt noget andet end på GEN4
+GROWATT_GEN3 = {f"sensor.min_growatt_{gl}": ny for gl, ny in (
+    ("total_load_power", "total_house_load"), ("total_import_power", "ac_power_to_user_total"), ("total_export_power", "ac_power_to_grid_total"))}
+GROWATT_LOFT = "number.min_growatt_vpp_ac_charge_max_power_2"
 
 
 def _growatt_vpp(hass, erst: dict) -> dict:
-    """De VPP-entiteter, der kun findes under solax_modbus' nye nøgle: kanalens navn → det rigtige entity_id (fundet i samme forbindelse som
-    batteriets SOC). Lever det gamle navn (2026.11.04 og ældre), bruges det."""
+    """De styrende entiteter, der ikke findes under kanalens navn: kanalens navn → det rigtige entity_id (fundet på solax_modbus' nøgle, den nye
+    først, i samme forbindelse som batteriets SOC). Lever kanalens navn, bruges det."""
     from homeassistant.helpers import entity_registry as er
     reg = er.async_get(hass)
     soc = reg.async_get(navn(erst, "sensor.min_growatt_battery_soc"))
@@ -61,13 +68,32 @@ def _growatt_vpp(hass, erst: dict) -> dict:
         return {}
     poster = er.async_entries_for_config_entry(reg, soc.config_entry_id)
     ud = {}
-    for gl, ny in GROWATT_VPP.items():
+    for gl, ny in GROWATT_STYR.items():
         if (s := hass.states.get(navn(erst, gl))) is not None and not s.attributes.get("restored"):
             continue
-        dom = gl.split(".")[0]
-        if (p := next((p for p in poster if p.domain == dom and p.unique_id.endswith(f"_{ny}") and not p.disabled_by), None)) is not None:
+        dom, egen = gl.split(".min_growatt_")
+        if (p := next((p for k in (ny, egen) for p in poster if p.domain == dom and p.unique_id.endswith(f"_{k}") and not p.disabled_by), None)) is not None:
             ud[gl] = p.entity_id
+    sensor = lambda k: next((p for p in poster if p.domain == "sensor" and p.unique_id.endswith(f"_{k}")), None)  # noqa: E731
+    if sensor("total_load_power") is None and all((p := sensor(k)) is not None and not p.disabled_by for k in GROWATT_GEN3.values()):
+        ud |= {gl: sensor(k).entity_id for gl, k in GROWATT_GEN3.items()}
     return ud
+
+
+def growatt_uden_loft(hass, erst: dict) -> bool:
+    """1.1.11: en trefaset GEN3, hvor solax_modbus ikke har "VPP AC Charge Max Power 2" (findes den, kræves og bruges den som på GEN4)."""
+    if "sensor.min_growatt_total_load_power" not in (erst.get(HELE) or {}):
+        return False
+    return (s := hass.states.get(navn(erst, GROWATT_LOFT))) is None or bool(s.attributes.get("restored"))
+
+
+def growatt_navne(hass, prefix: str, alle: list[str]) -> list[str]:
+    """Opsætningens liste (installer.entiteter_i_kanal) med de navne, inverteren faktisk har – uden loftet, når GEN3 ikke har det."""
+    erst = {"min_growatt": prefix}
+    hele = _growatt_vpp(hass, erst)
+    ny = {navn(erst, gl): e for gl, e in hele.items()}
+    erst[HELE] = hele
+    return [ny.get(e, e) for e in alle if not (e == navn({"min_growatt": prefix}, GROWATT_LOFT) and growatt_uden_loft(hass, erst))]
 
 
 def navn(erst: dict, e: str) -> str:
@@ -350,7 +376,7 @@ def growatt(L: Laeser):
     chg, dis, pv = f("battery_charge_power"), f("battery_discharge_power"), f("pv_power_total")
     fase = _r((2 * load + imp - exp) / 3)
     m = {"load_w_totalpower": load, "grid_out_total_power": imp - exp, "battery_output_w_power": dis - chg, "battery_soc": st("battery_soc"),
-         "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal", "Standby") else status, "battery_temperature": "unavailable",
+         "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal", "Standby", *SPH_NORMAL) else status, "battery_temperature": "unavailable",
          "inverter_temperature": st("inverter_temperature"), "external_ct_w_l1": fase, "external_ct_w_l2": fase, "external_ct_w_l3": fase,
          **{f"grid_current_v_l{i}": st(f"grid_voltage_l{i}") for i in (1, 2, 3)}}
     lader = _husk(L, "switch.wattlas_growatt_vpp_styret") == "on" and tal(L.st(N("number.min_growatt_vpp_power")), 0) > 0

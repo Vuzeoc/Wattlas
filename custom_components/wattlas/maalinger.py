@@ -5,7 +5,7 @@ værdien er et tal. Tvilling mod alle 12 kanaler: tests/test_maalinger.py."""
 from __future__ import annotations
 
 from .indstilling import kanal_mappe as _mappe  # den installerede kanals mappe – uden opsætning ingen målekilde (testene sætter _mappe her)
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, som_skabelon, tal
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, i_skygge, som_skabelon, tal
 
 MK = "sensor.emhass_maalekilde"
 KILDER = {"deye_solarman": ("Deye", "Solarman"), "deye_parallel": ("Deye", "Solarman"), "deye_esphome": ("Deye", "ESPHome"), "sunmate": ("Deye", "SunMate"),
@@ -57,8 +57,8 @@ FORKLARING = {  # styrekanalfejlens forklaring pr. kanal (ordret fra kanalernes 
 def styrekanalfejl(L: Laeser) -> Resultat:
     """Styringen er slået til, men styrekanalen er ikke klar (efter 120 s; væk igen efter 30 s)."""
     f = FORKLARING.get(_mappe(L.hass), "")
-    if f and L.st("switch.wattlas_skygge") == "on" and L.st("switch.emhass_har_overtaget") != "on":  # 1.1.6: i skygge skrives intet
-        f = f.split(" Netopladning er forsøgt stoppet")[0] + " Skygge: Wattlas skriver intet til inverteren – planen laves og vises alligevel."
+    if f and i_skygge(L):  # 1.1.6: i skygge skrives intet
+        f = f.split(" Netopladning er forsøgt stoppet")[0] + " Skygge: Wattlas skriver intet til inverteren – planen laves og vises alligevel. Det skal først være i orden, når Wattlas skal styre."
     return (L.st("switch.emhass_styring_aktiv") == "on" and L.st("binary_sensor.emhass_styrekanal_ok") != "on"), {"forklaring": f}, True
 
 

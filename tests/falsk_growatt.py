@@ -3,12 +3,15 @@
 # ANTAGET (designnoten wattlas-src/port/KANAL_GROWATT_SPH.md): Battery First aflader ikke; Grid First aflader med raten til stop-SOC'en og sender
 # ud; et vindue gælder kun, mens inverterens EGET ur er mellem start og slut; negativ VPP Power aflader, VPP Time tæller ned.
 # Den måler selv sin effekt og kan: vende fortegn (vend), svare langsomt (svartid), miste hukommelsen (glem()), sige ok uden at udføre (doev),
-# gå forkert (ur_s).
+# gå forkert (ur_s). 1.1.11 GEN4-kanalen: gen3=True = trefaset GEN3 med VPP (solax_modbus' GEN3-navne, intet "VPP AC Charge Max Power 2"), pn =
+# mærkeeffekten, streng=True = fjernstyringen starter først, når VPP Time skrives, MENS VPP Remote Control står på Enabled (den forsigtige antagelse).
 import asyncio
 import types
 from datetime import datetime, timedelta
 
 from tvillingtest import ny_hass
+from homeassistant import config_entries
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 PN = 6000.0      # mærkeeffekt (W) – 100 % i raterne og VPP Power (antaget = din maks. effekt i testene)
@@ -19,11 +22,12 @@ SPH_P, GW_P = 'sph5k', 'mod10k'
 class Verden:
     """Uret, inverteren og loggen (kald til inverteren: (tjeneste, navn uden prefix, værdi))."""
 
-    def __init__(self, hass, kanal):
+    def __init__(self, hass, kanal, **f):
         self.hass, self.kanal, self.log = hass, kanal, []
         self.p = SPH_P if kanal == 'growatt_sph' else GW_P
         self.nu = datetime(2030, 1, 15, 22, 0, 10, tzinfo=dt_util.get_default_time_zone())
-        self.f = dict(soc=60.0, hus=500.0, pv=0.0, doev=False, vend=False, svartid=0.0, ur_s=0, frys=False)
+        self.f = dict(soc=60.0, hus=500.0, pv=0.0, doev=False, vend=False, svartid=0.0, ur_s=0, frys=False, gen3=False, streng=False, pn=PN)
+        self.f.update(f)
         self.reg = {}
         self.batt = self.net = self.ud = 0.0  # sandheden: batt + = ladning; net + = køb; ud = inverterens AC (+ = ud af inverteren)
         self.vpp_til = 0.0
@@ -40,6 +44,8 @@ class Verden:
         else:
             self.reg = {'vpp_status': 'Enabled', 'vpp_remote_control': 'Disabled', 'vpp_allow_ac_charging': 'Disabled', 'vpp_power': 0.0,
                         'vpp_time': 0.0, 'vpp_ac_charge_max_power_2': 0.0, 'limit_grid_export': 'Meter 1', 'grid_export_limit': 100.0}
+            if self.f['gen3']:
+                del self.reg['vpp_ac_charge_max_power_2']
         self.vis()
 
     def S(self, e, x, a=None):
@@ -94,7 +100,7 @@ class Verden:
             loft = self.reg['battery_first_charge_rate'] / 100 * PN if soc < self.reg['battery_first_maximum_soc'] else 0.0
             b = min(loft, max(0.0, pv - hus) + (loft if self.reg['battery_first_charge_from_grid'] == 'Enabled' else 0.0))
         elif t == 'vpp':  # VPP Power i % af PN: + lader (AC charge kun med Allow), − aflader (protokollen, ikke målt)
-            b = self.reg['vpp_power'] / 100 * PN
+            b = self.reg['vpp_power'] / 100 * f['pn']
             if b > 0 and self.reg['vpp_allow_ac_charging'] != 'Enabled':
                 b = min(b, max(0.0, pv - hus))
             if b < 0 and soc <= 10:
@@ -117,6 +123,9 @@ class Verden:
         else:
             maal = {'total_import_power': imp, 'total_export_power': exp, 'total_load_power': hus, 'machine_status': 'Normal',
                     **{f'grid_voltage_l{i}': 230 for i in (1, 2, 3)}}
+            if f['gen3']:
+                maal |= {'machine_status': 'PV Bat Online' if pv else 'Bat Online', 'ac_power_to_user_total': maal.pop('total_import_power'),
+                         'ac_power_to_grid_total': maal.pop('total_export_power'), 'total_house_load': maal.pop('total_load_power')}
         maal |= {'battery_charge_power': max(0.0, b), 'battery_discharge_power': max(0.0, -b), 'battery_soc': round(f['soc'], 1), 'pv_power_total': pv,
                  'inverter_temperature': 30, 'battery_temperature': 20}
         for k, v in maal.items():
@@ -130,11 +139,24 @@ class Verden:
         self.fysik(s)
 
 
+async def gen3_register(hass, uden=(), med=()):
+    """solax_modbus' registreringer for en trefaset GEN3 (Wattlas kender den på dem). Før tilstandene – ellers får de "_2"."""
+    ce = config_entries.ConfigEntry(version=1, minor_version=1, domain='solax_modbus', title='Growatt', data={}, options={}, source='user',
+                                    unique_id='gw', discovery_keys={}, subentries_data=None)
+    await hass.config_entries.async_add(ce)
+    reg = er.async_get(hass)
+    for k in ('battery_soc', 'total_house_load', 'ac_power_to_user_total', 'ac_power_to_grid_total', *med):
+        if k not in uden:
+            reg.async_get_or_create('sensor', 'solax_modbus', f'Growatt_{k}', config_entry=ce, suggested_object_id=f'{GW_P}_{k}')
+    return ce
+
+
 async def ny(kanal, **f):
     """En Home Assistant med kanalens hukommelse (integrationens entiteter som tilstande), den falske inverter og kanalens styring (løberen)."""
     hass = await ny_hass()
-    V = Verden(hass, kanal)
-    V.f.update(f)
+    if f.get('gen3'):
+        await gen3_register(hass)
+    V = Verden(hass, kanal, **f)
     dt_util.now = lambda tz=None: V.nu
     from custom_components.wattlas import indstilling, kanalstyring as KS
     from custom_components.wattlas.hjaelpere import KANAL_HJAELPERE
@@ -172,7 +194,9 @@ async def ny(kanal, **f):
         if navn not in V.reg:
             raise ValueError(f'ukendt entitet {e}')
         V.reg[navn] = float(v) if call.domain == 'number' else str(v)
-        if navn == 'vpp_time':
+        if navn == 'vpp_remote_control' and v != 'Enabled' and V.f['streng']:
+            V.vpp_til = 0.0
+        if navn == 'vpp_time' and not (V.f['streng'] and V.reg['vpp_remote_control'] != 'Enabled'):
             V.vpp_til = V.nu.timestamp() + 60 * float(v) if float(v) > 0 else float('inf')
         V.vis(); V.fysik()
     for dom, tj in (('number', 'set_value'), ('select', 'select_option'), ('time', 'set_value'), ('switch', 'turn_on'), ('switch', 'turn_off'),

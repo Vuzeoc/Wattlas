@@ -31,7 +31,7 @@ from .const import DOMAIN
 from .hjaelpere import GAMMEL, KANAL_HJAELPERE
 from .indstilling import med_gamle
 from .maalekilde import _har
-from .mellemled_entitet import domaene as _dom
+from .mellemled_entitet import domaene as _dom, modsagt, ordre, seneste
 from .strompris import Laeser, er_tal, periode, tal
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ class Kanal:
     def __init__(self, hass: HomeAssistant) -> None:
         from .maalekilde import erstatninger, navn
         self.hass, self.L = hass, Laeser(hass)
-        erst = erstatninger(hass)
+        self.erst = erst = erstatninger(hass)
         self.N = lambda e: navn(erst, e)  # noqa: E731 (brugerens navne)
 
     # --- navne og læsning ---
@@ -100,12 +100,23 @@ class Kanal:
     # --- skrivning ---
     async def kald(self, dom: str, tj: str, e: str, data: dict | None = None, fortsaet: bool = False, inverter: bool = True) -> None:
         """Et kald som i automationen (blocking; `fortsaet` = continue_on_error: kun Home Assistants egne fejl tåles)."""
+        kaldet = self.hass.services.async_call(dom, tj, {"entity_id": self.N(e) if inverter else e, **(data or {})}, blocking=True)
+        if inverter and (v := next((data[x] for x in ("value", "option") if x in (data or {})), None)) is not None:
+            kaldet = ordre(self.hass, self.N(e), v, kaldet)  # (1.1.11: huskes, se anden)
         try:
-            await self.hass.services.async_call(dom, tj, {"entity_id": self.N(e) if inverter else e, **(data or {})}, blocking=True)
+            await kaldet
         except HomeAssistantError:
             if not fortsaet:
                 raise
             _LOGGER.debug("Wattlas %s: %s.%s fejlede (fortsætter)", self.K, dom, tj, exc_info=True)
+
+    def anden(self, e: str, v: Any) -> bool:
+        """1.1.11: Wattlas' seneste ordre til entiteten var en anden end v – HA kan vise v fra før den (mellemled_entitet.modsagt). Bruges kun af Growatt."""
+        return modsagt(self.hass, self.N(e), v)
+
+    def sidst(self, e: str) -> Any:
+        """1.1.11: Wattlas' seneste ordre til entiteten, mens den er frisk – ellers det, HA viser."""
+        return seneste(self.hass, self.N(e), self.i(e))
 
     async def saet(self, n: str, til: bool) -> None:
         """Et flag i hukommelsen. Et af planens flag: nødstoppets plan gemmes, før kaldet efter det (det, flaget vogter) sendes."""
@@ -200,6 +211,10 @@ class Kanal:
         værdier (review 7/12 – ellers op til fuld afladning, til batterisalgets vagt mod en fremmed "Sælg" har sat programmerne til 0 W)."""
         return self.st(self.h("salg")) == "Sælg" and self.st("switch.wattlas_batterisalg_aktiv") == "on"
 
+    def salgstrin_w(self) -> float:
+        """Trinnet (W), programmets effekt rundes ned til i et salg – 0: kanalen skriver effekten i W."""
+        return 0
+
     def _salg_udloesere(self) -> list[str]:
         """Batterisalgets valg og programmernes effekt (salgets regulering – ned med det samme, ikke først næste minut): en ny kørsel afbryder en
         igangværende (mode restart), også et stop midt i en salgsordre."""
@@ -255,11 +270,12 @@ class _Eksport(Kanal):
             return [], "true", "true"
         e, v = self.N(self.EKSPORT), tal(self.husket("egen_eksportgraense"), 0)
         hvis = f"{{{{ is_number(states('{e}')) and states('{e}') | float(-1) != {v} }}}}"
-        kald = [["number", "set_value", {"entity_id": e, "value": v}, hvis]]
+        kald = [["number", "set_value", {"entity_id": e, "value": v}, hvis, f"{{{{ is_number(states('{e}')) }}}}"]]  # (1.1.11: første gang altid)
         if self.EKSPORT_KNAP:  # (efter tallet – kun, hvis det er ændret efter sidste tryk)
             k = self.N(self.EKSPORT_KNAP)
             kald.append(["button", "press", {"entity_id": k}, f"{{{{ states.{e} is not none and states('{k}') != 'unavailable' and "
-                                                               f"as_timestamp(states('{k}'), 0) < as_timestamp(states.{e}.last_changed, 0) }}}}"])
+                                                               f"as_timestamp(states('{k}'), 0) < as_timestamp(states.{e}.last_changed, 0) }}}}",
+                         f"{{{{ is_number(states('{e}')) and states.{k} is not none and states('{k}') != 'unavailable' }}}}"])
         return kald, f"states('{e}') | float(-1) == {v}", f"(not is_number(states('{e}')) or states('{e}') | float(-1) == {v})"
 
 
@@ -271,11 +287,24 @@ class Growatt(_Eksport):
     FJERN = "select.min_growatt_vpp_remote_control"
     POWER = "number.min_growatt_vpp_power"
     AC = "select.min_growatt_vpp_allow_ac_charging"
+    LOFT = "number.min_growatt_vpp_ac_charge_max_power_2"
     EKSPORT = "number.min_growatt_grid_export_limit"
     EKSPORT_VALG = "select.min_growatt_limit_grid_export"
-    SKRIVER = (FJERN, POWER, EKSPORT, "number.min_growatt_vpp_ac_charge_max_power_2", "select.min_growatt_vpp_allow_ac_charging",
+    SKRIVER = (FJERN, POWER, EKSPORT, LOFT, "select.min_growatt_vpp_allow_ac_charging",
                "number.min_growatt_vpp_time")
     KILDER = (FJERN, EKSPORT, EKSPORT_VALG)
+    GEN3_W = 10000.0  # (den største trefasede SPH)
+
+    def uden_loft(self) -> bool:
+        from .maalekilde import growatt_uden_loft
+        return growatt_uden_loft(self.hass, self.erst)
+
+    def salgstrin_w(self) -> float:
+        """5 % i W."""
+        aflad = tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0)
+        if aflad > 0 and self.uden_loft():
+            aflad = max(aflad, self.GEN3_W)  # 1.1.11 GEN3: som ved ladning (en prøve på en 10 kW SPH: −5 % ≈ 500 W) – aldrig mere end planlagt
+        return aflad / 20
 
     def tilg_netladning(self) -> bool:
         return _har(self.L, self.N(self.FJERN))
@@ -284,7 +313,8 @@ class Growatt(_Eksport):
         return [*super().udloesere(), *self._salg_udloesere()]
 
     async def stop_nu(self) -> None:
-        if self.til("vpp_styret") and tal(self.i(self.POWER), 0) > 0:
+        p = tal(self.i(self.POWER), 0)  # (negativ = salg: afbrydes ikke af "netladning fra")
+        if self.til("vpp_styret") and (p > 0 or (p == 0 and tal(self.sidst(self.POWER), 0) >= 0 and self.anden(self.POWER, 0))):
             await self.kald("number", "set_value", self.POWER, {"value": 0}, fortsaet=True)
 
     def beslut(self) -> dict:
@@ -297,13 +327,16 @@ class Growatt(_Eksport):
         except (OverflowError, ValueError):  # (| int(0))
             watt = 0
         # VPP Power er en procentdel i trin á 5 %, rundet NED; "VPP AC Charge Max Power 2" er loftet for ladning fra nettet (højst 30 kW)
-        procent = int(min(100, _floor(watt / loft * 20) * 5 if loft > 0 else 0))
+        # shortcut: uden det loft (GEN3) kan procenten være af inverterens mærkeeffekt, som ikke kendes: regnet af mindst 10 kW – en mindre
+        # SPH lader derfor langsommere end bedt. Ret, når en rigtig GEN3 er målt
+        hel = max(loft, self.GEN3_W) if self.uden_loft() else loft
+        procent = int(min(100, _floor(watt / hel * 20) * 5 if loft > 0 else 0))
         kw = min(_floor(watt / 100) / 10, 30)
         styrer = self.styrer()
         overskud = tal(self.i("sensor.min_growatt_pv_power_total"), 0) - tal(self.i("sensor.min_growatt_total_load_power"), 0)
         # 1.1.3 salg: programmets effekt i % af din maks. afladeeffekt, trin á 5 % rundet ned (100 % = din maks. afladeeffekt er antaget)
-        aflad = tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0)
-        salg = int(min(100, _floor(effekt / aflad * 20) * 5)) if aflad > 0 else 0
+        trin = self.salgstrin_w()
+        salg = int(min(100, _floor(effekt / trin) * 5)) if trin > 0 else 0
         if styrer and self.saelg() and salg >= 5 and soc > maal:
             tilstand = "salg"  # (kun når Wattlas styrer: aldrig i skygge, med styringen fra eller imod nødstoppet)
         # (lad kræver kun hovedafbryderen – som YAML; bevidst forskel: ikke mens stubbens nødstop har overtaget)
@@ -326,20 +359,22 @@ class Growatt(_Eksport):
                 ac = self.i(self.AC)
                 if ac != "Enabled" and not self.til("ac_sat") and ac != "Disabled":
                     return  # 1.1.9: din egen kan ikke læses – ingen netladning (og intet skrevet)
-                if abs(tal(self.i("number.min_growatt_vpp_ac_charge_max_power_2"), -1) - kw) >= 0.1:
-                    await self.kald("number", "set_value", "number.min_growatt_vpp_ac_charge_max_power_2", {"value": kw})
+                if not self.uden_loft() and abs(tal(self.i(self.LOFT), -1) - kw) >= 0.1:
+                    await self.kald("number", "set_value", self.LOFT, {"value": kw})
                 if ac != "Enabled":  # (gemmes i inverteren – kun ved skift)
                     if not self.til("ac_sat"):  # 1.1.9: din egen (Disabled) huskes før første skrivning
                         await self.saet("ac_sat", True)
                     await self.kald("select", "select_option", self.AC, {"option": "Enabled"})
             ny = 0 if tilstand == "gem" else procent  # (salg: negativ)
-            if tal(self.i(self.POWER), -999) != ny:
+            if tal(self.i(self.POWER), -999) != ny or self.anden(self.POWER, ny):
                 await self.kald("number", "set_value", self.POWER, {"value": ny})
             # nedtællingen fornyes hvert minut: går HA ned, holder inverteren selv op efter 10 min (0 = uendeligt – bruges aldrig)
-            await self.kald("number", "set_value", "number.min_growatt_vpp_time", {"value": 10})
+            tid = ("number", "set_value", "number.min_growatt_vpp_time", {"value": 10})
+            await self.kald(*tid)
             await self.saet("vpp_styret", True)
-            if self.i(self.FJERN) != "Enabled":
+            if self.i(self.FJERN) != "Enabled" or self.anden(self.FJERN, "Enabled"):
                 await self.kald("select", "select_option", self.FJERN, {"option": "Enabled"})
+                await self.kald(*tid)  # 1.1.11: nogle starter først på en tid skrevet, mens fjernstyringen er slået til – ellers først næste minut
             return
         if self.til("vpp_styret"):  # kun Wattlas' egen fjernstyring slås fra – har du selv slået den til, røres den ikke
             await self.kald("number", "set_value", self.POWER, {"value": 0}, fortsaet=True)
@@ -348,7 +383,7 @@ class Growatt(_Eksport):
         if not styrer and self.til("salg_stoppet"):  # et stoppet solsalg må ikke blive stående: din egen eksportgrænse tilbage
             await self.kald("switch", "turn_on", "switch.wattlas_solsalg", fortsaet=True, inverter=False)
         if not styrer and self.til("ac_sat") and not self.til("vpp_styret"):  # 1.1.9: din egen VPP Allow AC charging tilbage
-            if self.i(self.AC) != "Disabled":
+            if self.i(self.AC) != "Disabled" or self.anden(self.AC, "Disabled"):
                 await self.kald("select", "select_option", self.AC, {"option": "Disabled"})
             if self.i(self.AC) == "Disabled":
                 await self.saet("ac_sat", False)
@@ -357,13 +392,16 @@ class Growatt(_Eksport):
         kald, tjek, mild = [], ["true"], ["true"]
         if self.husket("vpp_styret") == "on" or self.salg_mulig():  # (1.1.3: også før kanalens første salgsskrivning)
             f, p = self.N(self.FJERN), self.N(self.POWER)
-            kald += [["number", "set_value", {"entity_id": p, "value": 0}, f"{{{{ is_number(states('{p}')) and states('{p}') | float(0) != 0 }}}}"],
-                     ["select", "select_option", {"entity_id": f, "option": "Disabled"}, f"{{{{ has_value('{f}') and not is_state('{f}', 'Disabled') }}}}"]]
+            kald += [["number", "set_value", {"entity_id": p, "value": 0}, f"{{{{ is_number(states('{p}')) and states('{p}') | float(0) != 0 }}}}",
+                      f"{{{{ is_number(states('{p}')) }}}}"],  # (1.1.11: første gang også, når HA viser 0 – visningen kan være ældre end ordren)
+                     ["select", "select_option", {"entity_id": f, "option": "Disabled"}, f"{{{{ has_value('{f}') and not is_state('{f}', 'Disabled') }}}}",
+                      f"{{{{ has_value('{f}') }}}}"]]
             tjek.append(f"is_state('{f}', 'Disabled')")
             mild.append(f"(not has_value('{f}') or is_state('{f}', 'Disabled'))")
         if self.husket("ac_sat") == "on":  # 1.1.9: din egen VPP Allow AC charging tilbage (efter fjernstyringen – kaldene afspilles i rækkefølge)
             a = self.N(self.AC)
-            kald.append(["select", "select_option", {"entity_id": a, "option": "Disabled"}, f"{{{{ has_value('{a}') and not is_state('{a}', 'Disabled') }}}}"])
+            kald.append(["select", "select_option", {"entity_id": a, "option": "Disabled"}, f"{{{{ has_value('{a}') and not is_state('{a}', 'Disabled') }}}}",
+                         f"{{{{ has_value('{a}') }}}}"])
             tjek.append(f"is_state('{a}', 'Disabled')")
             mild.append(f"(not has_value('{a}') or is_state('{a}', 'Disabled'))")
         k, t, m = self._slip_salg()
@@ -402,6 +440,10 @@ class GrowattSph(_Eksport):
     def tilg_netladning(self) -> bool:
         return _har(self.L, self.N(self.BF)) and _har(self.L, self.N(self.AC))
 
+    def salgstrin_w(self) -> float:
+        """TRIN % i W."""
+        return tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0) * self.TRIN / 100
+
     def maks_netladestroem(self) -> float:
         """Enfaset: højst pladsen på én fase (fasegrænse × netspænding − husets forbrug) med 10 % ladetab, ÷ 50 V – og højst din ladeeffekt."""
         plads = tal(self.st("number.wattlas_fase_graense_a"), 0) * tal(self.i("sensor.min_sph_grid_voltage"), 0) - tal(
@@ -417,13 +459,13 @@ class GrowattSph(_Eksport):
         await self.kald(dom, tj, e, data)
 
     async def _valg(self, e: str, v: str) -> None:
-        if self.i(e) != v:
+        if self.i(e) != v or self.anden(e, v):
             await self._skriv("select", "select_option", e, {"option": v})
             if e == self.BF:  # (Wattlas' eget skift – ikke entitetens last_changed, som en genstart nulstiller: VM 7/12)
                 self.hass.data[f"{DOMAIN}_sph_skift"] = self.L.nu().timestamp()
 
     async def _tal(self, e: str, v: float) -> None:
-        if tal(self.i(e), -1) != v:
+        if tal(self.i(e), -1) != v or self.anden(e, v):
             await self._skriv("number", "set_value", e, {"value": v})
 
     def _siden(self, e: str) -> float:
@@ -433,8 +475,8 @@ class GrowattSph(_Eksport):
 
     async def _rate(self, e: str, v: int) -> None:
         """Ned med det samme, op højst hvert OP_S (hvert trin er en skrivning til inverterens hukommelse)."""
-        nu = tal(self.i(e), -1)
-        if v < nu or (v > nu and self._siden(e) >= self.OP_S):
+        nu = max(tal(self.i(e), -1), tal(self.sidst(e), -1))  # (HA kan vise en lavere rate end den, inverteren står på)
+        if v <= nu or self._siden(e) >= self.OP_S:  # (ens: _tal skriver kun, hvis den seneste ordre var en anden)
             await self._tal(e, v)
 
     @staticmethod
@@ -471,16 +513,17 @@ class GrowattSph(_Eksport):
         await self._valg(valg, "Enabled")
 
     def _nu(self) -> str:
-        """Det, inverteren gør nu (af Wattlas' vinduer): lad, gem, salg eller fri."""
-        if self.i(self.GF) == "Enabled":
+        """Det, inverteren gør nu (af Wattlas' vinduer): lad, gem, salg eller fri. Den seneste ordre gælder over en gammel visning (1.1.11)."""
+        if self.sidst(self.GF) == "Enabled":
             return "salg"
-        if self.i(self.BF) == "Enabled":
-            return "lad" if self.i(self.AC) == "Enabled" else "gem"
+        if self.sidst(self.BF) == "Enabled":
+            return "lad" if self.sidst(self.AC) == "Enabled" else "gem"
         return "fri"
 
     async def stop_nu(self) -> None:
         """Netladningen slås fra: ladning fra nettet stoppes med det samme (batteriet holdes så, til styringen bestemmer andet)."""
-        if self.til("styret") and self.i(self.BF) == "Enabled" and self.i(self.AC) == "Enabled":
+        til = lambda e: self.i(e) == "Enabled" or self.anden(e, "Disabled")  # noqa: E731 (1.1.11: eller Wattlas har lige slået den til)
+        if self.til("styret") and til(self.BF) and til(self.AC):
             await self._skriv("select", "select_option", self.AC, {"option": "Disabled"})
 
     def beslut(self) -> dict:
@@ -488,12 +531,12 @@ class GrowattSph(_Eksport):
         soc = tal(self.i("sensor.min_sph_battery_soc"), -1)
         styrer = self.styrer()
         overskud = tal(self.i("sensor.min_sph_pv_power_total"), 0) - tal(self.i("sensor.min_sph_total_house_load"), 0)
-        lade, aflad = tal(self.st(MAKS_LADE_W), 0), tal(self.st("number.wattlas_maks_afladeeffekt_w"), 0)
+        lade, trin = tal(self.st(MAKS_LADE_W), 0), self.salgstrin_w()
         try:  # (i % af din maks. effekt – at 100 % i SPH er den, er antaget – i hele TRIN rundet ned)
             # (enfaset: højst pladsen på én fase lige nu – også når husets forbrug stiger, efter strømmen blev bestilt; som SPF)
             stroem = min(tal(self.st(self.h("netladestroem")), 0), self.maks_netladestroem())
             lad = int(min(100, _floor(min(stroem * V, lade) / lade * 100 / self.TRIN) * self.TRIN)) if lade > 0 else 0
-            salg = int(min(100, _floor(effekt / aflad * 100 / self.TRIN) * self.TRIN)) if aflad > 0 else 0
+            salg = int(min(100, _floor(effekt / trin) * self.TRIN)) if trin > 0 else 0
         except (OverflowError, ValueError):
             lad = salg = 0
         if not styrer:
@@ -538,7 +581,9 @@ class GrowattSph(_Eksport):
         elif tilstand == "gem":
             await self._valg(self.GF, "Disabled")
             await self._valg(self.AC, "Disabled")  # (før vinduet: Battery First uden ladning fra nettet aflader ikke batteriet – antaget)
-            await self._aaben("battery", self.BF)
+            # (viser HA "fra" lige efter Wattlas' egen ordre, er visningen bagud, eller registret tager ikke imod: nyt forsøg højst hvert SKIFT_S, ellers er døgnets skrivninger brugt på 40 min)
+            if self.i(self.BF) == "Enabled" or self.anden(self.BF, "Enabled") or self.L.nu().timestamp() - self.hass.data.get(f"{DOMAIN}_sph_skift", 0) >= self.SKIFT_S:
+                await self._aaben("battery", self.BF)
         elif tilstand == "salg":
             await self._valg(self.BF, "Disabled")
             await self._rate(self.GF_RATE, b["salg"])
@@ -578,17 +623,20 @@ class GrowattSph(_Eksport):
         styret = self.husket("styret") == "on"
         if styret or self.salg_mulig():
             for e in (self.N(self.BF), self.N(self.GF)):
-                kald.append(["select", "select_option", {"entity_id": e, "option": "Disabled"}, f"{{{{ has_value('{e}') and not is_state('{e}', 'Disabled') }}}}"])
+                kald.append(["select", "select_option", {"entity_id": e, "option": "Disabled"}, f"{{{{ has_value('{e}') and not is_state('{e}', 'Disabled') }}}}",
+                             f"{{{{ has_value('{e}') }}}}"])  # (1.1.11: første gang også, når HA viser "fra" – ellers stod vinduet i op til VINDUE_MIN)
                 tjek.append(f"is_state('{e}', 'Disabled')")
                 mild.append(f"(not has_value('{e}') or is_state('{e}', 'Disabled'))")
         if styret:
             for k, e_ in self.EGNE:
                 e, v = self.N(e_), tal(self.husket(k), 0)
-                kald.append(["number", "set_value", {"entity_id": e, "value": v}, f"{{{{ is_number(states('{e}')) and states('{e}') | float(-1) != {v} }}}}"])
+                kald.append(["number", "set_value", {"entity_id": e, "value": v}, f"{{{{ is_number(states('{e}')) and states('{e}') | float(-1) != {v} }}}}",
+                             f"{{{{ is_number(states('{e}')) }}}}"])
                 tjek.append(f"states('{e}') | float(-1) == {v}")
                 mild.append(f"(not is_number(states('{e}')) or states('{e}') | float(-1) == {v})")
             a, v = self.N(self.AC), "Enabled" if tal(self.husket("egen_ac"), 0) == 1 else "Disabled"
-            kald.append(["select", "select_option", {"entity_id": a, "option": v}, f"{{{{ has_value('{a}') and not is_state('{a}', '{v}') }}}}"])
+            kald.append(["select", "select_option", {"entity_id": a, "option": v}, f"{{{{ has_value('{a}') and not is_state('{a}', '{v}') }}}}",
+                         f"{{{{ has_value('{a}') }}}}"])
             tjek.append(f"is_state('{a}', '{v}')")
             mild.append(f"(not has_value('{a}') or is_state('{a}', '{v}'))")
         k, t, m = self._slip_salg()

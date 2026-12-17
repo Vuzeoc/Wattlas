@@ -4,6 +4,24 @@
 Fordi strømmen er billigere nu end i spidslasten kl. 17–21, og forskellen er større end tab og slid. Se *Planens logik*.
 Fanen viser hver beslutning med priser og regnestykke.
 
+**Er det en AI, der styrer mit batteri?**
+Nej. Wattlas regner planen ud fra elpriser, nettarif, solprognose og husets forbrug og vælger den, der bliver billigst med de tal. Du kan vælge en AI til på siden
+*Anlægstjek*. Den læser målingerne og peger på noget, der ser anderledes ud, og Wattlas regner efter. Den kan ikke ændre planen, en indstilling eller inverteren.
+
+**Hvor lang tid går der, før Anlægstjek virker?**
+Det, der kan ses direkte, fx netspændingen, virker fra første dag. Resten kræver mindst 14 gode dage at sammenligne med, og et langsomt fald 30. Har Home Assistant allerede målt
+på din inverter i længere tid, bruger Wattlas de sidste 60 dage.
+
+**Anlægstjek finder ingenting. Er alt så i orden?**
+Ikke nødvendigvis. Den ser kun det, der bliver målt, og den melder først noget, når forskellen er klart større end det almindelige udsving. Kortet *Hvad overvåges* viser,
+hvad den ser på hos dig.
+
+**Den meldte noget, der ikke passer. Hvad gør jeg?**
+Tryk på hændelsen under *Historik*, og vælg *Markér som fejlagtig*. Har du selv ændret noget, så vælg *Det er med vilje*.
+
+**Hvad koster det at bruge AI?**
+Det bestemmer den tjeneste, du vælger. Siden viser, hvor mange gange Wattlas har spurgt. Se [GEMINI.md](GEMINI.md).
+
 **Hvorfor sælger den ikke fra batteriet?**
 Som standard er det fravalgt (`set_nodischarge_to_grid`): kun overskudssol sælges, og kun når salgsprisen efter gebyrer er positiv.
 Grunden er økonomien med danske priser: en kWh i batteriet sparer hele købsprisen (spot + nettarif + elafgift + moms), når huset

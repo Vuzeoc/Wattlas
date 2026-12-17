@@ -28,6 +28,8 @@ TRIN = {
     "priser": ["nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr",
                "solcelle_slid", "slid", "kulde_w_pr_grad"],
 }
+# 1.1.11: valgt i opsætningen i stedet for en solprognose ("Jeg har ingen solceller"). Et tomt felt eller en død sensor spærrer stadig (kontrol.py)
+INGEN_SOL = "ingen"
 # opsætningens tekstfelter → input_text.wattlas_<navn>
 TEKST = {"solprognose": "solprognose_entitet", "vejr": "vejr_entitet", "udetemperatur": "udetemperatur_entitet", "pris": "pris_entitet", "solcast": "solcast_entiteter", "workday": "workday_entitet",
          "batteritemperatur": "batteri_temperatur_entitet"}  # 1.1.7: valgfri føler ved batteriet (kun overvågning)
@@ -40,6 +42,10 @@ def aftryk(vaerdi: str) -> str:
     return hashlib.sha256(vaerdi.encode()).hexdigest()
 
 
+AI_ENTITET = "text.wattlas_ai_entitet"  # 1.1.11: den valgte ai_task.… (tom = fra)
+BESKED_SENDT = f"{DOMAIN}_besked_sendt"  # 1.1.11: signal (tag, titel, tekst) – historikken lytter, afsenderen kender den ikke (haendelser.py)
+HAENDELSER_LAGER, OVERVAAGNING_LAGER, AI_LAGER = f"{DOMAIN}_haendelser", f"{DOMAIN}_overvaagning", f"{DOMAIN}_ai"
+INFO, OBS, ADV, DRIFTSFEJL = ALVOR = ("information", "observation", "advarsel", "fejl")  # 1.1.11: en hændelses alvor, stigende
 GYLDIG = {"emhass_adresse": re.compile(r"https?://.+"), "emhass_noegle": re.compile(r"(?!unavailable$).{8,}")}
 STANDARD = {"slid": 0.25, "maks_soc": 100, "varmtvand_ekstra": 10}  # slid: forudfyldt i opsætningen: uden en slidpris regner planen batteriet som gratis at bruge
 NAVN_RE = r"[A-Za-z0-9 ._æøåÆØÅ-]*"  # navnet skrives ind i dashboardets YAML

@@ -3,6 +3,16 @@
 Du kan bruge den solprognose, du vil. Wattlas er dog bygget og testet med **Helios Forecast**, og det er den, vi anbefaler.
 Resten af Wattlas forventer det format, Helios leverer.
 
+## Uden solceller
+
+Har du kun et batteri, så slå *Jeg har ingen solceller* til i opsætningen eller under Konfigurer → Forbindelser. Så regner planen med 0 W sol og
+følger kun elpriserne og husets forbrug, og sol bliver ikke vist på siderne. Får du solceller senere, slår du det fra igen og vælger en solprognose.
+
+Wattlas læser stadig inverterens måling af sol, og den skal vise 0 W. Findes den måling slet ikke hos dig, lader Wattlas ikke fra elnettet, fordi
+en manglende måling behandles som en fejl. Måler inverteren alligevel sol, bliver den vist.
+
+Det er prøvet i tests og på en simuleret inverter, ikke på et rigtigt anlæg uden solceller endnu.
+
 ## Hvorfor Helios
 
 - **Kvarterstal:** attributten `forecast` på `…_power_now` er en liste med en værdi pr. 15 minutter, i op til 7 dage.

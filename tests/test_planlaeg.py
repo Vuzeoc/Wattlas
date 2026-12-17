@@ -145,14 +145,14 @@ SCENARIER = {
 
 
 async def main():
-    ur = dt_util.now
+    ur, utc_ur = dt_util.now, dt_util.utcnow
     for navn, sc in SCENARIER.items():
         fast = ur()  # (samme ur for begge veje: under fuld last kunne de to kørsler ellers ligge på hver sin side af et minut/halvtime-skel)
-        dt_util.now = lambda tz=None, f=fast: f.astimezone(tz) if tz else f
+        dt_util.now, dt_util.utcnow = lambda tz=None, f=fast: f.astimezone(tz) if tz else f, lambda f=fast: f.astimezone(dt_util.UTC)
         try:
             gl, py = await koer(sc, False, 7), await koer(sc, True, 7)
         finally:
-            dt_util.now = ur
+            dt_util.now, dt_util.utcnow = ur, utc_ur
         # bevidst forskel (PR #4): planloggens minimum_soc er brugerens reserve (gulv 5 %), ikke fast 15 % som i scriptet
         for gh, ph in zip(gl.get('hændelser') or [], py.get('hændelser') or []):
             gs, ps = __import__('json').loads(gh['settings']), __import__('json').loads(ph['settings'])
@@ -181,7 +181,7 @@ async def main():
     # 1.1.4: 20 min inde i trinnet trækkes soc_init tilbage med det, planvalgets række for trinnet flytter batteriet i den tid (bestilling.soc_trin);
     # planloggen viser stadig den målte SOC
     midt = dt_util.as_local(dt_util.utc_from_timestamp((ur().timestamp() // 1800) * 1800 + 1200))
-    dt_util.now = lambda tz=None: midt.astimezone(tz) if tz else midt
+    dt_util.now, dt_util.utcnow = lambda tz=None: midt.astimezone(tz) if tz else midt, lambda: midt.astimezone(dt_util.UTC)
     try:
         for p0, ventet in ((-4000, 55 - 4000 * .95 * (20 / 60) / 20000 * 100), (3000, 55 + 3000 / .95 * (20 / 60) / 20000 * 100), (None, 55)):
             f = await koer({'svar': lambda d: 200, **({'planvalg': p0} if p0 is not None else {})}, True, 7)
@@ -193,8 +193,9 @@ async def main():
         bestilt = json.loads(next(d for h, d in f['kald'] if h == 'naive-mpc-optim'))
         assert abs(bestilt['soc_init'] * 100 - (55 - 4000 * .95 * (20 / 60) / 20000 * 100) * .5) < 1e-6, bestilt['soc_init']
     finally:
-        dt_util.now = ur
+        dt_util.now, dt_util.utcnow = ur, utc_ur
     print('  Midt i trinnet: soc_init trukket tilbage med trinnets plan (ladning, salg, ingen række = målt, hvad-hvis): OK')
 
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())

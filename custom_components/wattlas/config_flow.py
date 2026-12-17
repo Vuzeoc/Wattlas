@@ -22,9 +22,10 @@ from homeassistant.helpers.check_config import async_check_ha_config_file
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from . import indstilling, installer, lader, lader_find, tariffer
+from . import indstilling, installer, lader, lader_find, maalekilde, tariffer
 from .hjaelpere import nyt
-from .const import aftryk, DOMAIN, EMHASS_SLUG, FLYT_VED_STOP, GAMLE, GENSTART, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
+from .const import AI_ENTITET as AI
+from .const import aftryk, DOMAIN, EMHASS_SLUG, FLYT_VED_STOP, GAMLE, GENSTART, INGEN_SOL, LINK, NAVN_RE, PAAKRAEVET, STANDARD, TAL, TEKST, TRIN
 
 VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 SUFFIX = {"deye": ("sensor", "_pv_power"), "sunmate": ("number", "_timepoint_1_power"), "huawei": ("sensor", "_input_power"),
@@ -94,6 +95,13 @@ def priser_fejl(hass, pris: str = "sensor.energi_data_service") -> bool:
 # kendte ladere: integrationens navn i Home Assistant → navn. Kun for at foreslå laderens effekt-sensor; alle andre vælges selv
 LADERE = {**lader_find.MAERKER, "keba": "Keba", "tesla_wall_connector": "Tesla Wall Connector", "besen": "Besen"}
 ELBIL, ELBIL_HOLD = "text.wattlas_elbil_entitet", "switch.wattlas_elbil_hold"
+LADER_SELV = "Du kan give den fri ved at sætte strømmen op igen i laderens egen app – eller tag stikket ud, og sæt det i igen."
+LADER_FRI = {
+    "ok": "Laderen er givet fri og bruger sin egen strøm igen. Wattlas passer ikke på faserne. Starter bilen ikke, så tag stikket ud, og sæt det i igen.",
+    "effekt": "Laderen er **ikke** givet fri: den trækker strøm, eller Wattlas kan ikke måle den lige nu. Stop den i laderens app, eller tag stikket ud.",
+    "ukendt": "Laderen er **ikke** givet fri: Wattlas kender ikke strømmen fra før prøven. " + LADER_SELV,
+    "fejl": "Laderen tog ikke imod og er **ikke** givet fri. " + LADER_SELV,
+    "igen": "Laderen har ikke taget imod endnu. Den står på *Slip laderen*, og Wattlas prøver igen hvert halve minut. " + LADER_SELV}
 LADER_FEJL = {"maalinger": "Wattlas kan ikke se husets faser lige nu. Prøv igen, når Wattlas har friske målinger.",
               "plads": "Der er for lidt plads på faserne til en sikker prøve. Prøv igen, når der bruges mindre strøm (fx når varmepumpen holder pause, og batteriet ikke lader).",
               "frakoblet": "Laderen melder, at bilen ikke er tilsluttet. Sæt stikket i bilen, og prøv igen.",
@@ -218,9 +226,14 @@ def _kilder(hass, ui: dict) -> dict[str, str]:
         else:
             fejl["priser"] = "priser_format"
     ui["solcast"] = ""
+    if ui.pop("ingen_sol", False):  # et bevidst valg – et tomt felt er stadig en fejl
+        ui["solprognose"] = INGEN_SOL
+        return fejl
     e = ui.get("solprognose") or ""
     s = hass.states.get(e)
-    if s is not None and isinstance(s.attributes.get("detailedForecast"), list):
+    if not e:
+        fejl["solprognose"] = "sol_mangler"
+    elif s is not None and isinstance(s.attributes.get("detailedForecast"), list):
         d = s.attributes["detailedForecast"]
         try:
             ok = len(d) >= 4 and all(isinstance(x, dict) and "pv_estimate" in x for x in d[:4]) and \
@@ -667,6 +680,8 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
         if priser_fejl(hass, self.d.get("priser") or "sensor.energi_data_service"):
             blok.append("❌ **Energi Data Service** skal give ren spotpris **inkl. moms** pr. kWh: slå *moms* til, *tariffer* og *vis i øre* fra, og vælg *kWh*, i dens indstillinger. Wattlas lægger selv tarifferne på.")
         alle = await hass.async_add_executor_job(installer.entiteter_i_kanal, self.d["kanal"], self.d["prefix"], self.d.get("ekstra"))
+        if self.d["kanal"] == "growatt":
+            alle = maalekilde.growatt_navne(hass, self.d["prefix"], alle)
         mangler = [e for e in alle if hass.states.get(e) is None and not e.endswith("_microinverter_power")] if self.d["kanal"] not in EGNE else []
         if mangler:
             vis = ", ".join(f"`{e}`" for e in mangler[:8]) + (f" og {len(mangler) - 8} til" if len(mangler) > 8 else "")
@@ -674,7 +689,8 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
                        "Har din inverter-integration slået nogle fra, så slå dem til. Ellers kan dele af styringen mangle.")
         prognoser = [s.entity_id for s in hass.states.async_all("sensor") if isinstance(s.attributes.get("forecast"), list) or isinstance(s.attributes.get("detailedForecast"), list)]
         if not prognoser:
-            adv.append("⚠️ Ingen solprognose fundet – *Helios Forecast* eller *Solcast* fra Markedspladsen (se SOLPROGNOSE.md).")
+            adv.append("⚠️ Ingen solprognose fundet – *Helios Forecast* eller *Solcast* fra Markedspladsen (se SOLPROGNOSE.md). "
+                       "Har du ingen solceller, så sæt kryds her og vælg *Jeg har ingen solceller* i næste trin.")
         if not hass.states.async_all("weather"):
             adv.append("⚠️ Ingen vejr-entitet fundet – tilføj fx Met.no.")
         if _database(hass) not in (None, "sqlite"):
@@ -709,7 +725,8 @@ class WattlasConfigFlow(ConfigFlow, domain=DOMAIN):
             **({} if self.d.get("hjerne") == "let" else {
                 vol.Required("emhass_adresse", default=self.d.get("emhass_adresse") or "http://homeassistant.local:5000"): sel.TextSelector(),
                 vol.Required("emhass_noegle"): sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD))}),
-            vol.Required("solprognose"): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "sol", self.d.get("solprognose")))),
+            vol.Required("ingen_sol", default=False): sel.BooleanSelector(),
+            vol.Optional("solprognose"): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "sol", self.d.get("solprognose")))),
             vol.Optional("priser", description={"suggested_value": self.d.get("priser") or _nordpool(self.hass)}): sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "pris", self.d.get("priser")))),
             vol.Required("priser_uden_moms", default=False): sel.BooleanSelector(),
@@ -776,7 +793,7 @@ class WattlasOptionsFlow(OptionsFlow):
     Inverteren (styrekanalen) skiftes ved at fjerne Wattlas og tilføje den igen."""
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["hjerne", "forbindelser", "batteri", "elnet", "netselskab", "priser", "elbil", "lader"]
+        return self.async_show_menu(step_id="init", menu_options=["hjerne", "forbindelser", "batteri", "elnet", "netselskab", "priser", "elbil", "lader", "overvaagning", "ai"]
                                     + (["sonnen"] if self.config_entry.data.get("kanal") == "sonnen" else [])
                                     + (["inverter2"] if self.config_entry.data.get("inverter2") else []))
 
@@ -793,6 +810,40 @@ class WattlasOptionsFlow(OptionsFlow):
                 self.hass.config_entries.async_update_entry(self.config_entry, data=ny)
                 return self.async_create_entry(data={})
         return self.async_show_form(step_id="inverter2", errors=fejl, data_schema=_inverter2_skema(d.get("inverter2") or {}))
+
+    async def async_step_overvaagning(self, user_input=None) -> ConfigFlowResult:
+        """1.1.11: hvad overvågningen må læse ud over det, den selv finder. Den ændrer intet i styringen (overvaagning.py)."""
+        from . import maalere, overvaagning
+        valgt = self.config_entry.data.get("overvaag") or {}
+        if user_input is not None:
+            ny = {k: v for k, v in user_input.items() if v}
+            self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "overvaag": ny})
+            overvaagning.forfra(self.hass)
+            return self.async_create_entry(data={})
+        fundne = sorted({m.entitet for m in maalere.find(self.hass)} | set(maalere.fejltekster(self.hass)) | set(valgt.get("fravalgt") or ()))
+        felt = lambda k: vol.Optional(k, description={"suggested_value": valgt.get(k)})  # noqa: E731
+        return self.async_show_form(step_id="overvaagning", data_schema=vol.Schema({
+            felt("varmepumpe"): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class=["power", "energy"])),
+            felt("enheder"): sel.DeviceSelector(sel.DeviceSelectorConfig(multiple=True)),
+            felt("fravalgt"): sel.EntitySelector(sel.EntitySelectorConfig(include_entities=fundne, multiple=True))}))
+
+    async def async_step_ai(self, user_input=None) -> ConfigFlowResult:
+        """1.1.11: hvilken AI overvågningen må spørge, og hvor tit. Tom = fra. Den styrer intet – se ai_overvaagning.py."""
+        from . import ai_overvaagning
+        valgt = {**ai_overvaagning.STANDARD, **(self.config_entry.data.get("ai") or {})}
+        if user_input is not None:
+            await self.hass.services.async_call("text", "set_value", {"entity_id": AI, "value": user_input.get("ai") or ""}, blocking=True)
+            self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "ai": {k: user_input[k] for k in valgt} | {"maks": int(user_input["maks"])}})
+            ai_overvaagning.forfra(self.hass)
+            return self.async_create_entry(data={})
+        liste = lambda n, x: sel.SelectSelector(sel.SelectSelectorConfig(options=list(x), translation_key=n, mode=sel.SelectSelectorMode.LIST))  # noqa: E731
+        return self.async_show_form(step_id="ai", data_schema=vol.Schema({
+            vol.Optional("ai", description={"suggested_value": _tekst(self.hass, AI)}): sel.EntitySelector(
+                sel.EntitySelectorConfig(filter=[sel.EntityFilterSelectorConfig(domain="ai_task", supported_features=["ai_task.AITaskEntityFeature.GENERATE_DATA"])])),
+            vol.Required("tit", default=valgt["tit"]): liste("ai_tit", ai_overvaagning.TIT),
+            vol.Required("ekstra", default=valgt["ekstra"]): sel.BooleanSelector(),
+            vol.Required("maks", default=valgt["maks"]): sel.NumberSelector(sel.NumberSelectorConfig(min=1, max=10, step=1, mode="box")),
+            vol.Required("omfang", default=valgt["omfang"]): liste("ai_omfang", ai_overvaagning.ai_tekst.DAGE)}))
 
     async def async_step_hjerne(self, user_input=None) -> ConfigFlowResult:
         """Skift mellem EMHASS og den lette hjerne. Ingen filer skrives om: tjenesten wattlas.emhass ser valget ved næste plan (højst 5 min)."""
@@ -872,7 +923,9 @@ class WattlasOptionsFlow(OptionsFlow):
                 # (1.1.7, HACS-review: intet skrives i de gamle hjælpere – nøglen hører ikke hjemme i en tilstand; opsætningen er nok)
                 return self.async_create_entry(data={})
         nu = {**{k: self._hjaelper("input_text", h) for k, h in TEKST.items()}, "emhass_adresse": self.config_entry.data.get("emhass_adresse")}
-        if nu.get("solprognose") == SOLCAST and nu.get("solcast"):
+        if ingen := nu.get("solprognose") == INGEN_SOL:
+            nu["solprognose"] = None
+        elif nu.get("solprognose") == SOLCAST and nu.get("solcast"):
             nu["solprognose"] = nu["solcast"].split(",")[0]  # vis den Solcast-sensor, brugeren valgte
         moms = _faktor_med_moms(nu.get("pris") or "")
         d = lambda k: {"default": nu[k]} if nu.get(k) else {}  # noqa: E731
@@ -880,7 +933,8 @@ class WattlasOptionsFlow(OptionsFlow):
             **({} if self.config_entry.data.get("hjerne") == "let" else {
                 vol.Required("emhass_adresse", **d("emhass_adresse")): sel.TextSelector(),
                 vol.Optional("emhass_noegle"): sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD))}),
-            vol.Required("solprognose", **d("solprognose")): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "sol", nu.get("solprognose")))),
+            vol.Required("ingen_sol", default=ingen): sel.BooleanSelector(),
+            vol.Optional("solprognose", description={"suggested_value": nu.get("solprognose") or None}): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "sol", nu.get("solprognose")))),
             vol.Optional("priser", description={"suggested_value": (nu.get("pris") or "").split("|")[0] or None}): sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="sensor", **_kilde_filter(self.hass, "pris", (nu.get("pris") or "").split("|")[0] or None))),
             vol.Required("priser_uden_moms", default=moms): sel.BooleanSelector(),
@@ -1064,7 +1118,7 @@ class WattlasOptionsFlow(OptionsFlow):
                 await lader.afslut(self.hass)  # kun én styrer laderen ad gangen
                 try:
                     r = await lader_find.proev(self.hass, self._lader)
-                    if r.get("nul_a"):  # står på 0 A: brugerens strøm huskes til en styring af samme lader – ikke givet fri (audit B3)
+                    if r.get("nul_a") or r.get("uvis"):  # står (måske) på 0 A: brugerens strøm huskes til en styring af samme lader – ikke givet fri (audit B3)
                         self.hass.data[lader.PROEVE] = {"d": dict(self._lader), "egen": r.get("egen")}
                     gemt = self.config_entry.data.get("lader") or {}
                     if not r.get("fejl") and not (r.get("start") and r.get("stop") and r.get("inde")) and gemt and lader._samme(gemt, self._lader):
@@ -1084,26 +1138,26 @@ class WattlasOptionsFlow(OptionsFlow):
         # en lader, der kun stoppes med 0 A, står stoppet efter prøven: sig det, og hvordan den gives fri (audit B3)
         foer = f" (før prøven: {r['egen']:g} A)" if r.get("egen") else ""
         nul = f"Laderen står stoppet på 0 A efter prøven{foer}. " if r.get("nul_a") else ""
-        efter = (nul + "Giv den fri ved at sætte strømmen op igen i laderens egen app – eller tag stikket ud, og sæt det i igen.") if nul else "Intet er ændret."
         if r.get("fejl"):
             tekst = LADER_FEJL.get(r["fejl"], f"Laderen tog ikke imod: {r['fejl']}")
             kan = False
         else:
-            kan = r["start"] and r["stop"] and r.get("inde")  # inde: husets forbrug fulgte laderen op og ned (den sidder bag Wattlas' måler)
-            ja = lambda x: "✓ virker" if x else "✗ virker ikke"  # noqa: E731
             styrer_strom = lader_find.kan(self.hass, self._lader)[1]
+            d = self._lader  # kunne strømmen ikke bekræftes, skal laderen kunne startes og stoppes uden tallet (Easee, OCPP og et tal alene kan ikke)
+            uden_tal = d["slags"] == "entiteter" and (d.get("til_fra") or d.get("start") and d.get("stop"))
+            # inde: husets forbrug fulgte laderen op og ned (den sidder bag Wattlas' måler)
+            kan = r["start"] and r["stop"] and r.get("inde") and (r["strom"] or not styrer_strom or uden_tal)
+            ja = lambda x: "✓ virker" if x else "✗ virker ikke"  # noqa: E731
             tekst = f"Start: {ja(r['start'])} · Strøm: {ja(r['strom']) if styrer_strom else 'kan laderen ikke'} · Stop: {ja(r['stop'])}"
             if r["start"] and r["stop"] and not r.get("inde"):
                 tekst += ("\n\nLaderen ses ikke i husets måling: husets forbrug fulgte ikke laderen op og ned. Laderen skal sidde bag den måler, "
                           "Wattlas bruger – ellers kan Wattlas ikke passe på faserne. Tændte eller slukkede noget andet samtidig, så prøv igen.")
         if kan and user_input is None:
-            raad = (nul + "Tryk *Send* for at gemme – så giver *Slip laderen* den fri igen.") if nul else "Tryk *Send* for at gemme."
+            raad = (nul + "Tryk *Send* for at gemme – så giver *Slip laderen* den fri igen. Lukker du uden at gemme, bliver den stående på 0 A.") if nul else "Tryk *Send* for at gemme."
             return self.async_show_form(step_id="lader_resultat", data_schema=vol.Schema({}), description_placeholders={"svar": tekst, "raad": raad})
         if kan:
             d = {**self._lader, "proevet": True, "inde": True}  # (kun prøven beviser placeringen – uden prøve lader Wattlas ikke)
             if lader_find.kan(self.hass, d)[1] and not r["strom"]:  # strømmen kunne ikke bekræftes: kun tænd/sluk
-                if d["slags"] != "entiteter" or not (d.get("til_fra") or d.get("start") and d.get("stop")):  # uden tallet skal den kunne stoppes
-                    return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst, "efter": efter})
                 nu = getattr(self.hass.states.get(d.pop("strom", None) or ""), "state", None)
                 try:
                     d["maks_a"] = max(int(d.get("maks_a") or 16), int(float(nu)))
@@ -1112,7 +1166,29 @@ class WattlasOptionsFlow(OptionsFlow):
             if nul:  # godkendt og gemt: "Slip laderen" (tilstanden efter opsætningen) giver den brugerens strøm tilbage
                 self.hass.data[lader.PROEVE] = {"d": d, "egen": r.get("egen"), "efterladt": True}
             return await self._gem_lader(d)
-        return self.async_abort(reason="lader_ikke_styret", description_placeholders={"svar": tekst, "efter": efter})
+        if r.get("uvis"):
+            nul = ("Wattlas kunne ikke se, at laderen stoppede. **Se i laderens app, om bilen stadig lader, og stop den dér – eller tag stikket ud.** "
+                   f"Er den stoppet, står laderen på {'0 A' if lader.kun_strom(self._lader) else 'sin laveste strøm'}{foer}. ")
+        return await self._lader_afvist(tekst, nul)
+
+    async def _lader_afvist(self, tekst: str, nul: str) -> ConfigFlowResult:
+        """Prøven gik ikke godt nok, og laderen gemmes ikke. Står den på 0 A, kan brugeren give den fri her: uden en gemt lader findes *Slip laderen* ikke."""
+        if nul and lader._samme(self.config_entry.data.get("lader") or {}, self._lader):
+            nul += "Laderen er gemt fra før: giver du den fri, skifter Wattlas til *Slip laderen*. "
+        self._tekst = {"svar": tekst, "efter": nul or "Intet er ændret."}
+        if not nul or not (self._lader.get("strom") or lader.kun_strom(self._lader)):  # (kun en kontakt: ingen strøm at give tilbage)
+            return self.async_abort(reason="lader_ikke_styret", description_placeholders=self._tekst)
+        return await self.async_step_lader_afvist()
+
+    async def async_step_lader_afvist(self, user_input=None) -> ConfigFlowResult:  # (menuens eget trin: HA kræver det og henter det igen, når vinduet åbnes)
+        return self.async_show_menu(step_id="lader_afvist", menu_options=["lader_fri", "lader_staa"], description_placeholders=self._tekst)
+
+    async def async_step_lader_fri(self, user_input=None) -> ConfigFlowResult:
+        svar = await lader.giv_fri(self.hass, self.config_entry, self._lader, self._svar.get("egen"))
+        return self.async_abort(reason="lader_ikke_styret", description_placeholders={**self._tekst, "efter": LADER_FRI[svar]})
+
+    async def async_step_lader_staa(self, user_input=None) -> ConfigFlowResult:
+        return self.async_abort(reason="lader_ikke_styret", description_placeholders={**self._tekst, "efter": self._tekst["efter"] + LADER_SELV})
 
     async def _gem_lader(self, d: dict | None) -> ConfigFlowResult:
         data = {k: v for k, v in self.config_entry.data.items() if k != "lader"}

@@ -114,7 +114,53 @@ async def nye_navne():
     print('Growatt: solax_modbus 2026.12.01s nye VPP-navne findes (opdateret og ny installation), de gamle bruges, mens de lever: OK')
 
 
+async def andet_navn():
+    """1.1.11: enheden hedder noget andet end sensorerne (fx "... Inverter") – de otte styrende entiteter har samme nøgle, men et andet entity_id."""
+    for nye in (False, True):  # (solax_modbus 2026.11.04 og 2026.12.01)
+        hass, V = await ny('growatt')
+        ce = config_entries.ConfigEntry(version=1, minor_version=1, domain='solax_modbus', title='Growatt', data={}, options={}, source='user',
+                                        unique_id='gw', discovery_keys={}, subentries_data=None)
+        await hass.config_entries.async_add(ce)
+        reg = er.async_get(hass)
+        soc = hass.states.get(f'sensor.{GW_P}_battery_soc'); hass.states.async_remove(soc.entity_id)
+        reg.async_get_or_create('sensor', 'solax_modbus', 'Growatt_battery_soc', config_entry=ce, suggested_object_id=f'{GW_P}_battery_soc')
+        hass.states.async_set(soc.entity_id, soc.state, soc.attributes)
+        rigtige = {}
+        for e, ny_n in MK.GROWATT_STYR.items():
+            dom, n = e.split('.min_growatt_')
+            s = hass.states.get(f'{dom}.{GW_P}_{n}'); hass.states.async_remove(s.entity_id)
+            # (en sensor med samme nøgle er ikke den, der skrives til)
+            reg.async_get_or_create('sensor', 'solax_modbus', f'Growatt_{n}', config_entry=ce, suggested_object_id=f'{GW_P}_inverter_{n}')
+            rigtige[e] = reg.async_get_or_create(dom, 'solax_modbus', f'Growatt_{ny_n if nye and ny_n else n}', config_entry=ce,
+                                                 suggested_object_id=f'{GW_P}_inverter_{n}').entity_id
+            hass.states.async_set(rigtige[e], s.state, s.attributes)
+        assert len(rigtige) == 8 and all('_inverter_' in x for x in rigtige.values()), rigtige
+        erst = MK.erstatninger(hass)
+        assert {e: MK.navn(erst, e) for e in rigtige} == rigtige, (nye, {e: MK.navn(erst, e) for e in rigtige})
+        # opsætningen melder dem ikke som manglende, og kanalen skriver til dem
+        from custom_components.wattlas import installer
+        liste = MK.growatt_navne(hass, GW_P, installer.entiteter_i_kanal('growatt', GW_P))
+        assert set(rigtige.values()) <= set(liste) and not [e for e in liste if f'{GW_P}_vpp_' in e or f'{GW_P}_grid_export' in e or f'{GW_P}_limit_grid' in e], liste
+        k = KS.kanal(hass)
+        # … også en rigtig skrivning: solsalget stoppes på eksportgrænsen med det ekstra navn, og nødstoppet kender det samme navn
+        kald = []
+        for dom, tj in (('number', 'set_value'), ('select', 'select_option')):
+            hass.services.async_register(dom, tj, lambda call: kald.append(call.data['entity_id']))
+        for e in (k.POWER, k.EKSPORT):
+            await k.kald('number', 'set_value', e, {'value': 0})
+        await k.kald('select', 'select_option', k.FJERN, {'option': 'Disabled'})
+        skrevet = [x for c in kald for x in ([c] if isinstance(c, str) else c)]
+        assert skrevet == [f'number.{GW_P}_inverter_vpp_power', f'number.{GW_P}_inverter_grid_export_limit', f'select.{GW_P}_inverter_vpp_remote_control'], skrevet
+        from custom_components.wattlas import styrekanal as SK
+        klar = set(SK._kilder(KS.Laeser(hass)))  # (det, "styrekanalen er klar" ser på)
+        assert f'select.{GW_P}_inverter_vpp_status' in klar and not [e for e in klar if f'{GW_P}_vpp_' in e], klar
+        assert k.tilg_solsalg() and k.N(k.EKSPORT) == f'number.{GW_P}_inverter_grid_export_limit' and k.N(k.POWER) == f'number.{GW_P}_inverter_vpp_power'
+        await hass.async_stop(force=True)
+    print('Growatt: de styrende entiteter findes, også når de har et andet navn end sensorerne (begge udgaver af solax_modbus): OK')
+
+
 async def main():
+    await andet_navn()
     await ac_tilbage()
     await nye_navne()
 

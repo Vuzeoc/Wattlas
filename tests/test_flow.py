@@ -151,8 +151,14 @@ async def main():
     print('A opsætning og overførsel: OK')
     kald.clear()
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is not None, 'indstillingerne er integrationens egne entiteter'
+    from custom_components.wattlas import overvaagning
+    vagt = hass.data[overvaagning.VAGT]; vagt.data['dage'] = {'2030-01-01': {'hus': 1.0}}; await vagt.lager.async_save(vagt.data)
     hass.states.async_set(STYRING, 'on'); hass.states.async_set(OVERTAGET, 'on')
+    lagre = [pathlib.Path(hass.config.config_dir) / '.storage' / x for x in ('wattlas_haendelser', 'wattlas_overvaagning', 'wattlas_ai')]
+    for f in lagre: f.parent.mkdir(exist_ok=True); f.write_text('{}', encoding='utf-8')
     await hass.config_entries.async_remove(entry.entry_id); await hass.async_block_till_done()
+    assert not [f.name for f in lagre if f.exists()], 'historikken, overvågningens tal og AI-delens tal slettes også'
+    assert await vagt.lager.async_load() is None and not vagt.data['dage'], 'overvågningens målinger følger med ud'
     assert ('switch', 'turn_off', STYRING, None) in kald, 'styringen skal slås fra, før filerne flyttes'
     assert hass.states.get('switch.wattlas_forbruger1_aktiv') is None and er_reg.async_get(hass).async_get('switch.wattlas_forbruger1_aktiv') is None, 'fjernet med integrationen'
     assert er_reg.async_get(hass).async_get('sensor.solcelle_sparet_i_alt') is None, 'sensorerne fjernes også – først efter tilbageleveringen'
@@ -789,7 +795,30 @@ async def main():
     entry = hass.config_entries.async_entries('wattlas')[0]
     om = hass.config_entries.options
     r = await om.async_init(entry.entry_id)
-    assert r['type'] == 'menu' and set(r['menu_options']) == {'hjerne', 'forbindelser', 'batteri', 'elnet', 'netselskab', 'priser', 'elbil', 'lader'}, r
+    assert r['type'] == 'menu' and set(r['menu_options']) == {'hjerne', 'forbindelser', 'batteri', 'elnet', 'netselskab', 'priser', 'elbil', 'lader', 'overvaagning', 'ai'}, r
+    # 1.1.11: Overvågning – alle felter er valgfri, valgene ligger på opsætningen, og et tomt felt fjerner dem igen
+    for valgt, gemt in (({'varmepumpe': 'sensor.vp', 'fravalgt': ['sensor.emhass_m_load_w_totalpower']},) * 2, ({}, {})):
+        a = await om.async_configure((await om.async_init(entry.entry_id))['flow_id'], {'next_step_id': 'overvaagning'})
+        valg = next(v for k, v in a['data_schema'].schema.items() if str(k) == 'fravalgt').config['include_entities']
+        assert a['step_id'] == 'overvaagning' and 'sensor.emhass_m_load_w_totalpower' in valg, valg
+        kald.clear()
+        a = await om.async_configure(a['flow_id'], valgt)
+        assert a['type'] == 'create_entry' and entry.data['overvaag'] == gemt and not kald, (a, entry.data.get('overvaag'), kald)
+    # 1.1.11: Spørg AI – man vælger selv sin AI (kun dem, der kan svare med tal og tekst), og et tomt felt slår den fra
+    from custom_components.wattlas import ai_overvaagning as AIO
+    standard_ai = {'tit': 'manuel', 'ekstra': False, 'maks': 1, 'omfang': 'normal'}
+    for valgt, gemt, valg in (({'ai': 'ai_task.min_ai'}, 'ai_task.min_ai', standard_ai), ({'ai': 'ai_task.min_ai', 'tit': 'to_daglige', 'ekstra': True, 'maks': 3.0, 'omfang': 'udvidet'}, 'ai_task.min_ai', {'tit': 'to_daglige', 'ekstra': True, 'maks': 3, 'omfang': 'udvidet'}),
+                             ({}, '', {'tit': 'to_daglige', 'ekstra': True, 'maks': 3, 'omfang': 'udvidet'})):
+        kald.clear()
+        a = await om.async_configure((await om.async_init(entry.entry_id))['flow_id'], {'next_step_id': 'ai'})
+        felt = next(v for k, v in a['data_schema'].schema.items() if str(k) == 'ai').config
+        assert a['step_id'] == 'ai' and felt['filter'] == [{'domain': ['ai_task'], 'supported_features': [1]}], felt
+        assert {m['value'] if isinstance(m, dict) else m for m in next(v for k, v in a['data_schema'].schema.items() if str(k) == 'tit').config['options']} == set(AIO.TIT)
+        nulstillet, hass.data[AIO.AI_VAGT] = [], types.SimpleNamespace(forfra=lambda: nulstillet.append(1), gem=lambda: asyncio.sleep(0))
+        gl_ai = hass.data[AIO.AI_VAGT]
+        a = await om.async_configure(a['flow_id'], valgt)
+        assert a['type'] == 'create_entry' and [k[:4] for k in kald] == [('text', 'set_value', 'text.wattlas_ai_entitet', gemt)], (a, kald)
+        assert entry.data['ai'] == valg and type(entry.data['ai']['maks']) is int and nulstillet == [1] and hass.data.pop(AIO.AI_VAGT) is gl_ai, (entry.data.get('ai'), nulstillet)
     r = await om.async_configure(r['flow_id'], {'next_step_id': 'elnet'})
     standard = {str(k): k.default() for k in r['data_schema'].schema if callable(getattr(k, 'default', None))}
     assert standard.get('fase_graense_a') == 16.0, standard  # den nuværende værdi, ikke opsætningens
@@ -1261,7 +1290,7 @@ async def main():
     try:
         await W._kort(hass); await W._kort(hass)
         assert len(stier) == 1 and stier[0].url_path == '/wattlas_static' and pathlib.Path(stier[0].path).joinpath('energi-app-card.js').is_file(), stier
-        assert urls == [f'/wattlas_static/energi-app-card.js?v={W.VERSION}'], urls
+        assert urls == [f'/wattlas_static/energi-app-card.js?v={W.KORT_V}'] and W.KORT_V.startswith(W.VERSION + '-'), urls
         await W.async_unload_entry(hass, types.SimpleNamespace(entry_id='x'))
         assert urls == [], 'fjernet ved unload'
         await W._kort(hass)
@@ -1279,7 +1308,7 @@ async def main():
             await W._paneler(hass, {'kanal': 'deye', 'prefix': 'mit_deye'})
             assert set(paneler) == {'wattlas-energi', 'wattlas-styring'}, paneler
             p = paneler['wattlas-styring']
-            assert p['webcomponent_name'] == 'wattlas-panel' and p['module_url'] == f'/wattlas_static/wattlas-panel.js?v={W.VERSION}', p
+            assert p['webcomponent_name'] == 'wattlas-panel-v-' + W.KORT_V.replace('.', '-') and p['module_url'] == f'/wattlas_static/wattlas-panel.js?v={W.KORT_V}', p  # (samme navn som ENDELSE i wattlas-panel.js)
             assert p['config']['kort']['inverter_prefix'] == 'mit_deye_' and 'styring' in p['config']['kort']['tabs'], p
             assert pathlib.Path(stier[0].path).joinpath('wattlas-panel.js').is_file(), 'panelets fil skal ligge i integrationens mappe'
             await W._paneler(hass, {'kanal': 'deye', 'prefix': 'mit_deye'})  # genindlæst: de gamle fjernes først, så de ikke kolliderer

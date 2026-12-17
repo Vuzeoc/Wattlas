@@ -123,6 +123,10 @@ ud.faneE = fane(await kort(g, 'live', E)); ud.faneS = fane(await kort(g, 'styrin
 const sty = await kort({...g, 'switch.emhass_styring_aktiv': 'off', 'switch.emhass_har_overtaget': 'on'}, 'styring', S);
 ud.link = /href="\/wattlas-energi#plan"/.test(sty); ud.c5 = tekst(sty).includes('ikke givet tilbage endnu');
 ud.c5ok = tekst(await kort({...g, 'switch.emhass_styring_aktiv': 'off', 'switch.emhass_har_overtaget': 'off'}, 'styring', S)).includes('kører selvforbrug');
+// 1.1.11: en styrekanal, der ikke er klar, er gul i skygge og rød, når Wattlas styrer; andre advarsler er røde også i skygge
+const raekke = async (sk, ov, a) => ((await kort({...g, 'binary_sensor.emhass_ui_styrekanalfejl': 'off', [a]: 'on', 'switch.wattlas_skygge': sk, 'switch.emhass_har_overtaget': ov}, 'overvaagning', S)).match(/<li class="(warn|bad)">/) || [])[1];
+ud.gul = [await raekke('on', 'off', 'binary_sensor.emhass_ui_styrekanalfejl'), await raekke('off', 'on', 'binary_sensor.emhass_ui_styrekanalfejl'),
+          await raekke('on', 'on', 'binary_sensor.emhass_ui_styrekanalfejl'), await raekke('on', 'off', 'binary_sensor.emhass_ui_datafejl')];
 ud.c4 = tekst(await kort({...g, 'text.emhass_ui_seneste_besked': '05/12 03:10 · Wattlas kan ikke stoppe salget · prøver igen'}, 'overvaagning', S)).includes('Wattlas kan ikke stoppe salget');
 const m = {'sensor.emhass_solproduktion_samlet': 0, 'sensor.emhass_m_load_w_totalpower': 50, 'sensor.emhass_m_grid_out_total_power': -2918, 'sensor.emhass_m_battery_output_w_power': 3106,
   'sensor.emhass_m_battery_soc': 62, 'switch.wattlas_batterisalg_aktiv': 'on', ...ef};
@@ -289,6 +293,127 @@ for (const [n, loft] of [['impmax', 17000], ['impmax0', 0]]) { const kald = [], 
   const h = await kort({...g, ...ur(ok)}, 'okonomi', E), h0 = await kort(g, 'okonomi', E), h1 = await kort({...g, ...ur({...ok, fra: 'x'})}, 'okonomi', E);
   const h2 = await kort({...g, ...ur({fra: ok.fra, til: ok.til})}, 'okonomi', E);  // (uden tekst)
   ud.uge = [h.includes('Sidste uge · 4/3–10/3'), h.includes('&lt;b&gt;12&lt;/b&gt;'), h.indexOf('Sidste uge') < h.indexOf('Sparet i dag'), h0.includes('Sidste uge'), h1.includes('Sidste uge'), h2.includes('Sidste uge')]; }
+// 1.1.11: Anlægstjek hos alle; Spørg AI kun med en valgt AI; al tekst udefra escapes; det, der ikke kunne tjekkes, er aldrig "normalt"
+{ const S2 = ['styring', 'regler', 'overvaagning', 'tjek'], valgt = v => ({'text.wattlas_ai_entitet': {state: v, attributes: {}}});
+  const uge = {dage: 7, sparet: 140, koeb: 462, kr_kwh: 2, ind: 231, ud: 7, pv: 70, last: 280, bat: 140, afl: null};
+  const tj = s => ['A', 'B'].map((n, i) => ({navn: n, status: s[i], hvorfor: s[i] === 'mangler' ? 'Ikke tjekket: <u>ferie</u>' : ''}));
+  const a = {fra: '2030-03-04', til: '2030-03-10', u: uge, f: {...uge, dage: 0}, fund: [], tjek: tj(['ok', 'ok']), };
+  const F = {id: 'reserve', titel: '<i>T</i>', tekst: 'X', goer: 'Y'};
+  const side = (x, v = 'ai_task.min') => kort({...g, ...valgt(v), ...(x ? {'sensor.wattlas_anlaegstjek': {state: '2030-03-10T08:20:00+01:00', attributes: {...a, ...x}}} : {})}, 'tjek', S2);
+  const ok = await side({}), fund = await side({fund: [F], tjek: tj(['fund', 'ok'])}), alvor = await side({fund: [F, {...F, id: 'selvtjek'}]}), mg = await side({tjek: tj(['ok', 'mangler'])}), intet = await side({tjek: tj(['mangler', 'mangler'])}), uakt = await side({tjek: [{navn: 'A', status: 'ok', hvorfor: ''}, {navn: 'B', status: 'uaktuelt', hvorfor: 'Ikke aktuelt: <u>lav</u>'}]});
+  const uden = await side({}, ''), ny = await side(null, '');
+  ud.tjek = [ok.includes('Alt ser normalt ud') && ok.includes('4/3–10/3') && ok.includes('140 kr.') && !/NaN|undefined|null/.test(ok), !ok.includes('data-a="spai"'),
+    fund.includes('lagt mærke til én ting') && fund.includes('&lt;i&gt;T') && !fund.includes('Alt ser normalt') && !fund.includes('class="bad"'), alvor.includes('Batteriet får for lidt strøm') && alvor.includes('class="bad"'),
+    mg.includes('i det, der kunne tjekkes') && !mg.includes('Alt ser normalt') && mg.includes('Ikke tjekket. &lt;u&gt;ferie'), intet.includes('ikke målinger nok endnu') && !intet.includes('Ingen afvigelser'),
+    uden.includes('Alt ser normalt ud') && !uden.includes('data-a="spai"') && uden.includes('Konfigurer → AI'), uakt.includes('Alt ser normalt ud') && uakt.includes('Ikke aktuelt: &lt;u&gt;lav') && uakt.split('Ingen afvigelser').length === 2, ny.includes('Intet er tjekket endnu') && !ny.includes('Alt ser normalt')];
+  // AI-kortet (ai_status): det, AI'en og udbyderen har skrevet, escapes; Wattlas' regnestykke står først; slået fra, fejl og "intet nyt" siges ligeud
+  const O = {til: true, tit: 'daglig', ekstra: true, maks: 2, omfang: 'normal', ai: 'Min <u>AI</u>', i_gang: false, sidst: null, naeste: '2030-03-11T09:30:00+01:00', fejl: 0, i_dag: 1, maaned: 7, gemmes: true};
+  const sv = {t: '2030-03-10T08:20:00+01:00', art: 'planlagt', ai: 'ai_task.min', fejl: '', forklaring: '', fund: [], forkastet: 0, spoerg: 'SENDT <b>1</b>'}, AF = {titel: 'T<i>', alvor: 'advarsel', hvorfor: 'H<i>', tekst: 'E<i>'};
+  globalThis.location.hash = '#tjek'; const ws = [];
+  const ai = async (o, v = 'ai_task.min', klar = 1) => { const k = new App(); k.setConfig({tabs: S2}); const h = hass({...g, ...valgt(v), 'sensor.wattlas_anlaegstjek': {state: 'x', attributes: a}}, {services: klar ? {wattlas: {ai_status: {}}} : {},
+    callWS: async m => { if (m.service !== 'ai_status') return {}; ws.push(m.service_data.vis); if (!o) throw new Error('x'); return {response: m.service_data.vis ? {...o, tekst: 'NU <b>2</b>'} : o}; }}); k.hass = h; await vent(20); k._last = 0; k._render(); return [k, h, k.shadowRoot.innerHTML]; };
+  const A = async o => (await ai(o))[2], i0_ = await A(O), f0 = await A({...O, sidst: {...sv, fund: [AF], forklaring: 'F<i>', forkastet: 2}}), t0 = await A({...O, sidst: sv}), e0 = await A({...O, fejl: 3, sidst: {...sv, fejl: 'E<b>'}});
+  const n0 = ws.length, fra = await A({...O, til: false}), nej = await A(null), gem = await A({...O, gemmes: false, naeste: null}), gang = await A({...O, i_gang: true}), ikke = (await ai(O, ''))[2], gl = (await ai(O, 'ai_task.min', 0))[2];
+  ud.ai = [i0_.includes('ikke spurgt endnu') && i0_.includes('Min &lt;u&gt;AI') && i0_.includes('Dagligt, og højst 2 ekstra') && i0_.includes('11/3 kl. 09.30') && i0_.includes('1 i dag, 7 denne måned') && i0_.includes('kan ikke ændre eller styre noget') && !/NaN|undefined|null/.test(i0_),
+    f0.includes('T&lt;i&gt;') && f0.includes('H&lt;i&gt;') && f0.includes('ens gæt på årsagen: E&lt;i&gt;') && f0.includes('F&lt;i&gt;') && !/[THEF]<i>/.test(f0) && f0.indexOf('H&lt;i') < f0.indexOf('E&lt;i') && f0.includes('Advarsel: Wattlas har regnet det efter') && f0.includes('2 ting blev smidt væk'),
+    t0.includes('Det betyder ikke, at alt er i orden') && !t0.includes('smidt væk'), e0.includes('E&lt;b&gt; 10/3 kl. 08.20') && e0.includes('3 gange i træk') && !e0.includes('alt er i orden'),
+    n0 === 4, fra.includes('AI er slået fra') && !fra.includes('data-a="spai"'), nej.includes('Kunne ikke hentes'), gem.includes('Wattlas spørger kun, når du trykker') && !gem.includes('Næste gang'), gang.includes('data-a="spai" disabled'),
+    !ikke.includes('data-a="spai"') && ikke.includes('Konfigurer → AI'), !gl.includes('data-a="spai"')];
+  // knappen: låst, mens der spørges, ét kald, og åben igen bagefter – også hvis kaldet fejler. Teksten vises og skjules
+  const [k, hs] = await ai({...O, sidst: sv}); let slut, n = 0; hs.callService = (d, s) => { if (s === 'spoerg_ai') n++; return new Promise((_, nej_) => { slut = nej_; }); };
+  const tryk = (x, v) => k._klik({target: {closest: () => ({dataset: {a: x, v}})}}), html = () => { k._last = 0; k._render(); return k.shadowRoot.innerHTML; };
+  tryk('spai'); tryk('spai'); const laast = html(); slut(new Error('x')); await vent(10); const fri = html(); tryk('aivis'); html(); await vent(10); const vist = html(); tryk('aivis'); html(); await vent(10);
+  ud.spai = [n, laast.includes('data-a="spai" disabled'), !fri.includes('data-a="spai" disabled'), vist.includes('NU &lt;b&gt;2') && vist.includes('SENDT &lt;b&gt;1') && !vist.includes('<b>2</b>'), !html().includes('NU &lt;b'), ws.at(-1) === false];
+  // en lavere opladning, der ikke er overstået, står øverst – også uden historikken
+  const T = (fra, til, normale) => ({fra, til, dage: 3, hoejest: 43, normalt: 92.5, normale}), i0 = tekst(await side({tidligere: [T('2030-03-05', '2030-03-07', 1)]})), o0 = tekst(await side({tidligere: [T('2030-03-05', '2030-03-07', 2)]}));
+  ud.tidl = [i0.includes('Lavere opladning end normalt 5/3–7/3') && !i0.includes('Alt ser normalt ud'), o0.includes('Alt ser normalt ud') && !o0.includes('Lavere opladning') && !o0.includes('Historik (')];
+  for (const [n, med] of [[0, true], [2, false]]) ud.tidl.push((await side({fund: [{id: 'selvtjek', titel: 'T', tekst: 'X', goer: 'G'}], tidligere: [T('2030-03-05', '2030-03-07', n)]})).includes('Har du selv valgt det lavere niveau') === med);
+  // historikken: hentes én gang pr. ændring, filtre, detaljer, valg; al tekst udefra escapes; en fejl siges
+  { const d0 = n => new Date(Date.now() - n * 864e5).toISOString(), tom = {niveau: 'A', enhed: '', kilde: 'beregning', maalt: null, grundlag: '', goer: '', ai: null, aarsager: [], bekraeftet: true, laest: true, kendt: '', ignoreret: null, fejlagtig: null, beskeder: [], udeladt: 0};
+    const H = [{...tom, id: 'a1', noegle: 'emhass_ui_selvtjek', titel: '<b>Lidt strøm</b>', omraade: 'Batteri', alvor: 'advarsel', niveau: 'B', status: 'aktiv', laest: false, perioder: [[d0(2), null]], maalt: {hvad: 'Højeste niveau', forventet: 92.5, maalt: 43, enhed: '%'}, grundlag: '<i>G</i>',
+        kendt: '"><img src=x>', beskeder: [{t: d0(2), titel: 'Kontrollér: <u>x</u>', tekst: 'Linje 1\n<script>2', n: 3, sidst: d0(1)}]},
+      {...tom, id: 'b2', noegle: 'rep_tarif', titel: 'Tarif', omraade: 'Plan og priser', alvor: 'fejl', status: 'overstaaet', afsluttet_af: 'dig', perioder: [[d0(60), d0(59)], [d0(41), d0(40)]]}, {...tom, id: 'c3', noegle: 'y', titel: 'Streng', omraade: 'Solceller', enhed: 'Inverter 2', alvor: 'observation', status: 'ignoreret', niveau: 'B', ignoreret: {t: d0(1), tekst: ''}, fejlagtig: {t: d0(1), tekst: 'skygge'}, perioder: [[d0(3), null]]},
+      ...Array.from({length: 12}, (_, i) => ({...tom, id: 'z' + i, noegle: 'z', titel: 'Nummer ' + i, omraade: 'Rapport', alvor: 'information', status: 'overstaaet', perioder: [Array(2).fill(d0(100 + i))]}))];
+    // øverst på siden: det, der er i gang i historikken, står aldrig bag et "Alt ser normalt ud"
+    const top = async (l, x = {}) => { globalThis.location.hash = '#tjek'; const k = new App(); k.setConfig({tabs: S2}); k.hass = hass({...g, 'sensor.wattlas_anlaegstjek': {state: 'x', attributes: {...a, ...x}}, 'sensor.wattlas_haendelser': {state: '1', attributes: {t: 1, gemmes: true}}},
+        {callWS: async m => { if (m.service === 'haendelser') { if (!l) throw new Error('x'); return {response: {haendelser: l}}; } return {}; }}); await vent(30); k._last = 0; k._render(); return /<li>.*?<b>(.*?)<\/b>/s.exec(k.shadowRoot.innerHTML)[1]; };
+    const V = (alvor, x = {}) => ({...tom, id: 'v', noegle: 'ov_x', titel: 'Batteri 2 <i>', omraade: 'Batteri', alvor, status: 'aktiv', perioder: [[d0(2), null]], ...x}), LAV = {...V('advarsel'), noegle: 'emhass_ui_selvtjek'};
+    ud.top = [await top([V('advarsel'), V('observation')]), await top([V('advarsel'), V('fejl')], {fund: [{id: 'r', titel: 'T', tekst: 'X', goer: 'Y'}]}), await top([V('observation')]), await top([V('observation')], {fund: [{id: 'r', titel: 'T', tekst: 'X', goer: 'Y'}]}), await top([V('information'), V('advarsel', {status: 'overstaaet'}), V('advarsel', {status: 'ignoreret'})]),
+      await top(null), await top([LAV], {tidligere: [T('2030-03-05', '2030-03-07', 0)]}), await top([LAV])];
+    const ws = [], ks = []; let svar = () => ({response: {haendelser: JSON.parse(JSON.stringify(H))}});
+    const S = (t, x = {}) => hass({...g, 'sensor.wattlas_anlaegstjek': {state: '2030-03-10T08:20:00+01:00', attributes: {...a, tidligere: [T('2030-03-05', '2030-03-07', 0)]}}, 'sensor.wattlas_haendelser': {state: '1', attributes: {t, gemmes: true, ...x}}, 'number.wattlas_historik_maaneder': '24'},
+      {callWS: async m => { if (m.type === 'call_service' && m.service === 'haendelser') { ws.push(m); return svar(); } return m.type === 'call_service' ? {response: {dage: []}} : {}; }, callService: async (...x) => { ks.push(x); }});
+    globalThis.location.hash = '#tjek'; const x = new App(); x.setConfig({tabs: S2}); x.hass = S(1); await vent(30);
+    const html = () => { x._last = 0; x._render(); return x.shadowRoot.innerHTML; }, his = () => { const h = html(); return h.slice(h.indexOf('class="his"'), h.indexOf('class="card graf"')); }, tryk = (k, v) => x._klik({target: {closest: () => ({dataset: {a: k, v}})}}), antal = h => (h.match(/data-a="his"/g) || []).length;
+    const h0 = his(), n0 = ws.length; html(); x.hass = S(1); await vent(10); const n1 = ws.length; x._last = 0; x.hass = S(2); await vent(10); const n2 = ws.length;
+    ud.his = [n0 === 1 && n1 === 1 && n2 === 2 && ws[0].return_response === true, h0.includes('Historik (1 ulæst)') && antal(h0) === 10 && (h0.match(/>Besked · /g) || []).length === 7 && (h0.match(/mdi:check-circle/g) || []).length === 1 && h0.includes('Afsluttet af dig · Bekræftet') && h0.includes('Vis flere (5)') && h0.includes('24 måneder') && !/NaN|undefined|null/.test(h0), h0.includes('&lt;b&gt;Lidt strøm') && !h0.includes('<b>Lidt strøm</b>') && !h0.includes('Linje 1') && h0.includes('2 gange') && h0.includes('Inverter 2')];
+    tryk('hismere'); ud.his.push(antal(his()) === 15);
+    tryk('his', 'a1'); const h1 = his(); ud.his.push(JSON.stringify(ks) === '[["wattlas","haendelse",{"handling":"laest","id":"a1"}]]', h1.includes('Linje 1\n&lt;script&gt;2') && h1.includes('(3 gange, senest') && h1.includes('Målt 43 %, forventet 92,5 %') && h1.includes('&lt;i&gt;G') && h1.includes('value="&quot;&gt;&lt;img src=x&gt;"') && !h1.includes('<img src=x') && !h1.includes('<script>2'),
+      h1.includes('Det er mit eget valg') && h1.includes('data-v="ignorer|a1"') && h1.includes('data-v="fejlagtig|a1"') && h1.includes('aria-expanded="true"') && !h1.includes('ulæst)'));
+    // "Det er mit eget valg" kun, når der er en hændelse, som ikke er overstået (ellers er der intet at afslutte)
+    { const med = x._hass; x._hass = {...med, states: {...med.states, 'sensor.wattlas_anlaegstjek': {state: 'x', attributes: {...a, tidligere: [T('2030-03-05', '2030-03-07', 2)]}}}}; const hv = his(); x._hass = med; ud.his.push(hv.includes('data-v="ignorer|a1"') && !hv.includes('Det er mit eget valg')); }
+    // tastaturet bliver på den samme knap, når siden tegnes om – og fokus tages ikke af den, der ikke har det her
+    { const fok = [], el = (a, v) => ({tagName: 'BUTTON', dataset: {a, v}, focus: () => fok.push(a + v)}), qa = x.shadowRoot.querySelectorAll, om = () => { x._html = ''; html(); };
+      x.shadowRoot.querySelectorAll = s => s.startsWith('[data-a]') ? [el('his', 'b2'), el('his', 'a1')] : qa.call(x.shadowRoot, s);
+      x.shadowRoot.activeElement = el('his', 'a1'); om(); x.shadowRoot.activeElement = el('his', 'væk'); om(); x.shadowRoot.activeElement = null; om(); x.shadowRoot.querySelectorAll = qa; ud.his.push(fok.join() === 'hisa1'); }
+    // grafen i fuld skærm: siden tegnes ikke om, men grafen får de nye tal
+    { let n = 0; x._grafEl = {set hass(_) { n++; }, parentNode: null, el: {ramme: {classList: {contains: () => true}}}}; const q = x.shadowRoot.querySelector; x.shadowRoot.querySelector = s => s === '.graf-host' ? {replaceChildren() {}} : q.call(x.shadowRoot, s);
+      x._html = 'før'; x._last = 0; x._render(); const i = x._html; x._grafEl = null; x.shadowRoot.querySelector = q; ud.his.push(i === 'før' && n === 1); html(); }
+    tryk('hisret', 'ignorer|a1'); tryk('hisret', 'alle_laest|'); await vent(5); ud.his.push(JSON.stringify(ks.slice(1)) === '[["wattlas","haendelse",{"handling":"ignorer","id":"a1"}],["wattlas","haendelse",{"handling":"alle_laest"}]]');
+    tryk('his', 'c3'); const h3 = his(); ud.his.push(h3.includes('data-v="ignorer_ikke|c3"') && h3.includes('data-v="fejlagtig_ikke|c3"') && h3.includes('value="skygge"') && !h3.includes('mit eget valg')); tryk('his', 'b2'); const h2 = his(); ud.his.push(!h2.includes('data-v="ignorer|') && h2.includes('data-v="fejlagtig|b2"')); const sik = x._his.find(h => h.id === 'b2'); sik.status = 'aktiv'; ud.his.push(!his().includes('data-v="ignorer|b2') && his().includes('data-v="fejlagtig|b2"')); sik.status = 'overstaaet'; tryk('his', 'b2');
+    const F = (k, v) => { x._hisF = {status: 'alle', omr: '', alvor: '', dage: '', [k]: v}; return antal(his()); };
+    ud.hisf = JSON.stringify([F('status', 'aktiv'), F('status', 'overstaaet'), F('status', 'ignoreret'), F('omr', 'Solceller'), F('omr', 'Inverter 2'), F('alvor', 'fejl'), F('dage', '30'), F('dage', '90'), F('dage', '')]); ud.his.push(ud.hisf === "[1,13,1,1,1,1,2,3,15]");
+    x._hisF.omr = 'Findes ikke'; ud.his.push(his().includes('Ingen hændelser passer')); x._hisF.omr = '';
+    tryk('hisst', 'aktiv'); ud.his.push(antal(his()) === 1 && his().includes('data-v="aktiv" class="on"'));
+    // mens der skrives en årsag, tegnes siden ikke om
+    x.shadowRoot.activeElement = {tagName: 'INPUT'}; const t0 = x._html; x._his = []; await x._hisHent(5); ud.his.push(x._html === t0); x.shadowRoot.activeElement = null;
+    x.hass = S(6, {gemmes: false}); await vent(10); ud.his.push(his().includes('gemmes ikke, før Home Assistant er genstartet'));
+    svar = () => { throw new Error('x'); }; x.hass = S(7); await vent(10); ud.his.push(his().includes('kunne ikke hentes')); svar = () => ({response: {haendelser: []}}); x.hass = S(8); await vent(10); x._hisF.status = 'alle'; ud.his.push(his().includes('ingen hændelser endnu')); }
+  // hvad overvåges: hentes højst én gang i timen, det, der ikke kan regnes, står der med grunden, og tekst udefra escapes; "Det er med vilje" kun på en aktiv afvigelse med et normalt tal
+  { const M = [{navn: 'Streng <b>1', entitet: 'sensor.a', grund: ''}, {navn: 'Streng 2', entitet: 'sensor.b', grund: 'Fravalgt <i>af dig.'}], R = [{navn: 'Faser', status: 'ok', tekst: ''}, {navn: 'Bilen', status: 'mangler', tekst: 'Mangler <u>ladninger'}, {navn: 'Streng 1: Leverer strøm', status: 'afvigelse', tekst: 'Streng <script>1'}];
+    const hv = (id, x) => ({id, noegle: 'ov_s1_vaek', niveau: 'B', enhed: '', omraade: 'Solceller', kilde: 'statistik', titel: 'T' + id, alvor: 'advarsel', status: 'aktiv', maalt: {hvad: 'V', forventet: 600, maalt: 1, enhed: 'V', norm: 600}, grundlag: '', goer: '', ai: null, aarsager: [], bekraeftet: true, laest: true, kendt: '', ignoreret: null, fejlagtig: null, beskeder: [], udeladt: 0, perioder: [['2030-03-01T00:00:00+01:00', null]], ...x});
+    let o = {maalinger: M, regler: R, fejltekster: 1, dage: 1042, regnet: null, maerker: [], gemmes: true}, n = 0; const hh = [hv('a'), hv('b', {status: 'overstaaet', afsluttet_af: 'maales_ikke', perioder: [['2030-03-01T00:00:00+01:00', '2030-03-02T00:00:00+01:00']]}), hv('c', {noegle: 'emhass_x'}), hv('d', {maalt: {hvad: 'V', norm: null}})];
+    const S = (tj = {overvaagning: {}}) => ({...hass({...g, 'sensor.wattlas_anlaegstjek': {state: '2030-03-10T08:20:00+01:00', attributes: a}, 'sensor.wattlas_haendelser': {state: '1', attributes: {t: 1, gemmes: true}}}, {callWS: async m => { if (m.service === 'overvaagning') { n++; if (!o) throw new Error('x'); return {response: o}; } return m.service === 'haendelser' ? {response: {haendelser: hh}} : {response: {dage: []}}; }}), services: {wattlas: tj}});
+    const ny = async tj => { globalThis.location.hash = '#tjek'; const x = new App(); x.setConfig({tabs: S2}); x.hass = S(tj); await vent(30); return x; }, html = x => { x._last = 0; x._render(); return x.shadowRoot.innerHTML; };
+    const x = await ny(), h = html(x), del = h.slice(h.indexOf('Hvad overvåges'));
+    ud.ov = [n === 1, h.includes('Streng 1: Leverer strøm') && h.includes('Streng &lt;script&gt;1') && !h.includes('Streng <script>1'), h.includes('Sammenlignet og normalt (1)') && h.includes('Kan ikke sammenlignes endnu (1)') && h.includes('Mangler &lt;u&gt;ladninger'), h.includes('Målinger, der læses (1)') && h.includes('Målinger, der ikke kan overvåges (1)') && h.includes('Streng &lt;b&gt;1') && h.includes('Fravalgt &lt;i&gt;af dig.'),
+      del.includes('1.042 dage') && !del.includes('gemmes ikke') && !/NaN|undefined|null/.test(del.slice(0, 2500))];
+    for (const [id, med] of [['a', true], ['b', false], ['c', false], ['d', false]]) { x._hisId = id; ud.ov.push(html(x).includes('data-v="med_vilje|' + id + '"') === med); } ud.ov.push(html(x).includes('Måles ikke mere'));
+    x._ovT = Date.now() - 37e5; o = {...o, gemmes: false, regler: []}; html(x); await vent(10); ud.ov.push(n === 2 && html(x).includes('så de gemmes ikke, før') && html(x).includes('ved at lære'));
+    x._ovT = 0; o = {...o, maalinger: []}; html(x); await vent(10); ud.ov.push(html(x).includes('ikke læst målingerne endnu') && Math.abs(Date.now() - x._ovT - 33e5) < 5e3); x._ovT = 0; o = null; html(x); await vent(10); ud.ov.push(html(x).includes('Kunne ikke hentes.'));
+    const m = n; ud.ov.push(!html(await ny({})).includes('Hvad overvåges') && n === m); }
+  // historikken i 3D: eget kort i fuld bredde under de andre, elementet genbruges, når siden tegnes om, og det får kun nye tilstande, når siden er åben
+  { const x = new App(); x.setConfig({tabs: S2}); const hs3 = hass({...g, 'sensor.wattlas_anlaegstjek': {state: '2030-03-10T08:20:00+01:00', attributes: a}});
+    x._tab = 'tjek'; x._hass = hs3; x._last = 0; x._render(); const h = x.shadowRoot.innerHTML, vaert = {replaceChildren(e) { this.e = e; e.parentNode = this; this.n = (this.n || 0) + 1; }}, v2 = {...vaert};
+    const el = {set hass(v) { this.s = (this.s || 0) + 1; }}; x._grafEl = el; const q = v => { x.shadowRoot.querySelector = s => s === '.graf-host' ? v : null; }; q(vaert); x._graf(); x._graf(); q(v2); x._graf();
+    const s0 = el.s; x._last = Date.now(); x._dage = []; x.hass = hs3; const s1 = el.s; x._tab = 'live'; x.hass = hs3;
+    ud.graf = [h.lastIndexOf('graf-host') > h.lastIndexOf('class="grid g2"') && /<\/div><\/div><div class="stack">[\s\S]*<\/div><div class="card graf">/.test(h), vaert.n === 1 && v2.n === 1 && v2.e === el, s0 === 3 && s1 === 4 && el.s === 4]; } }
+{ const M = await import('./wattlas-3d.js'), t0 = Date.parse('2030-03-10T09:20:00Z'), h0 = Date.parse('2030-03-10T09:00:00Z'), r = [], SOC = M.MAAL.soc;
+  // husets døgn (København, også når browseren står i en anden tidszone): 2/3 er et hul, 10/3 kl. 8 mangler, 9 er lige slut, 7 er over 100 %
+  const g = Object.create(M.Graf3d.prototype); g._hass = {config: {time_zone: 'Europe/Copenhagen'}, states: {}}; const tid = ms => g.tid(ms);
+  for (let t = h0 - 30 * 864e5; t < h0; t += 36e5) { const s = tid(t); if (!s.startsWith('2030-03-02') && s !== '2030-03-10T08' && s !== '2030-03-10T09') r.push({start: t, mean: s === '2030-03-10T07' ? 130 : 50, min: 40, max: 60}); }
+  const D = M.dage(r, SOC, tid, t0), d14 = D.slice(-14), sidst = D.at(-1)[1], H = [{fra: '2030-03-05', til: '2030-03-07', hoejest: 43, normalt: 92.5}], n = M.nogletal('soc', d14, H);
+  const b = (di, h, k = 'soc', ds = d14, p) => M.boks(k, ds, di, h, H, p), net = M.dage([{start: h0 - 36e5 * 3, mean: -2500, min: -3000, max: -2000}, {start: h0 - 36e5 * 2, mean: 1000}, {start: h0 - 36e5 * 4, mean: null}], M.MAAL.net, tid, t0);
+  ud.d3 = [d14.length === 14 && d14[0][0] === '2030-02-25' && d14[13][0] === '2030-03-10', sidst[7].v === 100 && sidst[0].v === 50 && sidst[8] === null, sidst.slice(9).every(v => v === undefined) && D[0][1][0] === undefined,
+    d14[5][0] === '2030-03-02' && d14[5][1].every(v => v === null), d14.filter(([d]) => M.afvigelse(d, H)).map(([d]) => d).join() === '2030-03-05,2030-03-06,2030-03-07' && n[3][1] === '3' && M.nogletal('soc', d14, [])[3][1] === '0',
+    b(5, 3).linjer.join() === 'Batteriniveau,Ingen måling' && b(6, 0).linjer.length === 1, b(8, 5).note.includes('Højst 43 %') && b(8, 5).dag === 'tirsdag 5. marts' && !b(7, 5).note && b(13, 7).linjer[1][1] === '+50 procentpoint',
+    b(7, 5, 'soc', d14, {'2030-03-04T05': 0.871}).linjer.at(-1).join() === 'Elpris,0,87 kr./kWh' && !JSON.stringify(b(7, 5, 'soc', d14, {'2030-03-04T06': 1})).includes('Elpris'),
+    M.boks('net', net, 0, 7, H).linjer[0].join() === 'Solgt,2,5 kWh' && M.boks('net', net, 0, 8, H).linjer[0].join() === 'Købt,1,0 kWh' && !M.boks('net', net, 0, 7, H).note && M.nogletal('net', net, H).slice(0, 2).map(x => x[1]).join() === '1 kWh,3 kWh',
+    M.top(SOC, d14) === 100 && M.top(M.MAAL.net, net) === 3.2 && M.top(M.MAAL.pris, [['d', [{v: 10.3}]]]) === 12 && [12, 10, 5, 2.4, 1].map(M.dec).join() === '0,1,2,1,2', M.dage([], SOC, tid, t0).length === 0 && M.nogletal('soc', [], H).length === 0,
+    [0, .25, 1].map(x => M.farve(SOC.farver, x).map(c => Math.round(c * 255)).join('.')).join() === '27.47.143,36.89.230,181.247.216' && M.farve(SOC.farver, 9).every(isFinite), !/NaN|undefined|Infinity/.test(JSON.stringify([n, b(0, 0), b(8, 5), M.nogletal('net', net, H)]))];
+  // landskabet: præcis gennem målingerne, aldrig over eller under de fire omkring, intet hen over et hul, og en dag alene mellem to huller tegnes som et bånd
+  const frø = x => { x = Math.sin(x * 127.1) * 43758.5453; return x - Math.floor(x); }, maalt = (i, h) => i === 3 || i === 5 && h > 9 && h < 14 ? null : frø(i * 24 + h), F = M.flade(8, maalt, 5, 5), f = (j, c) => F.Z[j * F.K + c]; let gennem = true, inden = true, huller = true;
+  for (let i = 0; i < 8; i++) for (let h = 0; h < 24; h++) { const v = maalt(i, h), z = f(i * 5, h * 5); if (v === null ? !Number.isNaN(z) : Math.abs(z - v) > 1e-9) gennem = false; }
+  for (let j = 0; j < F.J; j++) for (let c = 0; c < F.K; c++) { const i = Math.floor(j / 5), h = Math.floor(c / 5), om = [maalt(i, h), c % 5 ? maalt(i, h + 1) : maalt(i, h), j % 5 ? maalt(i + 1, h) : maalt(i, h), j % 5 && c % 5 ? maalt(i + 1, h + 1) : maalt(i, h)], z = f(j, c);
+    if (om.includes(null) !== Number.isNaN(z)) huller = false; else if (!om.includes(null) && (z < Math.min(...om) - 1e-9 || z > Math.max(...om) + 1e-9)) inden = false; }
+  const alene = M.net(3, (i, h) => i === 1 ? null : .5, 3, 2, false), land = M.net(3, () => .5, 3, 2, false), kurver = M.net(3, () => .5, 3, 2, true), slags = x => [...new Set(Array.from({length: x.V.length / 8}, (_, n) => x.V[n * 8 + 6]))].sort().join();
+  ud.flade = [F.K === 116 && F.J === 36 && gennem, inden, huller, M.mellem(0, 1, 1, 0, .5) === 1 && M.mellem(null, 0, 1, null, .5) === .5, slags(land) === '0,1' && slags(kurver) === '2,3' && slags(alene) === '2,3' && alene.dage.map(d => d[1] > 0).join() === 'true,false,true',
+    [alene, land, kurver].every(x => x.V.every(isFinite) && Math.max(...x.I) < x.V.length / 8 && x.dage.reduce((s, d) => s + d[1], x.fast) === x.I.length), M.net(30, () => .5, 5, 2, false).V.length / 8 < 65536 && M.net(30, () => .5, 5, 2, true).V.length / 8 < 65536 && M.net(14, () => .5, 5, 5, false).V.length / 8 < 65536];
+  // henter højst én gang i timen, og efter en fejl igen om 5 min; prisen hentes med, og kun målinger, brugeren har sat op, kan vælges
+  const gl = Date.now, ws = [], svar = [null, {[SOC.id]: r, 'sensor.emhass_ui_koebspris': [{start: h0 - 72e5, mean: 2}]}]; let ny = 0; Object.assign(g, {maal: 'soc', data: {}, hentet: {}, ny: () => { ny++; }}); g._hass.callWS = async m => { ws.push(m); const s = svar.shift(); if (!s) throw new Error('x'); return s; };
+  Date.now = () => t0; await g.hent(); const fejl = g.fejl; await g.hent(); const n1 = ws.length; Date.now = () => t0 + 301e3; await g.hent(); const n2 = ws.length; Date.now = () => t0 + 302e3 + 3500e3; await g.hent(); Date.now = gl;
+  ud.hent = [fejl === true && n1 === 1 && n2 === 2, ws.length === 2 && ws[1].period === 'hour' && ws[1].statistic_ids.length === 2, g.fejl === false && g.data.soc.length === 31 && g.priser['2030-03-10T08'] === 2 && ny === 2,
+    !M.MAAL.bil.med(() => ({state: 'unknown'})) && M.MAAL.bil.med(() => ({state: 'sensor.x'})) && !M.MAAL.andre.med(() => ({state: 'off'})) && M.MAAL.andre.med(e => ({state: e.includes('3') ? 'on' : 'off'}))]; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
 import os  # noqa: E402
@@ -299,10 +424,22 @@ with tempfile.TemporaryDirectory() as d:
     (d / 'proeve.mjs').write_text(PROEVE2, encoding='utf-8')
     shutil.copy(KORT / 'energi-app-card.js', d / 'kort.mjs')
     shutil.copy(KORT / 'emhass-plan-card.js', d / 'plan.mjs')
+    shutil.copy(KORT / 'wattlas-3d.js', d / 'wattlas-3d.js'); (d / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
     p = subprocess.run([node, str(d / 'proeve.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=60)
 assert p.returncode == 0, p.stderr[-2000:]
 import json  # noqa: E402
 ud = json.loads(p.stdout.strip().splitlines()[-1])
+assert all(ud['tjek']) and len(ud['tjek']) == 9, ('1.1.11: Anlægstjek', ud['tjek'])
+assert all(ud['ai']) and len(ud['ai']) == 11 and ud['spai'] == [1, True, True, True, True, True], ('1.1.11: AI-kortet', ud['ai'], ud['spai'])
+assert all(ud['tidl']) and len(ud['tidl']) == 4, ('1.1.11: en lavere opladning, der ikke er overstået', ud['tidl'])
+assert ud['top'] == ['Batteri 2 &lt;i&gt;', '2 advarsler er i gang', 'Wattlas holder øje med én ting', 'Wattlas har lagt mærke til én ting', 'Alt ser normalt ud', 'Ingen afvigelser i det, der kunne tjekkes',
+                     'Lavere opladning end normalt 5/3–7/3', 'Batteri 2 &lt;i&gt;'], ('1.1.11: det øverste på Anlægstjek', ud['top'])
+assert all(ud['his']) and len(ud['his']) == 21, ('1.1.11: historikken på Anlægstjek', ud['his'], ud['hisf'])
+assert all(ud['ov']) and len(ud['ov']) == 14, ('1.1.11: Hvad overvåges', ud['ov'])
+assert all(ud['graf']) and len(ud['graf']) == 3, ('1.1.11: grafens plads på Anlægstjek', ud['graf'])
+assert all(ud['d3']) and len(ud['d3']) == 13, ('1.1.11: historikken i 3D: tal, huller, afvigelser og boks', ud['d3'])
+assert all(ud['flade']) and len(ud['flade']) == 7, ('1.1.11: landskabet må ikke opfinde eller skjule målinger', ud['flade'])
+assert all(ud['hent']) and len(ud['hent']) == 4, ('1.1.11: historikken hentes højst én gang i timen', ud['hent'])
 assert ud['c1'] == '7/7' and ud['c1b'], ('C1: slut-SOC fra indstillingen, ikke altid 30 %', ud)
 assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og netladning, der sælges senere', ud['c6'])
 assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
@@ -312,6 +449,7 @@ assert ud['opt'][0] == ud['opt'][1] == ud['opt'][2] + 1 == ud['opt'][3] + 1 and 
 assert ud['netfarve'] == [['#34d399', '#64748b'], True, True, True], ('1.1.10: nettets andel er grå oven på batteriets grønne – ikke lilla som Lader fra net', ud)
 assert ud['c7sm'] == [True, True] and ud['k10sm'] == [True, False, True], ('1.1.1: SunMate – tallet 0 mellem min og max', ud)
 assert ud['c7esp'] == [True, True] and ud['k10'] == [True, True, False] and ud['k10live'], ('1.1.1: ESPHome – kanalens salgsvalg (Selling first)', ud)
+assert ud['gul'] == ['warn', 'bad', 'bad', 'bad'], ('styrekanal i skygge', ud['gul'])
 assert ud['faneE'] == ['live', 'plan', 'okonomi', 'historik', 'elpris', 'sol'] and ud['faneS'] == ['styring', 'lader', 'regler', 'overvaagning', 'teknik'], ('fanerne', ud)
 assert ud['link'] and ud['c5'] and ud['c5ok'], ('Planens logik-linket og "ikke givet tilbage" på Styring', ud)
 assert ud['c4'] and ud['c8'] and ud['c8note'] and ud['c9'] == [True, False], ('C4/C8/C9', ud)
@@ -340,3 +478,94 @@ assert ud['f11'] == [[['switch', 'turn_off', 'switch.emhass_styring_aktiv'], ['s
 assert ud['f13'] == ['100 %', '50 %', '90 %'] and ud['rek'] == '–', ('audit 7/12 fund 13 + rekorden uden dage', ud['f13'], ud['rek'])
 assert ud['uge'] == [True, True, True, False, False, False], ('1.1.3: Sidste uge øverst på Økonomi', ud['uge'])
 print('Kortene efter audit 5/12 (slut-SOC, salgets farve og regel, faner, Styring, beskeder uden logbog, Batteri → elnet, solprognosens dage): OK')
+
+# 1.1.11: en app, der stod åben under opdateringen, har det gamle kort og det gamle panel registreret. Det nye panel skal vise det nye kort (ny fane) alligevel
+PROEVE3 = r"""
+import {reg, hass} from './dom.mjs';
+const gammel = class extends HTMLElement { setConfig() {} }; for (const n of ['energi-app-card', 'emhass-plan-card', 'wattlas-panel']) customElements.define(n, gammel);
+const indhold = new (class { children = []; textContent = ''; appendChild(c) { this.children.push(c); } })();
+const lavet = []; globalThis.document = {scrollingElement: {scrollTop: 0, scrollHeight: 0, clientHeight: 0}, createElement: t => { lavet.push(t); return new (reg.get(t))(); }};
+await import('./wattlas-panel.js?v=9.9.9-ab12');
+const P = reg.get('wattlas-panel-v-9-9-9-ab12'), p = new P();
+p.attachShadow = function () { return {set innerHTML(v) {}, querySelector: s => s === '.indhold' ? indhold : {prepend() {}, textContent: ''}}; };
+location.hash = '#tjek'; p.hass = hass({'binary_sensor.wattlas_forbindelse': 'on', 'binary_sensor.wattlas_konfigureret': 'on'});
+p.panel = {title: 'Wattlas Styring', config: {kort: {tabs: ['styring', 'tjek']}}};
+await new Promise(r => setTimeout(r, 200));
+const k3 = new (reg.get('energi-app-card-v-9-9-9-ab12'))(); k3.shadowRoot.querySelector = s => s === '.graf-host' ? {replaceChildren() {}} : null; k3._graf(); await new Promise(r => setTimeout(r, 200));
+console.log(JSON.stringify([[...reg.keys()].filter(x => x.startsWith('wattlas-graf3d')), lavet, indhold.children.length, /data-v="tjek"/.test(indhold.children[0]?.shadowRoot.innerHTML || ''), reg.get('energi-app-card') === gammel])); process.exit(0);
+"""
+with tempfile.TemporaryDirectory() as d:
+    d = pathlib.Path(d)
+    (d / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (d / 'dom.mjs').write_text(DOM2, encoding='utf-8')
+    (d / 'proeve.mjs').write_text(PROEVE3, encoding='utf-8')
+    for f in KORT.glob('*.js'): shutil.copy(f, d / f.name)
+    p = subprocess.run([node, str(d / 'proeve.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=60)
+assert p.returncode == 0, p.stderr[-2000:]
+assert json.loads(p.stdout.strip().splitlines()[-1]) == [['wattlas-graf3d-v-9-9-9-ab12'], ['energi-app-card-v-9-9-9-ab12', 'wattlas-graf3d-v-9-9-9-ab12'], 1, True, True], ('åben app efter en opdatering: det nye kort', p.stdout, p.stderr[-1500:])
+print('Åben app efter en opdatering får det nye kort: OK')
+
+# 1.1.11: boksen, der åbner fra en cirkel på Live – tallene er entiteternes, det ukendte udelades, grafen hentes én gang, og den bliver åben, mens tallene skifter
+PROEVE4 = r"""
+import {reg, hass} from './dom.mjs';
+await import('./kort.mjs');
+const vent = ms => new Promise(r => setTimeout(r, ms)), ud = {}, kald = [], nu = Date.now(); let svar = 'ok';
+class Dialog { on = {}; open = false; fjernet = false; innerHTML = ''; dataset = {}; clientWidth = 600; scrollTop = 0; addEventListener(t, f) { this.on[t] = f; } showModal() { this.open = true; }
+  matches(s) { return s === ':modal' && this.open; } close() { this.open = false; this.on.close?.(); } remove() { this.fjernet = true; } contains() { return false; } setAttribute() {} querySelector() { return null; } querySelectorAll() { return []; } }
+globalThis.document.createElement = t => t === 'dialog' ? new Dialog() : new (reg.get(t))();
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, dag = n => ymd(new Date(nu - n * 864e5));
+const ST = {'binary_sensor.wattlas_konfigureret': 'on', 'binary_sensor.wattlas_forbindelse': 'on', 'date.solcelle_start_dato': '2020-01-01', 'sensor.emhass_solproduktion_samlet': 3000, 'sensor.emhass_m_load_w_totalpower': 5000,
+  'sensor.emhass_m_grid_out_total_power': 4000, 'sensor.emhass_m_battery_output_w_power': -2000, 'sensor.emhass_m_battery_soc': 81, 'sensor.emhass_ui_energi_til_raadighed': 7.4, 'number.wattlas_reserve': 20, 'number.wattlas_batteri_kwh': 10,
+  'sensor.wattlas_i_dag_ladet': 2.8, 'sensor.wattlas_i_dag_afladet': 9.7, 'sensor.wattlas_i_dag_koebt': 12, 'sensor.wattlas_i_dag_forbrug': 20, 'sensor.emhass_m_battery_voltage': 50, 'sensor.emhass_maalekilde': 'Growatt',
+  'sensor.emhass_ui_koebspris': 2.5, 'sensor.hus_strompris_kontant': 2, 'number.wattlas_fase_graense_a': 20, 'sensor.emhass_m_external_ct_w_l1': 1500, 'sensor.wattlas_elbil_effekt': 1000, 'sensor.emhass_m_inverter_temperature': 49,
+  'sensor.emhass_m_inverter_status': '<b>x</b>', 'switch.wattlas_skygge': 'off', 'switch.emhass_styring_aktiv': 'on', 'number.wattlas_lader_maal': 80,
+  'sensor.wattlas_lader': {state: 'faserne', attributes: {tid: new Date().toISOString(), tilsluttet: true, bil_soc: 55, rest_kwh: 17.5, ordre_a: 6}}, 'select.wattlas_lader_tilstand': 'klar', 'time.wattlas_lader_klar': '06:30:00',
+  'number.wattlas_lader_ladet': 11.4, 'sensor.wattlas_lader_plan': {state: 'x', attributes: {deferrables_schedule: [0, 2000, 2000].map((w, i) => ({date: new Date(new Date(nu + 864e5).setHours(1, 30 * i, 0, 0)).toISOString(), wattlas_lader_plan: w}))}}};
+const dage = [...Array(70)].map((_, i) => ({d: dag(69 - i), pv: 10, b: 5, s: 1, ch: 4, dis: 3, bl: 0, bs: 0, bh: 0}));
+const h = {...hass(ST), callWS: async m => { if (m.type === 'call_service') return {response: {dage}}; kald.push([m.statistic_ids[0], m.period, Math.round((nu - new Date(m.start_time)) / 864e5)]);
+  if (svar === 'fejl') throw new Error('x'); return {[m.statistic_ids[0]]: [1000, 4000, null, 2500].map((v, i) => ({start: nu - 4e6 + i * 3e5, end: nu - 4e6 + (i + 1) * 3e5, mean: v}))}; }};
+const k = new (reg.get('energi-app-card'))(); k.setConfig({tabs: ['live'], pv_anlaeg: [{navn: '<i>tag</i>', entitet: 'sensor.emhass_solproduktion_samlet'}]});
+const S = k.shadowRoot, q0 = S.querySelector.bind(S); let app = []; S.querySelector = s => s === '.app' ? {clientWidth: 1200, appendChild: d => app.push(d)} : q0(s);
+k.hass = h; await vent(30); kald.length = 0;
+const tryk = (a, v, d = {}) => S._l.click({target: {closest: () => ({dataset: {a, v, ...d}})}}), t = () => app.at(-1).innerHTML.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+ud.knapper = [...S.innerHTML.matchAll(/data-a="boks" data-v="(\w+)" role="button" tabindex="0"/g)].map(m => m[1]);
+for (const v of ['sol', 'net', 'hus', 'bat', 'ev', 'inv']) { tryk('boks', v); await vent(5); ud[v] = t(); tryk('boksluk'); }
+ud.kald = kald.slice(); kald.length = 0; tryk('boks', 'ev'); ud.bil = []; for (const p of ['maaned', 'aar']) { tryk('boksp', p); await vent(5); ud.bil.push(t().match(/Ladet i alt (\S+ kWh)/)?.[1]); } tryk('boksluk'); ud.bil.push(kald.slice());
+{ const s = h.states; k.hass = {...h, states: {...s, 'sensor.wattlas_lader': {state: 'lader', attributes: {tid: new Date(nu - 9e5).toISOString(), tilsluttet: true, bil_soc: 55}}}}; tryk('boks', 'ev'); ud.gammel = t().split('Koster')[1]; tryk('boksluk'); k.hass = h; }
+ud.raa = /<i>tag|<b>x/.test(app.map(d => d.innerHTML).join('')); ud.skaev = app.some(d => /NaN|undefined|null/.test(d.innerHTML)); ud.lukket = app.every(d => d.fjernet && !d.open) && k._boks === null; kald.length = 0;
+// åben boks: siden bagved røres ikke, tallet i boksen følger med, grafen hentes ikke igen; en uge er timer
+tryk('boks', 'bat'); await vent(5); const side = S.innerHTML; k.hass = {...h, states: {...h.states, 'sensor.emhass_m_battery_soc': {state: '82', attributes: {}}}}; k._last = 0; k.hass = k._hass; await vent(5);
+ud.aaben = [S.innerHTML === side, app.at(-1).open, t().includes('82 %'), kald.length]; tryk('boksp', 'uge'); await vent(5); ud.uge = kald.slice(); tryk('boksp', 'maaned'); ud.maaned = t().match(/Opladet i alt (\S+) kWh Afladet i alt (\S+) kWh/)?.slice(1);
+app.at(-1).on.click({target: app.at(-1)}); ud.udenfor = [k._boks === null, S.innerHTML !== side];
+// efter 5 min hentes grafen igen; fejler det, bliver de gamle målinger stående. Fejler det første gang, står det der
+kald.length = 0; svar = 'fejl'; k._boksS['sensor.emhass_m_battery_socdag'].t -= 301e3; tryk('boks', 'bat'); await vent(5); ud.igen = [kald.length, t().includes('Højeste')]; tryk('boksluk');
+k._boksS = {}; tryk('boks', 'bat'); await vent(5); ud.fejl = t().includes('Målingerne kunne ikke hentes'); tryk('boksluk');
+// offline siges i boksen; kendes målingerne ikke, står linjerne der ikke
+k.hass = {...h, states: {...h.states, 'binary_sensor.wattlas_forbindelse': {state: 'off', attributes: {}}, 'number.wattlas_reserve': {state: 'unknown', attributes: {}}, 'sensor.emhass_ui_energi_til_raadighed': {state: 'unavailable', attributes: {}}}};
+tryk('boks', 'bat'); ud.offline = [t().includes('Inverteren svarer ikke'), /Over reserven|Reserve /.test(t())];
+console.log(JSON.stringify(ud)); process.exit(0);
+"""
+with tempfile.TemporaryDirectory() as d:
+    d = pathlib.Path(d)
+    (d / 'dom.mjs').write_text(DOM2, encoding='utf-8')
+    (d / 'proeve.mjs').write_text(PROEVE4, encoding='utf-8')
+    shutil.copy(KORT / 'energi-app-card.js', d / 'kort.mjs')
+    p = subprocess.run([node, str(d / 'proeve.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=60)
+assert p.returncode == 0, p.stderr[-2000:]
+b = json.loads(p.stdout.strip().splitlines()[-1])
+assert b['knapper'] == ['inv', 'sol', 'net', 'hus', 'bat', 'ev'], ('cirklerne er knapper', b['knapper'])
+for k, med in {'sol': ['Lige nu 3,0 kW Producerer'], 'net': ['4,0 kW Køber', 'Købspris nu 2,50 kr./kWh', 'Købt i dag 12,0 kWh', 'Fase L1 1,5 kW', 'Grænse pr. fase 20 A (ca. 4,6 kW)'],
+               'hus': ['4,0 kW 10,00 kr. i timen med elbilen', 'Brugt i dag 20,0 kWh', '– fra elnettet 9,2 kWh'], 'ev': ['1,0 kW Lader – skruet ned, så faserne holder', 'Ladet i alt 0,6 kWh', 'Koster lige nu 2,00 kr. i timen', 'Valgt Klar til tid', 'Bilens batteri 55 %', 'Lad til 80 %',
+                                                                                              'Mangler 17,5 kWh', 'Klar kl. 06:30', 'Planlagt 01:30, 02:00', 'Strøm 6 A', 'Ladet siden tilslutning 11,4 kWh'],
+               'bat': ['81 % Lader 2,0 kW', 'Højeste 4.000 % Laveste 1.000 % Gennemsnit 2.500 %', 'Over reserven 7,4 kWh', 'Reserve 20 %', 'Tid fuld kl.', 'Opladet i dag 2,8 kWh', 'Afladet i dag 9,7 kWh'],
+               'inv': ['49,0 °C Online', 'Wattlas styrer ja']}.items():
+    assert all(x in b[k] for x in med), ('boksens tal', k, b[k])
+assert 'Højeste 4,0 kW Laveste 1,0 kW Gennemsnit 2,5 kW' in b['net'] and 'Spænding' not in b['bat'], ('W vises i kW; højvolts beregningsspænding vises ikke', b)
+assert b['bil'] == ['8 kWh', '8 kWh', [['sensor.wattlas_elbil_effekt', 'hour', 30], ['sensor.wattlas_elbil_effekt', 'hour', 366]]], ('bilens måned og år: timerne lagt sammen', b['bil'])
+assert b['gammel'].strip() == 'lige nu 2,00 kr. i timen', ('en gammel melding fra laderen: kun den målte effekt', b['gammel'])
+assert not b['raa'] and not b['skaev'] and b['lukket'], ('navne skrives som tekst; intet NaN; boksen fjernes igen', b)
+assert b['kald'] == [[e, '5minute', 1] for e in ('sensor.emhass_solproduktion_samlet', 'sensor.emhass_m_grid_out_total_power', 'sensor.emhass_m_load_w_totalpower', 'sensor.emhass_m_battery_soc',
+                                                 'sensor.wattlas_elbil_effekt', 'sensor.emhass_m_inverter_temperature')], ('hver måling hentes én gang', b['kald'])
+assert b['aaben'] == [True, True, True, 0] and b['uge'] == [['sensor.emhass_m_battery_soc', 'hour', 7]] and b['maaned'] == ['120', '90'], ('åben boks: siden røres ikke, tallet følger med, ingen ny hentning; måned = 30 dage', b)
+assert b['udenfor'] == [True, True] and b['igen'] == [1, True] and b['fejl'] and b['offline'] == [True, False], ('luk, genhentning, fejl og offline', b)
+print('Boksen fra en cirkel på Live (tal, graf, åben mens tallene skifter, fejl, offline): OK')

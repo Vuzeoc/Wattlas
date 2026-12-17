@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .kilder import as_timestamp, rund
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, koeb, salg, tal, tarif
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, koeb, salg, tal, tarif, uden_sol
 
 REGNSKAB = "sensor.emhass_besparelse_regnskab"
 BOGFOERT, BOGFOERT_DATO = "number.solcelle_sparet_bogfoert", "date.solcelle_sparet_bogfoert_dato"
@@ -286,6 +286,8 @@ def dagslog(L: Laeser) -> Resultat:
     sparet = c["base"] - c["actual"] + tal(g.get("grid_cost", 0), 0) - tal(c.get("stock_start", 0), 0) if ok else 0
     e = {"d": dag, "sparet": rund(sparet, 2) if ok else 0, "koeb": rund(tal(c.get("import_cost", 0), 0), 2) if ok else 0,
          **{k: rund(tal(L.st(eid), 0), 1) for k, eid in _I_DAG.items()}}
+    if not er_tal(L.st(_I_DAG["afl"])):
+        del e["afl"]  # (1.1.11: ukendt er ikke 0 – Anlægstjek regner tabet af den)
     if ok:
         e["salg"] = rund(tal(c.get("export_income", 0), 0), 2)  # (kr. solgt – fra 1.1.0)
     if er_tal(L.st(SPAREMAAL)):
@@ -397,13 +399,15 @@ async def ugerapport(hass) -> None:
         dyr = sorted(uge, key=lambda x: x["koeb"], reverse=True)[0]
         dd = _UGEDAGE[datetime.strptime(dyr["d"], "%Y-%m-%d").weekday()]
         pv, sparet, koeb = (int(round(sum(x[k] for x in uge))) for k in ("pv", "sparet", "koeb"))
-        tekst = (f"Ugens energi: solcellerne producerede {pv} kWh og sparede {sparet} kr. "
+        tekst = (f"Ugens energi: {f'batteriet sparede {sparet} kr. ' if uden_sol(L) and not pv else f'solcellerne producerede {pv} kWh og sparede {sparet} kr. '}"
                  f"Strømkøbet var {koeb} kr., dyreste dag {dd} med {int(round(dyr['koeb']))} kr.")
     except (KeyError, TypeError, ValueError, AttributeError):
         return
     pct = L.attr("sensor.solcelle_tilbagebetaling", "tjent_hjem_pct")
     if L.st("sensor.solcelle_tilbagebetaling") not in ("unknown", "unavailable") and isinstance(pct, (int, float)):
         tekst += f" Anlægget er {int(round(pct))} procent tjent hjem."
+    from .anlaegstjek import ugens_forslag
+    tekst += await ugens_forslag(hass)  # 1.1.11: højst ét, og kun med switch.wattlas_ugeforslag til
     # 1.1.3: gemt som sensor.wattlas_ugerapport ("Sidste uge" på Økonomi) – også når beskeden ikke kan sendes eller er swipet væk
     hass.bus.async_fire(UGE_HAENDELSE, {"fra": fra, "til": dag, "tekst": tekst, "pv_kwh": pv, "sparet_kr": sparet, "koeb_kr": koeb,
                                         "dyreste_dag": dd, "dyreste_kr": int(round(dyr["koeb"]))})

@@ -12,13 +12,13 @@ from homeassistant.helpers.restore_state import RestoreEntity
 import logging
 
 from .indstilling import SENSORER_GEMT, gem_sensor, gemt_sensor, med_gamle
-from . import beskeder, diagnose, emhass, fasevagt, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, strompris, styrekanal, kontrol
+from . import anlaegstjek, beskeder, diagnose, emhass, fasevagt, haendelser, historik, storm, inddata, kanal_sensorer, kilder, maalekilde, maalinger, noedstop, okonomi, overblik, plan, prognoser, regler, selvtjek, strompris, styrekanal, kontrol
 from .indstilling import tilfoej
 from .const import DOMAIN
 from .strompris import Beskrivelse, Laeser
 
 _LOGGER = logging.getLogger(__name__)
-SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalekilde.SENSORER + maalinger.SENSORER + styrekanal.SENSORER + kanal_sensorer.SENSORER + kontrol.SENSORER  # alle (også binære)
+SENSORER: tuple[Beskrivelse, ...] = strompris.SENSORER + okonomi.SENSORER + overblik.SENSORER + beskeder.SENSORER + noedstop.SENSORER + kilder.SENSORER + inddata.SENSORER + plan.SENSORER + fasevagt.SENSORER + regler.SENSORER + prognoser.SENSORER + diagnose.SENSORER + storm.SENSORER + historik.SENSORER + maalekilde.SENSORER + maalinger.SENSORER + styrekanal.SENSORER + kanal_sensorer.SENSORER + kontrol.SENSORER + selvtjek.SENSORER + anlaegstjek.SENSORER + haendelser.SENSORER  # alle (også binære)
 
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:

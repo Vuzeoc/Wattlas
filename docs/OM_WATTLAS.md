@@ -30,7 +30,7 @@ som den gør, og som kan arbejde sammen med alt det udstyr, Home Assistant kende
 | **Sikringerne** | Lader ofte uden at se på, hvad huset bruger imens | Grænse pr. fase og samlet loft, som du selv sætter |
 | **Resten af huset** | Kun det udstyr, leverandøren har valgt | Alt, Home Assistant kender, kan kobles på: varmepumper, termostater, ladestander, hvidevarer |
 | **Din kontrol** | Få indstillinger | Tilsidesættelser med ét tryk, faste regler og hvad-hvis-beregning |
-| **Dine data** | Typisk hos leverandøren | Bliver i dit hus |
+| **Dine data** | Typisk hos leverandøren | Bliver i dit hus. Vælger du selv en AI på nettet, får den timetal for dine målinger, så tit som du har valgt |
 | **Koden** | Lukket | Open source – du kan se og ændre alt |
 | **Nye ønsker** | Du venter på leverandøren | Opret et issue – gode forslag bygges ind |
 
@@ -57,6 +57,7 @@ at ringe til. Wattlas kræver, at du selv sætter dine grænser og holder øje d
   selvforbrug, sender en besked og prøver igen af sig selv. En gemt reserveplan dækker korte udfald.
 - **Lader dig bestemme.** *Lad nu*, *Gem batteriet*, *Brug batteriet*, *Ingen netopladning* og *Stop solsalg* virker med
   ét tryk og udløber altid af sig selv. Faste regler klarer det, der gentager sig, fx "hverdage 16–21: gem batteriet".
+- **Bruger ikke AI til at styre.** En AI kan vælges til som hjælp til at finde fejl i tallene, men den kan ikke ændre noget.
 - **Viser økonomien.** Sparet i dag, i denne uge og i alt, tilbagebetalingstid og en ugerapport.
 
 ## Sikringerne først

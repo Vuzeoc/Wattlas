@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .maalekilde import MK, _har, erstatninger, navn
+from .maalekilde import GROWATT_LOFT, MK, _har, erstatninger, growatt_uden_loft, navn
 from .strompris import Beskrivelse, Laeser, er_tal, tal
 
 LADEEFFEKT = "number.wattlas_maks_ladeeffekt_w"
@@ -149,7 +149,8 @@ def ok(L: Laeser, k: Kanal) -> bool:
     erst = erstatninger(L.hass)
     N = lambda e: navn(erst, e)  # noqa: E731 (brugerens navne)
     st = lambda e: L.st(N(e))  # noqa: E731
-    klar = (all(er_tal(st(e)) for e in k.tal) and all((s := L.hass.states.get(N(e))) is not None and s.state != "unavailable" for e in k.findes)
+    klar = (all(er_tal(st(e)) or (e == GROWATT_LOFT and growatt_uden_loft(L.hass, erst)) for e in k.tal)
+            and all((s := L.hass.states.get(N(e))) is not None and s.state != "unavailable" for e in k.findes)
             and all(_har(L, N(e)) for e in k.vaerdi) and all(L.hass.states.get(N(e)) is not None for e in k.knapper)
             and all(er_tal(st(k.program[0].format(i=i))) and er_tal(st(k.program[1].format(i=i))) and _har(L, N(k.program[2].format(i=i)))
                     for i in range(1, 7)))

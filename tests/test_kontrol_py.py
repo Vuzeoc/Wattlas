@@ -557,6 +557,16 @@ async def skygge_uden_kanal():
         await hass.async_block_till_done()
         await asyncio.sleep(0.05)
     assert klar() == 'on', ('skygge: venter på friske målinger', klar(), log)
+    # 3d) den var gået i fejl ved opstarten: når den er klar igen, er fejlen væk – og den er væk, før beskeden sendes
+    S(flag(True, 'emhass_opstartsfejl'), 'on'); S(flag(True, 'emhass_opstart_klar'), 'off')
+    set_, gemt = [], K._besked
+
+    async def besked(_h, titel, *_a):
+        set_.append((titel, hass.states.get(flag(True, 'emhass_opstartsfejl')).state))
+    K._besked = besked
+    await K.genoptag(hass)
+    K._besked = gemt
+    assert klar() == 'on' and hass.states.get(flag(True, 'emhass_opstartsfejl')).state == 'off' and set_ == [('EMHASS er genoptaget', 'off')], (klar(), set_)
     # 4) Overvågningens forklaring i skygge siger ikke "netopladning forsøgt stoppet"
     mappe, M._mappe = M._mappe, lambda h: 'growatt'
     try:
@@ -564,7 +574,7 @@ async def skygge_uden_kanal():
         S = hass.states.async_set
         S('switch.wattlas_skygge', 'on'); S(flag(True, 'emhass_har_overtaget'), 'off')
         f = M.styrekanalfejl(Laeser(hass))[1]['forklaring']
-        assert 'forsøgt stoppet' not in f and 'Skygge' in f and 'VPP' in f, f
+        assert 'forsøgt stoppet' not in f and 'Skygge' in f and 'VPP' in f and 'når Wattlas skal styre' in f, f
         S('switch.wattlas_skygge', 'off')
         assert 'forsøgt stoppet' in M.styrekanalfejl(Laeser(hass))[1]['forklaring']
     finally:

@@ -281,6 +281,7 @@ async def kanal(mappe, runder):
 
         async def koer(hvad):
             await gendan(); kald.clear()
+            hass.data.pop('wattlas_ordrer', None)  # (1.1.11: Growatt husker sin egen ordre i 10 min – runderne her er uafhængige; se test_growatt_forsinket)
             await hvad()
             await hass.async_block_till_done()
             return list(kald), se(), {e: hass.states.get(huk[e]).state for e in huk}, {e: hass.states.get(e).state for e in huk}
@@ -330,6 +331,10 @@ async def kanal(mappe, runder):
                     # bevidst forskel (audit 4/12 A1): slippet sender altid din egen driftstilstand – statussen kan være op til 5 s gammel.
                     # YAML'en sendte den kun, når statussen viste en anden
                     p = (y[0], *p[1:]); n['sonnen_altid_mode'] = n.get('sonnen_altid_mode', 0) + 1
+                tid10 = ('number', 'set_value', 'number.min_growatt_vpp_time', 10.0)
+                if mappe == 'growatt' and y[0] and y[0][-1] == ('select', 'select_option', 'select.min_growatt_vpp_remote_control', 'Enabled') and p[0][-1:] == [tid10]:
+                    # bevidst forskel (1.1.11): tiden skrives igen, lige efter fjernstyringen er slået til. YAML'en ventede til næste minut
+                    p = (p[0][:-1], *p[1:]); n['growatt_tid_igen'] = n.get('growatt_tid_igen', 0) + 1
                 # hukommelsen: YAML'ens hjælpere (y[2]) skal ende som Python's (p[3])
                 assert (y[0], y[1], y[2]) == (p[0], p[1], p[3]),(mappe, runde, aid_, nu.hour, {'yaml': y[:3], 'python': (p[0], p[1], p[3])}, tilst, attr, yhuk, faelles)
                 n['kald'] += bool(p[0]); n['ens'] += 1

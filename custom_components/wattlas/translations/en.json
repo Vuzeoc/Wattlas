@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Wattlas – vælg inverter-type",
-        "description": "Wattlas styrer dit batteri efter elprisen med EMHASS. Vælg, hvordan Home Assistant taler med din inverter.\n\n**Growatt** (eksperimentel): kun trefasede hybrid-invertere med Growatt-elmåler og lokal forbindelse via *solax_modbus* – ikke Growatts sky. Sæt *VPP Status* til *Enabled* i solax_modbus først.\n\n**Growatt SPH** (eksperimentel, enfaset): lokalt via *solax_modbus*. Slå sensoren *RTC* til, og sæt *Battery First* og *Grid First Time 1–6* til *Disabled* – Wattlas bruger Time 1 som kort tidsvindue. Wattlas starter i **skygge**: intet skrives, før du selv slår skygge fra.\n\n**SolaX, Sofar og Solis** (eksperimentelle): kun trefasede hybrid-invertere lokalt via *solax_modbus*. SolaX: slå først *Grid Voltage L1–L3* til i solax_modbus. Solis: vælg plugin *solis_fb00*.\n\n**Hjerne:** *EMHASS* er den fulde optimering (kræver EMHASS-app'en og helst 4 GB RAM). *Wattlas' lette hjerne* laver planen selv uden app – til mindre maskiner som en Raspberry Pi med 2 GB. Målt på 12 døgn var den kun ca. 0,4 kr. pr. døgn dyrere end EMHASS. Du kan skifte senere under Konfigurer.",
+        "description": "Wattlas styrer dit batteri efter elprisen med EMHASS. Vælg, hvordan Home Assistant taler med din inverter.\n\n**Growatt** (eksperimentel): kun trefasede hybrid-invertere (MOD/MID TL3-XH eller trefaset SPH med VPP) med Growatt-elmåler og lokal forbindelse via *solax_modbus* – ikke Growatts sky. Sæt *VPP Status* til *Enabled* i solax_modbus først.\n\n**Growatt SPH** (eksperimentel, enfaset): lokalt via *solax_modbus*. Slå sensoren *RTC* til, og sæt *Battery First* og *Grid First Time 1–6* til *Disabled* – Wattlas bruger Time 1 som kort tidsvindue. Wattlas starter i **skygge**: intet skrives, før du selv slår skygge fra.\n\n**SolaX, Sofar og Solis** (eksperimentelle): kun trefasede hybrid-invertere lokalt via *solax_modbus*. SolaX: slå først *Grid Voltage L1–L3* til i solax_modbus. Solis: vælg plugin *solis_fb00*.\n\n**Hjerne:** *EMHASS* er den fulde optimering (kræver EMHASS-app'en og helst 4 GB RAM). *Wattlas' lette hjerne* laver planen selv uden app – til mindre maskiner som en Raspberry Pi med 2 GB. Målt på 12 døgn var den kun ca. 0,4 kr. pr. døgn dyrere end EMHASS. Du kan skifte senere under Konfigurer.",
         "data": {
           "kanal": "Inverter",
           "hjerne": "Hjerne (det, der laver planen)"
@@ -70,6 +70,7 @@
         "data": {
           "emhass_adresse": "EMHASS-adresse",
           "emhass_noegle": "EMHASS API-nøgle",
+          "ingen_sol": "Jeg har ingen solceller (kun batteri)",
           "solprognose": "Solprognose (Helios …_power_now, eller Solcasts prognose i dag)",
           "priser": "Spotpriser (tom = Energi Data Service; eller Nordpool)",
           "priser_uden_moms": "Nordpools priser er uden moms",
@@ -173,6 +174,7 @@
       "bekraeft": "Sæt flueben for at fortsætte trods advarslerne.",
       "adresse": "Adressen skal starte med http:// eller https://",
       "noegle": "Nøglen skal være mindst 8 tegn uden linjeskift.",
+      "sol_mangler": "Vælg en solprognose, eller vælg \"Jeg har ingen solceller\".",
       "prognose_format": "Sensoren har ikke en prognose (Helios: datetime og watts; Solcast: detailedForecast).",
       "priser_format": "Sensoren har ikke priser fra Energi Data Service eller Nordpool (raw_today).",
       "workday": "Vælg en Workday-sensor (binary_sensor fra integrationen Workday).",
@@ -190,6 +192,21 @@
     }
   },
   "selector": {
+    "ai_tit": {
+      "options": {
+        "fra": "Deaktiveret",
+        "manuel": "Kun manuel analyse",
+        "ugentlig": "Ugentlig (ca. 4 kald om måneden)",
+        "daglig": "Daglig (ca. 30 kald om måneden)",
+        "to_daglige": "To gange dagligt (ca. 60 kald om måneden)"
+      }
+    },
+    "ai_omfang": {
+      "options": {
+        "normal": "Normal: 4 uger, et tal for hver 3. time",
+        "udvidet": "Udvidet: 6 uger, et tal for hver time"
+      }
+    },
     "kanal": {
       "options": {
         "deye": "Deye (via Solarman)",
@@ -197,7 +214,7 @@
         "deye_parallel": "Deye – to i parallel (master + slave, fælles batteri, via Solarman) – eksperimentel",
         "sunmate": "SunMate",
         "huawei": "Huawei SUN2000 + LUNA2000 (via Huawei Solar)",
-        "growatt": "Growatt MOD/MID TL3-XH (via solax_modbus, lokalt) – eksperimentel",
+        "growatt": "Growatt trefaset: MOD/MID TL3-XH, eller SPH med VPP (via solax_modbus, lokalt) – eksperimentel",
         "growatt_sph": "Growatt SPH enfaset hybrid, fx SPH 3000–6000 (via solax_modbus, lokalt) – eksperimentel",
         "solax": "SolaX X3-Hybrid G4 (via solax_modbus, lokalt) – eksperimentel",
         "sofar": "Sofar HYD trefaset (via solax_modbus i Passive Mode, lokalt) – eksperimentel",
@@ -406,6 +423,54 @@
         }
       }
     },
+    "anlaegstjek": {
+      "name": "Kør Anlægstjek nu",
+      "description": "Regner ugens tal og Wattlas' tjek igennem igen. Spørger ikke AI'en og ændrer intet i styringen."
+    },
+    "nyt_niveau": {
+      "name": "Det lavere batteriniveau er mit eget valg",
+      "description": "Afslutter en hændelse, der er i gang på siden Anlægstjek. Wattlas sammenligner fra i dag med det nye niveau. Ændrer intet i styringen."
+    },
+    "haendelser": {
+      "name": "Hent historikken",
+      "description": "Bruges af Wattlas-appen: alle gemte hændelser med beskeder, nyeste først."
+    },
+    "haendelse": {
+      "name": "Ret en hændelse",
+      "description": "Markér en hændelse i historikken. Ændrer intet i styringen.",
+      "fields": {
+        "handling": {
+          "name": "Handling",
+          "description": "laest, ulaest, alle_laest, aarsag (en årsag, du kender), ignorer, ignorer_ikke, fejlagtig (hændelsen var ikke en fejl), fejlagtig_ikke eller med_vilje (ændringen er med vilje: det nye er det normale fra nu af). En sikkerhedsbesked kan ikke ignoreres."
+        },
+        "id": {
+          "name": "Hændelse",
+          "description": "Hændelsens id (fra wattlas.haendelser)."
+        },
+        "tekst": {
+          "name": "Tekst",
+          "description": "Årsagen eller grunden (højst 500 tegn)."
+        }
+      }
+    },
+    "overvaagning": {
+      "name": "Hent overvågningens status",
+      "description": "Bruges af Wattlas-appen: hvad der bliver overvåget, og hvad der ikke kan overvåges og hvorfor. Ændrer intet."
+    },
+    "spoerg_ai": {
+      "name": "Spørg AI",
+      "description": "Beder den AI, du har valgt, om at lede efter afvigelser i målingerne. Wattlas regner svaret efter. Gør intet, hvis der ikke er valgt en AI. Ændrer intet i styringen."
+    },
+    "ai_status": {
+      "name": "Hent AI-status",
+      "description": "Bruges af Wattlas-appen: hvornår AI'en er spurgt, hvad den svarede, og hvor mange kald der er brugt. Spørger ikke AI'en.",
+      "fields": {
+        "vis": {
+          "name": "Vis teksten",
+          "description": "Lav også den tekst, der ville blive sendt nu."
+        }
+      }
+    },
     "hvadhvis": {
       "name": "Hvad-hvis",
       "description": "Beregner en plan med andre indstillinger og viser den som sensor.hh_* – den rigtige plan og styringen ændres ikke. Venter højst 2 minutter, hvis planen er ved at blive beregnet.",
@@ -516,7 +581,39 @@
           "elbil": "Elbil: laderens måling (når Wattlas ikke styrer laderen)",
           "lader": "Elbil-lader: lad Wattlas styre den",
           "sonnen": "SonnenBatterie: adresse og token",
-          "inverter2": "Ekstra inverter uden batteri (inverter 2)"
+          "inverter2": "Ekstra inverter uden batteri (inverter 2)",
+          "overvaagning": "Overvågning: varmepumpe, ekstra enheder og fravalg",
+          "ai": "AI: hjælp til at fange uoverensstemmelser (valgfri)"
+        }
+      },
+      "overvaagning": {
+        "title": "Overvågning",
+        "description": "Wattlas finder selv målingerne på din inverter og sammenligner dem med det normale. Den læser kun og ændrer intet. Du kan se, hvad der bliver overvåget, på siden *Anlægstjek* i Wattlas Styring.\n\nAlle felter er valgfri.",
+        "data": {
+          "varmepumpe": "Varmepumpens elmåler",
+          "enheder": "Ekstra enheder",
+          "fravalgt": "Målinger, der ikke skal overvåges"
+        },
+        "data_description": {
+          "varmepumpe": "En måling i W eller kWh. Wattlas sammenligner forbruget med udetemperaturen.",
+          "enheder": "Fx en inverter eller et batteri mere, som Wattlas ikke selv har fundet.",
+          "fravalgt": "Vælg målinger, du ved er forkerte eller ligegyldige."
+        }
+      },
+      "ai": {
+        "title": "AI: hjælp til at fange uoverensstemmelser",
+        "description": "Valgfrit og slået fra fra start. Wattlas overvåger selv anlægget uden AI. En AI kan læse de samme målinger og pege på noget, Wattlas ikke har en regel for. Wattlas regner altid efter: det, der ikke passer med målingerne, bliver smidt væk. **AI'en kan ikke ændre eller styre noget.**\n\nAI'en skal være sat op i Home Assistant først, fx Google Gemini eller en lokal model. Den får timetal for målingerne på siden *Anlægstjek* og Wattlas' egne navne for dem, ingen adresse, entitetsnavne eller noter. Vælger du en AI på nettet, sendes tallene til den. Du kan se præcis det, der sendes, på siden *Anlægstjek*.\n\nHvor mange kald du må bruge, og hvad de koster, afhænger af din udbyder. Wattlas kender ikke grænsen.",
+        "data": {
+          "ai": "AI (tom = fra)",
+          "tit": "Hvor tit må Wattlas spørge?",
+          "ekstra": "Ekstra analyse ved væsentlige afvigelser",
+          "maks": "Højst så mange ekstra i døgnet",
+          "omfang": "Hvor meget sendes?"
+        },
+        "data_description": {
+          "tit": "Knappen *Spørg AI* virker ved alle valg undtagen *Deaktiveret*. Den bruger også et kald.",
+          "ekstra": "Når Wattlas selv har fundet en ny advarsel. Den samme advarsel giver kun én ekstra analyse.",
+          "omfang": "Normal er ca. 12.000 tegn pr. analyse på et anlæg med to invertere, udvidet ca. det dobbelte."
         }
       },
       "forbindelser": {
@@ -525,6 +622,7 @@
         "data": {
           "emhass_adresse": "EMHASS-adresse",
           "emhass_noegle": "EMHASS API-nøgle",
+          "ingen_sol": "Jeg har ingen solceller (kun batteri)",
           "solprognose": "Solprognose (Helios …_power_now, eller Solcasts prognose i dag)",
           "priser": "Spotpriser (tom = Energi Data Service; eller Nordpool)",
           "priser_uden_moms": "Nordpools priser er uden moms",
@@ -679,7 +777,7 @@
       },
       "lader_proev": {
         "title": "Prøv laderen",
-        "description": "Wattlas starter laderen på 6 A, sætter den op til 8 A og stopper igen. Det tager 2–5 minutter, og Wattlas ser på, hvad laderen **måler** – og at husets forbrug følger laderen (den skal sidde bag Wattlas' måler).\n\n1. Sæt stikket i bilen.\n2. Bilen må ikke lade i forvejen, og dens batteri må ikke være fuldt.\n3. Bliv i nærheden: virker stop ikke, så tag stikket ud.\n\nUden prøven kan Wattlas ikke vide, om laderen adlyder, så **uden prøve lader Wattlas ikke bilen**.",
+        "description": "Wattlas starter laderen, skifter mellem 6 og 8 A og stopper igen. Det tager 2–5 minutter, og Wattlas ser på, hvad laderen **måler** – og at husets forbrug følger laderen (den skal sidde bag Wattlas' måler).\n\n1. Sæt stikket i bilen.\n2. Bilen må ikke lade i forvejen, og dens batteri må ikke være fuldt.\n3. Slå laderens og bilens egen ladeplan fra – ellers kan den holde bilen tilbage under prøven.\n4. Bliv i nærheden: virker stop ikke, så tag stikket ud.\n\nUden prøven kan Wattlas ikke vide, om laderen adlyder, så **uden prøve lader Wattlas ikke bilen**.",
         "data": {
           "proev": "Prøv nu (anbefales)"
         }
@@ -687,6 +785,14 @@
       "lader_resultat": {
         "title": "Sådan gik prøven",
         "description": "{svar}\n\n{raad}"
+      },
+      "lader_afvist": {
+        "title": "Prøven gik ikke godt nok",
+        "description": "{svar}\n\nPrøven er ikke godkendt. {efter}\n\nGiver du den fri, kan bilen begynde at lade med det samme på laderens egen strøm, og Wattlas passer ikke på faserne.",
+        "menu_options": {
+          "lader_fri": "Giv laderen fri nu",
+          "lader_staa": "Lad den stå stoppet"
+        }
       },
       "netselskab_vis": {
         "title": "Nye tariffer: {navn}",
@@ -716,6 +822,7 @@
       "workday": "Vælg en Workday-sensor (binary_sensor fra integrationen Workday).",
       "adresse": "Adressen skal starte med http:// eller https://",
       "noegle": "Nøglen skal være mindst 8 tegn uden linjeskift.",
+      "sol_mangler": "Vælg en solprognose, eller vælg \"Jeg har ingen solceller\".",
       "prognose_format": "Sensoren har ikke en prognose (Helios: datetime og watts; Solcast: detailedForecast).",
       "prognose_kvarter": "Prognosen skal have en værdi pr. 15 minutter (se SOLPROGNOSE.md).",
       "priser_format": "Sensoren har ikke priser fra Energi Data Service eller Nordpool (raw_today).",

@@ -2,6 +2,84 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.11 – overvågning af hele anlægget, historik og valgfri AI
+- **Ny side: *Anlægstjek* i Wattlas Styring.** Wattlas finder selv målingerne på inverteren og sammenligner dem med det, der er normalt hos dig: strenge,
+  batterier, netspænding, inverterens tab og temperatur, varmepumpe, husets forbrug og elbil-laderen. Siden viser, hvad der overvåges, og hvad der ikke kan
+  overvåges hos dig og hvorfor. Det er almindelige regnestykker og kræver ingen AI
+  - Det, der kan ses direkte, meldes med det samme, fx en streng uden spænding, mens de andre har sol. Det gradvise kræver mindst 14 gode dage
+  - Dage med en fejl tæller ikke med i det normale
+  - Findes der timetal i Home Assistant, bruger Wattlas de sidste 60 dage, så den ikke begynder forfra
+  - Under *Konfigurer → Overvågning* vælger du varmepumpens elmåler, en ekstra enhed eller målinger, der ikke skal overvåges
+- **Historik på Anlægstjek.** Hændelser bliver gemt med det målte, det forventede, perioden, mulige årsager og de sendte beskeder. Aktive bliver stående, til de er
+  løst. Overståede gemmes i 12 måneder, eller længere hvis du vil. Du kan ignorere en hændelse, markere den som fejlagtig eller skrive en kendt årsag
+- **Seks regnestykker på den sidste uge.** Hver morgen regner Wattlas efter, om batteriet fik den strøm, det plejer, om målingerne passer sammen, om batteriet taber meget
+  strøm, om reserven er for høj, om sol sælges billigere, end strøm købes, og om huset bruger mere end før. Kan noget ikke regnes, står der *Ikke tjekket*
+- **AI kan hjælpe med at finde fejl (valgfri, slået fra).** Den kan ikke ændre eller styre noget. Du vælger selv AI'en og hvor tit den må spørges: kun når du
+  trykker, ugentligt, dagligt eller to gange dagligt
+  - Den får timetal for målingerne og Wattlas' egne navne for dem. Du kan se teksten på siden
+  - Den svarer ved at vælge fra lister. Wattlas regner hvert svar efter på lignende dage, og holder det ikke, bliver det smidt væk. Den kan ikke selv give en advarsel
+  - Sådan sætter du Google Gemini op: [docs/GEMINI.md](docs/GEMINI.md)
+- **Prøvet sådan:** på to måneders målinger fra udviklerens eget anlæg (to Deye-invertere), med og uden indlagte fejl, på simulerede anlæg og i en test-installation af
+  Home Assistant. Ikke hos andre endnu. Den kan overse fejl og melde noget, der ikke er en
+- **Wattlas kan bruges uden solceller.** Slå *Jeg har ingen solceller (kun batteri)* til i opsætningen eller under Konfigurer → Forbindelser. Så kræves
+  der ingen solprognose, planen følger elpriserne og husets forbrug, og sol bliver ikke vist på siderne. Har du en solprognose, er intet ændret
+  - Inverteren skal stadig have en måling af sol, der viser 0 W. Prøvet i tests og på en simuleret inverter, ikke på et rigtigt anlæg uden solceller
+- **Batterihistorik i 3D på Anlægstjek.** De sidste 7, 14 eller 30 dage time for time som 3D-landskab, døgnkurver eller varmekort. Træk for at dreje, og tryk
+  eller peg på en time for at se tallet
+  - Fladen går præcis gennem hver times måling. Timer uden måling er tomme og bliver ikke gættet
+  - Du kan også vælge sol, husforbrug, elbil, fleksible forbrugere, elnet eller elpris. Elbil og forbrugere vises kun, hvis de er sat op
+  - Kan telefonen eller browseren ikke vise 3D, bruges varmekortet. Prøvet i Chrome på en pc og i telefon- og tabletstørrelse, ikke på en rigtig telefon endnu
+- **Forslag i ugerapporten.** Har Wattlas regnet sig frem til noget, du selv kan gøre, står der nu ét forslag i ugerapporten søndag aften, højst hver 28. dag
+  for det samme. Det kræver ingen AI. Slå det fra med *Forslag i ugerapporten* under Wattlas Styring → Overvågning
+- **Ny advarsel: *Batteriet får for lidt strøm*.** Hver morgen kl. 08:15 ser Wattlas på, om batteriet fik den strøm, det plejer:
+  - Har det i nat fået under halvdelen af det, planen fra aftenen før sagde?
+  - Nåede det sidste døgn et meget lavere niveau, end det plejer, selv om forskellen på elpriserne gjorde det værd at lade? Én
+    dag er for det meste vejret og står kun på Anlægstjek. Sker det igen, kommer advarslen. Var planens
+    batteri nok til de dyre timer, var det lave niveau meningen, og så kommer den først efter fire dage i træk
+
+  Dage med advarsel tæller ikke med som normale, så en fejl ikke selv bliver det normale. Advarslen står, til batteriet er ladet normalt i to dage.
+  Har du sat *Højeste batteriniveau* ned, er det dér, der måles fra
+
+  De andre advarsler ser på øjeblikket. De kunne ikke se fejlen i ladekurven, der blev rettet i 1.1.10, for Wattlas fulgte sin plan – det var planen,
+  der var for lav. Regnet bagud på udviklerens anlæg advarer den om morgenen den 15. og 16/12 (fejlen varede fra 13. til 15/12) og ingen af de
+  18 morgener før, hvor der var målinger nok. Det er kun en besked: den ændrer intet i styringen. Den siger intet, når styringen er slået fra, i skygge, i ferie, eller hvis du selv har
+  styret batteriet (tilsidesættelse eller tidsregel)
+- **Growatt (GEN4 og SPH): et stop sendes, også når Home Assistant viser, at der allerede er stoppet.** Samme slags rettelse som Deye fik i 1.1.10. Wattlas
+  husker sin egen seneste ordre i 10 minutter, og nødstoppet sender altid sine kald første gang. solax_modbus læser normalt hvert 15. sekund, så
+  tidsrummet er kort, men ældre versioner (til og med 2026.06) kan vise en gammel værdi lige efter en ordre. Kun prøvet mod en simuleret inverter, ikke på en rigtig Growatt
+  - På SolaX, Sofar og Solis gælder nødstoppets første kald også grænsen for eksport
+- **Growatt: trefaset SPH med VPP (fx SPH 10000TL3 BH-UP) kan bruges med Growatt-kanalen – eksperimentel.** solax_modbus har andre navne til husets og
+  nettets effekt på den type, så Wattlas kunne ikke læse dem før. Nu findes de selv. Mangler inverterens loft i kW for ladning fra nettet, regnes procenten
+  af mindst 10 kW, så der aldrig lades eller sælges mere, end Wattlas beder om – en mindre inverter gør det så langsommere. Bygget efter solax_modbus 2026.11.04;
+  2026.12.01 mangler *VPP Allow AC charging* på den type, og så kan kanalen ikke bruges. Kun prøvet mod en simuleret inverter
+- **Growatt: *VPP Time* skrives igen, lige efter fjernstyringen er slået til**, så ladning og salg også starter med det samme på en inverter, der først
+  regner tiden derfra
+- **Growatt: du behøver ikke omdøbe VPP-entiteterne.** Nogle får et ekstra `inverter_` i navnet på de otte entiteter, Wattlas skriver til. Nu findes de selv,
+  når de hører til samme forbindelse som batteriets SOC
+- **Salg fra batteriet startes ikke, når det ikke kan lykkes.** Huset tager sin del af batteriets effekt først. Var *maks. eksport* sat lavere end husets
+  forbrug + 600 W, blev der alligevel prøvet, og huset købte strøm i op til 2 minutter pr. forsøg. Gælder alle invertere, der kan sælge fra batteriet. På
+  Growatt er *maks. afladeeffekt* stadig nødt til at passe med inverterens størrelse. Kun prøvet mod simulerede invertere
+- **I skygge er *Styrekanal til inverteren* orange i stedet for rød** på Overvågning. Wattlas skriver intet i skygge, men det skal være i orden, når Wattlas skal styre.
+  Den sender heller ingen besked i skygge. Er den stadig ikke klar, når du slår skygge fra, kommer beskeden
+- **Easee-lader: prøven kunne sige *Strøm ✗* og *Stop ✗*.** Wattlas satte først grænsen til 6 A og sendte så *genoptag*. Ifølge Easee nulstiller *genoptag*
+  grænsen, så laderen kunne gå op på fuld strøm. Nu starter Wattlas kun med grænsen
+  - Prøven starter en Easee på 8 A og går ned til 6, fordi den kan være længe om at starte på 6 A
+  - Viser Home Assistant allerede det tal, Wattlas sender, fejler Easee-integrationen. Det tæller ikke længere som en fejl fra laderen
+  - Easee glemmer grænsen på 0 A, når stikket tages ud. Havde Wattlas stoppet den, sendes stoppet nu igen, når stikket sættes i
+  - Easee, OCPP og en lader, der kun har et tal til strømmen, bliver ikke længere godkendt, hvis Wattlas ikke kunne se, at strømmen fulgte med. Det er det
+    eneste, de kan styres med. En lader, der allerede er valgt, er ikke berørt
+  - For alle ladere: kommer huset over hovedsikringen under prøven, stopper den stadig med det samme, men venter nu på, at målingen viser stoppet
+
+  Kun prøvet mod en falsk Easee, der er lavet efter Easees beskrivelse – ikke på en rigtig
+- **Elbil-lader: giv den fri lige efter en prøve, der ikke blev godkendt.** En lader, der kun kan stoppes med 0 A (fx Easee og OCPP), står stoppet efter prøven.
+  Blev prøven ikke godkendt, kunne den kun gives fri i laderens egen app. Nu spørger Wattlas, om du vil give den fri eller lade den stå – det sker aldrig af sig selv,
+  og kun når laderen måles til ikke at trække strøm
+  - Kunne Wattlas ikke se, at laderen stoppede, står det nu tydeligt, at du selv skal se efter. Før stod der *Intet er ændret*
+- **Tryk på en cirkel på *Live*.** Sol, elnet, hus, batteri, elbil og inverteren åbner en boks med tallet lige nu, en graf for døgn, uge, måned eller år og
+  de vigtigste tal. Elbilen har sin egen, når den er sat op
+- **Nye sider vises med det samme efter en opdatering.** Stod Home Assistant åben på telefonen eller i browseren, blev Wattlas ved med at vise det gamle
+  kort, og nye faner manglede uden besked. Nu henter siden selv det kort, der hører til den installerede version
+
 ## 1.1.10 – når Home Assistant viser en gammel værdi fra inverteren
 - **Batteriet blev kun ladet langsomt fra nettet, fordi ladekurven havde lært 0 W (fejl siden 1.1.5 ved næsten fuldt batteri, siden 1.1.6 i hele SOC-området).** Home Assistant kan i op til fem
   minutter vise, at netladningen er slået til, mens inverteren står på fra (set på en Deye over Solarman, som kun læser indstillingerne

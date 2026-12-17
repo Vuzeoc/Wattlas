@@ -272,8 +272,8 @@ ser efter den første dag. Se `balance_ok` på `sensor.emhass_maalekilde`.
 
 ## Growatt – eksperimentel, ikke kørt i drift
 
-Til trefasede Growatt-hybrid-invertere af typen GEN4 (fx MOD 5–10K TL3-XH, MID 15–30K TL3-XH) med Growatt-elmåler og
-højvoltbatteri (ARK/APX), tilsluttet **lokalt** via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus)
+Til trefasede Growatt-hybrid-invertere af typen GEN4 (fx MOD 5–10K TL3-XH, MID 15–30K TL3-XH) – fra 1.1.11 også trefasede GEN3 med VPP
+(fx SPH 4000–10000TL3 BH-UP, se *Trefaset SPH* nedenfor) – med Growatt-elmåler og højvoltbatteri (fx ARK/APX), tilsluttet **lokalt** via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus)
 (Modbus TCP eller RS485-adapter). Opsætningen spørger efter batteriets SOC (`sensor.<navn>_battery_soc`); navnet på
 solax_modbus-forbindelsen er prefixet for alle entiteter.
 
@@ -281,10 +281,11 @@ Forudsætninger:
 - Lokal forbindelse. **Growatts sky virker ikke:** den opdaterer hvert 5. minut, og fasegrænsen kræver målinger, der
   højst er 90 sekunder gamle.
 - *VPP Status* = *Enabled* i solax_modbus (Growatts tilladelse til fjernstyring, register 30100).
-- Trefaset inverter (X3). Enfasede MIN TL-XH understøttes ikke; SPH og SPF har hver sin kanal (nedenfor).
+- Trefaset inverter (X3). Enfasede MIN TL-XH understøttes ikke; enfaset SPH og SPF har hver sin kanal (nedenfor).
 - Prøvet mod solax_modbus 2026.11.04 i test. **solax_modbus 2026.12.01** gav VPP-entiteterne nye nøgler: efter en opdatering får de nye
   ofte et andet entity_id (fx `..._2`), og de gamle står som utilgængelige. Wattlas (1.1.9) finder de nye i samme forbindelse som batteriets
-  SOC og bruger de gamle, så længe de lever. I 2026.12.01 laves VPP-entiteterne kun, når inverterens VPP-protokol er 2.05 eller nyere, og
+  SOC og bruger de gamle, så længe de lever. Det samme gælder, hvis de styrende entiteter har fået et andet navn end dine sensorer, fx med et ekstra
+  `inverter_` (1.1.11): du behøver ikke omdøbe dem. I 2026.12.01 laves VPP-entiteterne kun, når inverterens VPP-protokol er 2.05 eller nyere, og
   ifølge solax_modbus' kode findes *Grid Export Limit* ikke på sådan en inverter – så kan Wattlas ikke slå solsalget fra (ikke rettet endnu).
 
 Sådan styres:
@@ -294,14 +295,16 @@ Sådan styres:
   af din maks. ladeeffekt. Ingen af disse registre gemmes i inverterens hukommelse, så hyppige skrivninger slider ikke.
   Står *VPP Allow AC charging* på *Disabled*, slår Wattlas den til ved første netladning og sætter den tilbage til *Disabled*, når Wattlas
   holder op med at styre (også nødstoppet). Står den på *Enabled*, røres den ikke. Kan den ikke læses, lades der ikke fra nettet (1.1.9).
-- **Gem batteriet** = *VPP Power* 0 % (batteriet hverken lader eller aflader). Det stopper også solladning, så med
+- **Gem batteriet** = *VPP Power* 0 % (batteriet skal hverken lade eller aflade). En ejer af en MOD 10KTL3-XH oplyser, at den alligevel
+  aflader med ca. 370 W; det er ikke løst. Det stopper også solladning, så med
   soloverskud (over 200 W) får inverteren lov at køre selv i stedet – overskuddet lades, intet aflades.
   Growatt kan ikke begrænse afladningen til et bestemt antal W: et program med effekt over 0 W betyder fri afladning.
 - **Tidsprogrammer** findes ikke hos Growatt. Kanalen husker kernens seks programmer selv (som Huawei-kanalen).
 - **Solsalg fra** = *Grid Export Limit* sættes til 0 %, din egen grænse huskes og sættes tilbage. Virker kun, hvis
   eksportbegrænsning (*Limit Grid Export*) allerede er slået til med måleren – ellers rører Wattlas den ikke.
 - **Højvoltbatteri:** fast beregningsspænding 50 V som Huawei-kanalen. Growatt melder ikke batteriets maks. effekt, så
-  kanalen bruger dine indstillinger for maks. lade- og afladeeffekt.
+  kanalen bruger dine indstillinger for maks. lade- og afladeeffekt. Den faste spænding er kun til Wattlas' egen regning; en ejer med et batteri på
+  ca. 709 V oplyser, at det ikke giver problemer.
 - **Fasegrænse uden fasetal:** Growatts elmåler giver kun summen. Kanalen melder den værste fase, der kan opstå – hele
   huset på én fase og inverteren fordelt ligeligt på tre: `(2 × husforbrug + net) / 3`. Netladningen holdes derved under
   `3 × (fasegrænse × V − husforbrug)`. Det er forsigtigt (der lades mindre, end der måske er plads til), men aldrig for
@@ -313,9 +316,25 @@ Sådan styres:
 
 - **Salg fra batteriet (1.1.3, eksperimentel, slået fra som standard):** *VPP Power* negativ (afladning) i trin på 5 % af din maks.
   afladeeffekt, rundet ned, med samme nedtælling på 10 minutter. At negativ *VPP Power* aflader til nettet, står i tredjeparts
-  dokumentation af Growatts protokol – **ikke** i solax_modbus' kode, og det er **ikke målt**. Hvert salg bekræftes på den målte eksport;
-  ellers stoppes det, og du får en reparation. Under programmets mål sælges der ikke. **Sæt *maks. afladeeffekt* til inverterens rigtige
-  maksimum:** er den lavere, sælger inverteren mere end planlagt, til reguleringen har rettet effekten ned (ca. 30 s – set mod simulatoren).
+  dokumentation af Growatts protokol – **ikke** i solax_modbus' kode. En ejer af en SPH 10000TL3 BH-UP oplyser, at en prøve i hånden med −5 % gav
+  ca. 510 W fra batteriet og salg til nettet, og at inverteren selv gik tilbage, da tiden udløb. Gennem Wattlas er det **ikke prøvet** på en rigtig Growatt. Hvert salg bekræftes på den målte eksport;
+  ellers stoppes det, og du får en reparation. Under programmets mål sælges der ikke. **Sæt *maks. afladeeffekt* til inverterens
+  størrelse (fx 10000 W på en MOD 10KTL3-XH), når du bruger salg:** 100 % i *VPP Power* ser ud til at være inverterens størrelse, ikke din indstilling. En
+  ejer af en MOD 10KTL3-XH oplyser, at 10 % i hånden gik mod ca. 1 kW ladning fra nettet. I simulatoren giver et forkert tal dette:
+  - For lavt (5000 W på en 10 kW-inverter): batteriet aflader op til det dobbelte af det, Wattlas beder om, og effekten springer op og ned under hele salget.
+  - For højt (17000 W på en 10 kW-inverter): batteriet giver for lidt. Ved et lille salg kan det være mindre end husets forbrug, så der købes strøm imens.
+    Wattlas stopper forsøget efter ca. 2 minutter og prøver igen næste halve time, højst tre gange i træk.
+- **Dækker batteriet kun huset** (planen hverken sælger eller lader fra nettet), slår Wattlas fjernstyringen fra, og inverteren kører sin egen drift.
+
+- **Trefaset SPH (GEN3) med VPP (1.1.11, eksperimentel):** findes *VPP Status* i solax_modbus og kan sættes til *Enabled*, bruges denne kanal,
+  ikke *Growatt SPH*. solax_modbus kalder husets og nettets effekt noget andet end på GEN4 (*Total House Load*, *AC Power to User Total* og
+  *AC Power to Grid Total*). Wattlas finder dem selv i samme forbindelse som batteriets SOC, når de er slået til.
+  - Bygget efter solax_modbus **2026.11.04**. I den nyeste kode (2026.12.01) findes *VPP Allow AC charging* ikke på en GEN3, og så kan kanalen ikke
+    bruges: opsætningen melder, at den mangler, og en kanal, der allerede kører, stopper og går i selvforbrug.
+  - Har solax_modbus ikke *VPP AC Charge Max Power 2* på din model (som i 2026.11.04), er der intet loft i kW for ladning fra nettet. 100 % i *VPP Power* ser ud til at være
+    inverterens mærkeeffekt (prøven ovenfor), men det er ikke målt ved ladning. Procenten regnes derfor af mindst 10 kW: der lades aldrig mere fra nettet, end
+    Wattlas beder om, men en mindre SPH lader langsommere, end den kunne. Salget regnes på samme måde. Kommando-tjekket ovenfor gælder også her.
+  - Simuleret, også med en inverter, der først starter fjernstyringen, når *VPP Time* skrives, mens *VPP Remote Control* er slået til. **Ikke kørt gennem Wattlas på en rigtig trefaset SPH.**
 
 Kanalen er bygget ud fra Growatts VPP-protokol (V2.05) og solax_modbus' kildekode og afprøvet med HA's
 konfigurationstjek og regnestykke-tests – **ikke** på en rigtig Growatt. Hold øje med den første nat: at batteriet lader
@@ -361,8 +380,9 @@ Raterne er i % af *din* maks. lade-/afladeeffekt – sæt dem til inverterens ri
 planlagt, til reguleringen har rettet det).
 
 **Antaget, ikke målt:** at Battery First ikke aflader, at Grid First sender til nettet og stopper ved stop-SOC'en, at 100 % i raterne er din
-maks. effekt, og at SPH tager imod tidsvinduerne som enkelte registre. Har din SPH VPP-firmware (*VPP Status* findes og kan sættes til
-*Enabled*), kan Growatt-kanalen prøves i stedet – den har inverterens egen nedtælling på 10 minutter.
+maks. effekt, og at SPH tager imod tidsvinduerne som enkelte registre. Er din SPH **trefaset** og har VPP (*VPP Status* findes og kan sættes
+til *Enabled*), så brug Growatt-kanalen i stedet – den har inverterens egen nedtælling på 10 minutter. En enfaset SPH med VPP passer ikke til den
+kanal, som kræver spænding på tre faser.
 
 ## SolaX – eksperimentel, ikke kørt i drift
 

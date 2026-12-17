@@ -176,9 +176,61 @@ async def kanal_proeve(kanal):
     print(f'Batterisalg {kanal}: ind, ud, skygge, accepteret ≠ udført, straks ud, nødstoppets plan, genstart: OK')
 
 
+async def kun_huset():
+    """Planen siger kun "batteriet dækker huset" (intet salg, ingen netladning): ingen fjernstyring – heller ikke lige efter et salg, med salget slået
+    til, eller når din maks. afladeeffekt er over inverterens størrelse (16/12: en ejer så −5 % og køb, mens planen dækkede huset)."""
+    for aflad in (5000, 10000, 17000):
+        for foer in (False, True):
+            hass, V = await ny_salg('growatt', pn=10000.0, hus=900.0)
+            V.S('number.wattlas_maks_afladeeffekt_w', aflad)
+            for _ in range(2 if foer else 0):
+                await runde(hass, V, p_batt=3000, p_net=-2100)
+            assert saelger(V) == foer, (aflad, foer, V.reg)
+            await runde(hass, V, p_batt=900, p_net=0)
+            for _ in range(4):
+                await runde(hass, V, p_batt=900, p_net=0)
+                assert V.tilstand() == 'selv' and V.reg['vpp_remote_control'] == 'Disabled' and abs(V.net) < 50, (aflad, foer, V.tilstand(), V.net, V.reg)
+            assert foer or inverter(V) == [], inverter(V)
+            await hass.async_stop(force=True)
+    print('growatt: planen dækker kun huset – inverteren kører selv, intet købes: OK')
+
+
+async def umuligt_salg(kanal):
+    """1.1.11: programmets effekt er batteriets afladning, og huset tager sin del først. Kan loftet (planens afladning, afladeeffekten, eksportloftet –
+    i kanalens trin) ikke bære huset + 600 W, startes der ikke: før gik batteriet i fjernstyring under husets forbrug, og huset købte resten i 2 min
+    pr. forsøg. Kan det bære det, sælges der som før."""
+    sph = ((PN, 1400, 900, 3000, -1400, False), (PN, 1500, 900, 3000, -1500, False),  # (trin á 10 % = 600 W: 1500 W bliver 1200 W)
+           (PN, 1800, 900, 3000, -1800, True), (PN, 10000, 900, 3000, -2100, True))
+    vpp = ((10000, 600, 900, 1500, -600, False), (10000, 1400, 900, 3000, -1400, False), (10000, 1500, 900, 3000, -1500, True),
+           (10000, 10000, 900, 3000, -2100, True), (17000, 1500, 900, 3000, -1500, False),  # (trin á 5 % = 850 W: 1500 W bliver 850 W)
+           (17000, 1700, 900, 3000, -1700, True))
+    for aflad, eksport, hus, pb, pn, salg in (sph if kanal == 'growatt_sph' else vpp):
+        navn = (kanal, aflad, eksport, hus, pb, pn)
+        hass, V = await ny_salg(kanal, hus=float(hus), **({'pn': float(aflad)} if kanal == 'growatt' else {}))
+        V.S('number.wattlas_maks_afladeeffekt_w', aflad); V.S('number.wattlas_maks_eksport_w', eksport)
+        koebt = 0
+        for _ in range(12):
+            await runde(hass, V, p_batt=pb, p_net=pn)
+            koebt = max(koebt, V.net)
+        assert saelger(V) == salg, (navn, V.reg)
+        if salg:
+            assert BS._d(hass).get('bekraeftet') and V.net < -BS.MARGEN_W, (navn, V.net, V.reg)
+        else:
+            assert inverter(V) == [] and V.st(BS.AKTIV) == 'off' and not any('batterisalg' in n or n.endswith('_salg') for n, _ in w(V)) \
+                and not issue(hass, BS.IND) and not issue(hass, BS.LOFT), (navn, V.log)
+            assert koebt <= 50, (navn, 'intet køb', koebt)
+        await hass.async_stop(force=True)
+    print(kanal + ': et salg, der ikke kan bære huset + 600 W, startes ikke – ellers sælges der som før: OK')
+
+
 async def main():
+    if 'growatt' in KANALER:
+        await kun_huset()
+    for kanal in KANALER:
+        await umuligt_salg(kanal)
     for kanal in KANALER:
         await kanal_proeve(kanal)
     print('Batterisalg Growatt/SPH: alt OK')
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())

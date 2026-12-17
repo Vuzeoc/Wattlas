@@ -132,7 +132,7 @@ def _foelger(hoej, lav, w) -> bool:
 
 
 async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
-    """Starter på 6 A, prøver 8 A og stopper igen. Svarene er det, laderen måler – ikke det, den siger. Stopper altid til sidst.
+    """Starter på 6 A, prøver 8 A og stopper igen (Easee: først 8, så 6). Svarene er det, laderen måler – ikke det, den siger. Stopper altid til sidst.
     inde: husets forbrug fulgte laderen op ved start og ned ved stop – laderen sidder bag Wattlas' måler, og dens strøm må regnes med i pladsen."""
     s = Styring(hass, type("E", (), {"data": {"lader": d}})())
     antal = 3 if int(d.get("faser") or 3) == 3 else 1
@@ -150,12 +150,13 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
     if over or rum < (PROEV_OP_A + 2 if kan(hass, d)[1] else int(d.get("maks_a") or 16)):
         return {"fejl": "plads"}
 
-    async def vent(opfyldt, sek) -> bool:
-        for _ in range(sek // 3):
+    async def vent(opfyldt, sek, over_s=0) -> bool:
+        """over_s: så længe ventes der, selv om hovedsikringen er overskredet (kun efter et stop, hvor målingerne kan være bagud)."""
+        for i in range(sek // 3):
             w = s._effekt()
             if w is not None and opfyldt(w):
                 return True
-            if (p := s._plads(0.0, antal))[1]:  # hovedsikringen er overskredet
+            if 3 * i >= over_s and s._plads(0.0, antal)[1]:  # hovedsikringen er overskredet
                 return False
             await sov(3)
         return False
@@ -163,27 +164,33 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
     passer = lambda w, lo, hi: any(lo <= w / (k * volt) <= hi for k in faser)  # noqa: E731
     r = {"start": False, "strom": False, "stop": False, "inde": False}
     hus0, hus1, w1 = s._v(HUS), None, None
+    # Easee kan være ca. fem minutter om at starte på 6 A (evcc's erfaring): den starter på 8 A, som der er plads til, og sættes ned
+    foerst, saa = (PROEV_OP_A, PROEV_A) if d["slags"] == "easee" else (PROEV_A, PROEV_OP_A)
     try:
-        await s.lader.lad(PROEV_A, True)
+        await s.lader.lad(foerst, True)
         r["start"] = await vent(lambda w: passer(w, 2, 1e9) and w > 2 * volt, VENT_S)
         if not r["start"] and s._effekt() is None:
             r["fejl"] = "effekt_ingen"
         if r["start"] and kan(hass, d)[1]:
             await sov(20)  # bilen når op i strøm
-            if await vent(lambda w: passer(w, 4, PROEV_A + 1.5), VENT_S):
-                await s.lader.lad(PROEV_OP_A, False)
-                r["strom"] = await vent(lambda w: passer(w, PROEV_OP_A - 1.5, PROEV_OP_A + 1.5), VENT_S)
+            if await vent(lambda w: passer(w, foerst - 2, foerst + 1.5), VENT_S):
+                w0 = s._effekt()
+                await s.lader.lad(saa, False)
+                # 8 → 6 A: den skal også være faldet mindst 1 A. En bil, der selv holder sig på 7 A, passer ellers med begge dele
+                fald = lambda w: foerst < saa or any(w0 - w >= k * volt and w / (k * volt) <= saa + 1.5 for k in faser)  # noqa: E731
+                r["strom"] = await vent(lambda w: passer(w, saa - 1.5, saa + 1.5) and fald(w), VENT_S)
         if r["start"] and await vent(lambda w: _foelger(s._v(HUS), hus0, w), HUS_S):
             hus1, w1 = s._v(HUS), s._effekt()
     except Exception as e:  # noqa: BLE001 – enhver fejl fra laderens integration er et svar, ikke et nedbrud (stoppet nedenfor skal altid nås)
         r["fejl"] = f"{type(e).__name__}: {str(e)[:120]}"
     finally:
-        for _ in range(3):
+        for n in range(3):
+            taalmod = 30 if n < 2 else STOP_S  # stadig over hovedsikringen: send stop igen efter 30 s
             try:
                 await asyncio.wait_for(s.lader.stop(), 30)
-            except Exception:  # noqa: BLE001 – prøv igen (højst tre gange)
-                pass
-            if await vent(lambda w: w < 300, STOP_S):
+            except Exception:  # noqa: BLE001 – prøv igen med det samme (højst tre gange)
+                taalmod = 0
+            if await vent(lambda w: w < 300, STOP_S, taalmod):
                 r["stop"] = r["start"]  # et stop tæller kun, hvis den først ladede
                 # brugerens egen strøm tilbage – men en lader, der kun stoppes med 0 A (OCPP, Easee), bliver på 0 A: der er ingen styring
                 # endnu, der kan stoppe den igen. Den står stoppet, til brugeren vælger en tilstand (så overtager styringen) eller sætter stikket i igen.
@@ -198,7 +205,11 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
                     except Exception:  # noqa: BLE001
                         pass
                 break
+        else:  # stoppet blev aldrig bekræftet – laderen kan stå på 0 A alligevel (1.1.11: før sagde teksten "Intet er ændret")
+            r["uvis"] = True
+            if s.lader.egen is not None:
+                r["egen"] = s.lader.egen
     # … og faldt igen ved stop: to kanter, så en anden last, der tændte samtidig, ikke ligner laderen
-    r["inde"] = r["stop"] and hus1 is not None and await vent(lambda _w: _foelger(hus1, s._v(HUS), w1), HUS_S)
+    r["inde"] = r["stop"] and hus1 is not None and await vent(lambda _w: _foelger(hus1, s._v(HUS), w1), HUS_S, HUS_S)
     return r
 

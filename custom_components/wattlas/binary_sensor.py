@@ -2,11 +2,14 @@
 delay_on/delay_off kræver tilstanden uafbrudt i den tid (en ændring tilbage afbryder), og den sidste tilstand gendannes ved opstart."""
 from __future__ import annotations
 
+
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.core import callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 
+from . import selvtjek
 from .indstilling import tilfoej
 from .sensor import _HA_EGNE, Beregnet, _nye
 from .strompris import Laeser
@@ -14,7 +17,7 @@ from .strompris import Laeser
 
 async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
     if discovery_info is not None:
-        tilfoej(hass, "binary_sensor", add, lav=lambda: _nye(hass, "binary_sensor", BinaerSensor))
+        tilfoej(hass, "binary_sensor", add, lav=lambda: _nye(hass, "binary_sensor", lambda b: (SelvtjekSensor if b.klasse == "selvtjek" else BinaerSensor)(b)))
 
 
 class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):
@@ -64,3 +67,26 @@ class BinaerSensor(Beregnet, BinarySensorEntity, RestoreEntity):
             self._attr_is_on = ny
             self.async_write_ha_state()
         self._forsinket = async_call_later(self.hass, forsinkelse, saet)
+
+
+class SelvtjekSensor(BinaerSensor):
+    """1.1.11: regnes én gang i døgnet af recorderens statistik (selvtjek.py); svaret står til næste dag. Uden recorder røres intet."""
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(self.hass, selvtjek.SIGNAL, self._eget_valg))
+
+    @callback
+    def _eget_valg(self) -> None:
+        self._attr_is_on = False
+        self._attr_extra_state_attributes = {**(self._attr_extra_state_attributes or {}), "varslet": False, "forklaring": selvtjek.VALGT}
+        self.async_write_ha_state()
+
+    @callback
+    def _aendret(self, _ev) -> None:
+        self.async_schedule_update_ha_state(True)
+
+    async def async_update(self) -> None:
+        if (rows := await selvtjek.hent(self.hass)) is None:
+            return
+        self._attr_is_on, self._attr_extra_state_attributes = selvtjek.selvtjek(Laeser(self.hass), rows)

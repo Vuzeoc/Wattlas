@@ -67,7 +67,7 @@ kommer der intet forslag. Det er kun et forslag: intet ændres, før du har valg
 
 | Helper | Eksempel |
 |---|---|
-| `wattlas_solprognose_entitet` | `sensor.…_power_now` fra Helios Forecast, eller en anden sensor i samme format ([SOLPROGNOSE.md](SOLPROGNOSE.md)) |
+| `wattlas_solprognose_entitet` | `sensor.…_power_now` fra Helios Forecast, eller en anden sensor i samme format ([SOLPROGNOSE.md](SOLPROGNOSE.md)). Uden solceller: `ingen` (sættes af *Jeg har ingen solceller* i opsætningen og under Konfigurer → Forbindelser) |
 | `wattlas_vejr_entitet` | `weather.forecast_hjem` |
 | `wattlas_udetemperatur_entitet` | `sensor.udetemperatur` – **valgfri**. Tom = vejr-entitetens aktuelle temperatur bruges. En egen sensor er lidt mere præcis, men det er ikke nødvendigt |
 

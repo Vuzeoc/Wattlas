@@ -224,6 +224,23 @@ def _plads(maks: float, pv: float) -> float:
     return maks - sol - min(sol, MARGEN_W)
 
 
+def _loft(L: Laeser, v: dict, nu: float) -> float:
+    """Det højeste, programmets effekt må være: planens afladning, afladeeffekten og pladsen under eksportloftet (ukendt sol = 0) – og ikke op
+    over en nedskruning i denne halvtime (1.1.3 f)."""
+    pv = tal(L.st(PV))
+    if pv is None or not math.isfinite(pv):
+        return 0.0
+    loft = min(tal(v["p_batt"], 0), tal(L.st("number.wattlas_maks_afladeeffekt_w"), 0), _plads(eksportloft(L, 0), pv))
+    return min(loft, d["ned_loft"]) if nu < (d := _d(L.hass)).get("ned_til", 0) else loft
+
+
+def _i_trin(hass: HomeAssistant, w: float) -> float:
+    """w rundet ned til kanalens trin (Growatt: procent af afladeeffekten) – det, inverteren faktisk får besked på."""
+    from .kanalstyring import kanal
+    trin = k.salgstrin_w() if (k := kanal(hass)) is not None else 0
+    return math.floor(w / trin) * trin if trin > 0 else w
+
+
 def inverter_salgsloft(hass: HomeAssistant) -> float | None:
     """1.1.3: inverterens eget loft for salget i alt (W; Deye Solarman: Max Sell Power) – None: kanalen har intet kendt, eller det kan ikke
     læses. Dør HA midt i et salg, er det det eneste loft for solens eksport."""
@@ -321,6 +338,10 @@ def grund(L: Laeser, v: dict) -> str | None:
     hus = _hus(L, False)
     if hus is None or hus + MIN_W > min(pb, afl):
         return "huset bruger planens afladning"
+    # 1.1.11: det samme, når eksportloftet (eller kanalens trin) holder effekten nede: huset tager sin del først, så der blev købt i stedet for
+    # solgt, til forsøget blev opgivet. Kun før start – et salg, der kører, skrues ned (nederst)
+    if not inde and hus + MIN_W > _i_trin(L.hass, _loft(L, v, L.nu().timestamp())):
+        return "eksportloftet kan ikke bære både huset og et salg"
     if _net(L, False) > MARGEN_W and saelger(L.hass) and _d(L.hass).get("bekraeftet"):  # (før salget kan huset købe – det er ikke salgets import; VM 5/12)
         return "salget giver import"
     from .fasevagt import frossen
@@ -383,10 +404,8 @@ def effekt(L: Laeser, v: dict, forrige: float | None, eff_t: float, nu: float, b
     afl = min(tal(v["p_batt"], 0), tal(L.st("number.wattlas_maks_afladeeffekt_w"), 0))  # batteriets grænse: planens afladning og afladeeffekten
     pv = tal(L.st(PV))  # (audit 7/12 fund 1: ukendt sol = intet over MIN_W)
     maks = eksportloft(L, 0)
-    loft = min(afl, _plads(maks, pv)) if pv is not None and math.isfinite(pv) else 0.0
+    loft = _loft(L, v, nu)
     oensket = min(-tal(v["p_net"], 0), maks)
-    if nu < (d := _d(L.hass)).get("ned_til", 0):  # (1.1.3 f: skruet ned i denne halvtime – ikke op over det igen)
-        loft = min(loft, d["ned_loft"])
 
     def hel(x: float) -> int:
         return int(max(MIN_W, math.floor(min(loft, x) / 100) * 100))

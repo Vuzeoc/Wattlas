@@ -9,13 +9,13 @@ from datetime import date, datetime, time, timedelta
 
 from homeassistant.util import dt as dt_util
 
-from .strompris import Beskrivelse, Laeser, Resultat, er_tal, tal
+from .strompris import Beskrivelse, Laeser, Resultat, er_tal, i_skygge, tal
 
 UDE, VEJR, WORKDAY = "text.wattlas_udetemperatur_entitet", "text.wattlas_vejr_entitet", "text.wattlas_workday_entitet"
 PRIS, SOLCAST, FORSIGTIG = "text.wattlas_pris_entitet", "text.wattlas_solcast_entiteter", "number.wattlas_sol_forsigtig"
 ALARMER = tuple(f"binary_sensor.emhass_ui_{a}" for a in ("planfejl", "datafejl", "styrekanalfejl", "inverterfejl", "netbelastning", "temperatur",
                                                           "lav_soc", "indstillingsfejl", "lader_ikke", "soc_afvigelse",
-                                                          "ikke_givet_tilbage", "fase_frossen", "batterirum_kold"))  # (ikke i 0.9.0's skabelon: 1.0.0 audit 3/12 A5, 1.1.5, 1.1.7)
+                                                          "ikke_givet_tilbage", "fase_frossen", "batterirum_kold", "selvtjek"))  # (ikke i 0.9.0's skabelon: 1.0.0 audit 3/12 A5, 1.1.5, 1.1.7, 1.1.11)
 
 
 def as_datetime(v):
@@ -136,6 +136,8 @@ def _solcast_kilder(L: Laeser) -> tuple[str, ...]:
 # --- problem (wattlas_status.yaml) ---
 def problem(L: Laeser) -> Resultat:
     paa = [s for e in reversed(ALARMER) if (s := L.hass.states.get(e)) is not None and s.state == "on"]  # som expand(): bagfra
+    if i_skygge(L):  # 1.1.11: en styrekanal, der ikke er klar, er ventet, så længe Wattlas intet skriver (orange på Overvågning)
+        paa = [s for s in paa if s.entity_id != "binary_sensor.emhass_ui_styrekanalfejl"]
     return len(paa) > 0, {"alarmer": [s.name for s in paa]}, True
 
 
@@ -147,5 +149,6 @@ SENSORER = (
     Beskrivelse("wattlas_spotpris", "Wattlas spotpris", "mdi:cash", spotpris, lambda L: (PRIS, _pris(L)[0]), enhed="kr/kWh", state_class="measurement"),
     Beskrivelse("wattlas_solprognose_solcast", "Wattlas solprognose Solcast", "mdi:solar-power-variant", solcast, _solcast_kilder,
                 enhed="W", device_class="power", minut=True, klasse="uden_attributter"),  # (listen er for stor til databasen – før recorder: exclude)
-    Beskrivelse("wattlas_problem", "Wattlas problem", None, problem, ALARMER, enhed=None, device_class="problem", domaene="binary_sensor"),
+    Beskrivelse("wattlas_problem", "Wattlas problem", None, problem,
+                (*ALARMER, "switch.wattlas_skygge", "switch.emhass_har_overtaget"), enhed=None, device_class="problem", domaene="binary_sensor"),
 )

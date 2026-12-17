@@ -84,7 +84,7 @@ def _skriv_snart(hass: HomeAssistant, lager: tuple) -> None:
 # også i lageret – HA glemmer dem 7 dage efter, at entiteten sidst fandtes. Tallet: højst så ofte (s) sætter sensoren en skrivning i gang
 # (regnskabet skifter hvert 30. s – ellers en skrivning af hele lageret hvert minut; det nyeste står i hukommelsen og kommer med næste gang)
 SENSORER_GEMT = {"sensor.energi_dagslog": 0, "sensor.wattlas_regler": 0, "sensor.emhass_besparelse_regnskab": 900,
-                 "sensor.wattlas_ugerapport": 0}
+                 "sensor.wattlas_ugerapport": 0, "sensor.wattlas_anlaegstjek": 0}
 SENSOR_T = f"{DOMAIN}_sensorer_gemt_t"  # hass.data: entity_id → loopets tid for sidste skrivning, sensoren satte i gang
 
 

@@ -23,7 +23,7 @@ from .batterisalg import tilladt
 from .inddata import heltal
 from .kilder import as_timestamp, rund
 from .plan import kandidat
-from .strompris import Laeser, er_tal, koeb, salg, tal, tarif
+from .strompris import Laeser, er_tal, koeb, salg, tal, tarif, uden_sol
 
 _LOGGER = logging.getLogger(__name__)
 SPOT, SOL = "sensor.wattlas_spotpris", "text.wattlas_solprognose_entitet"
@@ -42,7 +42,9 @@ def _lokal(ts: float, fmt: str) -> str:
 def prognose(L: Laeser, start_ts: float) -> dict:
     """Sol, købs- og salgspris pr. halve time fra nu: horisonten er alle kendte priser, men aldrig længere end solprognosen og højst 72
     halvtimer. En halvtime uden to solværdier eller uden pris er en fejl (`fejl`); vintertidens gentagne kl. 02 udfyldes med 0, når
-    solprognosen er 0 lige før og efter. Som variablen `prognose` i script.emhass_test_helios."""
+    solprognosen er 0 lige før og efter. Som variablen `prognose` i script.emhass_test_helios. Uden solceller (valgt i opsætningen) er solen 0,
+    og horisonten følger kun priserne."""
+    ingen = uden_sol(L)
     pv = L.attr(L.st(SOL), "forecast") or []
     priser = (L.attr(SPOT, "raw_today") or []) + (L.attr(SPOT, "raw_tomorrow") or [])
     start = float(start_ts)
@@ -57,12 +59,12 @@ def prognose(L: Laeser, start_ts: float) -> dict:
     for pt, p in pvt:
         if pt > 0 and er_tal(_g(p, "watts")):
             slut_sol = max(slut_sol, pt + 900)
-    n = min(72, max(0, int((min(slut_pris, slut_sol) - start) / 1800)))
+    n = min(72, max(0, int(((slut_pris if ingen else min(slut_pris, slut_sol)) - start) / 1800)))
     T = {k: tal(L.st(e), 0) for k, e in _T.items()}
     ud: dict[str, list] = {"pv": [], "koeb": [], "salg": [], "fejl": []}
     for i in range(n):
         ts = start + i * 1800
-        watts = [float(_g(p, "watts")) for t, p in pvt if ts <= t < ts + 1800 and er_tal(_g(p, "watts"))]
+        watts = [0.0, 0.0] if ingen else [float(_g(p, "watts")) for t, p in pvt if ts <= t < ts + 1800 and er_tal(_g(p, "watts"))]
         slot_priser, time_pt, time_pris = [], 0, None
         for pt, p in prt:
             if ts <= pt < ts + 1800 and er_tal(_g(p, "price")):
@@ -460,7 +462,7 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     if p["intervaller"] < 4 or p["fejl"] or len(p["pv"]) != p["intervaller"]:
         _besked(hass, f"Ingen ny plan. {p['intervaller']} halvtimer med prisdækning (mindst 4 kræves). Manglende eller tvetydige "
                                              f"data: {', '.join(p['fejl'])}", "EMHASS – prognosedata mangler", "emhass_planfejl")
-        raise Stop("Mindst to timers sammenhængende, komplette pris- og solprognosedata kræves.")
+        raise Stop(f"Mindst to timers sammenhængende, komplette {'prisdata' if uden_sol(L) else 'pris- og solprognosedata'} kræves.")
     try:
         vejr = await hass.services.async_call("weather", "get_forecasts", {"type": "hourly"}, target={"entity_id": L.st("text.wattlas_vejr_entitet")},
                                               blocking=True, return_response=True)

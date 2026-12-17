@@ -53,6 +53,12 @@ def modsagt(hass: HomeAssistant, eid: str, v: Any) -> bool:
     return o is not None and (o[0] in (None, "on", "Both") if v == "off" else not _ens(o[0], v))
 
 
+def seneste(hass: HomeAssistant, eid: str, vist: str) -> Any:
+    """Det, inverteren efter alt at dømme står på: Wattlas' seneste ordre, mens den er frisk, ellers det, HA viser."""
+    o = _frisk(hass, eid)
+    return o[0] if o and o[0] is not None else vist
+
+
 def overskrevet(hass: HomeAssistant, eid: str, vist: str) -> Any:
     """Ordren, hvis HA viser det, der stod FØR den, og har gjort det siden (senest LANDER_S efter) – ellers None: så har brugeren selv ændret det."""
     o, s = _frisk(hass, eid), hass.states.get(eid)

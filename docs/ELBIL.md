@@ -63,6 +63,11 @@ fra nettet, viger det for bilen.
 - Wattlas' målinger skal være friske. Mangler de i to minutter, stoppes ladningen.
 - **Kun én må styre.** Slå laderens tidsplan, smart-opladning og solstyring fra, også i bilen.
 - Sky-ladere (fx Easee, Zaptec, Wallbox) hæves højst hvert kvarter og sænkes med det samme, men skyen kan være langsom eller nede.
+- **Easee:** Wattlas starter og skruer kun med laderens *dynamiske grænse* og stopper med pause og 0 A. Den bruger ikke *genoptag*: den nulstiller ifølge Easee
+  grænsen, så bilen kunne lade på fuld strøm. Siger prøven *Start ✗*, så se først, om der er en ladeplan i Easees app.
+- **Ladere, der kun stoppes med 0 A (Easee, OCPP):** efter prøven står laderen på 0 A med vilje, fordi ingen passer på faserne endnu. Gemmer du den, gives den fri,
+  når Wattlas står på *Slip laderen*. Går prøven ikke godt nok, gemmes laderen ikke – så spørger Wattlas, om du vil give den fri med det samme eller lade den stå.
+  Den er også fri igen, når du sætter strømmen op i laderens app eller tager stikket ud og sætter det i.
 - **OCPP:** sæt laderen til HA's OCPP-integration (vælg 10–20 s som måleinterval). Stop sendes som 0 A. Brug **ikke** integrationens egen *Charge Control* til at stoppe:
   nogle ladere lader videre på 6 A, mens Home Assistant viser 0 W.
 
@@ -77,6 +82,7 @@ fra nettet, viger det for bilen.
 - **Home Assistants OCPP-integration** er prøvet i en test-installation mod en falsk OCPP-lader: prøven, lad nu, stop, start igen, skygge og genstart af Home Assistant.
   Den rigtige lader er endnu ikke kørt gennem Home Assistants OCPP-integration.
 - **Easee, Zaptec, Wallbox og de andre på listen** er kun prøvet i de automatiske tests med falske ladere.
+  Easee blev rettet i 1.1.11, efter at prøven fejlede hos en bruger. Rettelsen bygger på Easees egen beskrivelse og er ikke prøvet på en rigtig Easee endnu.
 
 ## Sikkerhed
 - **Wattlas tror på målingen, ikke på svaret.** Stopper bilen ikke, sendes stop igen, og du får besked. Trækker den mere, end Wattlas bad om, stoppes den.

@@ -132,8 +132,43 @@ async def ikke_givet_tilbage():
     S('binary_sensor.emhass_ui_datafejl', 'on', {'friendly_name': 'Datafejl'}); await hass.async_block_till_done()
     S('binary_sensor.emhass_ui_datafejl', 'off', {'friendly_name': 'Datafejl'}); await hass.async_block_till_done()
     assert kald[3:] == ['Normal igen: Ikke givet tilbage', 'Kontrollér: Datafejl', 'Normal igen: Datafejl'], kald
+    # 1.1.11: selvtjekket går også fra, når det ikke kunne tjekke (ferie, for få målinger). Det er ikke "Normal igen"
+    E, kald[:] = 'binary_sensor.emhass_ui_selvtjek', []
+    S(E, 'off', {'friendly_name': 'Selvtjek', 'forklaring': 'x'}); await hass.async_block_till_done()
+    for v, f in (('on', 'for lidt'), ('off', 'Ikke tjekket: ferie'), ('on', 'for lidt'), ('off', 'Batteriet fik den strøm, det plejer.')):
+        S(E, v, {'friendly_name': 'Selvtjek', 'forklaring': f}); await hass.async_block_till_done()
+    assert kald == ['Kontrollér: Selvtjek', 'Kontrollér: Selvtjek', 'Normal igen: Selvtjek'], kald
     await hass.async_stop(force=True)
     print('Inverteren ikke givet tilbage: advarsel, og ingen "Normal igen" for de andre imens: OK')
+
+
+async def styrekanal_i_skygge():
+    """1.1.11: i skygge sender en styrekanal, der ikke er klar, ingen besked – men den kommer, når skygge slås fra, og andre advarsler som før."""
+    hass = await ny_hass()
+    kald, K = [], SB.KANALFEJL
+    hass.services.async_register('script', 'emhass_ui_send_besked', lambda call: kald.append(call.data['titel']))
+    for tj in ('create', 'dismiss'):
+        hass.services.async_register('persistent_notification', tj, lambda call: None)
+
+    async def S(e, v):
+        hass.states.async_set(e, v, {'friendly_name': e.split('_')[-1]}); await hass.async_block_till_done()
+        ud, kald[:] = list(kald), []
+        return ud
+    for e, v in (('switch.emhass_ui_recovery', 'on'), ('switch.emhass_styring_aktiv', 'on'), (SB.SKYGGE, 'on'), ('switch.emhass_har_overtaget', 'off'),
+                 (K, 'off'), ('binary_sensor.emhass_ui_datafejl', 'off')):
+        await S(e, v)
+    SB.opret(hass); await hass.async_block_till_done()
+    assert await S(K, 'on') == [] and await S(K, 'off') == [], 'skygge: hverken advarsel eller "Normal igen"'
+    assert await S('binary_sensor.emhass_ui_datafejl', 'on') == ['Kontrollér: datafejl'], 'de andre advarsler som før'
+    await S(K, 'on')
+    assert await S(SB.SKYGGE, 'off') == ['Kontrollér: styrekanalfejl'], 'skygge fra: advarslen kommer nu'
+    assert await S(K, 'off') == ['Normal igen: styrekanalfejl'] and await S(K, 'on') == ['Kontrollér: styrekanalfejl']
+    await S(K, 'off'); await S(SB.SKYGGE, 'on')
+    assert await S(SB.SKYGGE, 'off') == [], 'styrekanalen klar: ingen besked'
+    await S('switch.emhass_har_overtaget', 'on'); await S(SB.SKYGGE, 'on')
+    assert await S(K, 'on') == ['Kontrollér: styrekanalfejl'], 'skygge slået til, men inverteren ikke givet tilbage endnu: som før'
+    await hass.async_stop(force=True)
+    print('Styrekanalen i skygge: ingen besked, men den kommer, når skygge slås fra: OK')
 
 
 async def main():
@@ -150,4 +185,5 @@ async def main():
 
 asyncio.run(opstart())
 asyncio.run(ikke_givet_tilbage())
+asyncio.run(styrekanal_i_skygge())
 asyncio.run(main())

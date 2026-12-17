@@ -17,11 +17,12 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, cal
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from . import diagnose, historik, indstilling, kontrol
-from .const import DOMAIN
+from . import anlaegstjek, diagnose, historik, indstilling, kontrol
+from .const import BESKED_SENDT, DOMAIN
 from .strompris import Laeser, logbog, som_skabelon, tal
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ async def besked(hass: HomeAssistant, title: Any = "Wattlas", message: Any = "",
     async with _laas(hass, "besked"):
         await hass.services.async_call("persistent_notification", "create", {"title": t, "message": m}  # (fast id = kun den nyeste står)
                                        | ({"notification_id": _s(notification_id)} if notification_id else {}), blocking=True)
+        async_dispatcher_send(hass, BESKED_SENDT, notification_id or (data.get("tag") if isinstance(data, dict) else None), t, m)  # (kun et signal – se const.py)
         h = hass.states.get(HANDLING)
         if h is None or not _HANDLING_RE.match(h.state):
             return
@@ -239,6 +241,12 @@ def opret(hass: HomeAssistant) -> None:
     async def _diagnose(call: ServiceCall) -> None:
         await diagnose.gem(hass, *([call.data["cause"]] if "cause" in call.data else []))
 
+    async def _anlaegstjek(_call: ServiceCall) -> None:  # 1.1.11: knappen "Tjek nu"
+        await anlaegstjek.koer(hass)
+
+    async def _nyt_niveau(_call: ServiceCall) -> None:  # … "Det er mit eget valg": hændelsen afsluttes, og der sammenlignes fra i dag
+        await anlaegstjek.koer(hass, nyt=True)
+
     async def _hvadhvis(call: ServiceCall) -> None:
         await hvadhvis(hass, dict(call.data))
 
@@ -260,6 +268,8 @@ def opret(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "besked", _besked)  # (intet skema: scriptet tog alt og skrev det som tekst)
     hass.services.async_register(DOMAIN, "testbesked", _enkelt(hass, "testbesked", _testbesked))
     hass.services.async_register(DOMAIN, "diagnose", _diagnose)
+    hass.services.async_register(DOMAIN, "anlaegstjek", _anlaegstjek)
+    hass.services.async_register(DOMAIN, "nyt_niveau", _nyt_niveau)
     hass.services.async_register(DOMAIN, "hvadhvis", _enkelt(hass, "hvadhvis", _hvadhvis))
     hass.services.async_register(DOMAIN, "tilsidesaet", _tilsidesaet,  # (en ukendt tilstand: intet sker – scriptet fejlede først i logbogen)
                                  schema=vol.Schema({vol.Required("tilstand"): vol.In(TILSTANDE)}, extra=vol.ALLOW_EXTRA))

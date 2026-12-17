@@ -17,7 +17,8 @@ sys.path.insert(0, str(REPO))
 from custom_components.wattlas import kilder as KI  # noqa: E402
 from custom_components.wattlas.hjaelpere import HJAELPERE  # noqa: E402
 NY_ALARM = 'binary_sensor.emhass_ui_ikke_givet_tilbage'
-NYE = (NY_ALARM, 'binary_sensor.emhass_ui_fase_frossen', 'binary_sensor.emhass_ui_batterirum_kold')  # (1.1.5: fasemålingen står stille, 1.1.7: koldt ved batteriet)
+NYE = (NY_ALARM, 'binary_sensor.emhass_ui_fase_frossen', 'binary_sensor.emhass_ui_batterirum_kold',
+       'binary_sensor.emhass_ui_selvtjek')  # (1.1.5: fasemålingen står stille, 1.1.7: koldt ved batteriet, 1.1.11: selvtjek)
 
 
 def render(skabelon, hass):
@@ -139,6 +140,16 @@ async def main():
     S(NY_ALARM, 'off'); S(NYE[1], 'on', {'friendly_name': 'Wattlas fasemåling står stille'})
     v, attr, _ = problem.beregn(KI.Laeser(hass))
     assert v is True and attr['alarmer'] == ['Wattlas fasemåling står stille'], (v, attr)
+    # 1.1.11: en styrekanal, der ikke er klar, tæller ikke i skygge – men igen, når Wattlas styrer, og andre advarsler tæller altid
+    KF, SK = 'binary_sensor.emhass_ui_styrekanalfejl', 'switch.wattlas_skygge'
+    S(NYE[1], 'off'); S(KF, 'on', {'friendly_name': 'Styrekanal'}); S('switch.emhass_har_overtaget', 'off')
+    for sk, ekstra, navne in (('on', 'off', []), ('off', 'off', ['Styrekanal']), ('on', 'on', ['Ikke tilbage'])):
+        S(SK, sk); S(NY_ALARM, ekstra, {'friendly_name': 'Ikke tilbage'})
+        v, attr, _ = problem.beregn(KI.Laeser(hass))
+        assert (v, attr['alarmer']) == (bool(navne), navne), (sk, v, attr)
+    kilder = problem.kilder(KI.Laeser(hass)) if callable(problem.kilder) else problem.kilder
+    assert {SK, 'switch.emhass_har_overtaget'} <= set(kilder), 'genberegnes, når skygge skiftes'
+    S(SK, 'off'); S(KF, 'off'); S(NY_ALARM, 'off')
     print('Wattlas problem med "ikke givet tilbage" (ny i 1.0.0) og "fasemåling står stille" (1.1.5): OK')
 
     # 2) en ny kilde i indstillingen følges (som en skabelon): sensoren genberegnes ved ændringer i den nye kilde, ikke i den gamle

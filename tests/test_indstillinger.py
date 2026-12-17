@@ -58,6 +58,7 @@ async def main():
     assert reg.async_get('number.wattlas_forbruger1_effekt').platform == 'wattlas' and reg.async_get('number.wattlas_forbruger1_effekt').unique_id == 'wattlas_forbruger1_effekt'
     await hass.async_stop(force=True)
     assert st(hass, 'select.wattlas_lader_tilstand') == 'fra' and hass.states.get('select.wattlas_lader_tilstand').attributes['options'] == ['fra', 'stop', 'lad_nu', 'klar', 'sol']
+    assert st(hass, 'switch.wattlas_ugeforslag') == 'on', '1.1.11: til fra start'
     assert st(hass, 'switch.emhass_ui_push') == 'on' and st(hass, 'switch.emhass_fuld_opladning') == 'off', 'startværdi (initial) som input_boolean'
     from custom_components.wattlas import kerne as W  # platformen time.py må ikke skygge for standardbibliotekets time i pakken (én genstart ved opdatering)
     assert isinstance(W._ro(), float), W._ro
@@ -179,6 +180,13 @@ async def main():
     glem()
     hass = await ny_hass(cfg=cfg, gemt=[('input_number.wattlas_fase_graense_a', '18', 0), ('text.wattlas_forbruger1_navn', 'Gammel', 30 * 86400)])
     assert (st(hass, 'number.wattlas_fase_graense_a'), st(hass, 'text.wattlas_forbruger1_navn')) == ('18.0', 'Pool'),         (st(hass, 'number.wattlas_fase_graense_a'), st(hass, 'text.wattlas_forbruger1_navn'))
+    assert st(hass, 'switch.wattlas_ugeforslag') == 'on', 'opdatering fra en version uden den'
+    await hass.async_block_till_done()
+    # 1.1.11: slået fra bliver den fra ved næste start (ikke `initial`) – og til igen bliver til
+    for tj, v in (('turn_off', 'off'), ('turn_on', 'on')):
+        await hass.services.async_call('switch', tj, {'entity_id': 'switch.wattlas_ugeforslag'}, blocking=True)
+        await hass.async_stop(); hass = await ny_hass(cfg=cfg)
+        assert st(hass, 'switch.wattlas_ugeforslag') == v, (tj, st(hass, 'switch.wattlas_ugeforslag'))
     await hass.async_block_till_done()
     # fjernelse: lageret ryddes – en ny installation får standarderne, ikke de gamle grænser
     I.fjern(hass)

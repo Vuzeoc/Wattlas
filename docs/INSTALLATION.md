@@ -36,7 +36,7 @@ Maskinen skal være tændt hele tiden. Er EMHASS væk, holder Wattlas op med at 
      solprognose og vejr. Mangler noget, står der en knap, der åbner den rigtige side. Installér det, og tryk *Send* for
      at tjekke igen.
    - **Forbindelser:** EMHASS-adressen udfyldes selv, når app'en findes. Indsæt API-nøglen fra EMHASS-app'en, og vælg
-     solprognose og vejr på listen.
+     solprognose og vejr på listen. Har du kun batteri, så slå *Jeg har ingen solceller* til og lad solprognosen stå tom.
    - **Batteri, elnet og priser:** tallene fra datablade og elregning. Hvert felt har en forklaring.
 4. Wattlas sætter sig selv op: styringen, sensorerne, kortene og de to sidepaneler (*Wattlas* og *Wattlas Styring*) er
    integrationens egne – der lægges intet i `/config` (ingen YAML, ingen `packages`).
@@ -85,7 +85,7 @@ Styringen kan ikke starte, før trin 6 er gjort færdigt. Den har en startspærr
 | **EMHASS** (app/add-on, version 0.18 eller nyere) | laver planen | Indstillinger → Apps → Butik → tilføj `https://github.com/davidusb-geek/emhass-add-on` |
 | **Energi Data Service** (HACS) – *eller Nordpool* | spotpriser → `sensor.energi_data_service` | HACS → søg "Energi Data Service". Sæt pris **inkl. moms**, uden tariffer. Bruger du **Nordpool** (HACS), så vælg dens sensor under *Spotpriser* i opsætningen, og sæt hak, hvis den er uden moms. Øre og MWh klarer Wattlas selv |
 | **Workday** (indbygget) | hverdage/fridage i regler → `binary_sensor.workday_sensor` | Indstillinger → Enheder og tjenester → Tilføj → Workday, land Danmark. Hedder entiteten `binary_sensor.workday_sensor_dk` (HA 2026.11), så omdøb den til `binary_sensor.workday_sensor` |
-| En **solprognose** med attributten `forecast` (liste af `{datetime, watts}`) | solen i planen | **Helios Forecast** (HACS) anbefales, Wattlas er bygget til den. Andre kræver samme format med kvarterstal, se [SOLPROGNOSE.md](SOLPROGNOSE.md) |
+| En **solprognose** med attributten `forecast` (liste af `{datetime, watts}`) | solen i planen | **Helios Forecast** (HACS) anbefales, Wattlas er bygget til den. Andre kræver samme format med kvarterstal, se [SOLPROGNOSE.md](SOLPROGNOSE.md). Har du ingen solceller, skal du ikke bruge en |
 | En **vejr-entitet** (`weather.…`) med timeprognose | temperatur-justeret husforbrug | fx Met.no (indbygget) |
 | En **udetemperatur-sensor** (valgfri) | samme | hvilken som helst `sensor.…` i °C. Udelader du den, bruges vejr-entitetens temperatur |
 | Inverterens integration | styrekanal | Deye: [ha-solarman](https://github.com/davidrapan/ha-solarman) (HACS). SunMate: SunMate-integrationen |
@@ -120,7 +120,7 @@ inverteren (eller via Solarman) til de tider. Wattlas skriver kun SOC, effekt og
 - sikringer: strøm pr. fase og importloft
 - nettarif og afgifter (hentes selv, hvis du vælger netselskab under Konfigurer → Netselskab – ellers fra din netselskabs- og elregning)
 - EMHASS-adresse og API-nøgle
-- solprognose- og vejr-entitet (udetemperatur-sensor er valgfri)
+- solprognose (eller *Jeg har ingen solceller*) og vejr-entitet (udetemperatur-sensor er valgfri)
 - batteriets slidpris `wattlas_slid` (står den på 0, regner planen batteriet som gratis at bruge – se KONFIGURATION.md)
 - slå *Ugentlig fuldladning* til på **Wattlas Styring → Styring** (integrationen gør det selv; manuelt starter den slukket)
 

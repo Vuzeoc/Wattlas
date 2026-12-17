@@ -11,28 +11,36 @@ from homeassistant.core import Event, EventStateChangedData, HomeAssistant, call
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from .strompris import Laeser, som_skabelon
+from .selvtjek import IKKE_TJEKKET
+from .strompris import Laeser, i_skygge, som_skabelon
 from .tjenester import send_besked
 from .udloesere import efter_start
 
 PROBLEMER = tuple(f"binary_sensor.emhass_ui_{n}" for n in ("planfejl", "spaerre", "datafejl", "netbelastning", "temperatur", "inverterfejl",
                                                            "lav_soc", "indstillingsfejl", "lader_ikke", "styrekanalfejl",
-                                                           "fase_advarsel", "elmaaler_fejl", "ikke_givet_tilbage", "fase_frossen", "batterirum_kold"))  # (faseværnet: kun med elmåler)
+                                                           "fase_advarsel", "elmaaler_fejl", "ikke_givet_tilbage", "fase_frossen", "batterirum_kold", "selvtjek"))  # (faseværnet: kun med elmåler)
 TILBAGE = "binary_sensor.emhass_ui_ikke_givet_tilbage"
 SOC = "binary_sensor.emhass_ui_soc_afvigelse"
+KANALFEJL, SKYGGE = "binary_sensor.emhass_ui_styrekanalfejl", "switch.wattlas_skygge"
 
 
 def _j(x) -> str:
     return "None" if x is None else str(x)  # (som Jinja skriver None)
 
 
+def staar_stadig(L: Laeser, eid: str) -> bool:
+    """Advarslen er gået fra, men det er ikke "Normal igen": inverteren er ikke givet tilbage (advarslen gik kun fra, fordi styringen blev slået fra – A5. Også
+    før TILBAGE selv er slået til: de andre går fra efter 60 s, den til efter 120 s), eller selvtjekket kunne ikke tjekke (fx ferie)."""
+    ikke_tilbage = eid != TILBAGE and (L.st(TILBAGE) == "on" or (L.st("switch.emhass_styring_aktiv") == "off" and L.st("switch.emhass_har_overtaget") == "on"))
+    return ikke_tilbage or str(L.attr(eid, "forklaring") or "").startswith(IKKE_TJEKKET)
+
+
 async def problem(hass: HomeAssistant, eid: str, problem_: bool) -> None:
     """Automationen emhass_ui_problem_beskeder for én udløsning (problem eller "normal igen")."""
     L = Laeser(hass)
-    # (ikke "Normal igen", mens inverteren ikke er givet tilbage: advarslen gik kun fra, fordi styringen blev slået fra – A5. Også før TILBAGE
-    #  selv er slået til: de andre går fra efter 60 s, den til efter 120 s)
-    ikke_tilbage = eid != TILBAGE and (L.st(TILBAGE) == "on" or (L.st("switch.emhass_styring_aktiv") == "off" and L.st("switch.emhass_har_overtaget") == "on"))
-    if not problem_ and (L.st("switch.emhass_ui_recovery") != "on" or ikke_tilbage):
+    if eid == KANALFEJL and i_skygge(L):  # 1.1.11: i skygge skriver Wattlas intet – beskeden kommer, når skygge slås fra (opret)
+        return
+    if not problem_ and (L.st("switch.emhass_ui_recovery") != "on" or staar_stadig(L, eid)):
         return
     navn = _j(L.attr(eid, "friendly_name"))
     tekst = (_j(L.attr(eid, "forklaring")) if problem_ else "Denne advarsel er ikke længere aktiv. Øvrige advarsler kan stadig være aktive.") + (
@@ -121,6 +129,13 @@ def opret(hass: HomeAssistant):
             hass.async_create_task(koer(e.data["entity_id"], n == "on"))
 
     @callback
+    def skygge_fra(e: Event[EventStateChangedData]) -> None:
+        """Skygge slås fra, mens styrekanalen ikke er klar: advarslen var tavs i skygge og skifter ikke igen – den sendes nu."""
+        gl, ny, k = e.data["old_state"], e.data["new_state"], hass.states.get(KANALFEJL)
+        if gl is not None and gl.state == "on" and ny is not None and ny.state == "off" and k is not None and k.state == "on":
+            hass.async_create_task(koer(KANALFEJL, True))
+
+    @callback
     def soc_nu(_x=None) -> None:
         if soc_opg[0] is not None and not soc_opg[0].done():
             soc_opg[0].cancel()
@@ -134,5 +149,6 @@ def opret(hass: HomeAssistant):
 
     def tilmeld() -> list:
         soc_nu()  # (udløseren "homeassistant start")
-        return [async_track_state_change_event(hass, list(PROBLEMER), skift), async_track_state_change_event(hass, SOC, soc_skift)]
+        return [async_track_state_change_event(hass, list(PROBLEMER), skift), async_track_state_change_event(hass, SKYGGE, skygge_fra),
+                async_track_state_change_event(hass, SOC, soc_skift)]
     return efter_start(hass, ("emhass_ui_problem_beskeder", "emhass_ui_soc_afvigelse_besked"), tilmeld)

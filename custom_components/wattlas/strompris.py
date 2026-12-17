@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from .const import INGEN_SOL
 from .hjaelpere import DRIFT_GAMMEL
 
 
@@ -112,6 +113,16 @@ class Laeser:
     def attr(self, e: str, navn: str) -> Any:
         s = self._s(e)
         return s.attributes.get(navn) if s is not None else None
+
+
+def i_skygge(L: Laeser) -> bool:
+    """Skygge: Wattlas planlægger og viser, men skriver intet til inverteren (kontrol._skygge for en Laeser)."""
+    return L.st("switch.wattlas_skygge") == "on" and L.st("switch.emhass_har_overtaget") != "on"
+
+
+def uden_sol(L: Laeser) -> bool:
+    """Brugeren har valgt "Jeg har ingen solceller". Gælder kun prognosen, startspærren og visningen – aldrig målingerne og deres vagter."""
+    return L.st("text.wattlas_solprognose_entitet") == INGEN_SOL
 
 
 Resultat = tuple[Any, dict[str, Any], bool]  # tilstand, egenskaber, tilgængelig

@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from . import indstilling
 from .const import PAAKRAEVET, STYRING_FRA
 from .mellemled_entitet import modsagt, ordre
-from .strompris import KOERSLER, Beskrivelse, Laeser, Resultat, er_tal, logbog, tal
+from .strompris import KOERSLER, Beskrivelse, Laeser, Resultat, er_tal, logbog, tal, uden_sol
 from .udloesere import efter_start
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,9 +58,9 @@ def _workday(L: Laeser) -> str:
 
 
 def konfigureret(L: Laeser) -> Resultat:
-    """Startspærren: alle grænser og tariffer er sat (over 0), og solprognose, vejr, spotpris og Workday findes. Egenskaben "mangler" er listen."""
+    """Startspærren: alle grænser og tariffer er sat (over 0), og solprognose (eller valget "ingen solceller"), vejr, spotpris og Workday findes. Egenskaben "mangler" er listen."""
     m = [f"number.wattlas_{k}" for k in SPAERRE_TAL if not tal(L.st(f"number.wattlas_{k}"), 0) > 0]
-    if L.attr(L.st("text.wattlas_solprognose_entitet"), "forecast") is None:
+    if not uden_sol(L) and L.attr(L.st("text.wattlas_solprognose_entitet"), "forecast") is None:
         m.append("text.wattlas_solprognose_entitet")
     if not L.st("text.wattlas_vejr_entitet").startswith("weather."):
         m.append("text.wattlas_vejr_entitet")
@@ -484,12 +484,13 @@ async def genoptag(hass: HomeAssistant) -> None:
         return
     if _on(hass, BRUGBAR) and _on(hass, FRISK) and _kanal_ok(hass) and (_on(hass, OVERTAGET) or _on(hass, SKYGGE)):
         await indstilling.saet(hass, KLAR, True)
-        if _on(hass, FEJL):
+        fejl = _on(hass, FEJL)
+        await indstilling.saet(hass, FEJL, False)  # (før beskeden: historikken skal kunne se, at den er god)
+        if fejl:
             await hass.services.async_call("persistent_notification", "dismiss", {"notification_id": "emhass_opstartsfejl"}, blocking=True)
             reserve = _L(hass).st("sensor.emhass_planvalg") == "Reserve"
             await _coe(_besked(hass, "EMHASS er genoptaget", "Forbindelsen er godkendt. Styringen er genoptaget med "
                                + ("den gemte reserveplan." if reserve else "en frisk plan."), "emhass_opstart"))
-        await indstilling.saet(hass, FEJL, False)
     else:
         await _opstartsfejl(hass)
 

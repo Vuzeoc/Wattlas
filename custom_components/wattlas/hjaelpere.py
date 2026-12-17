@@ -26,7 +26,7 @@ class Hjaelper:
     initial: bool | float | None = None  # switch/number: altid denne værdi ved start (som `initial:` på input_boolean/input_number) – gemmes ikke
     valg: tuple[str, ...] = ()   # select: valgmulighederne (den første er standard)
     ny: bool = False             # findes kun i integrationen (ingen gammel YAML-hjælper at flytte værdien fra)
-    standard: float | None = None  # number: værdien, når intet er gemt (ellers mindsteværdien, som input_number)
+    standard: float | None = None  # number/switch: værdien, når intet er gemt (ellers mindsteværdien/fra, som input_*). switch: 1 = til
 
     @property
     def entity_id(self) -> str:
@@ -74,6 +74,9 @@ ANDRE: tuple[Hjaelper, ...] = (
     _s("wattlas_lader_tur", "Wattlas · elbil 100 % til næste tur", "mdi:road-variant"),
     _s("wattlas_storm", "Wattlas · stormvarsel", "mdi:weather-windy"),
     _s("wattlas_varmtvand", "Wattlas · varmt vand på billig strøm", "mdi:water-boiler"),
+    # 1.1.11: til fra start (`standard`, ikke `initial`: slået fra skal den blive fra)
+    Hjaelper("switch", "wattlas_ugeforslag", "Wattlas · forslag i ugerapporten", "mdi:lightbulb-on-outline", ny=True, standard=1),
+    Hjaelper("number", "wattlas_historik_maaneder", "Wattlas · gem overståede hændelser i", "mdi:history", 12, 60, 1, "box", "mdr.", ny=True, standard=12),
     _n("solcelle_investering", "Solceller · samlet investering", 0, 1000000, 1, "kr.", "mdi:cash-multiple"),
     _n("wattlas_kulde_w_pr_grad", "Wattlas · ekstra husforbrug pr. grad koldere (valgfri)", 0, 500, 5, "W"),
     _n("wattlas_lader_kwh", "Wattlas · elbil-lader energi pr. opladning", 1, 150, 1, "kWh", "mdi:battery-charging-medium"),
@@ -93,6 +96,8 @@ ANDRE: tuple[Hjaelper, ...] = (
     # 1.1.7: temperaturen ved batteriet (fx en føler i rummet, hvor batteriet står) – kun til overvågning, styrer intet. Tom = fra
     Hjaelper("text", "wattlas_batteri_temperatur_entitet", "Wattlas · temperatur ved batteriet (valgfri – kun overvågning)", "mdi:thermometer",
              max=255, ny=True),
+    # 1.1.11: den AI, brugeren selv har valgt (ai_task.…). Den læser kun tal og styrer intet (ai_overvaagning.py). Tom = fra
+    Hjaelper("text", "wattlas_ai_entitet", "Wattlas · AI til Anlægstjek (valgfri – styrer intet)", "mdi:robot-outline", max=255, ny=True),
     _t("wattlas_vejr_entitet", "Wattlas · vejr-entitet (weather.…)"),
     *(Hjaelper("text", f"wattlas_elmaaler_l{i}", f"Wattlas · elmåler fase {i} (valgfri – strøm i A eller effekt i W)", "mdi:meter-electric",
                max=255, ny=True) for i in (1, 2, 3)),
