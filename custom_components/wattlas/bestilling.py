@@ -254,7 +254,7 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
     et klokkeslæt (effekten under det, importloftet har plads til oven på husets højeste forbrug – en last, der ikke kan nås, gør hele
     planen uløselig). Som variablen `fb_ekstra`."""
     nu, n_int = L.nu(), heltal(prognose_["intervaller"], 0)
-    laster, ef, billige = [], 0, None  # ef: elbilens første halve time
+    laster, ef, billige, blok = [], 0, None, True  # ef: elbilens første halve time; blok: bilen i ét stræk
     for i in range(1, 4):
         f = f"wattlas_forbruger{i}"
         aktiv = L.st(f"switch.{f}_aktiv") == "on"
@@ -291,16 +291,23 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
                         sidst += 1
                 else:
                     ef, sidst = billige[0], billige[-1]
+                    blok = False  # (Fable-review 1.1.13 #7) billige timer i flere stykker: ingen tvungen blok hen over de dyre, som laderen springer over
                 es = sidst + 1
+        # (18/12) bilen lader allerede: planen regner med den fra nu, i ét stræk. En plug-in-hybrid kun, når de billige halve timer hænger sammen
+        # fra nu og rækker til hele ladningen (Fable-audit 1.1.13 #5) – ellers bestemmer de billige halve timer som før
+        n_et = int(math.ceil(et * 2))
+        if et > 0 and ev.attributes.get("i_gang") is True and (not er_tal(mk) or billige is not None and all(i in billige for i in range(n_et))):
+            ef, es = 0, max(1, min(es, n_et))
         if et > 0:
             laster.append([ep, et, es, "wattlas_lader_plan", "Wattlas elbil"])
     n = len(laster)
     if not n:
         return {}
+    # (18/12) elbilen i ét stræk (single_constant): ingen planlagte pauser midt i ladningen
     return {"number_of_deferrable_loads": n, "nominal_power_of_deferrable_loads": [x[0] for x in laster], "minimum_power_of_deferrable_loads": [0] * n,
             "operating_hours_of_each_deferrable_load": [x[1] for x in laster], "start_timesteps_of_each_deferrable_load": [ef if x[3] == "wattlas_lader_plan" else 0 for x in laster],
             "end_timesteps_of_each_deferrable_load": [x[2] for x in laster], "treat_deferrable_load_as_semi_cont": [True] * n,
-            "set_deferrable_load_single_constant": [False] * n, "set_deferrable_startup_penalty": [0] * n, "set_deferrable_max_startups": [0] * n,
+            "set_deferrable_load_single_constant": [x[3] == "wattlas_lader_plan" and blok for x in laster], "set_deferrable_startup_penalty": [0] * n, "set_deferrable_max_startups": [0] * n,
             "custom_deferrable_forecast_id": [{"entity_id": f"sensor.{x[3]}", "unit_of_measurement": "W", "friendly_name": x[4]} for x in laster],
             **({HALVE_TIMER: [billige if x[3] == "wattlas_lader_plan" else None for x in laster]} if billige else {})}
 

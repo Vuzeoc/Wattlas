@@ -577,6 +577,13 @@ tryk('boksluk'); { const s = h.states, lad = (state, a = {}) => ({state, attribu
   { const d = i => new Date(new Date(nu + 864e5).setHours(2, 30 * i, 0, 0)).toISOString(), P = [0, 1, 2, 5].map(i => ({date: d(i), wattlas_lader_plan: '3600.0'})), pr = n => ({state: '0', attributes: {unit_load_cost_forecasts: [...Array(n)].map((_, i) => ({date: d(i), unit_load_cost: i === 5 ? '4' : '2'}))}});
     const v = (rest, n) => { s['sensor.wattlas_lader_plan'] = {state: 'x', attributes: {deferrables_schedule: P}}; s['sensor.unit_load_cost'] = pr(n); return side(lad('venter', {rest_kwh: rest})).match(/planlagt: .*? kWh( · ca\. \S+ kr\.)?/)?.[0]; };
     const gl = s['sensor.wattlas_lader_plan']; ud.tidsrum = [v(40, 6), v(4, 6), v(40, 5)]; s['sensor.wattlas_lader_plan'] = {...gl, attributes: {deferrables_schedule: []}}; ud.tidsrum.push(side(lad('venter')).includes('ingen timer i planen lige nu')); s['sensor.wattlas_lader_plan'] = gl; delete s['sensor.unit_load_cost']; }
+  // Lad nu/Stop under elbilen på Live: følger det valgte, ikke effekten; kun når laderen er frisk, bilen sat til, og Wattlas styrer den
+  { const NU = Date.now(), knap = (til, l, a = {}, skift = 60, tid = 5) => { const k4 = new (reg.get('energi-app-card'))(), g = []; k4.setConfig({tabs: ['live']}); k4.shadowRoot.querySelector = () => null;
+      k4.hass = {...h, callService: (...x) => g.push(x), states: {...s, 'sensor.wattlas_lader': lad(l, {tid: new Date(NU - tid * 1e3).toISOString(), ...a}), 'select.wattlas_lader_tilstand': {state: til, attributes: {}, last_changed: new Date(NU - skift * 1e3).toISOString()}}};
+      const m = k4.shadowRoot.innerHTML.match(/<div class="ladk">.*?data-a="(\w+)" data-v="(\w+)".*?<\/div>/s); if (!m) return null;
+      k4.shadowRoot._l.click({target: {closest: () => ({dataset: {a: m[1], v: m[2]}})}}); return [m[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), g]; };
+    ud.ladknap = [knap('klar', 'venter'), knap('lad_nu', 'lader'), knap('klar', 'lader'), knap('stop', 'stop'), knap('lad_nu', 'venter', {}, 2), knap('lad_nu', 'lader', {}, 2), knap('lad_nu', 'ingen plads')];
+    ud.ladvaek = [knap('fra', 'fra'), knap('klar', 'venter', {tilsluttet: false}), knap('klar', 'status ukendt', {tilsluttet: null}), knap('klar', 'venter', {skygge: true}), knap('klar', 'venter', {}, 60, 900)]; }
   ud.plan = [10, 60].map(m => { k.hass = {...h, states: {...s, 'sensor.wattlas_lader_plan': {...s['sensor.wattlas_lader_plan'], last_updated: new Date(nu - m * 6e4).toISOString()}}}; tryk('boks', 'ev'); const p = t().includes('Planlagt 01:30'); tryk('boksluk'); return p; }); k.hass = h; }
 console.log(JSON.stringify(ud)); process.exit(0);
 """
@@ -608,6 +615,10 @@ assert b['felt'] == ['3.3', '0', False, True] and b['gem'] == [['number', 'set_v
 assert 'Venter: elprisen mangler' in b['prisVaek'], b['prisVaek']
 assert 'bruges ikke lige nu: strømmen er dyrere end benzin' in b['tilskud'][0] and 'bruges ikke lige nu' not in b['tilskud'][1] and 'nettet eller husbatteriet' in b['tilskud'][1], b['tilskud']
 assert 'Laderen melder selv en fejl' in b['laderfejl'] and 'Wattlas lader ikke, før fejlen er væk' in b['laderfejl'] and 'Wattlas lader ikke, før' not in b['hybrid'], b['laderfejl']
+NU_, AUTO_ = [['select', 'select_option', {'entity_id': 'select.wattlas_lader_tilstand', 'option': 'lad_nu'}]], [['select', 'select_option', {'entity_id': 'select.wattlas_lader_tilstand', 'option': 'klar'}]]
+assert b['ladknap'] == [['Auto · Venter på de billige timer Lad nu', NU_], ['Lad nu · Lader Stop', AUTO_], ['Auto · Lader Lad nu', NU_], ['Stop · Stoppet Lad nu', NU_], ['Lad nu · et øjeblik … Stop', AUTO_],
+                        ['Lad nu · Lader Stop', AUTO_], ['Lad nu · Venter: for lidt plads på faserne Stop', AUTO_]], ('Lad nu/Stop på Live', b['ladknap'])
+assert b['ladvaek'] == [None] * 5, ('ingen knap: sluppet, ingen bil, ukendt, skygge, gammel melding', b['ladvaek'])
 assert b['tidsrum'] == ['planlagt: 02:00–03:30, 04:30–05:00 · 7,2 kWh · ca. 18 kr.', 'planlagt: 02:00–03:30, 04:30–05:00 · 4,0 kWh · ca. 10 kr.', 'planlagt: 02:00–03:30, 04:30–05:00 · 7,2 kWh', True], ('1.1.13: elbilens plan som tidsrum', b['tidsrum'])
 assert b['plan'] == [True, False], ('en plan, bilen ikke længere er med i, vises ikke', b['plan'])
 assert 'Lader under 3,28 kr./kWh (benzin)' in b['evHybrid'] and 'Lader under' not in b['ev'], b['evHybrid']

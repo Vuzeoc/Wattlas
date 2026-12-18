@@ -52,13 +52,14 @@ def _laster(d: dict, n: int, h: float, last: list[float], pv: list[float], koeb:
         except (KeyError, IndexError, TypeError, ValueError):
             raise PlanFejl(f"fleksibel last {k} er ikke beskrevet helt") from None
         kun = (d.get("wattlas_halve_timer") or [None] * antal)[k]  # (const.HALVE_TIMER: en plug-in-hybrid lader kun i de billige)
-        spec.append((p, timer, max(0, fra), min(n, til if til > 0 else n), math.ceil(timer / h - 1e-9), kun))
+        blok = bool((d.get("set_deferrable_load_single_constant") or [False] * antal)[k]) and kun is None  # (18/12: én sammenhængende blok, som EMHASS)
+        spec.append((p, timer, max(0, fra), min(n, til if til > 0 else n), math.ceil(timer / h - 1e-9), kun, blok))
 
     def laeg(orden: tuple[int, ...]) -> list[list[float]]:
         plan = [[0.0] * n for _ in range(antal)]
         rest = [p - l for p, l in zip(pv, last)]  # soloverskud, der er tilbage (negativ: det, nettet skal levere)
         for k in orden:
-            p, timer, fra, til, trin, kun = spec[k]
+            p, timer, fra, til, trin, kun, blok = spec[k]
             if p <= 0 or trin <= 0:
                 continue
             mulige = [i for i in range(fra, til) if p - rest[i] <= imp + 1e-6 and (kun is None or i in kun)]  # med lasten: nettet leverer højst importloftet
@@ -66,7 +67,13 @@ def _laster(d: dict, n: int, h: float, last: list[float], pv: list[float], koeb:
                 raise PlanFejl(f"fleksibel last {k}: {timer} timer kan ikke nås inden for vinduet og under importloftet")
             # merudgiften: den del, solens overskud dækker, koster salgsprisen (sol, der ellers blev solgt), resten købsprisen
             pris = {i: (min(p, max(0.0, rest[i])) * salg[i] + (p - min(p, max(0.0, rest[i]))) * koeb[i]) for i in mulige}
-            for i in sorted(mulige, key=lambda i: (pris[i], i))[:trin]:
+            valgt = sorted(mulige, key=lambda i: (pris[i], i))[:trin]
+            if blok:  # den billigste række af trin, der hænger sammen (alle trin i rækken skal være mulige)
+                raekker = [list(range(i, i + trin)) for i in mulige if all(j in pris for j in range(i, i + trin))]
+                if not raekker:
+                    raise PlanFejl(f"fleksibel last {k}: {timer} timer i ét stræk kan ikke nås inden for vinduet og under importloftet")
+                valgt = min(raekker, key=lambda r: (sum(pris[j] for j in r), r[0]))
+            for i in valgt:
                 plan[k][i] = p
                 rest[i] -= p
         return plan

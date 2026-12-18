@@ -239,9 +239,9 @@ Kan planen ikke regnes med dem, regnes den først uden forbrugerne og derefter o
 allerede med i planen sammen med batteriet og forbrugerne, så den skal ikke også sættes op her.
 
 **Elbilen må ikke tømme husbatteriet:** vælg laderens effekt (W eller kW) under Indstillinger → Enheder og tjenester → Wattlas → Konfigurer →
-*Elbil-lader*. Mens bilen lader (over 500 W, og husets måling viser mindst halvdelen), aflader batteriet ikke; det må gerne lades. *Brug
+*Elbil-lader*. Mens bilen lader (over 500 W, og husets måling viser mindst halvdelen), lader batteriet ikke bilen; det må gerne lades. *Brug
 batteriet* – manuelt eller som regel – vinder. Husprognosen trækker bilens forbrug fra.
-- Mens holdet er på, køber hele huset fra nettet, også i dyre timer.
+- På Deye og Huawei dækker batteriet stadig husets eget forbrug, hvis planen vil bruge det, og kun bilens strøm købes. På de andre invertere aflader batteriet ikke, mens holdet er på, og hele huset køber fra nettet, også i dyre timer.
 - Det virker kun, mens Wattlas styrer. Har den ingen plan, eller er laderens måling væk, styres der som ellers.
 - SonnenBatterie kan ikke holdes. Growatt SPF skriver højst hvert 10. minut og 40 gange i døgnet, så holdet kommer senere dér.
 - Hænger laderens sensor på et lavt tal (fx 3,7 kW), mens huset bruger meget, kan holdet blive stående. Se banneret i appen.
@@ -475,7 +475,7 @@ Luk den med krydset, *Esc* eller et tryk uden for boksen.
 | **Elnet** | om du køber eller sælger, købs- og salgsprisen nu, købt og solgt i dag, hver fase og grænsen pr. fase. I grafen for døgn og uge er køb over 0 og salg under 0 |
 | **Hus** | hvor strømmen kommer fra lige nu, hvad den koster, og hvor meget af dagens forbrug der kom fra sol, batteri og elnet |
 | **Batteri** | hvor fuldt det er (den stiplede streg er reserven), kWh over reserven, hvornår det er fuldt eller når reserven, opladet og afladet i dag, prisen på strømmen i batteriet, temperatur og spænding |
-| **Elbil** | det, laderen gør, det du har valgt, bilens batteri, hvad der mangler, og hvornår den skal lade. Cirklen er der kun, når bilen er sat til eller lader |
+| **Elbil** | det, laderen gør, det du har valgt, bilens batteri, hvad der mangler, og hvornår den skal lade. Cirklen er der kun, når bilen er sat til eller lader. Under den sidder knappen *Lad nu* (se [Elbil-lader](ELBIL.md#lad-med-det-samme)) |
 | **Inverteren** (logoet i midten) | temperatur, status, og om Wattlas styrer. Her er der kun døgn og uge |
 
 Tal, din inverter eller bil ikke melder, bliver ikke vist. *Måned* er de seneste 30 dage, og *År* er de seneste 12 måneder.

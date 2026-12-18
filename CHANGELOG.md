@@ -7,15 +7,27 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   16 A blev vist som 11 kW, også når bilen kun tager godt 3 kW, og bilen kunne gå for sent i gang til at blive færdig
   - Nyt felt på fanen Elbil: **Forventet ladeeffekt** (kW). Skriv den selv, eller lad Wattlas måle den, første gang bilen lader. Tager bilen mere eller mindre, end du skrev, retter Wattlas tallet
   - Tallet bruges kun til ladetiden og planen. Det sænker aldrig strømmen: en gæst med en trefaset bil får laderens fulde strøm
+  - Wattlas lærer kun af en måling, laderen har meldt efter den seneste ændring af strømmen, og aldrig mere end laderens egen strøm pr. ampere. Et tal, der ikke kan gemmes, standser aldrig styringen. En bil, der tager mindre end én fase (fx en enfaset 16 A-bil på en 32 A-lader), læres også
 - **Plug-in-hybrid: benzinprisen hentes nu automatisk** hver time – listeprisen på Blyfri 95 hos OK. Det gælder også, hvis du allerede har sat en plug-in-hybrid op.
   Vil du skrive prisen selv eller sætte den med en automation, så slå det fra i *Konfigurer → Bilen*. Uden en plug-in-hybrid hentes intet
 - **Du kan se, hvornår bilen skal lade.** Under *Klar kl.* på fanen Elbil står tidsrum, kWh og cirka hvad det koster, i stedet for en liste af klokkeslæt.
   I *Planens logik* har bilen sin egen farve i begge grafer, sin egen forklaring og tæller med i *uden batteri*
+- **Ny knap på Live: *Lad nu* under elbilen.** Den lader med det samme med fuld strøm og skruer kun ned, når faserne kræver det. Mens *Lad nu* er valgt, hedder knappen *Stop* og går tilbage til *Auto*.
+  Knappen vises, når bilen er sat til
+- **Ændret: *Lad nu* gælder nu kun denne ladning.** Når bilen har ladet og ikke tager mere, eller stikket tages ud, vælger Wattlas selv *Auto* – også hvis du kom fra *Solladning* eller *Stop*.
+  Før blev *Lad nu* stående, så bilen også næste gang ladede med det samme, uanset prisen. Har din lader ingen status, der viser stikket, skiftes der kun, når bilen er fuld
+- **Elbil: en ladning, Wattlas har startet i *Auto*, fortsætter nu til målet i ét stræk.** Før kunne en ny plan midt i ladningen, en grænse, der lige blev krydset, eller fristen stoppe bilen, så den startede og stoppede flere gange om natten. *Stop*, stikket ud, målet nået, prisreglen mod benzin og en fejl stopper den stadig
+  - I planen er bilen nu én sammenhængende blok, også i Wattlas' egen lette hjerne, og en ladning, der er i gang, planlægges fra nu af. En plug-in-hybrid, hvis billige timer ligger i flere stykker, planlægges som før
+  - Efter at strømmen er hævet, holder Wattlas den, til laderen har målt igen (højst 100 s), så længe ingen fase er over grænsen. Før faldt den igen, fordi laderens gamle måling fik pladsen til at se for lille ud
+  - Passerer fristen midt i ladningen, starter målet ikke forfra: det ladede nulstilles først, når ladningen er slut. En laderfejl og skygge slutter også ladningen
+  - Er målet 100 %, stopper et skøn over bilens procent (sidste kendte procent plus det ladede) ikke en bil, der stadig tager strøm, så længe der er ladet højst 15 % af bilens batteri mere end skønnet. Den målte procent, eller at bilen holder op med at tage strøm, stopper den. Under 100 % gælder skønnet som før
+  - Har laderen en måling af strømmen pr. fase, bruger Wattlas den til at se, om bilen lader på én fase (kun når den passer med laderens effekt). Før kunne en inverter, der udligner faserne, skjule det, og bilen fik for lidt strøm
+- **Elbil: *Kun fra elnettet* tager ikke længere batteriet fra huset (Deye og Huawei).** Ville planen bruge batteriet til huset, dækker batteriet stadig husets eget forbrug, og kun bilens strøm købes fra nettet. Før købte Wattlas hele husets forbrug fra nettet, mens bilen ladede. På de andre invertere er programmets effekt ikke et loft for afladningen, så dér er det som før
 - ***Planens logik*: en opladning på under 1 kW tegnes svagt.** Søjlens højde er prisen, så en meget lille opladning lignede før en hel ladetime
 - ***Højeste strøm* på fanen Elbil hedder nu *Laderens maks***. Den gælder alle biler
 - ***Klar til tid* hedder nu *Auto*** og står først. Den virker som før
 - **Growatt:** vejledningen siger nu, at Growatts egen AI-styring (*Smart AI*) skal være slået fra, før Wattlas styrer
-- **Prøvet sådan:** laderprøven er kørt på en rigtig lader med en rigtig plug-in-hybrid (én fase). En hel ladning med planen er ikke kørt på en rigtig bil endnu
+- **Prøvet sådan:** laderprøven er kørt på en rigtig lader med en rigtig plug-in-hybrid (én fase) bag en Deye, der udligner faserne: *Lad nu* gav 16 A med laderens fasemåling (før 7 A). Bilen som én blok er prøvet mod en rigtig EMHASS 0.20 i en test-installation. En hel nat med planen er ikke kørt på en rigtig bil endnu. Rettelserne efter review og audit (læring af ladeeffekten, hold efter en hævning, batteriet til huset på Deye og Huawei, plug-in-hybrid fra nu) er kun prøvet i tests
 
 ## 1.1.12 – plug-in-hybrid: strøm mod benzin
 - **Plug-in-hybrid: *Klar til tid* kan lade kun, når strøm er billigere end benzin.** Skriv bilens forbrug på strøm og benzin under *Konfigurer → Bilen*, og

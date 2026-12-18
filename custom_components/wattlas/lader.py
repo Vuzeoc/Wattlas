@@ -14,7 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -36,6 +36,9 @@ UDENFOR_S = 60       # så længe må laderen trække, uden at husets måling vi
 REGULER_S = 30       # "Bilen går forud": reguleringen sættes højst så ofte i gang (som dens eget ur – +10 A pr. kørsel)
 LANGSOM_S = 900      # sky-ladere hæves højst hvert kvarter (sænkes altid straks)
 PLAN_S = 720         # planens højeste alder
+GENDAN_S = 900  # (18/12) en igangværende ladning gendannes efter en genstart, når den sidste melding er højst 15 min gammel
+SKOEN_EKSTRA = 0.15  # (18/12) skønnet stopper ikke en bil, der tager strøm – men kun til det ladede er mere end skønnet + 15 % af bilens batteri
+FASE_S = 120         # laderens egen måling pr. fase må højst være så gammel (OCPP melder typisk hvert 30.–60. s)
 TUR = "switch.wattlas_lader_tur"  # "100 % til næste tur"
 SKYGGE = "switch.wattlas_skygge"
 TILSKUD, TILSKUD_MAKS_W = "number.wattlas_lader_tilskud_w", 22000.0  # Solladning: så meget må komme fra net/batteri (hjælperens max)
@@ -218,6 +221,7 @@ class Styring:
         self.sendt: int | None = None       # det, laderen sidst fik besked om (None = Wattlas styrer den ikke)
         self.fejl, self.tom, self.pause, self.udenfor, self.uden_effekt = 0, None, None, None, None
         self.rest, self.foer, self.tilstand, self.meldt = 0.0, None, None, None
+        self.har_ladet = False  # bilen har taget strøm, siden tilstanden blev valgt
         self.reguler_t = -REGULER_S  # sidst "Bilen går forud" satte reguleringen i gang
         self.tilsluttet_foer: bool | None = None
         self.af: list = []
@@ -233,6 +237,14 @@ class Styring:
         self.skygge = False  # det seneste trin var i skygge (intet sendt – husk.sat er kun det, Wattlas ville)
         self.bil_top = (0, 0, 0.0)  # ladningens højeste måling: (faser, A, W pr. A)
         self.en_fase_n = 0  # målinger i træk, hvor bilen lader på én fase (trefaset lader); fra 3 huskes det, til bilen kobles fra
+        self.haevet = False  # den seneste ordre var en hævning (eller start): pladsen holdes, til laderen har målt (Fable-review 1.1.13 #2)
+        self.saenket_fra_w = None  # effekten, da den seneste ordre var en sænkning (None = ikke sænket)
+        self.ny_venter = False  # fristen er passeret under en ladning i ét stræk: nulstil, når den er slut
+        self.gendan = True  # første rigtige valg efter start: en igangværende ladning kan gendannes
+        self.gendan_s0 = None  # meldingen fra før starten (None = ikke læst endnu, False = fandtes ikke)
+        self.i_gang = False  # Auto har startet bilen: den lader videre til målet (natten 18/12: tre stop på ny plan, nød-grænsen og fristen)
+        self.bil_maal: float | None = None  # målet i procent, når bilens procent kendes
+        self.fase_e: str | None = None  # laderens egen strømmåling pr. fase (L1/L2/L3), fundet på laderens enhed
 
     # --- aflæsning ---
     def _v(self, e: str, std: float | None = None) -> float | None:
@@ -246,6 +258,11 @@ class Styring:
             return True
         s = self.hass.states.get(self.d["effekt"])
         return s is not None and (s.last_reported - self.sendt_tid).total_seconds() >= SVAR_S
+
+    def _maalt_efter_ordre(self) -> bool:
+        """Har laderen meldt sin effekt efter den seneste ordre (+ bilens reaktionstid)? Uden MAALER_S-reserven i _ny_maaling."""
+        s = self.hass.states.get(self.d["effekt"])
+        return s is not None and self.sendt_tid is not None and (s.last_reported - self.sendt_tid).total_seconds() >= SVAR_S
 
     def _effekt(self) -> float | None:
         s = self.hass.states.get(self.d["effekt"])
@@ -270,6 +287,34 @@ class Styring:
         if e.startswith("binary_sensor."):
             return s.state == "on"
         return s.state.strip().lower().replace(" ", "_") not in FRI
+
+    def _faser_maalt(self, effekt) -> int | None:
+        """Antal faser, laderen selv måler strøm på (over 1 A), mens bilen lader. None = laderen melder ikke pr. fase, eller målingen er gammel.
+        Findes på laderens enhed: en strømmåling med egenskaberne L1, L2 og L3 (OCPP's MeterValues pr. fase)."""
+        if effekt is None or effekt <= logik.TOMGANG_W:
+            return None
+        if self.fase_e is None:
+            reg, e = er.async_get(self.hass), None
+            if (eff := reg.async_get(self.d["effekt"])) is not None and eff.device_id:
+                # (Fable-audit 1.1.13 #10) OCPP har flere strømmålinger; den, laderen trækker (Current Import), foretrækkes
+                for x in sorted(er.async_entries_for_device(reg, eff.device_id), key=lambda x: not x.entity_id.endswith("current_import")):
+                    s = self.hass.states.get(x.entity_id)
+                    if s is not None and s.attributes.get("unit_of_measurement") == "A" and all(k in s.attributes for k in ("L1", "L2", "L3")):
+                        e = x.entity_id
+                        break
+            self.fase_e = e  # (kun et fund huskes: findes målingen endnu ikke, ledes der igen)
+        s = self.hass.states.get(self.fase_e) if self.fase_e else None
+        if s is None or (dt_util.utcnow() - s.last_reported).total_seconds() > FASE_S:
+            return None
+        try:
+            a = [float(s.attributes[k]) for k in ("L1", "L2", "L3")]
+        except (KeyError, TypeError, ValueError):
+            return None
+        # kun en måling, der passer med laderens effekt (±25 %): en lader, der kun melder L1, eller et forkert tal må ikke give en trefaset bil én fases plads
+        if not all(isfinite(x) and x >= 0 for x in a) or abs(sum(a) * MAAL_V - effekt) > 0.25 * effekt:
+            return None
+        n = sum(x > 1 for x in a)
+        return n if n in (1, 3) else None
 
     def melder_fejl(self) -> bool:
         s = self.hass.states.get(self.d.get("status") or "")
@@ -322,6 +367,7 @@ class Styring:
         # "100 % til næste tur" løfter målet, til bilen kobles fra. Solen må lade op til sin egen grænse, dog aldrig under målet
         maal = 100.0 if self.hass.states.is_state(indstilling.eid(self.hass, TUR), "on") else self._v("number.wattlas_lader_maal", 80.0)
         sol = max(maal, self._v("number.wattlas_lader_sol_maal", 100.0))
+        self.bil_maal = maal
         kwh, siden = float(d["bil_kwh"]), ladet - self.soc[1]
         return v, logik.bil_rest(v, maal, kwh, siden), logik.bil_rest(v, sol, kwh, siden)
 
@@ -333,13 +379,21 @@ class Styring:
         if antal == 1 or self.d.get("bil_soc") and soc is None:  # … en gæst: din bils tal bruges og ændres ikke
             return None
         husket = self._v(BIL_W, 0.0)
-        if self.sendt and effekt and nu - self.sendt_nu >= BIL_S and self._ny_maaling(nu) and (soc is None or soc < 90) and (w := effekt / self.sendt) >= 0.75 * MAAL_V:
+        # (Fable-audit 1.1.13 #2) kun en måling, laderen har meldt efter ordren – ikke MAALER_S-reserven i _ny_maaling – og efter en sænkning
+        # først, når effekten er faldet: en lader, der følger langsomt, melder ellers den gamle effekt / den nye ordre = for høj effekt pr. A. (#7) Grænsen er 1100 W (som planen), ikke
+        # 75 % af én fase pr. A: en enfaset 16 A-bil på en 32 A-lader tager ca. 115 W pr. bestilt A
+        if (self.sendt and effekt and effekt >= 1100 and nu - self.sendt_nu >= BIL_S and self._maalt_efter_ordre() and (soc is None or soc < 90)
+                and (self.saenket_fra_w is None or effekt < 0.9 * self.saenket_fra_w)):
+            w = effekt / self.sendt
             # det højeste gælder: mod fuldt batteri tager bilen mindre
             self.bil_top = max(self.bil_top, (round(w / MAAL_V), self.sendt, w))
-            ny = round(self.bil_top[2])
+            ny = min(round(self.bil_top[2]), antal * MAAL_V)  # (#1) aldrig over laderens egen strøm pr. A – og indstillingens grænse (1000)
             if abs(ny - husket) > 0.05 * husket:
-                await indstilling.saet(self.hass, BIL_W, ny)
-                husket = ny
+                try:
+                    await indstilling.saet(self.hass, BIL_W, ny)
+                    husket = ny
+                except Exception as e:  # noqa: BLE001 – (#1) et tal, der ikke kan gemmes, må aldrig standse ordren, vagten eller Stop
+                    _LOGGER.warning("Wattlas: forventet ladeeffekt %s W pr. A kunne ikke gemmes: %s", ny, e)
         return min(husket, antal * MAAL_V) or None
 
     def _timer(self) -> tuple[float, str, bool]:
@@ -377,10 +431,22 @@ class Styring:
     async def _trin(self) -> None:
         nu = monotonic()
         # (indstilling.eid: i vinduet før anden genstart efter en opdatering gælder den gamle hjælper – kortet og egne automationer skriver den; audit B6)
-        tilstand = getattr(self.hass.states.get(indstilling.eid(self.hass, "select.wattlas_lader_tilstand")), "state", "fra")
+        sel = self.hass.states.get(indstilling.eid(self.hass, "select.wattlas_lader_tilstand"))
+        tilstand = getattr(sel, "state", "fra")
         if tilstand != self.tilstand:
             self.pause = self.tom = None
-            self.tilstand = tilstand
+            # efter en genstart: en igangværende ladning i Auto fortsætter (den sidste melding før genstarten). Ellers starter et skift forfra
+            # (Fable-audit 1.1.13 #9) meldingen fra før genstarten huskes første gang: mangler valget i første trin, har Wattlas' egen melding
+            # ellers overskrevet den, når valget kommer
+            if self.gendan_s0 is None:
+                self.gendan_s0 = self.hass.states.get("sensor.wattlas_lader") or False
+            s0 = (self.gendan_s0 or None) if self.gendan else None
+            t0 = dt_util.parse_datetime(str(s0.attributes.get("tid"))) if s0 is not None else None
+            self.i_gang = (tilstand == "klar" and s0 is not None and s0.attributes.get("i_gang") is True and t0 is not None
+                           and (dt_util.utcnow() - t0).total_seconds() <= GENDAN_S)
+            self.ny_venter = self.ny_venter or (self.i_gang and s0.attributes.get("ny_venter") is True)  # (Fable-review 1.1.13 #8)
+            self.gendan = self.gendan and (sel is None or sel.state in ("unknown", "unavailable"))  # (valget er ikke gendannet endnu)
+            self.tilstand, self.har_ladet = tilstand, False
         effekt, tilsluttet = self._effekt(), self._tilsluttet()
         antal = 3 if int(self.d.get("faser") or 3) == 3 else 1
         egen_v = self._v("sensor.wattlas_elbil_effekt")  # None: målingen mangler (så tælles "uden for målingen" ikke)
@@ -389,8 +455,6 @@ class Styring:
         if effekt is not None:
             egen = min(egen, effekt)  # en hængende værdi (fx OCPP efter ladningen) må ikke give plads
         egen_l = effekt or 0.0  # det, laderen selv måler (til elmåleren ved hovedsikringen, der ser den, uanset hvor CT'en sidder)
-        if self.sendt is not None:  # højst det, Wattlas har bedt om: en gammel måling fra før en sænkning ville ellers give plads, der ikke findes
-            egen_l = min(egen_l, self.sendt * antal * MAAL_V)
         # en enfaset bil på en trefaset lader: hele dens strøm ligger på én fase. "Mindste plads + hele bilens strøm" er sikkert, uanset hvilken
         # fase den sidder på – men kun når målingen lige nu passer med den bestilte strøm på én fase (±2 A), så en trefaset bil højst får for
         # meget plads i én måling (op går langsomt). Før: en tredjedel af bilens strøm – kun ca. 60 % af pladsen (audit 4/12 C3)
@@ -398,16 +462,35 @@ class Styring:
         # en tredjedel af det bestilte (fx ved fuldt batteri), ligne en enfaset – og vagten ville så stoppe den, når den tog fuld strøm igen
         ct = [self._v(e) for e in fasevagt.CT]
         skaev = None not in ct and effekt is not None and max(ct) - min(ct) >= 0.6 * effekt
-        en = (antal == 3 and bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W and abs(effekt / MAAL_V - self.sendt) <= logik.AFVIG_A
-              and skaev)
+        # (18/12) laderens egen måling pr. fase er beviset, når den findes: en inverter, der udligner netfaserne under netladning (målt på Deye),
+        # gør husets faser ens, så skævheden aldrig ses – så stod bilen fast på ca. 0,6 × den ønskede strøm (bilens plads mod batteriets reserve)
+        maalt = self._faser_maalt(effekt)
+        en = (antal == 3 and bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W
+              and (maalt == 1 or (maalt is None and abs(effekt / MAAL_V - self.sendt) <= logik.AFVIG_A and skaev)))
         # audit 5/12 A4: husets egen skævhed kan ligne en enfaset bil (en trefaset, der trækker en tredjedel). Låsen slippes kun på CT-bevis:
         # bilen lader (over tomgang), og faserne er ikke skæve nok til, at hele dens strøm ligger på én – det kan en enfaset bil ikke vise
         # (dens egen strøm holder skævheden). Og pladsen regner først med én fase, når den er set 3 gange i træk (før: hver enkelt måling)
-        slip = effekt is not None and effekt > logik.TOMGANG_W and None not in ct and not skaev
+        slip = maalt == 3 or maalt is None and effekt is not None and effekt > logik.TOMGANG_W and None not in ct and not skaev
         self.en_fase_n = 0 if tilsluttet is False or slip else self.en_fase_n + 1 if en else self.en_fase_n if self.en_fase_n >= 3 else 0
-        rum, over, volt = self._plads(min(egen, egen_l), 1 if self.en_fase_n >= 3 else antal, egen_l)
+        faser = 1 if self.en_fase_n >= 3 else antal
+        if self.sendt is not None:  # højst det, Wattlas har bedt om: en gammel måling fra før en sænkning ville ellers give plads, der ikke findes
+            egen_l = min(egen_l, self.sendt * faser * MAAL_V)  # (Fable-review 1.1.13 #1: med de faser, pladsen regnes med – før altid opsætningens)
+        rum, over, volt = self._plads(min(egen, egen_l), faser, egen_l)
+        # (Fable-review 1.1.13 #2) efter en hævning er laderens egen måling (OCPP: ca. hvert minut) gammel, mens husets fase allerede bærer den nye
+        # strøm – så regnes pladsen for lille, og ordren faldt igen (set live 18/12: 16 → 14 A). Indtil laderen har målt efter hævningen (højst
+        # MAALER_S) holdes ordren – men kun så længe ingen fase eller importen er målt over grænsen lige nu. Den hæver aldrig
+        if (rum is not None and self.sendt and self.haevet and rum < self.sendt and not self._ny_maaling(nu)
+                and (fri := self._plads(0.0, faser)[0]) is not None and fri >= 0):
+            rum = float(self.sendt)
         timer, klar, ny_periode = self._timer()
-        ladet = await self._tael(nu, effekt, tilsluttet, ny_periode)
+        stik_taget_ud = tilsluttet is False and self.tilsluttet_foer is True  # (før _tael, der husker den nye)
+        self.har_ladet = self.har_ladet or bool(self.sendt and effekt is not None and effekt > logik.TOMGANG_W)
+        # (18/12) passerer fristen midt i en ladning, Auto har startet, nulstilles det ladede og bilens procent først, når ladningen er slut –
+        # ellers starter målet forfra, og bilen lader det hele igen
+        self.ny_venter = self.ny_venter or ny_periode
+        ladet = await self._tael(nu, effekt, tilsluttet, self.ny_venter and not self.i_gang)
+        if not self.i_gang:
+            self.ny_venter = False
         graense = int(self.d.get("maks_a") or 32)
         maks = min(int(self._v("number.wattlas_lader_maks_a", 0)), graense)  # aldrig over opsætningens (laderens) grænse
         if self._v("number.wattlas_lader_maks_a", 0) > graense:  # appens + når op til hjælperens 32: vis den grænse, der gælder
@@ -426,7 +509,15 @@ class Styring:
         # lader bilen kun på én fase (mange biler), regnes tiden ud fra det målte, ikke fra opsætningens faser
         antal_e = 1 if antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
         bil_w = await self._maal_bil(nu, antal, effekt, tilsluttet is False or ny_periode, soc)
+        if bil_w and maks * bil_w < 1100:  # (Fable-review 1.1.13 #6) et halvt skrevet tal (fx 0,1 kW) må ikke gøre det nødvendigt at starte nu – samme grænse som planen
+            bil_w = None
         faerdig, noed = logik.noedvendig(rest, maks, *((1, bil_w) if bil_w else (antal_e, volt)), timer) if maks > 0 else (False, False)
+        # (18/12) et skøn på fuld (bilens sidste procent + det ladede siden, mål 100 %) stopper ikke en bil, der stadig tager strøm: målt procent
+        # ≥ målet, eller bilen holder selv op ("bilen tager ikke imod"). Under 100 % stopper bilen ikke selv, så dér gælder skønnet som før. Uden bilens procent er det ladede (kWh) selve målet og gælder som før
+        tager = bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W
+        skoen = (faerdig and soc is not None and tager and self.bil_maal is not None and self.bil_maal >= 100 and soc < self.bil_maal
+                 and ladet - self.soc[1] <= ((self.bil_maal - soc) / 100 / logik.TAB + SKOEN_EKSTRA) * float(self.d["bil_kwh"]))
+        faerdig = faerdig and not skoen
         # plug-in-hybrid (1.1.12): er strømmen dyrere end benzin – eller kendes prisen ikke – lades der ikke fra nettet, heller ikke for at nå
         # fristen (bilen kører resten på benzin). Kun et nej: alle grænser og vagter er de samme, og "Lad nu" er brugerens eget valg
         maks_kr = logik.benzin_graense(self._v(BENZIN), self.d.get("bil_benzin"), self.d.get("bil_el"))
@@ -442,11 +533,19 @@ class Styring:
         if tilstand == "klar" and sol_dyr:  # solen sælges for mere, end benzinen koster
             sol = 0.0
         ind = logik.Ind(nu=nu, tilstand=tilstand, tilsluttet=tilsluttet, maks_a=maks, min_a=mini, plads_a=rum, over_sikring=over,
-                        plan=self._plan() and not dyr, noed=noed and not dyr, faerdig=faerdig, sol_a=sol, sol_faerdig=rest_sol is not None and rest_sol <= 0.05, vent_op_s=LANGSOM_S if self.d.get("langsom") else logik.VENT_OP_S)
+                        plan=self._plan() and not dyr, noed=noed and not dyr, faerdig=faerdig, i_gang=self.i_gang and not dyr, sol_a=sol, sol_faerdig=rest_sol is not None and rest_sol <= 0.05, vent_op_s=LANGSOM_S if self.d.get("langsom") else logik.VENT_OP_S)
         if effekt is None or not self.hass.states.is_state("binary_sensor.wattlas_konfigureret", "on"):
             ind.plads_a = None  # ingen måling af laderen, eller Wattlas er ikke klar: ingen start, og stop efter to minutter
         ordre, grund = logik.beslut(ind, self.husk)
         ordre, grund = self._undtagelser(nu, ordre, grund, effekt, egen_v, tilsluttet)
+        # Auto har startet bilen (plan eller nød): den lader i ét stræk til målet. Slutter ved målet, et andet valg, stikket ud, prisreglen og når
+        # bilen selv holder op – ikke ved en ny plan, nød-grænsen eller fristen. Fasevagt og plads gælder som altid (skruer ned/pauser)
+        skygge = self.skygge = self.hass.states.is_state(indstilling.eid(self.hass, SKYGGE), "on")
+        if (tilstand != "klar" or tilsluttet is False or dyr or faerdig or skygge or self.melder_fejl()
+                or grund in ("bilen tager ikke imod", FEJL_GRUND)):
+            self.i_gang = False
+        elif ordre and (ind.plan or ind.noed):
+            self.i_gang = True
         if self.melder_fejl():  # (bilen regnes ikke som kørt: det ladede, målet og fasen huskes, til fejlen er væk)
             if ordre is not None:  # (hvilen regnes fra, da fejlen gik væk: den kan komme og gå, og et stop kan være afvist imens)
                 self._nulstil(nu)
@@ -454,7 +553,6 @@ class Styring:
             grund = FEJL_GRUND
         elif dyr and tilstand == "klar" and grund == "venter":
             grund = PRIS_GRUND if self._pris(KOEB, nu) is None else BENZIN_GRUND
-        skygge = self.skygge = self.hass.states.is_state(indstilling.eid(self.hass, SKYGGE), "on")
         await self._udfoer(nu, None if skygge else ordre, effekt, antal, volt)  # skygge: laderen slippes (som "fra") og vises kun
         # (valgt 6/12, audit C: kan laderens effekt ikke læses, og er ordren 0 A, lades bilen ikke – så viger husbatteriets netladning heller ikke
         # for den; før holdt en lader, der var offline, 3 × 16 A × 230 V reserveret. Fasegrænsen og importloftet måles stadig i reguleringen)
@@ -462,7 +560,14 @@ class Styring:
         await self._reserve(0 if skygge or ordre is None or uden_maaling or grund in ("bilen tager ikke imod", "effekten mangler", "hviler", "over grænsen", "ikke prøvet", FEJL_GRUND) else logik._oensket(ind), ordre or 0)
         self._meld({"grund": grund, "ordre_a": ordre, "effekt_w": None if effekt is None else round(effekt), "plads_a": None if rum is None else round(rum, 1),
                     "tilsluttet": tilsluttet, "rest_kwh": round(rest, 1), "bil_soc": soc, "bil_km": self._v(self.d.get("bil_km") or "") if soc is not None else None, "klar": klar, "benzin": benzin.status(self.hass, self.d), "p_maks_w": round(maks * (bil_w or antal_e * volt)), "bil_w_pr_a": bil_w, "min_a": mini, "graense_a": graense, "w_pr_a": round(antal_e * volt), "noed": ind.noed and tilstand == "klar", "maks_kr": maks_kr,
-                    "skygge": skygge, "fejl": self.fejl, "fast_a": fast, "hold_kan": self.hold_kan})
+                    "skygge": skygge, "fejl": self.fejl, "fast_a": fast, "hold_kan": self.hold_kan,
+                    "i_gang": self.i_gang, "ny_venter": self.ny_venter, "plan": ind.plan, "skoen_faerdig": skoen, "faser_maalt": maalt})
+        # "Lad nu" gælder kun denne ladning: ellers lader bilen også næste gang med det samme, uanset prisen. Fuld = den har ladet og tager ikke
+        # mere (målt – bilens egen procent kan være fra før turen). Sidst: kan valget ikke skrives, er ordre, vagt og reserve allerede udført
+        # … og har brugeren valgt noget andet, mens laderen svarede, gælder det
+        if (tilstand == "lad_nu" and (stik_taget_ud or (grund == "bilen tager ikke imod" and self.har_ladet))
+                and self.hass.states.is_state(indstilling.eid(self.hass, "select.wattlas_lader_tilstand"), "lad_nu")):
+            await indstilling.saet(self.hass, "select.wattlas_lader_tilstand", "klar")
 
     def _undtagelser(self, nu: float, ordre, grund, effekt, egen, tilsluttet):
         """Laderen trækker uden for husets måling, eller bilen tager ikke imod."""
@@ -549,6 +654,9 @@ class Styring:
         start = ordre > 0 and not self.sendt
         self.sendt_nu, self.sendt_tid = nu, dt_util.utcnow()
         if await self._proev(self.lader.lad(ordre, start) if ordre else self.lader.stop()):
+            self.haevet = ordre > (self.sendt or 0)
+            # (Fable-audit 1.1.13 #2) en sænkning: effekten før ordren huskes – bilen læres først, når den målte effekt er faldet
+            self.saenket_fra_w = effekt if self.sendt and ordre < self.sendt and effekt else None
             self.sendt, self.skylder_stop = ordre, False
         elif ordre:
             self._nulstil(nu)  # kunne ikke sættes: så regnes den som stoppet, og vagten holder øje med det målte
@@ -608,7 +716,7 @@ class Styring:
 
     def _meld(self, d: dict) -> None:
         minut = int(monotonic() // 60)
-        if self.meldt != (noegle := (d["grund"], d["ordre_a"], d["tilsluttet"], d["bil_w_pr_a"], minut)):
+        if self.meldt != (noegle := (d["grund"], d["ordre_a"], d["tilsluttet"], d["bil_w_pr_a"], d.get("i_gang"), d.get("ny_venter"), minut)):
             self.meldt = noegle
             self.hass.bus.async_fire("wattlas_lader", d)
 

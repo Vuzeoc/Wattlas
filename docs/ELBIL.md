@@ -51,24 +51,31 @@ den kan holde pause i et dyrt kvarter. Bruger du EMHASS, kan planen også lægge
 Wattlas' lette hjerne bruger kun de billige timer. Service, slid og afgifter på bilen er ikke regnet med.
 
 ## Se, hvornår bilen skal lade
-I *Auto* står planen under *Klar kl.* på fanen Elbil, fx *planlagt: 02:00–05:30 · 12 kWh · ca. 21 kr.* Prisen er regnet, som om al strømmen kommer fra nettet. Planen regnes om hvert 5. minut og kan flytte sig.
+I *Auto* står planen under *Klar kl.* på fanen Elbil, fx *planlagt: 02:00–05:30 · 12 kWh · ca. 21 kr.* Prisen er regnet, som om al strømmen kommer fra nettet. Planen regnes om hvert 5. minut og kan flytte sig. Er bilen først i gang, lader den videre til målet i ét stræk – en ny plan eller fristen stopper den ikke, heller ikke når den løber ind i dyre timer efter fristen. *Stop*, stikket ud, målet nået, prisreglen og en laderfejl gør.
 *Planens logik* viser bilen i begge grafer sammen med husbatteriet:
 
 ![Elbilen i Planens logik](billeder/elbil-plan.png)
 
 Planen kender den samlede importgrænse, men ikke de enkelte faser. Er der ikke plads på faserne til både bil og batteri, går bilen forud, og batteriet får mindre end planlagt.
 
+## Lad med det samme
+Sæt stikket i, og tryk **Lad nu** under elbilen på siden *Live*. Bilen lader med fuld strøm og skruer kun ned, når faserne kræver det. Der kan gå op til et minut, før den starter.
+
+Mens *Lad nu* er valgt, hedder knappen **Stop**. Den vælger *Auto*, så bilen venter på de billige timer. Er du allerede i en af dem, lader den videre til målet – vælg *Stop* på fanen Elbil for at holde laderen stoppet.
+
+Du behøver ikke vælge *Auto* bagefter: det gør Wattlas selv, når bilen har ladet og ikke tager mere, eller når stikket tages ud. Har laderen ingen status, der viser stikket, skiftes der kun, når bilen er fuld.
+Knappen vises ikke, når laderen er sluppet (*Slip laderen*), eller når Wattlas står i skygge.
+
 ## Tilstande
 | Tilstand | Hvad den gør |
 |---|---|
-| **Lad nu** | fuld strøm med det samme |
+| **Lad nu** | fuld strøm med det samme. Gælder kun denne ladning: når bilen har ladet og ikke tager mere, eller stikket tages ud, vælger Wattlas selv *Auto* (fra 1.1.13) |
 | **Auto** (før 1.1.13: *Klar til tid*) | så mange kWh, du vælger, i de billigste timer og færdig til klokkeslættet. Nås det ikke ellers, lades der uanset prisen (ikke en plug-in-hybrid, se ovenfor). Imellem lader den på gratis sol (overskud, der ellers sælges), når der er nok til laveste strøm. Ved *Energi* står, hvor længe det cirka tager ved fuld strøm |
 | **Solladning** | strøm, huset ikke selv bruger, plus det **tilskud fra net/batteri**, du vælger (0 W = kun sol). Uden tilskud kræver den overskud til laderens laveste strøm (6 A: ca. 1,4 kW på én fase, 4,1 kW på tre). Med 3 kW tilskud starter en trefaset lader ved ca. 1,1 kW overskud. Appen viser, hvornår den starter og når fuld strøm. **Er tilskuddet større end laderens laveste effekt, lader den også uden sol** – til den pris, strømmen har. Vil du have de billige timer, så brug *Auto*. Lader bilen kun på én fase, regnes solen efter den fase, når ladningen er i gang |
 | **Stop** | stopper ladningen og holder laderen stoppet – også hvis den startes et andet sted |
 | **Slip laderen** | Wattlas slipper laderen og sender intet. **En ladning, der er i gang, kører videre** – vælg *Stop* for at stoppe. Brug laderens eller bilens egen app |
 
-**Kun fra elnettet** (kontakt på fanen Elbil): husbatteriet aflader ikke, mens bilen lader. Bilen får strøm fra nettet og solen, og batteriet må stadig lades.
-Imens køber hele huset fra nettet, også i dyre timer. Slået fra følger batteriet planen som ellers og kan også dække bilen. I *Solladning* afgør den altså, om
+**Kun fra elnettet** (kontakt på fanen Elbil): bilen får strøm fra nettet og solen, ikke fra husbatteriet, og batteriet må stadig lades. Ville planen bruge batteriet til huset, gør den det stadig på Deye og Huawei: batteriet dækker husets eget forbrug (uden bilen, rundet ned til hele 500 W), og kun bilens strøm købes. Dér er programmets effekt et loft for afladningen. På de andre invertere – og når Wattlas ikke kan se husets eller bilens måling – aflader batteriet slet ikke, mens bilen lader, og hele huset køber fra nettet, også i dyre timer. Slået fra følger batteriet planen som ellers og kan også dække bilen. I *Solladning* afgør den altså, om
 tilskuddet kommer fra nettet alene eller også fra husbatteriet.
 
 **Ved salg fra batteriet** (1.1.2; valg på fanen Elbil, kun når *Må sælge fra batteriet* er slået til): mens Wattlas sælger fra batteriet,
@@ -125,7 +132,10 @@ fra nettet, viger det for bilen.
 - **Bil, der kun lader på én fase, på en trefaset lader** (mange plug-in-hybrider og ældre elbiler): Wattlas ser det på målingen (bilens strøm
   passer med den bestilte på én fase, og den ene fase bærer den) og regner så pladsen som den mindste plads på faserne plus hele bilens strøm – sikkert, uanset hvilken
   fase bilen sidder på. Er bilen set på én fase tre målinger i træk, regner vagten for "trak mere strøm, end Wattlas bad om" også med én fase,
-  til bilen kobles fra.
+  til bilen kobles fra. Har laderen en måling af strømmen pr. fase (fx OCPP's *Current Import* med L1/L2/L3), bruger Wattlas den i stedet – men kun når
+  den passer med laderens effekt og er under 2 minutter gammel. Det er nødvendigt, hvis inverteren udligner faserne (fx Deye under netladning): så kan husets
+  målinger ikke vise, hvilken fase bilen er på. Pladsen findes kun, mens inverteren udligner: holder den op, står hele bilens strøm på én fase, og så skruer
+  Wattlas ned ved næste måling. Holder laderen op med at melde sin effekt, regner Wattlas med det sidst meldte tal, så strømmen kan gå op og ned, til laderen melder igen.
 - **Forventet ladeeffekt** på fanen Elbil er det, din bil tager (kW). Skriv den selv, eller lad Wattlas måle den, første gang bilen lader. Den er ikke en grænse: skriver du 3,3 kW, og bilen tager 6,6, retter
   Wattlas tallet, og omvendt. Er bilen næsten fuld (90 % eller mere), læres der ikke, for så tager den mindre. Tallet bruges kun til ladetiden og planen. Strømmen følger altid *Laderens maks*, så en gæst får det hele.
   Er din egen bil ikke i Home Assistant, kan Wattlas ikke kende forskel på den og en gæsts: tallet retter sig, så snart en anden bil lader.

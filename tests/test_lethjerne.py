@@ -231,5 +231,30 @@ async def ha():
     print('Let hjerne bag wattlas.emhass og Wattlas\' kontrol af planen: OK')
 
 
+
+def blok():
+    # (Fable-review 1.1.13 #4) bilen i ét stræk (set_deferrable_load_single_constant): billigst nu, så 3,5 t dyrt, så billigt igen
+    pris = [0.8] + [1.6] * 7 + [0.9] * 40
+    k = dict(load_cost_forecast=pris, number_of_deferrable_loads=1, nominal_power_of_deferrable_loads=[3600], operating_hours_of_each_deferrable_load=[2],
+             start_timesteps_of_each_deferrable_load=[0], end_timesteps_of_each_deferrable_load=[20])
+    tid = [i for i, w in enumerate(L.optimer(bestil(**k), 0)['laster'][0]) if w > 0]
+    assert tid != list(range(tid[0], tid[0] + 4)), ('uden feltet: de billigste trin hver for sig (som før)', tid)
+    tid = [i for i, w in enumerate(L.optimer(bestil(**k, set_deferrable_load_single_constant=[True]), 0)['laster'][0]) if w > 0]
+    assert tid == [8, 9, 10, 11], ('én blok: den billigste række, ikke trin 0 + tre senere', tid)
+    # en plug-in-hybrid (kun de billige halve timer) beholder de billigste enkelttrin
+    tid = [i for i, w in enumerate(L.optimer(bestil(**k, set_deferrable_load_single_constant=[True], wattlas_halve_timer=[[0, 8, 9, 10, 11, 12]]), 0)['laster'][0]) if w > 0]
+    assert tid == [0, 8, 9, 10], tid
+    # ingen række, der kan nås (vinduet for kort til et stræk under importloftet): PlanFejl som ellers
+    kort = dict(k, maximum_power_from_grid=5000, load_power_forecast=[1000] * 2 + [3000] + [1000] * 45, end_timesteps_of_each_deferrable_load=[5])
+    assert [i for i, w in enumerate(L.optimer(bestil(**kort), 0)['laster'][0]) if w > 0] == [0, 1, 3, 4]  # (uden blok kan den nås)
+    try:
+        L.optimer(bestil(**kort, set_deferrable_load_single_constant=[True]), 0)
+        raise AssertionError('ingen sammenhængende række: PlanFejl')
+    except L.PlanFejl:
+        pass
+    print('Let hjerne: bilen som én blok: OK')
+
+
 rent()
+blok()
 asyncio.run(ha())

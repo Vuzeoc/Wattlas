@@ -729,7 +729,7 @@
       },
       "elbil": {
         "title": "Elbilens måling",
-        "description": "Har du en lader, som Wattlas **ikke** selv styrer, så vælg dens **effekt lige nu** (W eller kW). Så regner husprognosen uden bilen, og i appen (Styring) kan du slå **Kun fra elnettet** til: husbatteriet aflader ikke, mens bilen lader, og bilen får strøm fra nettet og solen. Det er slået til fra start og kan slås fra i appen.\n\n**Fundet:** {fundet}\n\nStår laderen ikke her, så sæt den op i Home Assistant først. Vil du have Wattlas til at styre laderen, så brug *Elbil-lader* i stedet. Ryd feltet for at slå det helt fra.",
+        "description": "Har du en lader, som Wattlas **ikke** selv styrer, så vælg dens **effekt lige nu** (W eller kW). Så regner husprognosen uden bilen, og i appen (Styring) kan du slå **Kun fra elnettet** til: husbatteriet lader ikke bilen, og bilen får strøm fra nettet og solen (på Deye og Huawei dækker batteriet stadig husets eget forbrug, hvis planen vil det). Det er slået til fra start og kan slås fra i appen.\n\n**Fundet:** {fundet}\n\nStår laderen ikke her, så sæt den op i Home Assistant først. Vil du have Wattlas til at styre laderen, så brug *Elbil-lader* i stedet. Ryd feltet for at slå det helt fra.",
         "data": {
           "elbil_sensor": "Laderens effekt"
         }

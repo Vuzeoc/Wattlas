@@ -19,6 +19,10 @@ from .strompris import Laeser, er_tal, periode, som_skabelon, tal
 
 _LOGGER = logging.getLogger(__name__)
 
+# kanaler, hvor programmets effekt er et afladeloft (ikke kun en tærskel): her kan batteriet dække huset, mens bilen lader (18/12)
+AFLADELOFT = ("deye_solarman", "deye_parallel", "deye_esphome", "huawei", "huawei_emma")
+HUS_INDE = "wattlas_elbil_hus_inde"  # hass.data: forrige runde dækkede batteriet huset, mens bilen ladede (hysterese ind 1000 W / ud 500 W)
+
 
 def _v(x: Any) -> Any:
     """Som et scripts variabel: resultatet skrives som tekst og tolkes igen (tal, sand/falsk, ordbøger)."""
@@ -160,12 +164,26 @@ def beslut(L: Laeser) -> dict | None:
               else max(ts_soc, tal(st("number.wattlas_reserve"), 100)) if ts == "saelg" else maal)  # (ned til det valgte mål, aldrig under reserven)
     p_batt = _v(nb)
     v["ts"], v["ts_soc"] = ts, ts_soc
-    # elbilen lader: ingen afladning
+    # elbilen lader: bilen kun fra elnettet. (18/12) Ville planen bruge batteriet til huset, gør den det stadig – men højst husets eget
+    # forbrug uden bilen (hele 500 W ned, så rest og udsving købes), så kun bilens strøm købes. Ukendt bil- eller husmåling: ingen afladning som før
     v["elbil"] = elbil = ts != "brug" and st("binary_sensor.wattlas_elbil_hold") == "on"
+    v["elbil_hus_w"] = None
     if elbil:
-        p_batt = _v(0 if tal(p_net, 0) > 150 and soc >= _ceil5(tal(maal, 15)) else min(tal(p_batt, 0), 0))
-        maal = _v(min(100, max(tal(maal, 15), _ceil5(soc))))
+        last, bil = st("sensor.emhass_m_load_w_totalpower"), st("sensor.wattlas_elbil_effekt")
+        hus_w = math.floor(max(0.0, float(last) - float(bil)) / 500) * 500 if er_tal(last) and er_tal(bil) else 0
+        # kun hvor programmets effekt er et afladeloft (Deye målt 7/12, Huawei: kanalstyring._aflad). Andre kanaler holder kun batteriet, når
+        # effekten er < 50 W eller SOC ≤ målet – ellers kører inverteren frit og lader også bilen (Fable-review 1.1.13 #3). Ind ved 1000 W, ud
+        # under 500 W, så Deyes program ikke skrives om, hver gang huset krydser 500 W (#5)
+        loft_kanal = indstilling.kanal_mappe(L.hass) in AFLADELOFT
+        ind_w = 500 if L.hass.data.get(HUS_INDE) else 1000  # (Fable-audit 1.1.13 #3: planens tal overskrives af hver ny plan – eget flag)
+        if loft_kanal and tal(p_batt, 0) > 150 and ts in ("ingen", "ingen_netladning") and min(tal(p_batt, 0), hus_w) >= ind_w:  # (også når planen køber bilen fra nettet; aldrig 0 W: så lukker Deye for solen)
+            p_batt = _v(min(tal(p_batt, 0), hus_w))
+            v["elbil_hus_w"] = hus_w
+        else:
+            p_batt = _v(0 if tal(p_net, 0) > 150 and soc >= _ceil5(tal(maal, 15)) else min(tal(p_batt, 0), 0))
+            maal = _v(min(100, max(tal(maal, 15), _ceil5(soc))))
     v["p_batt"], v["p_net"], v["maal"] = p_batt, p_net, maal
+    L.hass.data[HUS_INDE] = v.get("elbil_hus_w") is not None
     # trin 18: fasevagt, ladebudget, ladestrøm og netladning
     ok = st("binary_sensor.emhass_ui_data_frisk") == "on"
     for i in (1, 2, 3):
@@ -317,8 +335,16 @@ async def koer(hass, vente: dict | None = None) -> str | None:
                 _LOGGER.exception("Wattlas: netladningen kunne ikke slås fra efter en fejl")
             raise
     await kontrol.kald(hass, "emhass_netopladning_fra")
-    await skriv(f"number.wattlas_program_{per}_soc", 100 if soc >= 99 and p_batt <= 150 else _kap(maal, False))
     cap = math.floor(tal(L.st("sensor.emhass_ui_afladegraense_w"), 0) / 500) / 1 * 500  # hele 500 W: Deyes tidsplan skrives ikke om for småting
+    if v.get("elbil_hus_w"):
+        # (18/12) bilen lader: batteriet dækker højst huset – Deye bruger effekten som afladningsloft (målt 7/12). Effekten skrives FØR SOC-bunden,
+        # så bunden aldrig sænkes, mens loftet stadig er hele afladegrænsen. Ned straks, op først ved 1000 W mere (Deyes tidsplan skrives sjældnere)
+        ny = min(cap, math.floor(p_batt / 500) * 500)
+        nu_w = tal(L.st(f"number.wattlas_program_{per}_power"), -1)
+        await skriv(f"number.wattlas_program_{per}_power", nu_w if 500 <= nu_w <= ny < nu_w + 1000 else ny)
+        await skriv(f"number.wattlas_program_{per}_soc", _kap(maal, False))
+        return None
+    await skriv(f"number.wattlas_program_{per}_soc", 100 if soc >= 99 and p_batt <= 150 else _kap(maal, False))
     kap = _kap(maal, False)
     if p_batt > 150 and v["p_net"] is not None and abs(v["p_net"]) <= 50:
         effekt = cap

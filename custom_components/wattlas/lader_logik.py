@@ -50,6 +50,7 @@ class Ind:
     vent_op_s: float = VENT_OP_S
     sol_a: float = 0.0         # solens overskud i ampere pr. fase, laderens egen strøm talt med
     sol_faerdig: bool = False  # bilen har nået det, solen må lade den op til
+    i_gang: bool = False       # Auto har startet bilen: én sammenhængende ladning til målet (ny plan, nød eller frist stopper den ikke)
 
 
 @dataclass
@@ -73,7 +74,7 @@ def _oensket(i: Ind) -> int:
     paa_sol = min(i.maks_a, sol) if sol >= i.min_a else 0
     if i.tilstand == "sol":
         return paa_sol  # "Kun sol": til bilen selv stopper, som før
-    if not i.faerdig and (i.plan or i.noed):
+    if not i.faerdig and (i.plan or i.noed or i.i_gang):
         return i.maks_a
     return 0 if i.sol_faerdig else paa_sol
 

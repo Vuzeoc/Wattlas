@@ -217,6 +217,8 @@ async def laster():
         L = BE.Laeser(hass)
         gl = T.Template(var['fb_ekstra'], hass).async_render(v)
         py = BE.fb_ekstra(L, hh, prog, hus, basis)
+        if isinstance(gl, dict) and 'wattlas_lader_plan' in str(gl):  # bevidst forskel (18/12): elbilen i ét stræk (single_constant) – 0.9.0 lod EMHASS dele den op
+            gl = {**gl, 'set_deferrable_load_single_constant': [f['entity_id'] == 'sensor.wattlas_lader_plan' for f in gl['custom_deferrable_forecast_id']]}
         assert py == gl, (py, gl)
         gh = T.Template(var['hh_ekstra'], hass).async_render(v)
         ph = BE.hh_ekstra(L, hh, soc, maks)

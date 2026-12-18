@@ -543,7 +543,7 @@ class EnergiAppCard extends HTMLElement {
       const ov = this.st('binary_sensor.wattlas_tilsidesaettelse_aktiv')?.state === 'on';
       const flowList = F.filter(f => f[1] >= 30).map(f => `<li><i style="background:${f[2]}"></i>${f[3]}<b>${kw(f[1])}</b></li>`).join('') || '<li>Ingen strøm flyder lige nu</li>';
       return `${ov ? this.ovBanner() : ''}${this.bilBanner()}${this.ferieBanner()}<div class="grid g21">
-        ${this.card('Energi lige nu', svg + `<div class="flowfoot"><ul class="fl2">${flowList}</ul><div class="aut"><b>${nf(autark)} %</b><span>${sol ? 'autarki lige nu' : 'fra batteriet lige nu'}</span></div></div><p class="note">Tryk på en cirkel for at se mere.</p>`,
+        ${this.card('Energi lige nu', svg + (frisk ? this.ladKnap() : '') + `<div class="flowfoot"><ul class="fl2">${flowList}</ul><div class="aut"><b>${nf(autark)} %</b><span>${sol ? 'autarki lige nu' : 'fra batteriet lige nu'}</span></div></div><p class="note">Tryk på en cirkel for at se mere.</p>`,
           {icon: 'mdi:flash', right: `<span class="pill ${this.st('binary_sensor.wattlas_forbindelse')?.state === 'on' ? 'ok' : 'err'}">● Inverter ${this.st('binary_sensor.wattlas_forbindelse')?.state === 'on' ? 'online' : 'offline'}</span>`})}
         <div class="stack">
           <div class="grid g2s">
@@ -754,11 +754,18 @@ class EnergiAppCard extends HTMLElement {
       R.forEach(([d]) => { if (T.length && T[T.length - 1][1] === d) T[T.length - 1][1] = d + 18e5; else T.push([d, d + 18e5]); });
       const kwh = Math.min(W / 2000, parseFloat(this.a('sensor.wattlas_lader', 'rest_kwh')) || Infinity), kr = kwh * R.reduce((a, [d, w]) => a + w * (P.get(d) ?? NaN), 0) / W;  // højst det, bilen mangler: den sidste halve time fyldes sjældent helt ud
       return {tid: T.map(x => x.map(hm).join('–')).join(', '), kwh, kr: isNaN(kr) ? null : kr}; }
+    // knappen under elbilen på Live. Den følger det valgte, ikke effekten: "Lad nu" er ca. et halvt minut om at starte, og laderen går selv tilbage til Auto bagefter
+    ladKnap() {
+      const l = this.st('sensor.wattlas_lader'), x = l?.attributes || {}, s = this.st('select.wattlas_lader_tilstand'), nu = s?.state === 'lad_nu';
+      if (x.tilsluttet !== true || x.skygge || !['klar', 'lad_nu', 'sol', 'stop'].includes(s?.state)) return '';
+      const gammel = l.state !== 'lader' && new Date(s.last_changed) > new Date(x.tid);  // laderen har ikke set valget endnu
+      return `<div class="ladk"><span><b>${LADVALG[s.state]}</b> · ${gammel ? 'et øjeblik …' : esc(GRUND[l.state] || l.state)}</span>
+        <button class="act" data-a="lt" data-v="${nu ? 'klar' : 'lad_nu'}" aria-label="${nu ? 'Stop Lad nu, tilbage til Auto' : 'Lad elbilen nu'}"><ha-icon icon="${nu ? 'mdi:stop' : 'mdi:flash'}"></ha-icon> ${nu ? 'Stop' : 'Lad nu'}</button></div>`; }
     lader() {
       const st = this.st('sensor.wattlas_lader'), x = st?.attributes || {}, til = this.st('select.wattlas_lader_tilstand')?.state || 'fra';
       const tal = id => { const n = parseFloat(this.st(id)?.state); return isNaN(n) ? 0 : n; };
       const VALG = [['klar', 'mdi:refresh-auto'], ['lad_nu', 'mdi:flash'], ['sol', 'mdi:weather-sunny'], ['stop', 'mdi:stop'], ['fra', 'mdi:hand-back-right-off']].filter(([k]) => k !== 'sol' || this.harSol() || this.st('select.wattlas_lader_tilstand')?.state === 'sol');
-      const FORKLAR = {lad_nu: 'Lader med fuld strøm med det samme. Skrues kun ned, når faserne kræver det.', klar: 'Wattlas vælger selv de billigste timer og er færdig til tiden. Nås det ikke ellers, lades der uanset prisen.' + (this.harSol() ? ' Imellem tager den gratis sol.' : ''),
+      const FORKLAR = {lad_nu: 'Lader med fuld strøm med det samme. Skrues kun ned, når faserne kræver det. Går selv tilbage til Auto, når bilen er fuld, eller stikket tages ud.', klar: 'Wattlas vælger selv de billigste timer og er færdig til tiden. Nås det ikke ellers, lades der uanset prisen.' + (this.harSol() ? ' Imellem tager den gratis sol.' : ''),
         sol: 'Lader med strøm, huset ikke selv bruger – plus det tilskud fra nettet eller husbatteriet, du vælger. 0 W = kun sol.', stop: 'Stopper ladningen og holder laderen stoppet – også hvis den startes et andet sted.', fra: 'Wattlas slipper laderen og sender intet. En ladning, der er i gang, kører videre – vil du stoppe den, så vælg Stop. Brug laderens eller bilens egen app.'};
       const plan = this.laderPlan(), maksKr = x.maks_kr == null || isNaN(parseFloat(x.maks_kr)) ? null : parseFloat(x.maks_kr);  // plug-in-hybrid: over denne pris er benzin billigst
       if (maksKr !== null) FORKLAR.klar = 'Wattlas vælger selv de billigste timer før fristen, men kun når strømmen er billigere end benzin. Når den ikke at blive fuld, kører du resten på benzin.' + (this.harSol() ? ' Imellem tager den gratis sol.' : '');
@@ -789,7 +796,7 @@ class EnergiAppCard extends HTMLElement {
         <div class="set"><div><b>Energi</b><span>så meget skal bilen have · mangler ${nf(mangler, 1)} kWh${lt(mangler)}</span></div>${trin('wattlas_lader_kwh', 5, nf(tal('number.wattlas_lader_kwh')) + ' kWh')}</div>`}` : ''}
         ${x.fast_a ? '' : `<div class="set"><div><b>Laderens maks</b><span>gælder alle biler · højst ${nf(gA)} A (opsætningen)</span></div>${trin('wattlas_lader_maks_a', 1, nf(maksA) + ' A', gA)}</div>`}
         ${x.fast_a || !(wA > 345 || gemt > 0) || !this.st('number.wattlas_lader_bil_w_pr_a') ? '' : `<div class="set"><div><b>Forventet ladeeffekt</b><span>kW, din bil tager ved ${nf(gA)} A · kun til ladetid og plan, aldrig en grænse · ${gemt > 0 ? 'Wattlas retter selv tallet, når bilen lader' : '0 = som laderen, til Wattlas har målt bilen'}</span></div><input class="inp" type="number" min="0" max="${Math.ceil(gA * 0.69)}" step="0.1" data-set="num|number.wattlas_lader_bil_w_pr_a|${1000 / gA}" value="${Math.round(gemt * gA / 100) / 10}"></div>`}
-        ${x.hold_kan === false ? '' : `<div class="set"><div><b>Kun fra elnettet</b><span>husbatteriet aflader ikke, mens bilen lader – huset køber fra nettet imens, også i dyre timer. Batteriet må stadig lades</span></div><button class="sw ${this.st('switch.wattlas_elbil_hold')?.state === 'on' ? 'on' : ''}" data-a="tog" data-v="switch.wattlas_elbil_hold"><i></i></button></div>`}
+        ${x.hold_kan === false ? '' : `<div class="set"><div><b>Kun fra elnettet</b><span>husbatteriet lader ikke bilen. Ville planen bruge batteriet til huset, dækker det stadig husets eget forbrug (på Deye og Huawei), og kun bilens strøm købes. Batteriet må stadig lades</span></div><button class="sw ${this.st('switch.wattlas_elbil_hold')?.state === 'on' ? 'on' : ''}" data-a="tog" data-v="switch.wattlas_elbil_hold"><i></i></button></div>`}
         ${this.bsOk() && this.st('select.wattlas_lader_ved_salg') ? `<div class="set"><div><b>Ved salg fra batteriet</b><span>${this.st('select.wattlas_lader_ved_salg').state === 'vagt' ? 'salget fortsætter, mens bilen lader – vagten "laderen ses ikke i husets måling" venter imens (husets måling er upålidelig under et salg)' : 'lader bilen over 1 kW, holder salget fra batteriet pause, til den er færdig'}</span></div><select class="inp" data-set="sel|select.wattlas_lader_ved_salg">${[['bil', 'Bilen går forud'], ['vagt', 'Vagten venter under salg']].map(([k, n]) => `<option value="${k}" ${k === this.st('select.wattlas_lader_ved_salg').state ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
         <div class="set"><div><b>Ladet siden tilslutning</b><span>nulstilles af sig selv, når stikket tages ud</span></div><button class="act" data-a="ln">Nulstil</button></div>`, {icon: 'mdi:ev-station'});
     }
@@ -1109,7 +1116,7 @@ class EnergiAppCard extends HTMLElement {
     bilBanner() {
       const w = Number(this.st('sensor.wattlas_elbil_effekt')?.state), kw = w > 0 ? ` (${nf(w / 1000, 1)} kW)` : '';
       const on = e => this.st(e)?.state === 'on', brug = (on('binary_sensor.wattlas_tilsidesaettelse_aktiv') ? this.st('select.wattlas_tilsidesaettelse') : this.st('sensor.wattlas_aktiv_regel'))?.state === 'brug';
-      return !on('binary_sensor.wattlas_elbil_hold') || !on('switch.emhass_har_overtaget') || !on('switch.emhass_plan_gyldig') || brug ? '' : `<div class="ovb"><ha-icon icon="mdi:car-electric"></ha-icon><div><b>Elbilen lader${kw}: batteriet aflader ikke</b><span>Batteriet må stadig lades. Holdet slippes 5 min. efter, at bilen er færdig.</span></div></div>`;
+      return !on('binary_sensor.wattlas_elbil_hold') || !on('switch.emhass_har_overtaget') || !on('switch.emhass_plan_gyldig') || brug ? '' : `<div class="ovb"><ha-icon icon="mdi:car-electric"></ha-icon><div><b>Elbilen lader${kw}: batteriet lader ikke bilen</b><span>Bilens strøm købes fra nettet. Batteriet må stadig lades. Holdet slippes 5 min. efter, at bilen er færdig.</span></div></div>`;
     }
     ferieBanner() {
       const fe = this.st('binary_sensor.wattlas_ferie'), st = this.st('binary_sensor.wattlas_storm');
@@ -1594,6 +1601,7 @@ class EnergiAppCard extends HTMLElement {
   .bk dl{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;margin:0;padding:8px 0;border-top:1px solid var(--divider-color)}.bk dl div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px}
   .bk dt{color:var(--secondary-text-color)}.bk dd{margin:0;font-weight:700;text-align:right}
   @media (max-width:600px){.boks{width:100vw;max-width:100vw;margin:auto 0 0;max-height:90vh;border-radius:22px 22px 0 0}.bk dl{grid-template-columns:1fr}}
+  .ladk{display:flex;justify-content:flex-end;align-items:center;gap:12px;max-width:860px;margin:8px auto;padding:0 8px;box-sizing:border-box;font-size:12px;color:var(--secondary-text-color);text-align:right}.ladk .act{margin:0;flex:none;min-height:44px;display:inline-flex;align-items:center;gap:6px;--mdc-icon-size:18px}
   .flowfoot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:6px;flex-wrap:wrap}
   .fl2{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}.fl2 li{display:flex;align-items:center;gap:6px;background:rgba(34,211,238,.06);border:1px solid var(--divider-color);border-radius:20px;padding:4px 10px;font-size:12px}
   .fl2 i{width:8px;height:8px;border-radius:50%;box-shadow:0 0 6px currentColor}.fl2 b{margin-left:4px}
