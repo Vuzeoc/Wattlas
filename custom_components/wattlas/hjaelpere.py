@@ -26,7 +26,7 @@ class Hjaelper:
     initial: bool | float | None = None  # switch/number: altid denne værdi ved start (som `initial:` på input_boolean/input_number) – gemmes ikke
     valg: tuple[str, ...] = ()   # select: valgmulighederne (den første er standard)
     ny: bool = False             # findes kun i integrationen (ingen gammel YAML-hjælper at flytte værdien fra)
-    standard: float | None = None  # number/switch: værdien, når intet er gemt (ellers mindsteværdien/fra, som input_*). switch: 1 = til
+    standard: float | None = None  # number/switch/time: værdien, når intet er gemt (ellers mindsteværdien/fra/00:00, som input_*). switch: 1 = til · time: timen
 
     @property
     def entity_id(self) -> str:
@@ -129,6 +129,10 @@ ANDRE: tuple[Hjaelper, ...] = (
     _t("wattlas_workday_entitet", "Wattlas · Workday-sensor"),
     _t("wattlas_besked_handling", "Wattlas · send også beskeder til (notify.mobile_app_… eller script.…)"),
     Hjaelper("time", "wattlas_lader_klar", "Wattlas · elbil-lader klar kl.", "mdi:clock-end"),
+    # 1.1.14: afgangstiden kan slås fra (så lader bilen, når det er billigst – bestilling.billigste), og lørdag og søndag kan have deres egen
+    Hjaelper("switch", "wattlas_lader_afgang", "Wattlas · elbil-lader klar til en bestemt tid", "mdi:clock-check-outline", ny=True, standard=1),
+    Hjaelper("switch", "wattlas_lader_weekend", "Wattlas · elbil-lader egen tid i weekenden", "mdi:calendar-weekend", ny=True),
+    Hjaelper("time", "wattlas_lader_klar_weekend", "Wattlas · elbil-lader klar kl. i weekenden", "mdi:clock-end", ny=True, standard=9),
     # 1.1.0: salg fra batteriet i styringen (eksperimentel, Deye via Solarman; 1.1.1 også ESPHome og SunMate – batterisalg.py); standard fra
     Hjaelper("switch", "wattlas_batterisalg", "Wattlas · må sælge fra batteriet (eksperimentel)", "mdi:battery-arrow-down-outline", ny=True),
     Hjaelper("select", "wattlas_lader_tilstand", "Wattlas · elbil-lader", "mdi:ev-station", valg=("fra", "stop", "lad_nu", "klar", "sol")),

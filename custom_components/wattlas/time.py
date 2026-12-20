@@ -15,7 +15,9 @@ async def async_setup_platform(hass, config, add, discovery_info=None) -> None:
 
 
 class Klokkeslaet(Indstilling, TimeEntity):
-    _attr_native_value = time(0, 0)  # som input_datetime: 00:00:00, når intet er gemt
+    def __init__(self, h) -> None:
+        super().__init__(h)
+        self._attr_native_value = time(int(h.standard or 0))  # som input_datetime: 00:00:00, når intet er gemt
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

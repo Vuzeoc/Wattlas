@@ -148,6 +148,13 @@ async def reguler():
         prog["koeb"] = [0.5] * 2 + [2.0] * 4 + [0.5] * 42  # (#7) billige timer i to stykker: ingen tvungen blok hen over de dyre
         fb = BE.fb_ekstra(Laeser(hass), None, prog, hus, basis)
         assert fb["set_deferrable_load_single_constant"] == [False], fb
+        # (Fable-audit 1.1.13 #11) under skønnet er bilens egen rest 0, men planen får resten af skønnet (plan_kwh). Uden plan_kwh: rest_kwh som før
+        prog["koeb"] = [2.0] * 48
+        S("sensor.wattlas_lader", "lader", {"tilsluttet": True, "rest_kwh": 0, "plan_kwh": 1.8, "p_maks_w": 3600, "klar": "12:00", "i_gang": True})
+        fb = BE.fb_ekstra(Laeser(hass), None, prog, hus, basis)
+        assert fb["operating_hours_of_each_deferrable_load"] == [0.5] and fb["start_timesteps_of_each_deferrable_load"] == [0], ("skønnet: 1,8 kWh ved 3,6 kW = en halv time fra nu", fb)
+        S("sensor.wattlas_lader", "lader", {"tilsluttet": True, "rest_kwh": 0, "p_maks_w": 3600, "klar": "12:00", "i_gang": True})
+        assert BE.fb_ekstra(Laeser(hass), None, prog, hus, basis) == {}, "uden plan_kwh: rest_kwh som før"
         print("Bilen som én blok i planen, fra nu når den lader: OK")
     finally:
         dt_util.now = ur

@@ -71,6 +71,11 @@ def rent():
                          end_timesteps_of_each_deferrable_load=[4]), 0); raise AssertionError('en last, der ikke kan nås, skal give PlanFejl')
     except L.PlanFejl:
         pass
+    # 7b) bilen uden afgangstid (1.1.14): et vindue, der begynder senere og er præcis så langt som ladningen – også til allersidst
+    for fra in (0, 20, N - 14):
+        d = bestil(load_cost_forecast=pris, number_of_deferrable_loads=1, nominal_power_of_deferrable_loads=[3600], operating_hours_of_each_deferrable_load=[7],
+                   start_timesteps_of_each_deferrable_load=[fra], end_timesteps_of_each_deferrable_load=[fra + 14], set_deferrable_load_single_constant=[True])
+        assert [i for i, x in enumerate(L.optimer(d, 0)['laster'][0]) if x > 0] == list(range(fra, fra + 14)), fra
     # 8) lille hus (200 W) og lille batteri: der aflades stadig i de dyre timer (ét gittertrin må ikke spærre for små laster)
     d = bestil(load_power_forecast=[200] * N, battery_nominal_energy_capacity=5000, load_cost_forecast=[4.0] * N, soc_init=0.9)
     p = L.optimer(d, 0)

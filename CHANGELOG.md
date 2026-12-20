@@ -2,6 +2,19 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.14 – elbil: vælg selv afgangstid, og en lader, der holder op med at melde
+- **Elbil: du vælger selv, om bilen skal have en afgangstid.** Slå kontakten ved *Klar kl.* på fanen Elbil fra, så lader bilen, når det er billigst. Den er til fra start, så alt er som før
+  - Uden afgangstid vælger Wattlas det billigste sammenhængende stræk i de priser, den kender, og det tidligste, når prisen er den samme. Bilen er ikke lovet færdig til en bestemt tid, og den lades ikke uanset prisen: den kan springe en nat over, hvis næste middag er billigere, og uden en plan starter den ikke af sig selv. Fanen siger hvorfor, når der ingen plan er
+  - Om formiddagen venter Wattlas på morgendagens priser (ca. kl. 13), så bilen ikke får dyre dagtimer, før nattens priser er kendt. En ladning, der er i gang eller allerede lagt i planen, bliver stående. Kommer der billigere timer, når de nye priser er kendt, kan den blive flyttet til dem
+- **Elbil: du kan give bilen sin egen afgangstid lørdag og søndag.** Slå *Egen tid i weekenden* til under *Klar kl.* på fanen Elbil. Dagen, bilen skal være klar, bestemmer: natten til lørdag bruger weekendens tid, natten til mandag hverdagens. Kontakten er slået fra fra start, så alt er som før. Helligdage og ferie regnes ikke med
+- **Elbil: holder en OCPP-lader op med at melde sin effekt, går strømmen ikke længere op og ned.** Set efter en genforbindelse: laderen sendte sit gamle tal (8 A) igen og så ingen målinger i 12 minutter, mens bilen ladede med 16 A. Wattlas regnede bilens strøm som husets og skruede ned til 9 A og op igen
+  - Har laderens effekt ikke ændret sig i 3 minutter, holdes den strøm, Wattlas har bedt om, og den skrues ned straks, hvis en fase eller importen er målt over grænsen. Andre ladere end OCPP er som før (nogle melder kun, når tallet ændrer sig). Gælder *Auto* og *Lad nu*; i *Solladning* følger strømmen stadig solen, og regnestykket bruger det gamle tal
+  - Har tallet ikke rørt sig, siden strømmen blev skruet ned, låser vagten ikke længere laderen på *over grænsen*. Den stopper og prøver igen efter en halv time
+- **Elbil: lader bilen videre på et skøn (mål 100 %), er den nu med i planen.** Før var den ude af planen i den sidste del af ladningen. Planen får resten af skønnet, højst en times ladning ad gangen. *Mangler* på fanen Elbil viser stadig bilens egen rest
+- **Elbil: en genforbindelse nulstiller ikke længere ladningen.** En OCPP-lader kan melde *Available* i et par sekunder, når den forbinder igen, selvom bilen sidder i og lader. Ramte Wattlas' tjek det øjeblik, talte det som stikket ud: det ladede blev nulstillet, og *Lad nu* gik til *Auto*. Nu skal *Available* have stået i 15 sekunder. Imens holdes strømmen, som den er – men er en fase eller importen over grænsen, skrues der ned med det samme
+- **Elbil: Wattlas lærer ikke bilens ladeeffekt af et gammelt tal fra en OCPP-lader.** Efter en ændring af strømmen skal laderen have målt noget andet end før ændringen. En genforbindelse, der skriver det gamle tal igen, tæller ikke. Andre ladere er som før
+- **Prøvet sådan:** kun i tests (ladning uden afgangstid, weekendens tid hen over fredag, lørdag, søndag og mandag, *Available* i et par sekunder under en ladning, det gamle tal, der skrives igen ved en genforbindelse, og faserne under grænsen). Planen uden afgangstid er også prøvet mod rigtig EMHASS i en test-installation. Ikke prøvet på en rigtig lader, der forbinder igen eller holder op med at melde
+
 ## 1.1.13 – forventet ladeeffekt og automatisk benzinpris
 - **Elbil: ladetiden passer nu for en bil, der kun lader på én fase** (mange plug-in-hybrider). Før regnede Wattlas med laderens tre faser, indtil bilen var i gang:
   16 A blev vist som 11 kW, også når bilen kun tager godt 3 kW, og bilen kunne gå for sent i gang til at blive færdig

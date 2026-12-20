@@ -68,7 +68,8 @@ Wattlas er open source. Idéer og ønsker er meget velkomne – opret et issue, 
 
 ## Elbil (eksperimentel)
 
-Vælg din lader under *Konfigurer*, lad Wattlas prøve den af, og styr den fra fanen **Elbil**: lad nu, klar til et klokkeslæt, solladning (med det tilskud fra nettet, du vælger) eller stop.
+Vælg din lader under *Konfigurer*, lad Wattlas prøve den af, og styr den fra fanen **Elbil**: lad nu, *Auto*, solladning (med det tilskud fra nettet, du vælger) eller stop.
+I *Auto* lader bilen i de billigste timer. Du vælger selv, om den skal være klar til et klokkeslæt, om lørdag og søndag skal have deres egen tid, eller om den bare skal lade, når det er billigst.
 Wattlas lærer, hvor meget din bil tager, så ladetiden passer. Har du en plug-in-hybrid, lader *Auto* kun, når strømmen er billigere end benzin. Benzinprisen hentes automatisk (listeprisen hos OK).
 Har du bilen i Home Assistant, vises dens batteri og rækkevidde, mens den sidder i laderen. Fanen og bilen på forsiden vises kun, når en lader er valgt.
 Se [docs/ELBIL.md](docs/ELBIL.md).

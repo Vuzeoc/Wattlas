@@ -223,6 +223,9 @@ async def main():
     S('binary_sensor.emhass_ui_data_frisk', 'on')
     fys.update(til=False, hus=300); verden(); S('binary_sensor.v2c_connected', 'off')
     assert await F.proev(hass, {**d[v2c], 'faser': 3}, sov) == {'fejl': 'frakoblet'}
+    # (20/12) OCPP: "Available" lige nu er her "ingen bil" – ventetiden på 15 s (en genforbindelse) gælder kun den kørende styring
+    hass.states.async_set('sensor.ocpp_blink', 'Available')
+    assert await F.proev(hass, {**d[v2c], 'faser': 3, 'slags': 'ocpp', 'devid': 'x', 'transaktion': 'sensor.x', 'status': 'sensor.ocpp_blink'}, sov) == {'fejl': 'frakoblet'}
     S('binary_sensor.v2c_connected', 'on', {'device_class': 'plug'}); fys.update(til=False, hus=2500); verden()
     assert await F.proev(hass, {**{k: x for k, x in d[v2c].items() if k != 'strom'}, 'faser': 3}, sov) == {'fejl': 'plads'}, 'kan kun tændes: der skal være plads til det hele'
     print('Prøven (adlyder, strøm, stop, start, plads, målinger, frakoblet): OK')

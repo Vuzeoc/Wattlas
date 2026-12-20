@@ -271,6 +271,65 @@ async def laster():
     assert bil(dyrt, 'ingen') and 'wattlas_halve_timer' not in ekstra[0], 'ikke en hybrid: kaldet er som før'
     assert bil(dyrt, 4.99) == {} and bil([5.0] * 10 + [1.0] * 38, 3.0) == {}, 'ingen billige timer før fristen'
     assert bil(dyrt, 'ingen', st=FEJL_GRUND) == {}, 'laderen melder fejl'
+    # 1.1.14: laderens frist med dato (weekendtid: "09:00" er først i morgen) – en gammel eller ulæselig frist bruges ikke
+    for frist, slut in ((nu[0] + timedelta(hours=14), 28), (nu[0] - timedelta(minutes=1), 8), (None, 8), ('x', 8)):
+        S('sensor.wattlas_lader', 'klar', {'tilsluttet': True, 'rest_kwh': 10, 'p_maks_w': 10000, 'klar': (nu[0] + timedelta(hours=4, minutes=1)).strftime('%H:%M'),
+                                                 'frist': frist.isoformat() if hasattr(frist, 'isoformat') else frist}, timestamp=nu[0].timestamp())
+        ud = BE.fb_ekstra(BE.Laeser(hass), None, {'intervaller': 48, 'pv': [0.0] * 48, 'koeb': dyrt, 'salg': [0.0] * 48}, {'ok': True, 'liste': [500]}, {'maximum_power_from_grid': 17000})
+        assert ud['end_timesteps_of_each_deferrable_load'] == [slut], (frist, ud)
+    # 1.1.14: uden afgangstid (frist = False) – det billigste stræk i alt, planen kender; 10 kWh ved 10 kW = 2 halve timer
+    def fri(koeb, pv=None, salg=None, hus=None, **a):
+        S('sensor.wattlas_lader', 'venter', {'tilsluttet': True, 'rest_kwh': 10, 'p_maks_w': 10000, 'klar': '', 'frist': False, **a}, timestamp=nu[0].timestamp())
+        n = len(koeb)
+        ud = BE.fb_ekstra(BE.Laeser(hass), None, {'intervaller': n, 'pv': pv or [0.0] * n, 'koeb': koeb, 'salg': salg or [0.0] * n}, {'ok': True, 'liste': hus or [500] * n}, {'maximum_power_from_grid': 17000})
+        return ud and tuple(ud[f'{k}_of_each_deferrable_load'][0] for k in ('operating_hours', 'start_timesteps', 'end_timesteps'))
+    assert fri([5.0] * 60 + [1.0] * 2 + [5.0] * 8) == (1.0, 60, 62), ('et døgn efter det gamle "klar kl."', fri([5.0] * 60 + [1.0] * 2 + [5.0] * 8))
+    assert fri([2.0] * 70) == (1.0, 0, 2), 'samme pris hele vejen: det tidligste – bilen skubbes ikke foran sig'
+    assert fri([2.0] * 40 + [1.995] * 30) == (1.0, 0, 2) and fri([2.0] * 40 + [1.9] * 30) == (1.0, 40, 42), 'under 1 øre er ikke værd at vente på'
+    assert fri([3.0, 1.0] + [3.0] * 20 + [1.5] * 20) == (1.0, 22, 24), 'hele strækket skal være billigt, ikke kun én halv time'
+    assert fri([1.0] * 35) == {} and fri([1.0] * 36) == (1.0, 0, 2), 'under 18 timer med kendte priser: venter på morgendagens'
+    assert fri([1.0] * 10, i_gang=True) == (1.0, 0, 2), 'en ladning i gang bliver i planen'
+    # … men en ladning, planen allerede har lagt, bliver stående om formiddagen (ellers rykkes en ladning midt på dagen til dagen efter, dag efter dag)
+    def gammel_plan(*halve, alder=60):  # de halve timer fra nu, hvor bilen lader i den seneste plan
+        t0 = nu[0].timestamp() // 1800 * 1800
+        S('sensor.wattlas_lader_plan', 0, {'deferrables_schedule': [{'date': datetime.fromtimestamp(t0 + i * 1800, ZoneInfo('UTC')).isoformat(), 'wattlas_lader_plan': '10000.0' if i in halve else '0.0'}
+                                                                    for i in range(-4, 36)]}, timestamp=nu[0].timestamp() - alder)
+    gammel_plan(8, 9); assert fri([1.0] * 20) == (1.0, 8, 10), ('lagt aftenen før', fri([1.0] * 20))
+    assert fri([1.0] * 40) == (1.0, 0, 2), 'med nye priser vælges der igen'
+    gammel_plan(8, 9, alder=7300); assert fri([1.0] * 20) == {}, 'en plan fra en tidligere tilslutning tæller ikke'
+    gammel_plan(0, 1); assert fri([1.0] * 20) == (1.0, 0, 2), 'tiden er nu'
+    gammel_plan(-2, -1); assert fri([1.0] * 20) == {}, 'en ladning, der er passeret, tæller ikke'
+    gammel_plan(9); assert fri([1.0] * 10) == (1.0, 8, 10), 'mangler bilen mere end før, skal den stadig nå det inden for de kendte priser'
+    gammel_plan(8, 9); assert fri([1.0] * 20, maks_kr=3.0) == (1.0, 8, 10)
+    gammel_plan(8, 10); assert fri([5.0] * 8 + [1.0, 5.0, 1.0] + [5.0] * 9, maks_kr=3.0) == (1.0, 8, 11), 'hybrid: billige halve timer hver for sig, ingen blok hen over den dyre'
+    S('sensor.wattlas_lader_plan', 0)
+    # (review) pladsen regnes af husets forbrug i strækket: én spids på et andet tidspunkt holder ikke bilen ude (ingen nødladning redder den)
+    h = [500] * 70; h[12] = 16500
+    assert fri([2.0] * 30 + [1.0] * 40, hus=h) == (1.0, 30, 32) and fri([2.0] * 70, hus=h) == (1.0, 0, 2), ('spids', fri([2.0] * 30 + [1.0] * 40, hus=h))
+    assert fri([3.0] * 12 + [1.0] + [3.0] * 57, hus=h) == (1.0, 0, 2), 'aldrig hen over spidsen'
+    assert fri([2.0] * 70, hus=[500, 500, 9500] * 23 + [500], rest_kwh=20)[0] == 3.0, 'mindre plads = længere stræk'
+    assert fri([2.0] * 70, hus=([500] * 3 + [16500]) * 17 + [500] * 2, rest_kwh=20) == (1.0, 0, 2), 'ikke plads til det hele i ét stræk: en del, så den kommer i gang'
+    assert fri([2.0] * 70, hus=[16500] * 70) == {}, 'aldrig plads'
+    assert fri([2.0] * 10, hus=[500] * 4 + [16500] * 6, i_gang=True) == (1.0, 0, 2), 'i gang: pladsen nu'
+    # i gang: fra nu, også når senere er billigere · plug-in-hybrid uden plads til det hele: ikke en del, men de billige halve timer som før
+    assert fri([2.0] * 4 + [1.0] * 40, i_gang=True) == (1.0, 0, 2), 'i gang er fra nu'
+    trangt = ([500] * 3 + [13000]) * 17 + [500] * 2
+    assert fri([2.0] * 70, hus=trangt, rest_kwh=150, maks_kr=3.0) == (35.0, 0, 70) and fri([2.0] * 70, hus=trangt, rest_kwh=150) == (19.0, 0, 38)
+    # en fleksibel forbruger på samme tid, som der ikke er plads til sammen med bilen: bilen må flyttes senere
+    for e, v in (('switch.wattlas_forbruger1_aktiv', 'on'), ('number.wattlas_forbruger1_effekt', 7000), ('number.wattlas_forbruger1_timer', 2), ('number.wattlas_forbruger1_koert', 0)): S(e, v)
+    S('time.wattlas_forbruger1_faerdig', (nu[0] + timedelta(hours=8)).strftime('%H:%M:00'))
+    fri([2.0] * 70)  # (bilen venter igen)
+    def bil(koeb, hus): return BE.fb_ekstra(BE.Laeser(hass), None, {'intervaller': 70, 'pv': [0.0] * 70, 'koeb': koeb, 'salg': [0.0] * 70}, {'ok': True, 'liste': hus}, {'maximum_power_from_grid': 17000})
+    assert [bil([2.0] * 70, [w] * 70)['end_timesteps_of_each_deferrable_load'][1] for w in (0, 500)] == [2, 70], 'plads til begge / ikke plads'
+    assert bil([2.0] * 40 + [1.0] * 30, [500] * 70)['end_timesteps_of_each_deferrable_load'][1] == 42, 'forbrugeren er færdig inden'
+    S('switch.wattlas_forbruger1_aktiv', 'off')
+    sol = [0.0] * 20 + [10500.0] * 2 + [0.0] * 48
+    assert fri([2.0] * 70, pv=sol, salg=[0.5] * 70) == (1.0, 20, 22) and fri([2.0] * 70, pv=sol, salg=[3.0] * 70) == (1.0, 0, 2), 'solens overskud koster det, den kunne sælges for'
+    assert fri([2.0] * 70, pv=sol, salg=[0.5] * 70, hus=[10500] * 70) == (2.0, 0, 4), 'huset bruger solen: intet overskud'
+    # … plug-in-hybrid: kun et stræk, hvor hver halve time er billigere end benzin – ellers de enkelte billige som før
+    assert fri([1.0, 4.0] + [5.0] * 20 + [2.9] * 48, maks_kr=3.0) == (1.0, 22, 24), 'ikke ind i en dyr halv time'
+    assert fri([5.0, 2.0] * 35, maks_kr=3.0) == (1.0, 1, 70), ('billige halve timer hver for sig', fri([5.0, 2.0] * 35, maks_kr=3.0))
+    assert fri([5.0] * 70, maks_kr=3.0) == {}, 'aldrig over benzinprisen'
     dt_util.now = ur
     print('Plug-in-hybrid i planen (kun billige halve timer før fristen) og en lader med fejl: OK')
     print(f'Bestillingens udskydelige laster og hvad-hvis = scriptet ({ens} sammenligninger, {udfald}): OK')

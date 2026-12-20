@@ -51,6 +51,7 @@ async def main():
     assert all(hass.states.get(h.entity_id) for h in HJAELPERE), 'alle indstillinger findes'
     assert (st(hass, 'number.wattlas_forbruger1_effekt'), st(hass, 'number.wattlas_forbruger1_faser'), st(hass, 'switch.wattlas_forbruger1_aktiv'),
             st(hass, 'text.wattlas_forbruger1_navn'), st(hass, 'time.wattlas_forbruger1_faerdig')) == ('0.0', '1.0', 'off', 'unknown', '00:00:00'), [st(hass, h.entity_id) for h in HJAELPERE[:7]]
+    assert (st(hass, 'switch.wattlas_lader_afgang'), st(hass, 'switch.wattlas_lader_weekend'), st(hass, 'time.wattlas_lader_klar_weekend')) == ('on', 'off', '09:00:00'), 'afgangstid: til som før; weekendtid: fra, og kl. 09 som forslag'
     a = hass.states.get('number.wattlas_forbruger1_effekt').attributes
     assert (a['min'], a['max'], a['step'], a['mode'], a['unit_of_measurement']) == (0, 22000, 100, 'box', 'W'), a
     assert hass.states.get('text.wattlas_forbruger1_entitet').attributes['max'] == 80

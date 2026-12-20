@@ -26,6 +26,9 @@ from .plan import kandidat
 from .strompris import Laeser, er_tal, koeb, salg, tal, tarif, uden_sol
 
 _LOGGER = logging.getLogger(__name__)
+# (1.1.14) elbil uden afgangstid: så mange halve timer skal have en kendt pris, før en ladning lægges. Fra ca. kl. 06, til morgendagens priser kommer
+# (ca. kl. 13), er der færre – den næste nat kendes ikke, og bilen ville få dagens dyrere timer. Er ladningen allerede lagt, gælder den (lagt)
+UDEN_FRIST_MIN = 36
 SPOT, SOL = "sensor.wattlas_spotpris", "text.wattlas_solprognose_entitet"
 _T = {k: f"number.wattlas_{k}" for k in ("nettarif_lav", "nettarif_hoej", "nettarif_spids", "elafgift", "tillaeg", "salg_nettarif", "salg_gebyr")}
 
@@ -249,6 +252,45 @@ def _today_at(L: Laeser, tid: Any):
     return datetime.combine(dt_util.start_of_local_day(L.nu()).date(), t, tzinfo=dt_util.get_default_time_zone())
 
 
+def straek(i: int, wh: float, p_maks: float, imp: float, hus: list) -> tuple[int, int] | None:
+    """Elbil uden afgangstid: (antal halve timer, effekt) for en ladning, der begynder i halve time i. Pladsen under importloftet regnes af husets
+    forbrug i selve strækket – ikke af horisontens højeste: én spids på et andet tidspunkt holdt bilen ude af planen, og uden en frist er der ingen
+    nødladning til at redde den (review 1.1.14). None = den kan ikke nås her."""
+    top = 0.0
+    for j in range(i, len(hus)):
+        top = max(top, tal(hus[j], 0))
+        if (ep := int(math.floor(min(p_maks, imp - top)))) < 1100:
+            return None
+        if (j - i + 1) * ep >= wh * 2:
+            return j - i + 1, ep
+    return None
+
+
+def billigste(starter, wh: float, p_maks: float, imp: float, hus: list, pr: dict, mk: float | None = None) -> tuple[int, int, int] | None:
+    """Elbil uden afgangstid (1.1.14): (begyndelse, antal halve timer, effekt) for det billigste stræk i de kendte priser. Ved samme pris (± 1 øre
+    pr. kWh) det tidligste – ellers kunne et lige så billigt stræk længere fremme skubbe bilen foran sig ved hver ny plan. Strøm, solen dækker, koster
+    det, den kunne sælges for. mk: en plug-in-hybrids grænse, som hele strækket skal holde. None = intet stræk."""
+    r = {}
+    for i in starter:
+        if (b := straek(i, wh, p_maks, imp, hus)) is None or mk is not None and max(pr["koeb"][i:i + b[0]]) > mk:
+            continue
+        sol = [min(b[1], max(0.0, tal(s, 0) - tal(h, 0))) / b[1] for s, h in zip(pr["pv"][i:i + b[0]], hus[i:])]
+        r[i] = (sum(s * v + (1 - s) * k for s, v, k in zip(sol, pr["salg"][i:], pr["koeb"][i:])) / b[0], *b)
+    return next(((i, *b) for i, (p, *b) in r.items() if p <= min(x[0] for x in r.values()) + 0.01), None)
+
+
+def lagt(L: Laeser, nu) -> int | None:
+    """Elbil uden afgangstid: hvor mange halve timer til den ladning, den seneste plan lagde (0 = nu). Uden den blev en ladning midt på dagen, lagt
+    aftenen før, taget ud igen om formiddagen – og kl. 13 kunne den næste middag være billigere, dag efter dag. En plan ældre end to timer tæller ikke: den er fra en
+    tidligere tilslutning (sensoren udgives kun, når bilen er med i planen)."""
+    s = L.hass.states.get("sensor.wattlas_lader_plan")
+    if s is None or (nu - s.last_reported).total_seconds() > 7200:
+        return None
+    start = nu.timestamp() // 1800 * 1800
+    t = [as_timestamp(x["date"], 0) for x in (s.attributes.get("deferrables_schedule") or []) if tal(x.get("wattlas_lader_plan"), 0) > 50]
+    return min((int((x - start) / 1800) for x in t if x >= start), default=None)
+
+
 def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> dict:
     """De udskydelige laster i prioritetsorden: de fleksible forbrugere (timer klippet til fristen) og elbilen, når den skal være klar til
     et klokkeslæt (effekten under det, importloftet har plads til oven på husets højeste forbrug – en last, der ikke kan nås, gør hele
@@ -268,15 +310,21 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
             slut = max(1, min(int((dl.timestamp() - nu.timestamp()) / 1800), n_int))
             laster.append([P, min(rest, slut / 2), slut, "p_deferrable0" if i == 1 else f"{f}_plan", "Wattlas fleksibel forbruger" + ("" if i == 1 else f" {i}")])
     ev = L.hass.states.get("sensor.wattlas_lader")
+    plan_kwh = (ev.attributes.get("plan_kwh", ev.attributes.get("rest_kwh")) if ev is not None else None)  # (Fable-audit 1.1.13 #11: under skønnet resten af det)
     if (L.st("select.wattlas_lader_tilstand") == "klar" and ev is not None and (nu - ev.last_reported).total_seconds() < 300
-            and ev.state != FEJL_GRUND and ev.attributes.get("tilsluttet") != False and tal(ev.attributes.get("rest_kwh"), 0) > 0.1):  # noqa: E712
+            and ev.state != FEJL_GRUND and ev.attributes.get("tilsluttet") != False and tal(plan_kwh, 0) > 0.1):  # noqa: E712
         hp = max(tal(x, 0) for x in hus_["liste"]) if hus_["ok"] else 3000
         ep = int(math.floor(min(tal(ev.attributes.get("p_maks_w"), 0), tal(basis_["maximum_power_from_grid"], 0) - hp)))
-        ed = _today_at(L, ev.attributes.get("klar") or "07:00")
-        if ed <= nu:
-            ed += timedelta(days=1)
+        # (1.1.14) laderens egen frist med dato: med en weekendtid er "klar kl. 09:00" fredag formiddag først i morgen
+        ed = dt_util.parse_datetime(str(ev.attributes.get("frist")))
+        if ed is None or ed <= nu:
+            ed = _today_at(L, ev.attributes.get("klar") or "07:00")
+            if ed <= nu:
+                ed += timedelta(days=1)
         es = max(1, min(int((ed.timestamp() - nu.timestamp()) / 1800), n_int))
-        et = min(int(math.ceil(tal(ev.attributes.get("rest_kwh"), 0) * 2000 / ep)) / 2, es / 2) if ep >= 1100 else 0  # (6 A på én fase ved 205 V er 1230 W)
+        if uden_frist := ev.attributes.get("frist") is False:  # (1.1.14) ingen afgangstid: hele den kendte horisont
+            es = max(1, n_int)
+        et = min(int(math.ceil(tal(plan_kwh, 0) * 2000 / ep)) / 2, es / 2) if ep >= 1100 else 0  # (6 A på én fase ved 205 V er 1230 W)
         if er_tal(mk := ev.attributes.get("maks_kr")):  # plug-in-hybrid: kun de halve timer, hvor strøm er billigere end benzin – laderen afviser resten
             billige = [i for i, kr in enumerate(prognose_["koeb"][:es]) if kr <= float(mk)]
             if et := min(et, len(billige) / 2):
@@ -293,6 +341,22 @@ def fb_ekstra(L: Laeser, hh: Any, prognose_: dict, hus_: dict, basis_: dict) -> 
                     ef, sidst = billige[0], billige[-1]
                     blok = False  # (Fable-review 1.1.13 #7) billige timer i flere stykker: ingen tvungen blok hen over de dyre, som laderen springer over
                 es = sidst + 1
+        i_gang, hybrid = ev.attributes.get("i_gang") is True, er_tal(mk)
+        if uden_frist and not i_gang and n_int < UDEN_FRIST_MIN and (foer := lagt(L, nu)) is None:
+            et = 0
+        elif uden_frist and not (i_gang and hybrid):
+            hus = hus_["liste"] if hus_["ok"] and len(hus_["liste"]) == n_int else [hp] * n_int
+            # i gang: fra nu · om formiddagen: dér, hvor den er lagt (eller lige før, når den ellers ikke når det) · ellers frit
+            starter = [range(1)] if i_gang else [range(n_int)] if n_int >= UDEN_FRIST_MIN else [range(j, j + 1) for j in range(min(foer, n_int - 1), -1, -1)]
+            # er der ikke plads til det hele i ét stræk, lægges en del: er bilen først i gang, lader den selv videre til målet
+            dele = (1,) if hybrid and ep >= 1100 else (1, .5, .25)
+            if b := next((b for d in dele for x in starter if (b := billigste(x, tal(plan_kwh, 0) * 1000 * d, tal(ev.attributes.get("p_maks_w"), 0),
+                                                                            tal(basis_["maximum_power_from_grid"], 0), hus, prognose_, float(mk) if hybrid else None))), None):
+                ef, n, ep = b
+                et, es, blok = n / 2, ef + n, True
+                # er der ikke plads til bilen og en fleksibel forbruger på samme tid, må planen flytte bilen senere – ellers røg forbrugeren ud
+                if not i_gang and sum(x[0] for x in laster if x[2] > ef) + ep + max(tal(h, 0) for h in hus[ef:es]) > tal(basis_["maximum_power_from_grid"], 0):
+                    es = n_int
         # (18/12) bilen lader allerede: planen regner med den fra nu, i ét stræk. En plug-in-hybrid kun, når de billige halve timer hænger sammen
         # fra nu og rækker til hele ladningen (Fable-audit 1.1.13 #5) – ellers bestemmer de billige halve timer som før
         n_et = int(math.ceil(et * 2))

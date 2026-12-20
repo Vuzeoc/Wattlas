@@ -448,7 +448,7 @@ Fanen ligger på Wattlas lige efter Live (før 1.1.0: på Wattlas Styring). Vise
 - nøgletal for perioden: forventet regning, køb, sol, batteri og prisspænd
 - **Pris og batteriniveau**: én søjle pr. halve time, farvet efter hvad batteriet gør. Højden er prisen, ikke mængden. Lader batteriet med under 1 kW, er søjlen svag
 - **Energi pr. halvtime**: sol, net, batteri og salg
-- **Elbilen** (kun når den er med i planen, i *Auto*): en stribe under søjlerne i den første graf, sin egen del af søjlen i den anden, og tidsrum, kWh og pris i forklaringen
+- **Elbilen** (kun når den er med i planen, i *Auto*): en stribe under søjlerne i den første graf, sin egen del af søjlen i den anden, og tidsrum, kWh og pris i forklaringen. Har bilen ingen afgangstid, står det også dér
 - **Hvorfor gør planen sådan?**: hver periode forklaret med priser og regnestykke
 - **Tjek – er planen fornuftig?**: 7 automatiske tjek, fx at reserven holdes, at netopladning ligger i de billigste
   timer, og at solstrøm først sælges, når batteriet er fuldt

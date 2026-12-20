@@ -224,6 +224,32 @@ async def main():
     assert fysik['a'] == 15, ('efter en sænkning: pladsen med den gamle måling gælder som før', fysik, st)
     st = await efter_haevning(8, True)
     assert fysik['a'] <= 13, ('en fase over grænsen: ned straks, også lige efter en hævning', fysik, st)
+    # (18/12) laderen holdt op med at melde (OCPP efter en genforbindelse): det gamle tal (14 A) er for lavt, bilens strøm regnes som husets.
+    # Ordren holdes – også efter en sænkning – så længe ingen fase er over grænsen; over: ned straks. Kun OCPP (andre melder måske kun ved ændring)
+    s._maaling_gammel = lambda: True
+    s.husk.sat = 16  # (ordren stod på 16 A, før laderen holdt op med at melde)
+    st = await efter_haevning(6, False)
+    assert fysik['a'] == 16 and st.attributes['gammel_maaling'] is True, ('laderen melder ikke: ordren holdes', fysik, st)
+    st = await efter_haevning(8, False)
+    assert fysik['a'] <= 13, ('laderen melder ikke, en fase over grænsen: ned straks', fysik, st)
+    # forløbet fra 18/12 med den rigtige alder: det gamle tal (14 A) blev gendannet for 200 s siden og skrevet igen ved en ny genforbindelse
+    # (ny last_reported, samme last_changed) – det tæller ikke som en måling
+    ægte_g = type(s)._maaling_gammel
+    s._maaling_gammel = lambda: ægte_g(types.SimpleNamespace(hass=hass, d={**s.d, 'slags': 'ocpp'}))
+    s.husk.sat = 16
+    hass.states.async_set('sensor.lader_w', 'unavailable', {'unit_of_measurement': 'W'}, timestamp=dt_util.utcnow().timestamp() - 201)  # (genforbindelsen)
+    hass.states.async_set('sensor.lader_w', str(14 * 690), {'unit_of_measurement': 'W'}, timestamp=dt_util.utcnow().timestamp() - 200)
+    st = await efter_haevning(6, False)  # (skriver det samme tal igen)
+    assert fysik['a'] == 16 and st.attributes['gammel_maaling'] is True, ('genforbindelsen skrev det gamle tal igen: stadig gammel', fysik, st)
+    del s._maaling_gammel
+    gl_d = s.d
+    for slags, alder, gammel in (('ocpp', 100, False), ('entiteter', 600, False), ('ocpp', 200, True)):
+        s.d = {**gl_d, 'slags': slags}
+        hass.states.async_set('sensor.lader_w', str(9000 + alder), {'unit_of_measurement': 'W'}, timestamp=dt_util.utcnow().timestamp() - alder)
+        assert s._maaling_gammel() is gammel, (slags, alder)
+    hass.states.async_set('sensor.lader_w', str(9000 + 200), {'unit_of_measurement': 'W'})  # samme tal skrevet igen nu: stadig gammel
+    s.d = {**gl_d, 'slags': 'ocpp'}; assert s._maaling_gammel() is True
+    s.d = gl_d
     del s._ny_maaling
     await ny(); await til('lad_nu'); await trin(1)
     assert hass.data[M.NOEGLE].haevet, 'en start (0 → x) er en hævning'
@@ -283,13 +309,35 @@ async def main():
     # OCPP: ukendt effekt er 0 W, men kun når laderens egen status siger, at den ikke lader
     await ny(slags='ocpp', strom=None, transaktion='sensor.tx', devid='lader')
     for status, svar in (('Available', 0.0), ('Preparing', 0.0), ('Finishing', 0.0), ('Charging', None), ('SuspendedEV', None), ('unavailable', None), ('Faulted', None)):
-        S('sensor.lader_w', 'unavailable'); S('sensor.lader_status', status)
+        S('sensor.lader_w', 'unavailable')
+        hass.states.async_set('sensor.lader_status', status, {}, timestamp=dt_util.utcnow().timestamp() - 20)  # (har stået i 20 s: ikke et blink)
         assert hass.data[M.NOEGLE]._effekt() == svar, status
         S('sensor.lader_w', 4100, {'unit_of_measurement': 'W'})
         assert hass.data[M.NOEGLE]._effekt() == (0.0 if svar == 0.0 else 4100), ('en gammel effekt efter ladningen', status)
     await ny()
     S('sensor.lader_w', 'unavailable'); S('sensor.lader_status', 'available')
     assert hass.data[M.NOEGLE]._effekt() is None
+    # (20/12) en OCPP-genforbindelse melder "Available" i et par sekunder, mens bilen lader (set live 18/12 kl. 11:27:09–11:27:11): det ladede,
+    # "Lad nu" og ordren bliver stående. Står det i 15 s, er stikket taget ud
+    LADET, VALG = 'number.wattlas_lader_ladet', 'select.wattlas_lader_tilstand'
+    ny_status = lambda st, alder=0: hass.states.async_set('sensor.lader_status', st, {}, timestamp=dt_util.utcnow().timestamp() - alder)  # noqa: E731
+    S('sensor.tx', '41'); fysik['tx'] = True; await ny(slags='ocpp', strom=None, transaktion='sensor.tx', devid='lader'); await til('lad_nu'); await trin(5)
+    await saet('number', LADET, value=7)
+    s, n = hass.data[M.NOEGLE], len(kald)
+    assert s.sendt == 16 and fysik['til'], (s.sendt, fysik)
+    ny_status('Available'); st = await trin_raa()
+    assert st.attributes['tilsluttet'] is True and st.attributes['effekt_w'] is None and st.attributes['ordre_a'] == 16, ('blink: ordren holdes', st)
+    assert float(hass.states.get(LADET).state) >= 7 and hass.states.is_state(VALG, 'lad_nu') and len(kald) == n, ('blink: intet nulstilles', kald[n:])
+    ny_status('Charging'); st = await trin_raa()
+    assert st.attributes['effekt_w'] and st.attributes['ordre_a'] == 16 and hass.states.is_state(VALG, 'lad_nu'), ('tilbage efter blinket', st)
+    ny_status('Available', 16); st = await trin_raa()
+    assert st.attributes['tilsluttet'] is False and float(hass.states.get(LADET).state) == 0 and hass.states.is_state(VALG, 'klar'), ('taget ud', st)
+    # … var den allerede taget ud, gælder det straks. Efter en genstart er det ukendt, til det har stået (det ladede er gemt og må ikke nulstilles)
+    for foer, svar, w in ((False, False, 0.0), (None, None, None), (True, True, None)):
+        s.tilsluttet_foer = foer; ny_status('Charging'); ny_status('Available')
+        assert (s._tilsluttet(), s._effekt()) == (svar, w), foer
+    s.d = {**s.d, 'slags': 'entiteter'}; assert s._tilsluttet() is False, 'kun OCPP'
+    S('sensor.tx', '0'); fysik['tx'] = False; ny_status('Charging')
     # laderen sidder uden for husets måling: stoppes og prøves først igen om en halv time (ikke hvert andet minut)
     await ny(); await til('lad_nu'); await trin(10, maal=False)
     assert problem('lader_udenfor') and not fysik['til']
@@ -415,6 +463,7 @@ async def main():
     S('binary_sensor.emhass_ui_planfejl', 'off')
     S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=1)).strftime('%H:%M:%S')); await trin(40)
     assert fysik['til'] and hass.states.get('sensor.wattlas_lader').attributes['noed'] is True, 'nødladning uden plan'
+    assert dt_util.parse_datetime(hass.states.get('sensor.wattlas_lader').attributes['frist']) == hass.data[M.NOEGLE].frist > dt_util.now(), 'fristen med dato til planen og kortet'
     # uden statusentitet: "ladet" nulstilles, når "klar kl." er passeret – ellers lader bilen kun én nat
     await ny(status=None); await saet('input_number', 'number.wattlas_lader_ladet', value=19.5); await til('klar')
     s = hass.data[M.NOEGLE]; await trin()
@@ -477,7 +526,7 @@ async def main():
     await ny(**BIL); await til('klar'); await saet('input_number', 'number.wattlas_lader_ladet', value=0)
     await hass.services.async_call('switch', 'turn_on', {'entity_id': 'switch.wattlas_lader_tur'}, blocking=True)
     st = await trin(2)
-    assert abs(st.attributes['rest_kwh'] - 50 / 100 * 60 / 0.9) < 0.2, ('til 100 %', st)
+    assert abs(st.attributes['rest_kwh'] - 50 / 100 * 60 / 0.9) < 0.2 and st.attributes['plan_kwh'] == st.attributes['rest_kwh'], ('til 100 %', st)
     S('sensor.bil_soc', 80); st = await trin(3)
     assert st.state != 'færdig' and fysik['til'], ('80 % er ikke færdig, når turen kræver 100 %', st)
     await trin(2, bil=False)
@@ -490,6 +539,11 @@ async def main():
     s = hass.data[M.NOEGLE]; s.soc = (50, s.soc[1] - 35.0)  # skønnet siger fuld: 35 kWh ladet siden de 50 % (der skal 33,3 til 100 %)
     st = await trin(7)  # (sensoren meldes én gang i minuttet, når intet andet ændrer sig)
     assert fysik['til'] and st.state != 'færdig' and st.attributes['skoen_faerdig'] is True and st.attributes['rest_kwh'] == 0, ('skønnet alene stopper ikke', st)
+    # (Fable-audit 1.1.13 #11) planen får resten af skønnet: (50 % / 0,9 + 15 %) × 60 kWh − 35 = 7,3 kWh, højst en times ladning
+    assert 6.8 <= st.attributes['plan_kwh'] <= 7.4 < st.attributes['p_maks_w'] / 1000, ('planen: resten af skønnet (minus det ladede i trinene)', st)
+    await saet('input_number', 'number.wattlas_lader_maks_a', value=6); st = await trin(7)
+    assert st.attributes['plan_kwh'] == round(st.attributes['p_maks_w'] / 1000, 1) < 6.8, ('højst en times ladning', st)
+    await saet('input_number', 'number.wattlas_lader_maks_a', value=16)
     s.soc = (50, s.soc[1] - 10.0); st = await trin(7)  # 45 kWh: mere end skønnet + 15 % af bilens batteri – så gælder skønnet
     assert not fysik['til'] and st.state == 'færdig', ('skønnet gælder, når bilens procent må være gammel', st)
     S('binary_sensor.bil_stik', 'off'); await trin(2); S('binary_sensor.bil_stik', 'on'); S('sensor.bil_soc', 50)
@@ -870,6 +924,53 @@ async def main():
     await s.luk(object())
     assert ('homeassistant', 'turn_off', 'switch.lader', None) in kald[n:], ('luk: stop, der mangler', kald[n:])
     await ny()
+    # 1.1.14: afgangstiden slået fra – samme korte tid til "klar kl.", men ingen nødladning; det ladede nulstilles ikke af et klokkeslæt
+    S('sensor.wattlas_lader_plan', 0); await til('stop'); await trin(3); S(M.AFGANG, 'off'); S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=1)).strftime('%H:%M:%S')); await ny(); await trin(bil=False); await til('klar'); st = await trin(40, bil=True)
+    assert not fysik['til'] and st.attributes['noed'] is False and st.attributes['frist'] is False and st.attributes['klar'] == '', ('uden afgangstid: venter på planen', st)
+    await saet('input_number', 'number.wattlas_lader_ladet', value=3.5); hass.data[M.NOEGLE].frist = dt_util.now() - timedelta(minutes=1); await trin()
+    assert float(hass.states.get('number.wattlas_lader_ladet').state) == 3.5, 'stikket sidder i: det ladede huskes'
+    S('sensor.wattlas_lader_plan', 11000); await trin(40); assert fysik['til'], 'i planens timer lader den'
+    # (review) fristen er passeret under ladningen, og afgangstiden slås fra bagefter: målet nås kun én gang
+    hass.data[M.NOEGLE].ny_venter = True; await saet('input_number', 'number.wattlas_lader_ladet', value=20); S('sensor.wattlas_lader_plan', 0); await trin(3)
+    assert float(hass.states.get('number.wattlas_lader_ladet').state) >= 20 and not fysik['til'], ('ingen ladning nummer to', fysik, hass.states.get('number.wattlas_lader_ladet'))
+    # … og at stikket kendes, huskes over en genstart
+    st = await trin_raa(); assert st.attributes['stik_kendt'] is True
+    s = hass.data[M.NOEGLE]; s.gendan, s.gendan_s0, s.stik_kendt, s.tilstand = True, None, False, None; await trin(); assert s.stik_kendt
+    # OCPP og en binary_sensor viser altid, om stikket er ude – også før Wattlas har set det ude
+    for konf, kendt in (({'slags': 'ocpp', 'strom': None, 'transaktion': 'sensor.tx', 'devid': 'lader'}, True), ({'status': 'binary_sensor.stik'}, True), ({}, False), ({'status': None}, False)):
+        S('sensor.wattlas_lader', 'venter', {}); S('binary_sensor.stik', 'on'); S('sensor.tx', '0'); await ny(**konf); assert hass.data[M.NOEGLE].stik_kendt is kendt, konf
+    # en statustekst, Wattlas ikke kender som "stikket ude": hvert døgn som før – ellers lader bilen kun én gang
+    S('sensor.wattlas_lader', 'venter', {}); await ny(); await til('klar'); await saet('input_number', 'number.wattlas_lader_ladet', value=20)
+    S('sensor.lader_w', 0, {'unit_of_measurement': 'W'}); S('sensor.lader_status', 'Ikke tilsluttet'); await trin_raa()
+    hass.data[M.NOEGLE].frist = dt_util.now() - timedelta(minutes=1); await trin_raa()
+    assert float(hass.states.get('number.wattlas_lader_ladet').state) == 0, 'ukendt statustekst'
+    await ny(status=None); await saet('input_number', 'number.wattlas_lader_ladet', value=3.5); await til('klar'); await trin()
+    hass.data[M.NOEGLE].frist = dt_util.now() - timedelta(minutes=1); await trin()
+    assert float(hass.states.get('number.wattlas_lader_ladet').state) == 0, 'stikket kendes ikke: hvert døgn som før'
+    S(M.AFGANG, 'on'); await til('fra'); await trin(3)
+    # (review 1.1.14) laderen melder slet ikke efter en sænkning: det gamle tal beviser ikke, at den tog for meget – stop, men prøv igen senere
+    for melder in (False, True):
+        ir.async_delete_issue(hass, 'wattlas', 'lader_over_graense'); await ny(); await til('lad_nu'); await trin(4); s = hass.data[M.NOEGLE]
+        assert s.sendt == 16; s._maaling_gammel = lambda: True
+        foer = dt_util.utcnow().timestamp() - 600  # (melder: tallet rører sig; ellers skrives det gamle igen, som ved en genforbindelse)
+        for i in range(90):
+            if s.pause: break
+            fysik['hus'] = 3600; verden()
+            for tid in (foer, None):  # (gammelt tal, skrevet igen nu)
+                hass.states.async_set('sensor.lader_w', str(11040 + i if melder and not tid else 11040), {'unit_of_measurement': 'W'}, timestamp=tid)
+            S('sensor.wattlas_elbil_effekt', 11040); st = await trin_raa()
+        assert s.sendt == 0 and not fysik['til'] and s.pause_grund == ('over grænsen' if melder else 'effekten mangler'), (melder, st, s.pause_grund)
+        assert problem('lader_over_graense') is melder, melder
+        del s._maaling_gammel
+    ir.async_delete_issue(hass, 'wattlas', 'lader_over_graense')
+    # en fase over grænsen, mens laderen forbinder igen ("Available" i få sekunder): ordren sænkes straks – og holdes, når der er plads
+    for hus, over in ((500, False), (2000, True)):
+        S('sensor.tx', '41'); fysik['tx'] = True; await ny(slags='ocpp', strom=None, transaktion='sensor.tx', devid='lader'); ur[0] += 2000; await til('lad_nu'); await trin(5)
+        s = hass.data[M.NOEGLE]; assert s.sendt == 16, s.sendt
+        fysik['hus'] = hus; verden(); hass.states.async_set('sensor.lader_status', 'Available'); st = await trin_raa()
+        assert s.sendt == (14 if over else 16), (hus, s.sendt, st)
+        assert not over or s.ordre_w == s.saenket_fra_w == 11040, ('bilen læres ikke af det gamle tal bagefter', s.ordre_w, s.saenket_fra_w)
+    fysik['tx'] = False; S('sensor.lader_status', 'charging'); await til('fra'); await trin(3); await ny()
     # sommertid: lørdag 22:00 før skiftet til kl. 07 er 8 rigtige timer, ikke 9
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -878,6 +979,34 @@ async def main():
     try:
         S('time.wattlas_lader_klar', '07:00:00')
         assert abs(hass.data[M.NOEGLE]._timer()[0] - 8.0) < 1e-9, hass.data[M.NOEGLE]._timer()
+        # 1.1.14: egen afgangstid lørdag og søndag. Fredag den 18. … mandag den 21.
+        S('time.wattlas_lader_klar', '06:00:00'); S(M.KLAR_WEEKEND, '09:00:00')
+        s = hass.data[M.NOEGLE]
+
+        def kl(dag, t, m=0):
+            M.dt_util.now = lambda: datetime(2027, 6, dag, t, m, tzinfo=ZoneInfo('Europe/Copenhagen'))
+            s.frist = None
+            timer, klar, _ = s._timer()
+            return round(timer, 2), klar, s.frist.day
+        S(M.WEEKEND, 'off')
+        assert [kl(18, 22), kl(19, 7), kl(20, 22)] == [(8, '06:00', 19), (23, '06:00', 20), (8, '06:00', 21)], 'slået fra: samme tid alle dage'
+        S(M.WEEKEND, 'on')
+        assert kl(17, 22) == (8, '06:00', 18), 'natten til fredag: hverdag'
+        assert kl(18, 5, 30) == (0.5, '06:00', 18) and kl(18, 7) == (26, '09:00', 19), ('fredag efter afgang: lørdagens tid', kl(18, 7))
+        assert kl(18, 22) == (11, '09:00', 19) and kl(19, 7) == (2, '09:00', 19) and kl(19, 10) == (23, '09:00', 20), 'natten til lørdag, lørdag og søndag'
+        assert kl(20, 10) == (20, '06:00', 21) and kl(20, 22) == (8, '06:00', 21), 'natten til mandag: hverdag'
+        S(M.KLAR_WEEKEND, '04:00:00'); assert kl(19, 5) == (23, '04:00', 20) and kl(18, 23) == (5, '04:00', 19), 'weekendens tid kan også være den tidligste'
+        S(M.KLAR_WEEKEND, 'unavailable'); assert kl(18, 22) == (8, '06:00', 19), 'weekendens tid kan ikke læses: den almindelige'
+        S(M.KLAR_WEEKEND, '09:00:00')
+        # … fristen passerer: ny periode én gang, også når den næste har et andet klokkeslæt
+        kl(18, 5, 59); M.dt_util.now = lambda: datetime(2027, 6, 18, 6, 0, tzinfo=ZoneInfo('Europe/Copenhagen'))
+        assert s._timer()[2] is True and s._timer()[2] is False, 'fredag kl. 06: ny periode én gang'
+        # … efter en genstart søndag kl. 10 var den forrige frist søndag kl. 09 – ikke kl. 06 som den næste (mandag)
+        M.dt_util.now = lambda: datetime(2027, 6, 20, 10, 0, tzinfo=ZoneInfo('Europe/Copenhagen'))
+        for t, passeret in ((8, True), (9, False)):  # (kl. 8:30 og 9:30)
+            S('sensor.wattlas_lader', 'venter', {'tid': datetime(2027, 6, 20, t, 30, tzinfo=ZoneInfo('Europe/Copenhagen')).isoformat()}); s.frist = None
+            assert s._timer()[2] is passeret, ('genstart hen over søndagens frist', t)
+        S(M.WEEKEND, 'off'); s.frist = None
     finally:
         M.dt_util.now = ægte_nu
     # genstart, mens fristen passerede: "ladet" nulstilles alligevel
@@ -1082,6 +1211,11 @@ async def main():
     S('sensor.lader_w', 4000)
     assert await M.giv_fri(hass, None, K, 16) == 'effekt' and fysik['a'] == 0 and hass.states.get('select.wattlas_lader_tilstand').state == 'stop'
     S('sensor.lader_w', 0); fysik['fejl'] = True
+    # (20/12) uden kørende styring gælder laderens "Available" med det samme (den gamle effekt hænger i HA efter en ladning)
+    kørende = hass.data.pop(M.NOEGLE, None); S('sensor.ocpp_blink', 'Available'); S('sensor.ocpp_w', 5000, {'unit_of_measurement': 'W'})
+    assert await M.giv_fri(hass, types.SimpleNamespace(data={}), {'slags': 'ocpp', 'devid': 'x', 'transaktion': 'sensor.findes_ikke', 'effekt': 'sensor.ocpp_w', 'status': 'sensor.ocpp_blink'}, None) == 'ok'
+    if kørende:
+        hass.data[M.NOEGLE] = kørende
     assert await M.giv_fri(hass, None, K, 16) == 'igen' and fysik['a'] == 0, fysik
     fysik['fejl'] = False; await trin(2)
     assert fysik['a'] == 16, ('styringen prøver igen af sig selv', fysik)
@@ -1190,13 +1324,42 @@ async def main():
     assert hass.data[M.NOEGLE].sendt == 9 and bw() == 206, ('en lader, der følger langsomt efter en sænkning, lærer ikke', hass.data[M.NOEGLE].sendt, bw())
     await maal(1860, 14)
     assert bw() == 206, bw()
-    await saet('input_number', 'number.wattlas_lader_maks_a', value=16); await maal(3300, 3)
+    # (20/12, kun OCPP) hævet igen, men laderen når kun at være utilgængelig og skrive det gamle tal (1860 W / 16 A = 116): læres ikke
+    gl_d = hass.data[M.NOEGLE].d; hass.data[M.NOEGLE].d = {**gl_d, 'slags': 'ocpp'}
+    await saet('input_number', 'number.wattlas_lader_maks_a', value=16)
+    while hass.data[M.NOEGLE].sendt != 16:
+        await maal(1860, 1)
+    hass.data[M.NOEGLE].bil_top = (0, 0, 0.0); S('sensor.lader_w', 'unavailable'); await maal(1860, 8)
+    assert hass.data[M.NOEGLE].sendt == 16 and bw() == 206, ('samme tal som ved ordren', hass.data[M.NOEGLE].sendt, bw())
+    hass.data[M.NOEGLE].d = gl_d
+    await maal(3300, 3)
     # (Fable-audit 1.1.13 #2) en melding fra før en sænkning, laderen ikke har meldt igen, læres ikke (3300 W / 4 A = 825 W pr. A)
     s = hass.data[M.NOEGLE]
     s.sendt, s.sendt_nu, s.sendt_tid, s.saenket_fra_w = 4, ur[0] - 200, dt_util.utcnow(), None  # (kun meldingens tid prøves her, ikke sænkningen)
     hass.states.async_set('sensor.lader_w', '3300', {'unit_of_measurement': 'W'}, timestamp=dt_util.utcnow().timestamp() - 30)
     await trin_raa()
     assert bw() == 206, ('en melding fra før ordren læres ikke', bw())
+    # (20/12) en OCPP-genforbindelse skriver det gamle tal igen: 1700 W fra 8 A må ikke læres som 1700 / 16 = 106 W pr. A – heller ikke, når den
+    # først var utilgængelig (så er tallet "ændret", men det samme som ved ordren)
+    await saet('number', BW, value=150); s.d = {**gl_d, 'slags': 'ocpp'}
+
+    def gammelt_tal(w, alder):
+        hass.states.async_set('sensor.lader_w', w, {'unit_of_measurement': 'W'}, timestamp=dt_util.utcnow().timestamp() - alder)
+    for utilgaengelig, ordre_w in ((False, None), (True, 1700.0)):
+        s.bil_top, s.sendt, s.husk.sat, s.sendt_nu, s.saenket_fra_w, s.ordre_w = (0, 0, 0.0), 16, 16, ur[0] - 200, None, ordre_w
+        s.sendt_tid = dt_util.utcnow() - timedelta(seconds=60)
+        gammelt_tal('unavailable', 301); gammelt_tal('1700', 300)
+        if utilgaengelig:
+            gammelt_tal('unavailable', 12)
+        gammelt_tal('1700', 0); await trin_raa()
+        assert s.sendt == 16 and bw() == 150, ('det gamle tal læres ikke', utilgaengelig, s.sendt, bw())
+    S('sensor.lader_w', 3300, {'unit_of_measurement': 'W'}); await trin_raa()
+    assert bw() == 206, ('den nye måling læres', bw())
+    # … andre ladere er som før: en bil, der allerede trak sin effekt, da ordren kom, læres af laderens næste melding
+    s.d = gl_d; await saet('number', BW, value=150)
+    s.bil_top, s.sendt, s.husk.sat, s.sendt_nu, s.sendt_tid, s.ordre_w = (0, 0, 0.0), 16, 16, ur[0] - 200, dt_util.utcnow() - timedelta(seconds=60), 3300.0
+    gammelt_tal('unavailable', 301); gammelt_tal('3300', 300); gammelt_tal('3300', 0); await trin_raa()
+    assert bw() == 206, ('ikke OCPP: en melding er nok', bw())
     # (#1) et tal over laderens egen strøm pr. A (3300 W / 3 A = 1100) læres højst som laderen (690) – og kan det ikke gemmes, kører laderen videre
     s.sendt, s.sendt_nu, s.sendt_tid = 3, ur[0] - 200, dt_util.utcnow() - timedelta(seconds=60)
     S('sensor.lader_w', 3300, {'unit_of_measurement': 'W'}); await trin_raa()

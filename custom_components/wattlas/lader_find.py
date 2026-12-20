@@ -149,6 +149,7 @@ async def proev(hass: HomeAssistant, d: dict, sov=asyncio.sleep) -> dict:
     """Starter på 6 A, prøver 8 A og stopper igen (Easee: først 8, så 6). Svarene er det, laderen måler – ikke det, den siger. Stopper altid til sidst.
     inde: husets forbrug fulgte laderen op ved start og ned ved stop – laderen sidder bag Wattlas' måler, og dens strøm må regnes med i pladsen."""
     s = Styring(hass, type("E", (), {"data": {"lader": d}})())
+    s.tilsluttet_foer = False  # (her gælder laderens "Available" med det samme: ingen bil, ingen prøve)
     antal = 3 if int(d.get("faser") or 3) == 3 else 1
     volt = 230
     rum, over, _ = s._plads(0.0, antal)
