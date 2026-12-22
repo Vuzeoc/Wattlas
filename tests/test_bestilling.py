@@ -313,6 +313,7 @@ async def laster():
     assert fri([2.0] * 10, hus=[500] * 4 + [16500] * 6, i_gang=True) == (1.0, 0, 2), 'i gang: pladsen nu'
     # i gang: fra nu, også når senere er billigere · plug-in-hybrid uden plads til det hele: ikke en del, men de billige halve timer som før
     assert fri([2.0] * 4 + [1.0] * 40, i_gang=True) == (1.0, 0, 2), 'i gang er fra nu'
+    assert fri([2.0] * 10 + [1.0] * 30, hus=[9000] * 10 + [500] * 30, rest_kwh=20, i_gang=True) == (2.5, 0, 5), 'i gang: pladsen og tiden regnes fra nu, ikke fra et billigere stræk senere'
     trangt = ([500] * 3 + [13000]) * 17 + [500] * 2
     assert fri([2.0] * 70, hus=trangt, rest_kwh=150, maks_kr=3.0) == (35.0, 0, 70) and fri([2.0] * 70, hus=trangt, rest_kwh=150) == (19.0, 0, 38)
     # en fleksibel forbruger på samme tid, som der ikke er plads til sammen med bilen: bilen må flyttes senere

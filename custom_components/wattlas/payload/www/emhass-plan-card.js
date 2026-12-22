@@ -3,10 +3,12 @@
 // Parametrene nedenfor er de samme, som Wattlas sender til EMHASS (integrationens bestilling.py).
 const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]+/g, '-');  // (som i energi-app-card.js)
 (() => {
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   // Tab er faste; batteri, reserve, slut-SOC, slid og net-loft læses fra Wattlas-indstillingerne (wattlas_styring.yaml)
   const P = {cap: 0, minSoc: 15, slutSoc: 30, eff: 0.95, slid: 0.25, maxNet: 0};
   const C = {sol: '#ffb547', net: '#a78bfa', hus: '#38bdf8', bat: '#34d399', ok: '#22c55e', warn: '#f59e0b', err: '#ef4444', mut: '#64748b', blue: '#3b82f6', salg: '#f472b6', ev: 'var(--primary-text-color)'};
+  const navn = {netlad: 'Lader fra elnettet', sollad: 'Lader fra solen', aflad: 'Batteriet forsyner huset', bsalg: 'Batteriet sælger', hvile: 'Batteriet hviler'};
+  const farve = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
   const nf = (v, d = 0) => v === null || v === undefined || isNaN(v) ? '–' : Number(v).toLocaleString('da-DK', {minimumFractionDigits: d, maximumFractionDigits: d});
   const kr = (v, d = 2) => nf(v, d) + ' kr.';
   const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -20,7 +22,21 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
 
   class EmhassPlanCard extends HTMLElement {
     constructor() { super(); this.attachShadow({mode: 'open'}); this._last = 0; this._open = false;
-      this.shadowRoot.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t && t.dataset.a === 'tabel') { this._open = !this._open; this._last = 0; this._render(); } }); }
+      this.shadowRoot.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t && t.dataset.a === 'tabel') { this._open = !this._open; this._last = 0; this._render(); } });
+      // markør + boks i graferne. Mus: følger musen. Finger: tryk eller vandret træk; boksen bliver stående, til man trykker ved siden af eller ruller.
+      const R = this.shadowRoot, luk = () => this._hov && this._vis(null);
+      const peg = e => { const svg = e.target.closest('svg.chart'); if (!svg) return;
+        // x → halvtime: linjen i hver graf har ét punkt pr. halvtime midt i søjlen (de to grafer har ikke samme højre margen)
+        const r = svg.getBoundingClientRect(), p = svg.querySelector('polyline').points, n = p.numberOfItems, x0 = p.getItem(0).x;
+        const i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width * svg.viewBox.baseVal.width - x0) / ((p.getItem(n - 1).x - x0) / (n - 1) || 1))));
+        const t = this._S[i]?.t, g = svg.dataset.g; if (t !== this._hov?.t || g !== this._hov?.g) this._vis({g, t}); };
+      R.addEventListener('pointermove', peg); R.addEventListener('pointerup', peg);  // (ikke pointerdown: en finger, der vil rulle siden, skal ikke åbne boksen)
+      R.addEventListener('pointerdown', e => e.target.closest('svg.chart') || luk());
+      R.addEventListener('pointerout', e => e.pointerType === 'mouse' && !e.relatedTarget?.closest?.('svg.chart') && luk());
+      R.addEventListener('pointercancel', luk);  // browseren har taget fingeren til lodret rul
+      R.addEventListener('keydown', e => { const g = e.target.dataset?.g, S = this._S || [], d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (!g || !S.length) return;
+        if (e.key === 'Escape') return luk(); if (!d) return; e.preventDefault();
+        this._vis({g, t: S[Math.max(0, Math.min(S.length - 1, S.findIndex(s => s.t === this._hov?.t) + d))].t}); }); }
     setConfig(c) { this._cfg = c || {}; }
     getCardSize() { return 14; }
     getGridOptions() { return {columns: 'full', rows: 'auto'}; }
@@ -65,12 +81,15 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       let body;
       try { body = this.side(); } catch (e) { body = `<div class="card">Fejl: ${esc(e.message)}</div>`; console.error(e); }
       const rul = this.shadowRoot.querySelector('.scroll')?.scrollTop || 0;  // tabellen beholder sin plads, når siden tegnes om (audit 4/12 E11)
+      const fok = this.shadowRoot.activeElement?.dataset?.g;  // grafen beholder tastaturfokus
       this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="app">${body}</div>`;
       const sc = this.shadowRoot.querySelector('.scroll'); if (sc) sc.scrollTop = rul;
+      if (fok) this.shadowRoot.querySelector(`svg[data-g="${fok}"]`)?.focus({preventScroll: true});
+      if (this._hov) this._vis(this._hov);  // markør og boks følger med, når siden tegnes om (hvert 10. s)
     }
 
     side() {
-      this.params(); const S = this.slots();
+      this.params(); const S = this._S = this.slots();
       if (!S.length) return `<div class="card">Der er ingen aktuel plan fra EMHASS lige nu.</div>`;
       const h = 0.5, kwh = w => w * h / 1000;
       const gen = this.a('sensor.emhass_planvalg', 'generated'), alder = this.a('sensor.emhass_planvalg', 'age_minutes');
@@ -88,9 +107,7 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
 
       // ---- segmenter (sammenhængende halvtimer med samme handling)
       const seg = []; S.forEach(s => { const l = seg[seg.length - 1]; if (l && l.akt === s.akt) l.s.push(s); else seg.push({akt: s.akt, s: [s]}); });
-      const navn = {netlad: 'Lader fra elnettet', sollad: 'Lader fra solen', aflad: 'Batteriet forsyner huset', bsalg: 'Batteriet sælger', hvile: 'Batteriet hviler'};
       const ikon = {netlad: 'mdi:transmission-tower-import', sollad: 'mdi:solar-power-variant', aflad: 'mdi:home-lightning-bolt', bsalg: 'mdi:battery-arrow-down-outline', hvile: 'mdi:pause-circle-outline'};
-      const farve = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
       const sol = this._hass.states['text.wattlas_solprognose_entitet']?.state !== 'ingen' || pvK > 0;  // 1.1.11: "Jeg har ingen solceller"
       // batteriets pris pr. kWh leveret: senest netladede strøm (eller 0 hvis sol) / tab + slid
       const netLad = seg.filter(x => x.akt === 'netlad');
@@ -191,6 +208,36 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
         card('Halvtime for halvtime', 'mdi:table', tabel);
     }
 
+    // h = {g: 'pris'|'effekt', t: halvtimens start} eller null. Husker tiden, ikke nummeret: første halvtime falder ud af planen hver halve time.
+    _vis(h) {
+      const S = this._S || [], i = h ? S.findIndex(s => s.t === h.t) : -1, s = S[i];
+      this._hov = s ? h : null;
+      this.shadowRoot.querySelectorAll('.gw').forEach(w => { const svg = w.querySelector('svg'), mk = svg.querySelector('.mk'), tip = w.querySelector('.tip');
+        mk.setAttribute('visibility', s ? 'visible' : 'hidden'); tip.hidden = !s || svg.dataset.g !== h.g; if (!s) return;
+        const p = svg.querySelector('polyline').points.getItem(i), pct = p.x / svg.viewBox.baseVal.width * 100, c = mk.querySelector('circle');
+        mk.setAttribute('transform', `translate(${p.x})`); c.setAttribute('cy', p.y); c.setAttribute('r', svg.dataset.g === 'pris' && s.soc === undefined ? 0 : 5);
+        if (tip.hidden) return;
+        // boksen står på den side af markøren, hvor der er plads (i %, så bredden ikke skal måles); på smal skærm ligger den over grafen (CSS)
+        tip.innerHTML = this.tip(s, h.g === 'effekt'); tip.style.left = pct > 50 ? 'auto' : `calc(${pct}% + 14px)`; tip.style.right = pct > 50 ? `calc(${100 - pct}% + 14px)` : 'auto';
+        tip.classList.remove('ned'); tip.classList.toggle('ned', tip.getBoundingClientRect().top < 60); });  // smal skærm uden plads over grafen (HA's toplinje er 56 px): under grafen
+    }
+
+    // boksens indhold: faste rækker i hele planen, så den ikke skifter højde, mens man trækker. mere = også sol og hus (energigrafen). Kun tal og faste ord (intet at esc'e).
+    tip(s, mere) {
+      const S = this._S, b = s.b || 0, g = s.g || 0, kw = w => nf(Math.abs(w) / 1000, 1) + ' kW', r = (k, v) => `<span>${k}</span><span>${v}</span>`;
+      return `<b>${dag(s.t)} ${hm(s.t)}–${hm(s.t + 18e5)}</b><div class="ta"><i style="background:${farve[s.akt]}"></i>${navn[s.akt]}</div><div class="tr">` +
+        r('Købspris', `<b>${kr(s.buy)}</b>`) + r('Salgspris', kr(s.sell)) +
+        r('Batteri', `<b>${nf(s.soc)} %</b>` + (b < -150 ? ` · lader ${kw(b)}` : b > 150 ? ` · aflader ${kw(b)}` : '')) +  // (150 W: samme grænse som handlingen)
+        (S.some(x => x.ev) ? r('Elbil', s.ev ? `lader ${kw(s.ev)}` : 'lader ikke') : '') +
+        r('Elnet', (g >= 50 ? `køber ${kw(g)}` : g <= -50 ? `sælger ${kw(g)}` : '–') + (s.netdel ? ` · net-andel ${nf(s.netdel * 100)} %` : '')) +
+        (mere ? (S.some(x => x.pv > 0) ? r('Sol', kw(s.pv || 0)) : '') + r('Hus', kw(s.l || 0)) : '') + '</div>';
+    }
+
+    // fælles ramme om en graf: markør (lodret linje + prik), et gennemsigtigt felt øverst, der fanger mus og finger (og holder søjlernes <title> nede), og boksen
+    ramme(g, W, H, T, B, tekst, indhold) {
+      return `<div class="gw"><svg viewBox="0 0 ${W} ${H}" class="chart" data-g="${g}" tabindex="0" aria-label="${tekst}. Piletasterne flytter markøren.">${indhold}<g class="mk" visibility="hidden"><line y1="${T}" y2="${H - B}"/><circle r="5"/></g><rect width="${W}" height="${H}" fill="transparent"/></svg><div class="tip" role="status" hidden></div></div>`;
+    }
+
     legend(items) { return `<div class="legend">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`; }
 
     // søjlens højde er prisen, ikke mængden: en opladning under 1 kW tegnes svagt, så den ikke ligner en rigtig ladetime (1.1.13)
@@ -199,7 +246,7 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       const H = 280, L = 46, R = 44, T = 14, B = 30, n = S.length, bw = (W - L - R) / n;
       const mx = Math.ceil(Math.max(...S.map(s => s.buy || 0)) * 2) / 2 || 1;
       const y = v => T + (H - T - B) * (1 - v / mx), ys = v => T + (H - T - B) * (1 - v / 100);
-      const svag = s => s.akt === 'netlad' && s.b > -1000, f = {netlad: C.net, sollad: C.sol, aflad: C.bat, bsalg: C.salg, hvile: C.mut};
+      const svag = s => s.akt === 'netlad' && s.b > -1000;
       let g = '';
       for (let k = 0; k <= 4; k++) { const v = mx * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${nf(v, 1)}</text><text x="${W - R + 6}" y="${y(v) + 4}" class="ax">${nf(k * 25)}%</text>`; }
       g += `<line x1="${L}" x2="${W - R}" y1="${ys(P.minSoc)}" y2="${ys(P.minSoc)}" stroke="${C.err}" stroke-dasharray="3 4" stroke-width="1"/>`;
@@ -207,7 +254,7 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       S.forEach((s, i) => { const x = L + i * bw, v = s.buy || 0;
         // nettets andel som grå top på søjlen (mindst 3 px, så en lille andel kan ses) – lilla er kun opladning (1.1.10)
         const del = s.netdel ? ` · batteri ${nf((s.b || 0) / 1000, 1)} kW + elnettet ${nf((s.g || 0) / 1000, 1)} kW` : '', hb = H - B - y(v), nh = s.netdel ? Math.min(hb, Math.max(3, hb * s.netdel)) : 0;
-        g += `<rect x="${x + 1}" y="${y(v) + nh}" width="${Math.max(1, bw - 2)}" height="${hb - nh}" rx="2" fill="${f[s.akt]}" opacity="${svag(s) ? '.35' : '.85'}"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %${del}</title></rect>`;
+        g += `<rect x="${x + 1}" y="${y(v) + nh}" width="${Math.max(1, bw - 2)}" height="${hb - nh}" rx="2" fill="${farve[s.akt]}" opacity="${svag(s) ? '.35' : '.85'}"><title>${dag(s.t)} ${hm(s.t)}: køb ${kr(v)}, salg ${kr(s.sell)} · SOC ${nf(s.soc)} %${del}</title></rect>`;
         if (s.netdel) g += `<rect x="${x + 1}" y="${y(v)}" width="${Math.max(1, bw - 2)}" height="${nh}" rx="2" fill="${C.mut}" opacity=".85"><title>${dag(s.t)} ${hm(s.t)}${del}</title></rect>`;
         if (s.ev) g += `<rect x="${x}" y="${H - B + 2}" width="${bw}" height="5" fill="${C.ev}"><title>${hm(s.t)} elbilen lader: ${nf(s.ev / 1000, 1)} kW</title></rect>`;
         if (i % every === 0) g += `<text x="${x + bw / 2}" y="${H - 10}" class="ax" text-anchor="middle">${hm(s.t)}</text>`;
@@ -216,7 +263,7 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       const nuX = L + (Date.now() - S[0].t) / 1800e3 * bw;
       if (nuX >= L && nuX <= W - R) g += `<line x1="${nuX}" x2="${nuX}" y1="${T}" y2="${H - B}" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3" opacity=".8"/><text x="${nuX + 4}" y="${H - B - 6}" class="ax" fill="#fff">nu</text>`;
       g += `<text x="${L}" y="${T - 2}" class="ax">kr./kWh</text>`;
-      return `<svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg>`;
+      return this.ramme('pris', W, H, T, B, 'Pris og batteriniveau pr. halve time', g);
     }
 
     // over nul: hvor strømmen kommer fra (sol, net, batteri). under nul: hvor den går hen ud over huset (batteri ind, salg)
@@ -242,7 +289,7 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
       const nuX = L + (Date.now() - S[0].t) / 1800e3 * bw;
       if (nuX >= L && nuX <= W - R) g += `<line x1="${nuX}" x2="${nuX}" y1="${T}" y2="${H - B}" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3" opacity=".8"/><text x="${nuX + 4}" y="${H - B - 6}" class="ax" fill="#fff">nu</text>`;
       g += `<text x="${L}" y="${T - 2}" class="ax">kW</text>`;
-      return `<svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg>`;
+      return this.ramme('effekt', W, H, T, B, 'Energi pr. halve time', g);
     }
   }
 
@@ -258,6 +305,11 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
   .card h3{margin:0 0 12px;font-size:16px;display:flex;gap:8px;align-items:center}.card h3 ha-icon{--mdc-icon-size:20px;color:var(--secondary-text-color)}
   .g2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px}.stack{display:flex;flex-direction:column}
   .chart{width:100%;height:auto;display:block}.gl{stroke:var(--divider-color)}.ax{fill:var(--secondary-text-color);font-size:12px}
+  .gw{position:relative}.chart{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  .mk{pointer-events:none}.mk line{stroke:var(--primary-text-color);opacity:.7}.mk circle{fill:var(--card-background-color);stroke:${C.hus};stroke-width:3}
+  .tip{position:absolute;top:10px;z-index:1;pointer-events:none;white-space:nowrap;font-size:13px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;padding:10px 12px;box-shadow:0 6px 18px #0006}
+  .ta{display:flex;align-items:center;gap:6px;margin:3px 0 8px}.ta i{width:10px;height:10px;border-radius:3px}
+  .tr{display:grid;grid-template-columns:auto auto;gap:3px 14px}.tr span:nth-child(odd){color:var(--secondary-text-color)}.tr span:nth-child(even){text-align:right}
   .legend{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;font-size:13px;color:var(--secondary-text-color);margin-top:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
   ul{list-style:none;margin:0;padding:0}
   .seg li{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--divider-color)}.seg li:last-child{border:0}
@@ -268,7 +320,8 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
   .tbl td{padding:7px;border-bottom:1px solid var(--divider-color)}.kv2 td:first-child{color:var(--secondary-text-color);width:34%;vertical-align:top}
   .tag{font-size:11px;padding:2px 8px;border-radius:8px;white-space:nowrap}.scroll{max-height:520px;overflow:auto;margin-top:10px}
   .lnk{border:0;background:var(--secondary-background-color);color:${C.blue};font:inherit;font-weight:600;padding:8px 14px;border-radius:10px;cursor:pointer}
-  @container pl (max-width:900px){.g2{grid-template-columns:1fr}.hero{flex-direction:column;align-items:flex-start}}`;
+  @container pl (max-width:900px){.g2{grid-template-columns:1fr}.hero{flex-direction:column;align-items:flex-start}}
+  @container pl (max-width:600px){.tip{top:auto;bottom:calc(100% + 6px);left:0!important;right:auto!important}.tip.ned{top:calc(100% + 6px);bottom:auto}}`;
 
   if (!customElements.get('emhass-plan-card')) customElements.define('emhass-plan-card', EmhassPlanCard);
   if (!customElements.get('emhass-plan-card' + ENDELSE)) customElements.define('emhass-plan-card' + ENDELSE, class extends EmhassPlanCard {});

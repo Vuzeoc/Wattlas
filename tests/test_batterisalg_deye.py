@@ -886,6 +886,14 @@ async def fable_0512():
     assert not BK.indstillingsfejl(Laeser(hass))[0], 'K3: ingen falsk alarm under salg'
     V.S(BS.AKTIV, 'off')
     assert BK.indstillingsfejl(Laeser(hass))[0], 'K3: ellers som før'
+    # (20/12, set live kl. 22:27) bilen lader, og reguleringen holder med vilje batteriet på husets forbrug (elbil_hus_w): ingen falsk alarm
+    hass.data[RG.HUS_INDE] = True
+    assert not BK.indstillingsfejl(Laeser(hass))[0], 'bilen lader: batteriet dækker kun huset, det er ikke en fejl'
+    V.S('number.wattlas_program_6_power', 9000)
+    assert BK.indstillingsfejl(Laeser(hass))[0], 'bilen lader, og programmet giver mere end planen: batteriet lader bilen – alarm'
+    V.S('number.wattlas_program_6_power', 1600)
+    hass.data[RG.HUS_INDE] = False
+    assert BK.indstillingsfejl(Laeser(hass))[0], 'uden bilens regel: som før'
     # S9/K4: reparationernes tekster findes (byg_integration), og "salget stopper ikke" kommer også som besked
     import json
     strings = json.loads((REPO / 'custom_components/wattlas/strings.json').read_text(encoding='utf-8'))

@@ -280,6 +280,10 @@ solax_modbus-forbindelsen er prefixet for alle entiteter.
 Forudsætninger:
 - Lokal forbindelse. **Growatts sky virker ikke:** den opdaterer hvert 5. minut, og fasegrænsen kræver målinger, der
   højst er 90 sekunder gamle.
+- **Kun solax_modbus.** Andre Growatt-integrationer (fx Growatt Modbus fra 0xAHA) har andre navne på entiteterne og kan ikke bruges med denne kanal.
+- Har din dongle en lokal Modbus TCP-port, vælger du Modbus TCP i solax_modbus og skriver donglens adresse. Ellers bruger du en RS485-adapter. Ingen af delene er prøvet med Wattlas.
+  Styres inverteren også fra Growatts app eller sky, kan den skrive oven i Wattlas: der må kun være én, der styrer.
+- **MOD TL3-HU:** brugere melder, at den har de samme VPP-registre. solax_modbus (2026.12.01) genkender den på serienummeret (fx EGR… for 15 kW) eller firmwaren (DO1…) og laver kun VPP-entiteterne, når inverteren melder VPP-protokol 2.05 eller nyere (register 30099 ≥ 205). Brugere melder 205 efter firmware DOAA07/ZBDC20; ældre firmware kan give en lavere værdi, og så findes *VPP Remote Control* ikke, og kanalen bliver ikke klar. Prøvet i en test-VM med den rigtige solax_modbus mod en falsk MOD 15KTL3-HU (også med en langsom dongle, der taber svar), ikke på en rigtig HU.
 - *VPP Status* = *Enabled* i solax_modbus (Growatts tilladelse til fjernstyring, register 30100).
 - **Slå Growatts egen AI-styring (*Smart AI*) fra, før du lader Wattlas styre.** En ejer af en SPH 10000 oplyser, at den lader og holder batteriet, selv om
   *VPP Remote Control* står på *Disabled*. Wattlas kan derfor ikke se, at den kører, og advarer ikke om den.

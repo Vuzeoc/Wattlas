@@ -7,6 +7,7 @@ import math
 import re
 
 from .kilder import rund
+from .reguler import HUS_INDE
 from .strompris import Beskrivelse, Laeser, Resultat, er_tal, periode, som_skabelon, tal
 
 STYRING, OVERTAGET, SKYGGE = "switch.emhass_styring_aktiv", "switch.emhass_har_overtaget", "switch.wattlas_skygge"
@@ -106,7 +107,15 @@ def indstillingsfejl(L: Laeser) -> Resultat:
     kap = min(100, max(5, math.floor(tal(L.st(PLAN_SOC), 15) / 5) * 5))
     forventet = cap if (b > 150 and g is not None and abs(g) <= 50) or kap >= 100 or soc <= kap else min(cap, max(0, math.floor(b / 100) * 100))
     # (1.1.0: under salg fra batteriet retter salget selv effekten efter den målte eksport – den afviger med vilje fra planens afladning; K3 5/12)
-    v = _koerer(L) and L.st("switch.wattlas_batterisalg_aktiv") != "on" and b > 150 and abs(tal(L.st(f"number.wattlas_program_{periode(L.nu().hour)}_power"), -99999) - forventet) > 100
+    p = tal(L.st(f"number.wattlas_program_{periode(L.nu().hour)}_power"), -99999)
+    if L.hass.data.get(HUS_INDE):
+        # (20/12) bilen lader, og reguleringen holder med vilje batteriet på husets eget forbrug (elbil_hus_w): lavere end planen er ikke en fejl.
+        # Mere end planens afladning er (så lader batteriet bilen) – Fable-review/-audit 1.1.15: kontrollen må ikke være helt slukket
+        forventet = min(cap, math.floor(b / 500) * 500)
+        afviger = p > forventet + 100
+    else:
+        afviger = abs(p - forventet) > 100
+    v = _koerer(L) and L.st("switch.wattlas_batterisalg_aktiv") != "on" and b > 150 and afviger
     return v, _forklaring("Effektgrænsen afviger fra den forventede regulering i mindst to minutter. Ved afladning og cirka nul netmål bruges loftet "
                           "beregnet ud fra aflæst strømgrænse, højst wattlas_maks_afladestroem_a, og aktuel spænding, ellers planlagt effekt begrænset "
                           "af samme loft. SOC-mål og mindst 15 % reserve gælder."), True

@@ -78,6 +78,7 @@ REPARATIONER = {
     "batterisalg_ind": ("Batteri", ADV), "batterisalg_ud": ("Batteri", DRIFTSFEJL), "batterisalg_loft": ("Batteri", ADV), "batterisalg_salgsloft": ("Batteri", ADV),
     "batterisalg_fremmed": ("Inverter", DRIFTSFEJL), "lader_stopper_ikke": ("Elbil og lader", DRIFTSFEJL), "lader_over_graense": ("Elbil og lader", DRIFTSFEJL),
     "lader_udenfor": ("Elbil og lader", ADV), "lader_ikke_proevet": ("Elbil og lader", ADV), "lader_svarer_ikke": ("Elbil og lader", DRIFTSFEJL),
+    "lader_tavs": ("Elbil og lader", DRIFTSFEJL),
     "tarif_fejl": ("Plan og priser", ADV), "noegle_mangler": ("Plan og priser", DRIFTSFEJL), "opdatering_fejlede": ("Styring", DRIFTSFEJL),
     "nedgradering": ("Styring", ADV), "styring_fra_nedgradering": ("Styring", ADV), "packages_linje": ("Styring", INFO)}
 UDEN = ("genstart", "fjernet", "fjernet_tjek")  # (trin i en opdatering eller fjernelse, ikke hændelser på anlægget)

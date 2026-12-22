@@ -2,6 +2,34 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.15 – elbil: rolig solladning over OCPP, en lader, der går tavs, og Easee på én fase i solen
+- README og FAQ: hvilke ladere Wattlas finder selv, at højvoltbatterier virker med Huawei, Growatt, SolaX, Sofar og Solis, at EMHASS-app'en kan erstattes af den lette hjerne, og hvilken Home Assistant-version der kræves. FAQ sagde fejlagtigt, at en ladestander kun kan tændes og slukkes. STYREKANALER: Growatt kun via solax_modbus, Modbus TCP via donglen og MOD TL3-HU (kræver VPP-protokol 2.05; prøvet i test mod en falsk MOD 15KTL3-HU, ikke på en rigtig)
+- **Solladning over OCPP går ikke længere op og ned.** En OCPP-lader melder sin effekt ca. hvert minut, og efter en genforbindelse nogle gange slet ikke. Husets måling viser derimod bilens strøm med det samme. Wattlas regnede med laderens gamle tal og kunne skifte frem og tilbage, fx mellem 13 og 7 A. Meldte laderen midt i, at bilen kom op i strøm, kunne ladningen også stoppe og begynde forfra 5 minutter efter
+  - Er laderens tal fra før den seneste ændring eller over 2 minutter gammelt, regner Wattlas nu med det, bilen tog sidst i samme ladning (ellers fuld strøm på alle faser). Går solen væk, stoppes der stadig, også når laderen ikke melder noget. *Forventet ladeeffekt* bruges ikke her: en bil med egen grænse ville ellers starte og stoppe
+  - Strømmen hæves ikke, før laderen har set bilen trække. Det dækker en bil, der begynder inden for ca. et minut; en langsommere kan stadig stoppe og starte forfra én gang
+  - Et tal, der er større, end strømmen kan give, læres ikke
+  - Lige efter en ændring er husets måling nogle sekunder bagud. Det bliver ikke længere taget for mindre sol
+  - Melder laderen ikke noget, og skal strømmen ned under det, den sidst meldte, stopper Wattlas ladningen og prøver igen efter en halv time, som før. Så kan det ikke ses, om laderen følger med
+  - Det gælder kun regnestykket for solen. Pladsen på faserne, importgrænsen og vagten bruger stadig kun det, der er målt
+- **Stikket ud og i (OCPP): begynder laderen selv at lade, får den Wattlas' strøm med det samme.** Grænsen i OCPP gælder kun for én ladning. Begyndte laderen selv en ny, selvom Wattlas havde stoppet den, opdagede Wattlas det først, når effekten var målt. Nu sendes stoppet (eller den valgte strøm), så snart den nye ladning ses
+- **Ingen falsk besked om, at laderen ikke svarer, når stikket tages ud midt i en ladning.** Afviser laderen et stop på en ladning, der allerede er slut, sendes det ikke længere igen hvert 10. sekund. Svarer den slet ikke, eller lader den stadig, er det en fejl som før
+- **Ladere med kun et strøm-tal får 0 A sendt igen, når stikket sættes i,** som Easee har fået siden 1.1.11
+- **Ingen falsk besked "EMHASS periode følger ikke planen", mens bilen lader.** Når bilen lader fra elnettet, holder Wattlas med vilje batteriet på husets eget forbrug (fra 1.1.13). Kontrollen kendte ikke den regel og meldte fejl. Nu melder den kun, hvis programmet tillader mere afladning end planen, for så lader batteriet bilen
+- **Rettet efter gennemgang (OCPP):** skriver en genforbindelse laderens gamle tal igen lige efter en sænkning, stopper Wattlas og prøver igen senere i stedet for at melde "over grænsen" for altid. Et afvist stop sluges ikke, når laderens effekt har ændret sig efter *Available*. Et tal fra en tavs lader sletter ikke længere laderprøven, når bilen holder op. Efter *Slip laderen* sendes der ikke et gammelt stop ved lukning. Nødstoppet stopper også en ladning, som Home Assistant har glemt nummeret på
+- Prøvet mod en falsk lader, ikke på en rigtig. Ladere uden OCPP regner solen som før
+- **Ny vagt: en elbil-lader, der går tavs.** Hos udvikleren stod en OCPP-lader 14 timer uden at melde noget, mens Home Assistant stadig viste *Available*. Bilen fik ingen plan, og ingen fik det at vide
+  - Nu får du besked og en reparation, når laderen ikke har meldt noget i 15 minutter, når dens status eller effekt har været utilgængelig i 15 minutter, eller når bilen siger, at den er sat i og er hjemme, mens laderen siger, at der ikke er noget stik. Du får besked igen, når den svarer
+  - OCPP: Wattlas genindlæser selv laderens integration, højst én gang i timen og 3 gange i døgnet, aldrig i skygge eller på *Fra*. Kan slås fra på fanen Elbil. Beskeden kommer, når genindlæsningen ikke har hjulpet i 15 minutter
+  - Vagten ændrer ikke ladningen
+  - Prøvet i test med Home Assistants OCPP-integration og en falsk lader, der går tavs. Ikke prøvet på en rigtig lader, der går tavs
+- **Hold musen over *Pris og batteriniveau* (eller tryk og træk med fingeren) for at se halvtimens tal:** tid, hvad batteriet gør, købs- og salgspris, batteriniveau, elbilen og elnettet. *Energi pr. halvtime* viser også sol og hus. På telefonen bliver boksen stående, til du trykker ved siden af grafen. Lodret rul virker som før. Piletasterne flytter markøren
+- **Easee: én fase i solen (eksperimentel, slået fra fra start).** En trefaset bil kan ikke lade på under ca. 4,1 kW sol. Slår du *Én fase i solen* til på fanen Elbil, sætter Wattlas en Easee på én fase, når solen i 3 minutter rækker til én fase, men ikke til tre, og tilbage til dit eget fasevalg, når solen rækker igen
+  - Kun i solen, og kun med en bil, der er set lade på tre faser. En enfaset bil og en bil, der lader efter planen eller med *Lad nu*, rører Wattlas ikke ved
+  - Dit fasevalg kommer tilbage straks ved planen, *Lad nu*, stik ud, *Slip laderen*, skygge og fjernelse. Laderen står på 0 A, og bilen skal være målt stillestående, før fasevalget skrives. Højst seks skrivninger i døgnet
+  - Lader bilen stadig på tre faser efter skiftet, går laderen tilbage og skifter ikke mere i den ladning
+  - Kræver Easee-integrationens sensor *Phase mode*. Prøvet mod en falsk Easee, ikke på en rigtig. Andre ladere skifter ikke
+- **Ringen "Sparet i dag" på Live viser nu målet som en hel cirkel.** Før var en hel cirkel det dobbelte af målet, så 26 af 29 kr. kun fyldte lidt under halvdelen
+
 ## 1.1.14 – elbil: vælg selv afgangstid, og en lader, der holder op med at melde
 - **Elbil: du vælger selv, om bilen skal have en afgangstid.** Slå kontakten ved *Klar kl.* på fanen Elbil fra, så lader bilen, når det er billigst. Den er til fra start, så alt er som før
   - Uden afgangstid vælger Wattlas det billigste sammenhængende stræk i de priser, den kender, og det tidligste, når prisen er den samme. Bilen er ikke lovet færdig til en bestemt tid, og den lades ikke uanset prisen: den kan springe en nat over, hvis næste middag er billigere, og uden en plan starter den ikke af sig selv. Fanen siger hvorfor, når der ingen plan er

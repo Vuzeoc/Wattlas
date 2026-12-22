@@ -81,7 +81,8 @@ def batteri_fuldt(L: Laeser) -> Resultat:
 SKYGGE_K = "switch.wattlas_skygge"
 _LADER_FELTER = ("benzin", "bil_km", "bil_soc", "bil_w_pr_a", "effekt_w", "fast_a", "fejl", "graense_a", "hold_kan", "klar", "maks_kr", "min_a", "noed", "ordre_a", "p_maks_w", "plads_a",
                  "rest_kwh", "skygge", "tilsluttet", "w_pr_a", "i_gang", "ny_venter", "plan", "skoen_faerdig", "faser_maalt", "plan_kwh", "gammel_maaling",  # (18/12: de syv sidste = hvorfor)
-                 "frist", "stik_kendt")
+                 "frist", "stik_kendt", "tavs", "ocpp",  # (21/12: laderen svarer ikke – til kortet)
+                 "faseskift_kan", "fase_en", "fase_brugers")  # (22/12: faseskift – fase_brugers huskes over en genstart)
 
 
 def lader(d, L: Laeser, *_) -> Resultat:

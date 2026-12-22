@@ -232,11 +232,12 @@ def lader(hass) -> list:
     ud: list = []
     if d.get("slags") == "ocpp" and d.get("transaktion") and d.get("devid"):
         tx = d["transaktion"]
+        husket = int(getattr(getattr(s, "lader", None), "tx", 0) or 0)  # (Fable-audit 1.1.15 #8) HA glemmer nummeret, laderen kan stadig lade på det
         return [["ocpp", "set_charge_rate", {"devid": d["devid"], "conn_id": 1, "custom_profile": {
             "chargingProfileId": 1, "stackLevel": 0, "chargingProfilePurpose": "TxProfile", "chargingProfileKind": "Relative",
-            "transactionId": f"{{{{ states('{tx}') | int(0) }}}}",
+            "transactionId": f"{{{{ states('{tx}') | int(0) or {husket} }}}}",
             "chargingSchedule": {"chargingRateUnit": "A", "chargingSchedulePeriod": [{"startPeriod": 0, "limit": 0}]}}},
-                 f"{{{{ ({hvis}) and states('{tx}') | int(0) > 0 }}}}"]]
+                 f"{{{{ ({hvis}) and (states('{tx}') | int(0) or {husket}) > 0 }}}}"]]
     if d.get("slags") == "easee" and d.get("enhed"):
         return [["easee", "action_command", {"device_id": d["enhed"], "action_command": "pause"}, f"{{{{ {hvis} }}}}"],
                 ["easee", "set_charger_dynamic_limit", {"device_id": d["enhed"], "current": 0}, f"{{{{ {hvis} }}}}"]]

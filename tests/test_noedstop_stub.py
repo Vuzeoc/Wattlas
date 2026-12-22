@@ -162,6 +162,16 @@ async def main():
                                       tilst=(('sensor.tx', '42'), ('sensor.lader_w', w, {'unit_of_measurement': enhed})))
         assert (('ocpp', 'set_charge_rate', '', 42) in kald) is ventet, (w, kald)
         await hass.async_stop(force=True)
+    # (Fable-audit 1.1.15 #8) HA har glemt nummeret (0), men laderen lader stadig på det: Wattlas' huskede nummer bruges
+    hass, ns, kald = await opsaet(None, None)
+    hass.data['wattlas_lader'] = types.SimpleNamespace(sendt=10, skygge=False, lader=types.SimpleNamespace(tx=42), d={'slags': 'ocpp', 'devid': 'lader',
+                                                       'transaktion': 'sensor.tx', 'effekt': 'sensor.lader_w'})
+    LP2 = NP.lader(hass)
+    await hass.async_stop(force=True)
+    hass, ns, kald = await opsaet(PLAN | {'overtaget': False, 'lader': LP2}, None, overtaget='off',
+                                  tilst=(('sensor.tx', '0'), ('sensor.lader_w', '11000', {'unit_of_measurement': 'W'})))
+    assert ('ocpp', 'set_charge_rate', '', 42) in kald, kald
+    await hass.async_stop(force=True)
     hass, ns, kald = await opsaet(PLAN | {'overtaget': False}, None, overtaget='off', data={'lader': {'slags': 'ocpp'}})
     assert any('laderens app' in b for b in beskeder(hass)), ('en elbil-lader styres ikke af nødstoppet: sagt', beskeder(hass))
     await hass.async_stop(force=True)

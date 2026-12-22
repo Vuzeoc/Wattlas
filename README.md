@@ -20,7 +20,8 @@ inverteren i midten. Se [hvad der står i hver boks](docs/BRUG.md#tryk-på-en-ci
 >
 > Wattlas er under aktiv udvikling og opdateres løbende. Se [CHANGELOG.md](CHANGELOG.md) for, hvad der er nyt.
 
-Wattlas lader [EMHASS](https://emhass.readthedocs.io/) lægge en plan for de næste 24–48 timer. Planen bygger på spotpriser,
+Wattlas lader [EMHASS](https://emhass.readthedocs.io/) lægge en plan for de næste 24–48 timer. Vil du ikke køre EMHASS-app'en, kan Wattlas' egen
+lette hjerne lægge planen i stedet (se [INSTALLATION.md](docs/INSTALLATION.md)). Planen bygger på spotpriser,
 nettarif, solprognose og husets forbrug. Wattlas følger planen hvert 30. sekund og skriver kun til inverteren, når noget skal ændres.
 Hårde grænser for sikringer, batteri og fase-strøm gælder altid, uanset hvad planen siger.
 
@@ -72,6 +73,11 @@ Vælg din lader under *Konfigurer*, lad Wattlas prøve den af, og styr den fra f
 I *Auto* lader bilen i de billigste timer. Du vælger selv, om den skal være klar til et klokkeslæt, om lørdag og søndag skal have deres egen tid, eller om den bare skal lade, når det er billigst.
 Wattlas lærer, hvor meget din bil tager, så ladetiden passer. Har du en plug-in-hybrid, lader *Auto* kun, når strømmen er billigere end benzin. Benzinprisen hentes automatisk (listeprisen hos OK).
 Har du bilen i Home Assistant, vises dens batteri og rækkevidde, mens den sidder i laderen. Fanen og bilen på forsiden vises kun, når en lader er valgt.
+
+Wattlas skruer op og ned for laderens strøm i ampere, hvis laderen kan det, ellers starter og stopper den. Laderen findes selv, når den er sat op med en af
+disse integrationer: OCPP, Easee, Zaptec, go-e, Wallbox, Garo, Charge Amps, ABB, NexBlue, Ohme, OpenEVSE, Peblar, Alfen, V2C, Webasto og Mennekes. Andre
+ladere kan peges på i hånden. Kun en OCPP-lader er prøvet med en rigtig bil; de andre er prøvet i de automatiske tests. Med en Easee kan Wattlas skifte til én fase,
+når solen ikke rækker til tre (eksperimentel, slået fra fra start). Andre ladere skifter ikke mellem 1 og 3 faser.
 Se [docs/ELBIL.md](docs/ELBIL.md).
 
 | ![Bilen på forsiden](docs/billeder/live_elbil.png) | ![Elbil-fanen](docs/billeder/elbil.png) |
@@ -199,7 +205,7 @@ Wattlas taler med inverteren gennem en **styrekanal** – den del af integration
 | SunMate.IO pulse styrer inverteren | **ikke testet** med denne version |
 | Huawei SUN2000 + LUNA2000 med Huawei-elmåler eller EMMA via [Huawei Solar](https://github.com/wlcrs/huawei_solar) | testet mod en simuleret Huawei, **ikke kørt i drift endnu**; EMMA-udgaven er eksperimentel – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | SonnenBatterie via det lokale API v2 (fw 1.40+), bidrag fra [hornbech](https://github.com/hornbech) | **eksperimentel**, ikke kørt i drift; kan ikke stoppe solsalg eller gemme batteriet – se [STYREKANALER.md](docs/STYREKANALER.md) |
-| Growatt MOD/MID TL3-XH og 3-faset SPH med VPP (fx SPH 10000TL3 BH-UP), højvolt, lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift; Growatts sky understøttes ikke – se [STYREKANALER.md](docs/STYREKANALER.md) |
+| Growatt MOD/MID TL3-XH og 3-faset SPH med VPP (fx SPH 10000TL3 BH-UP), højvolt, lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift; kun via solax_modbus (ikke Growatts sky eller andre Growatt-integrationer). MOD TL3-HU er ikke prøvet – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | SolaX X3-Hybrid G4 (3-faset, højvolt) lokalt via [solax_modbus](https://github.com/wills106/homeassistant-solax-modbus) | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Sofar HYD 3-faset (Passive Mode) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift – se [STYREKANALER.md](docs/STYREKANALER.md) |
 | Solis hybrid 3-faset (Remote Dispatch, plugin Solis FB00) lokalt via solax_modbus | **eksperimentel**, ikke kørt i drift; kræver Remote Dispatch i firmwaren – se [STYREKANALER.md](docs/STYREKANALER.md) |
@@ -210,8 +216,13 @@ Wattlas taler med inverteren gennem en **styrekanal** – den del af integration
 Vi har kun en Deye at teste på. Har du en anden inverter, hjælper vi gerne med at bygge og teste en direkte kobling
 sammen med dig – opret et issue og fortæl, hvilken inverter du har.
 
-Begrænsninger i alpha: 48 V-batterier (spændingsvindue 45–58 V; Huawei-, Growatt-, SolaX-, Sofar- og Solis-kanalen omregner deres højvoltbatteri), 3-faset net (undtagen de enfasede SPF- og SPH-kanaler), dansk nettarif med tre tidsperioder
-(0–6, 6–17/21–24, 17–21), spotpris fra Energi Data Service eller Nordpool og solprognose i kvarterstal (Helios Forecast anbefales; Solcast virker også). Har du kun batteri, vælger du *Jeg har ingen solceller* i opsætningen.
+Begrænsninger i alpha:
+- **Batteri:** Huawei-, Growatt- (ikke enfaset SPH og SPF), SolaX-, Sofar- og Solis-kanalen er til højvoltbatterier. De regner selv om, og batteriets eget BMS
+  passer på spændingen. De andre kanaler er til 48 V-batterier, og dér er 45–58 V en fast sikkerhedsgrænse. Wattlas planlægger ud fra SOC og de grænser for strøm og effekt, du skriver i opsætningen
+- 3-faset net (undtagen de enfasede SPF- og SPH-kanaler)
+- Dansk nettarif med tre tidsperioder (0–6, 6–17/21–24, 17–21) og spotpris fra Energi Data Service eller Nordpool
+- Solprognose i kvarterstal (Helios Forecast anbefales; Solcast virker også). Har du kun batteri, vælger du *Jeg har ingen solceller* i opsætningen
+- Home Assistant 2026.11 eller nyere
 
 ## Kom i gang
 

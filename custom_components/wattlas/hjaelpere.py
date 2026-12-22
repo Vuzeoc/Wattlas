@@ -132,6 +132,9 @@ ANDRE: tuple[Hjaelper, ...] = (
     # 1.1.14: afgangstiden kan slås fra (så lader bilen, når det er billigst – bestilling.billigste), og lørdag og søndag kan have deres egen
     Hjaelper("switch", "wattlas_lader_afgang", "Wattlas · elbil-lader klar til en bestemt tid", "mdi:clock-check-outline", ny=True, standard=1),
     Hjaelper("switch", "wattlas_lader_weekend", "Wattlas · elbil-lader egen tid i weekenden", "mdi:calendar-weekend", ny=True),
+    # (21/12) OCPP: en tavs lader genindlæses selv (højst hver time, 3 gange i døgnet) – til fra start, så bilen lades
+    Hjaelper("switch", "wattlas_lader_genindlaes", "Wattlas · elbil-lader genindlæs OCPP, når den er tavs", "mdi:restart", ny=True, standard=1),
+    Hjaelper("switch", "wattlas_lader_faseskift", "Wattlas · elbil-lader én fase i solen (Easee, eksperimentel)", "mdi:sine-wave", ny=True),
     Hjaelper("time", "wattlas_lader_klar_weekend", "Wattlas · elbil-lader klar kl. i weekenden", "mdi:clock-end", ny=True, standard=9),
     # 1.1.0: salg fra batteriet i styringen (eksperimentel, Deye via Solarman; 1.1.1 også ESPHome og SunMate – batterisalg.py); standard fra
     Hjaelper("switch", "wattlas_batterisalg", "Wattlas · må sælge fra batteriet (eksperimentel)", "mdi:battery-arrow-down-outline", ny=True),

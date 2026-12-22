@@ -122,6 +122,16 @@ async def reguler():
         assert v["p_batt"] == 0 and v["elbil_hus_w"] is None, ("under 500 W: ud", v)
         v = tilstand(2500, 0, True, 700 + 3600, 3600, forrige="behold")
         assert v["p_batt"] == 0 and v["elbil_hus_w"] is None, ("ude igen: kræver 1000 W", v)
+        # (Fable-audit 1.1.15 #10) kun uden tilsidesættelse/regel, der selv bestemmer batteriet: en lad-regel holder batteriet som før
+        tilstand(2500, 0, True, 1900 + 3600, 3600)
+        S("sensor.wattlas_aktiv_regel", "lad", {"soc": 50})  # (lad-regel over sit mål: planens batteri, men ikke husets del)
+        v = RG.beslut(Laeser(hass))
+        assert v["ts"] == "lad" and v["elbil_hus_w"] is None and v["p_batt"] <= 0, ("regel lad: ikke husets del", v)
+        # (Fable-review 1.1.15 #4a) stopper reguleringen ved sine første betingelser, bliver flaget ikke hængende (beskeden bruger det)
+        tilstand(2500, 0, True, 1900 + 3600, 3600)
+        assert hass.data[RG.HUS_INDE] is True
+        S("switch.emhass_styring_aktiv", "off")
+        assert RG.beslut(Laeser(hass)) is None and not hass.data.get(RG.HUS_INDE), hass.data.get(RG.HUS_INDE)
         print("Bilen kun fra elnettet, batteriet dækker stadig huset (reguler): OK")
         # planen: bilen i ét stræk, og lader den allerede, fra nu af
         for e in list(hass.states.async_entity_ids()):

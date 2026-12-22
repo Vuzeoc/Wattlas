@@ -343,6 +343,10 @@
       "title": "Elbil-laderen tager ikke imod",
       "description": "Home Assistant kan ikke styre laderen lige nu. Tjek laderens integration. Wattlas prøver igen."
     },
+    "lader_tavs": {
+      "title": "Elbil-laderen svarer ikke",
+      "description": "Laderen har ikke meldt noget i over 15 minutter, eller bilen siger, den er sat i, mens laderen siger, at der ikke er noget stik. Wattlas kan ikke styre laderen, før den svarer igen. Er det en OCPP-lader, genindlæser Wattlas selv integrationen (højst én gang i timen). Hjælper det ikke, så sluk laderen og tænd den igen, eller tjek dens Wi-Fi."
+    },
     "tarif_fejl": {
       "title": "Wattlas kan ikke hente nettarifferne",
       "description": "Planen regner videre med de seneste tal: {fejl}.\n\nWattlas prøver igen hver time. Er tallene forkerte, så vælg *Jeg taster selv tallene* under Indstillinger → Enheder og tjenester → Wattlas → *Konfigurer* → Netselskab, og ret dem under Priser og tariffer."

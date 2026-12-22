@@ -82,7 +82,7 @@ const plan = (slots, ekstra = {}) => { const t0 = Math.floor(Date.now() / 1800e3
     'sensor.unit_load_cost': {state: '0', attributes: {unit_load_cost_forecasts: l('buy', 'unit_load_cost')}}, 'sensor.unit_prod_price': {state: '0', attributes: {unit_prod_price_forecasts: l('sell', 'unit_prod_price')}},
     'sensor.emhass_planvalg': {state: 'Frisk', attributes: {generated: Date.now() / 1000 - 60, age_minutes: 1}}, 'sensor.optim_status': 'Optimal',
     'number.wattlas_reserve': 15, 'number.wattlas_slut_soc': 30, 'number.wattlas_slid': 0.25, 'number.wattlas_batteri_kwh': 30, 'number.wattlas_maks_netimport_w': 11000, ...ekstra});
-  const k = new Plan(); k.setConfig({}); k.hass = h; return k.shadowRoot.innerHTML; };
+  const k = new Plan(); k.setConfig({}); k.hass = h; plan.k = k; return k.shadowRoot.innerHTML; };
 const hvile = [...Array(8)].map((_, i) => ({b: i < 4 ? 1000 : 0, g: 200, pv: 0, l: 1200, soc: 16 - i, buy: 2, sell: 0.5}));  // slutter på 9 %
 ud.c1 = tekst(plan(hvile, {'number.wattlas_reserve': 5, 'number.wattlas_slut_soc': 8})).match(/(\d)\/(\d) tjek bestået/)?.slice(1).join('/');
 ud.c1b = tekst(plan(hvile, {'number.wattlas_reserve': 5, 'number.wattlas_slut_soc': 50})).includes('mindst 50 %');
@@ -107,6 +107,10 @@ ud.b6 = plan(lille, ef).includes('Batteriet sælger</b>');
 // 1.1.5: batteriet forsyner, men nettet dækker en del – top på søjlen (1.1.10: grå, lilla er opladning) + forklaring; en halvtime uden netdel får ingen top
 const delt = [...Array(4)].map((_, i) => ({b: 2900, g: i ? 0 : 200, pv: 0, l: i ? 2900 : 3100, soc: 80 - 8 * i, buy: 4, sell: 1}));
 const hd = plan(delt);
+// (21/12) boksen over graferne: halvtimens tal og handling, uden huller
+const tipp = plan.k.tip(plan.k._S[0], true).replace(/<[^>]+>/g, ' ');
+ud.tip = ['Batteriet forsyner huset', 'aflader 2,9 kW', 'køber 0,2 kW · net-andel 6 %', 'Hus', '80 %'].filter(x => !tipp.includes(x)).concat(/NaN|undefined/.test(tipp) ? [tipp] : []);
+ud.tipramme = [(hd.match(/class="gw"/g) || []).length, hd.includes('touch-action:pan-y')];
 ud.netdel = [(hd.match(/elnettet 0,2 kW<\/title>/g) || []).length, tekst(hd).includes('Elnettet dækker en del af huset (0,1 kWh kl.'), (tekst(plan(hvile)).match(/Elnettet dækker en del/g) || []).length];
 const dele = [...hd.matchAll(/y="([\d.]+)" width="[\d.]+" height="([\d.]+)" rx="2" fill="(#\w+)" opacity=".85"><title>[^<]*elnettet 0,2 kW<\/title>/g)].map(m => [+m[1], +m[2], m[3]]);
 // 1.1.13: elbilens plan – halvtime 1, 2 og 5 à 3600 W (mangler 4 kWh); batteriet forsyner huset i 5, og bilens køb er ikke husets del fra elnettet
@@ -461,6 +465,7 @@ assert ud['c1'] == '7/7' and ud['c1b'], ('C1: slut-SOC fra indstillingen, ikke a
 assert ud['c6'] == [False, True, True, True], ('C6: salgets farve, signatur og netladning, der sælges senere', ud['c6'])
 assert ud['c7ja'] and ud['c7nej'] and not ud['b6'], ('C7/B6: "Ja" kun med Export First; salg under 600 W er ikke salg', ud)
 assert ud['r11'] == [2, False, False, True, True], ('1.1.1: engangsregelens fra/til og udløbet', ud['r11'])
+assert ud['tip'] == [] and ud['tipramme'] == [2, True], ('21/12: boksen over graferne', ud['tip'], ud['tipramme'])
 assert ud['netdel'] == [2, True, 1], ('1.1.5: del fra elnettet i en halvtime, hvor batteriet forsyner', ud)
 assert ud['svag'] == [[4, True], [0, False]], ('1.1.13: en lille opladning tegnes svagt', ud['svag'])
 assert ud['bil'] == [3, True, True, True, 3, True, True, 0, 0, False, False, True, 'true,false'], ('1.1.13: elbilens plan i Planens logik', ud['bil'])

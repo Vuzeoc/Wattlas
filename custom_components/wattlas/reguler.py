@@ -59,6 +59,7 @@ def _valgt(L: Laeser) -> dict:
 def beslut(L: Laeser) -> dict | None:
     """Scriptets variabler (trin 0–12 og 18), eller None, når scriptet stopper ved sine første betingelser."""
     st, nu = L.st, L.nu()
+    hus_inde = L.hass.data.pop(HUS_INDE, False)  # (Fable-review 1.1.15 #4a) en runde, der stopper tidligt, efterlader ikke flaget – beskeden bruger det
     if not (st("binary_sensor.wattlas_konfigureret") == "on" or st("switch.emhass_har_overtaget") == "on"):
         return None
     if st("switch.emhass_styring_aktiv") != "on" or not (st("switch.emhass_har_overtaget") == "on" or st("switch.wattlas_skygge") == "on"):
@@ -175,7 +176,7 @@ def beslut(L: Laeser) -> dict | None:
         # effekten er < 50 W eller SOC ≤ målet – ellers kører inverteren frit og lader også bilen (Fable-review 1.1.13 #3). Ind ved 1000 W, ud
         # under 500 W, så Deyes program ikke skrives om, hver gang huset krydser 500 W (#5)
         loft_kanal = indstilling.kanal_mappe(L.hass) in AFLADELOFT
-        ind_w = 500 if L.hass.data.get(HUS_INDE) else 1000  # (Fable-audit 1.1.13 #3: planens tal overskrives af hver ny plan – eget flag)
+        ind_w = 500 if hus_inde else 1000  # (Fable-audit 1.1.13 #3: planens tal overskrives af hver ny plan – eget flag)
         if loft_kanal and tal(p_batt, 0) > 150 and ts in ("ingen", "ingen_netladning") and min(tal(p_batt, 0), hus_w) >= ind_w:  # (også når planen køber bilen fra nettet; aldrig 0 W: så lukker Deye for solen)
             p_batt = _v(min(tal(p_batt, 0), hus_w))
             v["elbil_hus_w"] = hus_w
