@@ -35,6 +35,7 @@ class Husk:
     skift_fra: float = 0.0
     ro_til: float = -1e9       # 0 A til da (efter et skift)
     vent_til: float = -1e9     # ingen ny beslutning før da (efter et skift, der ikke kom igennem)
+    fejl: int = 0              # skift, der fejlede i træk (efter tre: en time mellem forsøgene)
 
     def ny_ladning(self) -> None:
         """Stikket er taget ud: den næste bil er måske enfaset. Ét fasevalg, Wattlas har sat, gives stadig tilbage (en er uændret)."""

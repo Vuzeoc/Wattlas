@@ -95,6 +95,8 @@ async def main():
         if call.service == 'set_charger_phase_mode':
             kald.append((ur[0], 'fase', call.data['phase_mode']))
             assert not f['w'], ('fasevalget skrevet, mens bilen trækker strøm', f['w'], kald[-6:])  # (Easee: aldrig under last)
+            if f['fase_fejl'] == 'udfoert':  # (skyen udfører kaldet, men Home Assistant får en fejl)
+                f['mode'] = {'1_phase': 'single', 'auto_phase': 'auto', '3_phase': 'three'}[call.data['phase_mode']]
             if f['fase_fejl']:
                 raise M.HomeAssistantError('Easee: cloud error')
             f['mode'] = {'1_phase': 'single', 'auto_phase': 'auto', '3_phase': 'three'}[call.data['phase_mode']]
@@ -257,30 +259,58 @@ async def main():
     s = await ny(stopper_ikke=True)
     k = await trin(60, sol=3000)
     assert fase_kald(k) == [] and s.fs.laast, k
-    # --- 11. Easees sky svarer med en fejl: intet skift, laderen står på tre faser, ingen nye forsøg på at gå ned
+    # --- 11. Easees sky svarer med en fejl: måske udført – dit fasevalg gives straks tilbage (det fejler også her), ingen nye forsøg på at gå ned,
+    # pladsen regnes på alle faser, og der prøves igen efter 5 min (review 1.1.15 #2 og #4)
     s = await ny(fase_fejl=True)
     k = await trin(100, sol=3000)
-    assert fase_kald(k) == ['1_phase'] and not s.fs.en and s.fs.laast and f['mode'] == 'auto', k
+    fk = [x for x in k if x[1] == 'fase']
+    assert [x[2] for x in fk] == ['1_phase', 'auto_phase', 'auto_phase'] and fk[2][0] - fk[1][0] == 300, ('straks, så efter 5 min', k)
+    assert s.fs.en and s.fs.laast and f['mode'] == 'auto' and len(s.fs.dag) == 3 and s.fs.fejl == 3, s.fs
+    assert attr('w_pr_a') > 600, ('uvist fasevalg: pladsen og solen regnes på alle faser', attr('w_pr_a'))
+    f['fase_fejl'] = False
+    k = await trin(300, sol=3000)
+    assert fase_kald(k) == [], ('efter tre fejl i træk: en time', k)
+    k = await trin(100, sol=3000)
+    assert fase_kald(k) == ['auto_phase'] and not s.fs.en and s.fs.laast, k
+    # … skyen udførte skiftet ned, men svarede med en fejl: laderen står på én fase – tilbage til dit valg med det samme, også i Lad nu
+    s = await ny(fase_fejl='udfoert')
+    k = await trin(30, sol=3000)
+    assert fase_kald(k)[:2] == ['1_phase', 'auto_phase'] and s.fs.en and f['mode'] == 'auto', k
+    f['fase_fejl'] = False; await til('lad_nu')
+    k = await trin(30)
+    assert fase_kald(k) == ['auto_phase'] and not s.fs.en and f['mode'] == 'auto', k
     # … og et skift tilbage, der fejler, prøves igen (laderen står imens på én fase, og pladsen regnes på én)
     s = await ny(); await trin(30, sol=3000); assert s.fs.en
     f['fase_fejl'] = True; await til('lad_nu')
     k = await trin(20)
     assert fase_kald(k) == ['auto_phase'] and s.fs.en and f['mode'] == 'single', k
+    assert attr('plads_a') < 20, ('uvist fasevalg: pladsen regnes på alle faser (bilens strøm tæller ikke tre gange)', attr('plads_a'))
     f['fase_fejl'] = False
     k = await trin(40)
     assert fase_kald(k) == ['auto_phase'] and not s.fs.en and f['mode'] == 'auto', ('igen efter 5 min', k)
     # --- 12. "fra" og skygge: laderen gives fri – fasevalget først, så strømmen
+    # (review 1.1.15 #1) bilen lader på én fase, når "fra"/skygge vælges: først 0 A og bilen målt stille, så fasevalget, så strømmen (fakens vagt
+    # fejler testen, hvis fasevalget skrives under last)
     for valg in ('fra', 'skygge'):
-        s = await ny(); await trin(30, sol=3000); assert s.fs.en
+        s = await ny(); await trin(90, sol=3000); assert s.fs.en and f['w'] > 1000, f
         if valg == 'fra':
             await til('fra')
         else:
             await hass.services.async_call('switch', 'turn_on', {'entity_id': 'switch.wattlas_skygge'}, blocking=True)
-        k = await trin(3)
-        assert [x for x in k if x[1] in ('fase', 'A')][:2] == [(k[0][0], 'fase', 'auto_phase'), (k[0][0], 'A', 32)], (valg, k)
+        k = await trin(20)
+        v = [x for x in k if x[1] in ('fase', 'A')]
+        assert [x[1:] for x in v] == [('A', 0), ('fase', 'auto_phase'), ('A', 32)] and v[0][0] < v[1][0], (valg, k)
         assert not s.fs.en and f['mode'] == 'auto' and attr('fase_brugers') is None, (valg, s.fs)  # (ellers skrives det igen ved hver genstart)
         if valg == 'skygge':
             await hass.services.async_call('switch', 'turn_off', {'entity_id': 'switch.wattlas_skygge'}, blocking=True)
+    # … og svarer Easees sky med en fejl: laderen bliver på 0 A, og der prøves igen efter 5 min – ikke hvert trin, og strømmen gives ikke fri imens
+    s = await ny(); await trin(90, sol=3000); assert s.fs.en
+    f['fase_fejl'] = True; await til('fra')
+    k = await trin(25)
+    assert fase_kald(k) == ['auto_phase'] and not [x for x in k if x[1] == 'A' and x[2]] and s.fs.en, k
+    f['fase_fejl'] = False
+    k = await trin(15)
+    assert [x[1:] for x in k if x[1] in ('fase', 'A')] == [('fase', 'auto_phase'), ('A', 32)] and not s.fs.en, k
     # --- 13. en genstart på én fase: det huskede fasevalg gives tilbage af den nye styring (fx når stikket tages ud)
     s = await ny(); await trin(30, sol=3000); assert s.fs.en and attr('fase_brugers') == 'auto_phase'
     await s.luk()
@@ -294,6 +324,9 @@ async def main():
     s = await ny(); await trin(30, sol=3000); assert s.fs.en
     await M.afslut(hass); await til('fra')
     hass.data.pop(M.EGEN, None); hass.data.pop(M.PROEVE, None)  # (en rigtig genstart: intet i hukommelsen)
+    # (review 1.1.15 #3) et strømsvigt: HA's gendannede tilstand er fra før skiftet (uden fase_brugers) – Wattlas' eget lager husker det
+    hass.states.async_set('sensor.wattlas_lader', 'lader', {})
+    assert await M._husket_fase(hass, dev.id) == 'auto_phase' and await M._husket_fase(hass, 'en anden lader') is None, 'kun denne lader (#5)'
     await M.aktiver(hass, types.SimpleNamespace(data={'lader': EASEE}))
     k = await trin(3)
     assert fase_kald(k) == ['auto_phase'] and f['mode'] == 'auto' and not hass.data[M.NOEGLE].fs.en, k

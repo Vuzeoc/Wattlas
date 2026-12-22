@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import lader_logik as logik
@@ -66,6 +67,7 @@ UDE_S = 180          # så længe skal bilens placering sige "ikke hjemme", før
 BENZIN, KOEB, SALG = "number.wattlas_lader_benzinpris", "sensor.emhass_ui_koebspris", "sensor.emhass_ui_salgspris"
 BIL_W = "number.wattlas_lader_bil_w_pr_a"
 NOEGLE = f"{DOMAIN}_lader"  # hass.data: den kørende styring
+FASE_LAGER = f"{DOMAIN}_lader_fase"  # (1.1.15) brugerens eget Easee-fasevalg, mens laderen står på én fase – gemt straks, så det overlever et strømsvigt
 EGEN = f"{DOMAIN}_lader_efterladt"  # hass.data: laderen, en lukket styring efterlod (opsætning, egen strøm, stoppet?) – til den næste eller til fjernelse
 # hass.data: laderen, prøven efterlod på 0 A ({"d", "egen", "efterladt"}): overtages kun af en styring af samme lader – aldrig givet fri af sig selv
 # efter en afvist prøve (audit B3); "efterladt" (godkendt og gemt): "Slip laderen" giver den fri
@@ -214,8 +216,8 @@ class Easee(Entiteter):
     a: int | None = None  # den seneste grænse, der kom igennem
     VALG = {"single": "1_phase", "auto": "auto_phase", "three": "3_phase"}  # easee_hass: sensorens tilstand → tjenestens valg
 
-    # brugerens eget fasevalg, mens Wattlas har sat laderen på én fase (gives tilbage). Huskes i laderens melding (fase_brugers): efter en genstart
-    # står laderen stadig på én fase
+    # brugerens eget fasevalg, mens Wattlas har sat laderen på én fase (gives tilbage). Gemmes straks i Wattlas' eget lager med laderens enhed
+    # (FASE_LAGER): efter en genstart eller et strømsvigt står laderen stadig på én fase
     brugers: str | None = None
 
     def _enhedens(self, noegle: str):
@@ -238,11 +240,13 @@ class Easee(Entiteter):
                 s = self._enhedens("phase_mode")
                 if (v := self.VALG.get(getattr(s, "state", ""))) not in ("auto_phase", "3_phase"):
                     raise HomeAssistantError("Easee: fasevalget kan ikke læses – skifter ikke")
-                self.brugers = v  # før kaldet: kom det halvt igennem, gives det tilbage
+                await _gem_fase(self.hass, self.d.get("enhed"), v)  # før kaldet: kom det halvt igennem, gives det tilbage – også efter et strømsvigt
+                self.brugers = v
             await self._kald("easee", "set_charger_phase_mode", {"device_id": self.d["enhed"], "phase_mode": "1_phase"})
         elif self.brugers:
             await self._kald("easee", "set_charger_phase_mode", {"device_id": self.d["enhed"], "phase_mode": self.brugers})
             self.brugers = None
+            await _gem_fase(self.hass, self.d.get("enhed"), None)
 
     async def graense(self, a: int, stod_der: bool = False) -> None:
         try:
@@ -647,7 +651,7 @@ class Styring:
             if self.gendan_s0 is None:
                 self.gendan_s0 = self.hass.states.get("sensor.wattlas_lader") or False
                 self.stik_kendt = bool(self.gendan_s0) and self.gendan_s0.attributes.get("stik_kendt") is True
-                if isinstance(self.lader, Easee) and (b := _husket_fase(self.gendan_s0 or None)):
+                if isinstance(self.lader, Easee) and (b := await _husket_fase(self.hass, self.d.get("enhed"))):
                     self.lader.brugers, self.fs.en = b, True  # (1.1.15) laderen står stadig på én fase fra før genstarten
             s0 = (self.gendan_s0 or None) if self.gendan else None
             t0 = dt_util.parse_datetime(str(s0.attributes.get("tid"))) if s0 is not None else None
@@ -688,7 +692,7 @@ class Styring:
         # (dens egen strøm holder skævheden). Og pladsen regner først med én fase, når den er set 3 gange i træk (før: hver enkelt måling)
         slip = maalt == 3 or maalt is None and effekt is not None and effekt > logik.TOMGANG_W and None not in ct and not skaev
         self.en_fase_n = 0 if tilsluttet is False or slip or self.fs.en else self.en_fase_n + 1 if en else self.en_fase_n if self.en_fase_n >= 3 else 0
-        faser = 1 if self.en_fase_n >= 3 or self.fs.en else antal  # (1.1.15: Wattlas har sat laderen på én fase)
+        faser = 1 if self.en_fase_n >= 3 or self.fs.en and not self.fs.laast else antal  # (1.1.15: Wattlas har sat laderen på én fase; uvist = alle faser)
         if self.sendt is not None:  # højst det, Wattlas har bedt om: en gammel måling fra før en sænkning ville ellers give plads, der ikke findes
             egen_l = min(egen_l, self.sendt * faser * MAAL_V)  # (Fable-review 1.1.13 #1: med de faser, pladsen regnes med – før altid opsætningens)
         rum, over, volt = self._plads(min(egen, egen_l), faser, egen_l)
@@ -737,7 +741,7 @@ class Styring:
         if self.hass.states.is_state(indstilling.eid(self.hass, TUR), "on") and (tilsluttet is False or stik_ud or (soc is not None and soc >= 99)):
             await self.hass.services.async_call("switch", "turn_off", {"entity_id": TUR})  # (går videre til den gamle hjælper i vinduet)
         # lader bilen kun på én fase (mange biler), regnes tiden ud fra det målte, ikke fra opsætningens faser
-        antal_e = 1 if self.fs.en or antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
+        antal_e = 1 if self.fs.en and not self.fs.laast or antal == 3 and self.sendt and effekt is not None and logik.TOMGANG_W < effekt < 1.5 * self.sendt * volt else antal
         bil_w = await self._maal_bil(nu, antal, effekt, tilsluttet is False or ny_periode, soc)
         if bil_w and maks * bil_w < 1100:  # (Fable-review 1.1.13 #6) et halvt skrevet tal (fx 0,1 kW) må ikke gøre det nødvendigt at starte nu – samme grænse som planen
             bil_w = None
@@ -796,12 +800,17 @@ class Styring:
             grund = FEJL_GRUND
         elif dyr and tilstand == "klar" and grund == "venter":
             grund = PRIS_GRUND if self._pris(KOEB, nu) is None else BENZIN_GRUND
-        # (1.1.15) faseskift: laderen står på 0 A, mens fasevalget skrives, og et minut efter. Ikke i skygge og ikke ved "fra": så gives laderen fri (slip)
-        if ordre is not None and not skygge and (fgrund := await self._faseskift(nu, ind, effekt, maalt, sol_w, volt)):
+        # (1.1.15) faseskift: laderen står på 0 A, mens fasevalget skrives, og et minut efter. "Fra" og skygge med laderen på én fase: først
+        # brugerens fasevalg tilbage, på 0 A og med bilen målt stille som ved et skift (review 1.1.15 #1) – så gives laderen fri (slip)
+        tilbage = (ordre is None or skygge) and self.fs.en and isinstance(self.lader, Easee)
+        fgrund = await self._faseskift(nu, ind, effekt, maalt, sol_w, volt, tilbage) if tilbage or ordre is not None and not skygge else None
+        if tilbage and self.fs.en:
+            fgrund = fgrund or "skifter faser"  # (står stadig på én fase, fx efter et kald, der fejlede: 0 A til fasevalget er tilbage)
+        if fgrund:
             if ordre:
                 self._nulstil(nu)  # (så hviler den bagefter, som efter et stop)
             ordre, grund = 0, fgrund
-        await self._udfoer(nu, None if skygge else ordre, effekt, 1 if self.fs.en and not self.fs.laast else antal, volt)  # skygge: laderen slippes (som "fra") og vises kun
+        await self._udfoer(nu, ordre if fgrund else None if skygge else ordre, effekt, 1 if self.fs.en and not self.fs.laast else antal, volt)  # skygge: laderen slippes (som "fra") og vises kun
         # (valgt 6/12, audit C: kan laderens effekt ikke læses, og er ordren 0 A, lades bilen ikke – så viger husbatteriets netladning heller ikke
         # for den; før holdt en lader, der var offline, 3 × 16 A × 230 V reserveret. Fasegrænsen og importloftet måles stadig i reguleringen)
         uden_maaling = effekt is None and not ordre
@@ -880,7 +889,7 @@ class Styring:
             return 0, "ikke prøvet"
         return ordre, grund
 
-    async def _faseskift(self, nu: float, ind, effekt, maalt, sol_w: float, volt: float) -> str | None:
+    async def _faseskift(self, nu: float, ind, effekt, maalt, sol_w: float, volt: float, tilbage: bool = False) -> str | None:
         """(1.1.15) Én fase i solen: kun Easee, kun når brugeren har slået det til, kun en bil set på tre faser. Svarer med en grund, når laderen
         skal stå på 0 A lige nu (et skift er i gang, eller lige sket). Wattlas tror ikke på svaret: bilen skal stå stille (målt) før skiftet,
         og efter skiftet viser effekten, om den lader på én fase. Gør den ikke det, går laderen tilbage til brugerens valg (faseskift.Husk.laast)."""
@@ -899,7 +908,7 @@ class Styring:
             _LOGGER.warning("Wattlas: Easee lader stadig på flere faser efter skiftet til én – tilbage til dit eget fasevalg, ingen flere skift i denne ladning")
             fs.laast = True
         if fs.skifter is None and nu >= max(fs.ro_til, fs.vent_til):
-            tilladt = self.hass.states.is_state(FASESKIFT, "on") and ind.tilsluttet is True and lader.kan_skifte()
+            tilladt = not tilbage and self.hass.states.is_state(FASESKIFT, "on") and ind.tilsluttet is True and lader.kan_skifte()
             kun_sol = ind.tilstand == "sol" or ind.tilstand == "klar" and not (ind.plan or ind.noed or ind.i_gang)
             if (maal := faseskift.oensket(nu, fs, tilladt=tilladt, kun_sol=kun_sol, sol_w=sol_w, min_a=ind.min_a, volt=volt)) is not None:
                 fs.skifter, fs.skift_fra = maal, nu
@@ -913,13 +922,18 @@ class Styring:
                 fs.skifter, fs.vent_til, fs.laast = None, nu + faseskift.IGEN_S, True  # (vagten tager sig af stoppet)
                 return None
             en, fs.skifter = fs.skifter == 1, None
+            fs.dag.append(nu)  # (før kaldet: et kald, der fejler, kan være udført i Easees sky – det slider også; review 1.1.15 #4)
+            fs.n += en
             if await self._proev(lader.faser(en)):
-                fs.en, fs.sidst, fs.ro_til = en, nu, nu + faseskift.RO_S
-                fs.dag.append(nu)
-                fs.n += en
+                fs.en, fs.sidst, fs.ro_til, fs.fejl = en, nu, nu + faseskift.RO_S, 0
                 self.en_fase_n, self.bil_tager = 0, None  # (andre faser: det målte fra før gælder ikke)
             else:
-                fs.vent_til, fs.laast = nu + faseskift.IGEN_S, fs.laast or en
+                # prøves igen efter 5 min, efter tre fejl i træk efter en time. Et skift ned, der fejlede, kan være udført: laderen regnes som på
+                # én fase, og dit fasevalg gives tilbage med det samme (review 1.1.15 #2)
+                fs.fejl += 1
+                fs.vent_til, fs.laast = nu + faseskift.IGEN_S * (12 if fs.fejl >= 3 else 1), True
+                if en:
+                    fs.en, fs.vent_til = True, nu
             return "skifter faser"
         return "skifter faser" if nu < fs.ro_til else None
 
@@ -929,8 +943,9 @@ class Styring:
     async def _udfoer(self, nu: float, ordre: int | None, effekt, antal: int, volt: float) -> None:
         if ordre is None:
             # kun når laderen tog imod: ellers prøves der igen hvert trin, og "svarer ikke" kommer efter tre (audit 4/12 C4)
-            if (self.sendt is not None or self.fs.en) and await self._proev(self.lader.slip()):  # (også et fasevalg fra før en genstart)
-                self.sendt, self.fs.en = None, False
+            # (et fasevalg, Wattlas har sat, er givet tilbage forinden: _trin holder 0 A, til fs.en er falsk)
+            if self.sendt is not None and await self._proev(self.lader.slip()):
+                self.sendt = None
                 self.vagt = logik.Vagt()
             if self.sendt is None:  # (Fable-audit 1.1.15 #1) laderen er givet fri: et skyldt stop må ikke sendes senere (fx ved lukning)
                 self.skylder_stop = False
@@ -1056,6 +1071,7 @@ class Styring:
             styrer = self.sendt is not None or self.fs.en  # (1.1.15: også laderen på én fase)
             slip = styrer and (fjern or not kun_strom(self.d) and stille)
             self.efterladt = styrer and not slip
+            # shortcut: ved fjernelse skrives fasevalget lige efter stoppet, uden at vente på, at bilen står stille (fjernelsen kan ikke vente)
             if slip and not await self._proev(self.lader.slip()) and fjern:
                 await _ikke_fri(self.hass)
             self.sendt = None
@@ -1070,15 +1086,30 @@ async def _ikke_fri(hass: HomeAssistant) -> None:
     try:
         await hass.services.async_call("persistent_notification", "create", {
             "notification_id": "wattlas_lader", "title": "Giv elbil-laderen fri",
-            "message": "Wattlas kunne ikke give elbil-laderen dens egen strøm tilbage. Sæt selv strømmen op i laderens app – ellers lader bilen ikke."},
+            "message": "Wattlas kunne ikke give elbil-laderen dens egen strøm tilbage. Sæt selv strømmen op i laderens app – ellers lader bilen ikke. "
+                       "Har du en Easee, så tjek også fasevalget: står det på 1-faset, og har du ikke selv valgt det, så sæt det tilbage til dit eget."},
             blocking=True)
     except Exception as e:  # noqa: BLE001 – fjernelsen skal gennemføres alligevel
         _LOGGER.warning("Wattlas: beskeden om elbil-laderen kunne ikke vises: %s", e)
 
 
-def _husket_fase(s) -> str | None:
-    """(1.1.15) Brugerens eget fasevalg (Easee), som Wattlas huskede i laderens melding, mens laderen stod på én fase."""
-    b = s.attributes.get("fase_brugers") if s is not None else None
+def _fase_lager(hass: HomeAssistant) -> Store:
+    return hass.data.setdefault(FASE_LAGER, Store(hass, 1, FASE_LAGER))
+
+
+async def _gem_fase(hass: HomeAssistant, enhed, v: str | None) -> None:
+    """(1.1.15) Gemmes straks (ikke forsinket): et strømsvigt lige efter skiftet må ikke glemme det. Højst et par gange i døgnet."""
+    await _fase_lager(hass).async_save({"enhed": enhed, "brugers": v})
+
+
+async def _husket_fase(hass: HomeAssistant, enhed) -> str | None:
+    """(1.1.15) Brugerens eget fasevalg for netop denne Easee (review 1.1.15 #5: en anden lader får det ikke), mens den står på én fase."""
+    try:
+        g = await _fase_lager(hass).async_load() or {}
+    except Exception as e:  # noqa: BLE001 – et ulæseligt lager standser ikke styringen
+        _LOGGER.warning("Wattlas: det huskede fasevalg kunne ikke læses: %s", e)
+        return None
+    b = g.get("brugers") if g.get("enhed") == enhed and enhed else None
     return b if b in ("auto_phase", "3_phase") else None
 
 
@@ -1087,7 +1118,7 @@ async def _slip(hass: HomeAssistant, gl: dict) -> bool:
         lader = SLAGS[gl["d"]["slags"]](hass, gl["d"])
         lader.egen = gl.get("egen")
         if isinstance(lader, Easee):  # (1.1.15) et fasevalg, Wattlas har sat, gives også tilbage
-            lader.brugers = _husket_fase(hass.states.get("sensor.wattlas_lader"))
+            lader.brugers = await _husket_fase(hass, lader.d.get("enhed"))
         await lader.slip()
         return True
     except Exception as e:  # noqa: BLE001 – fjernelsen/skiftet skal gennemføres alligevel
@@ -1178,3 +1209,7 @@ async def slip_ved_fjernelse(hass: HomeAssistant, entry: ConfigEntry) -> None:
         gl = {"d": entry.data.get("lader") or {}}  # (ellers: faldbakken – fx en lader, prøven efterlod på 0 A)
     if gl and gl["d"].get("slags") in SLAGS:
         await _slip(hass, gl)
+    try:  # (1.1.15) det huskede fasevalg: Wattlas er væk (fejlede tilbageleveringen, har brugeren fået besked)
+        await _fase_lager(hass).async_remove()
+    except Exception as e:  # noqa: BLE001 – fjernelsen gennemføres alligevel
+        _LOGGER.warning("Wattlas: det huskede fasevalg kunne ikke slettes: %s", e)

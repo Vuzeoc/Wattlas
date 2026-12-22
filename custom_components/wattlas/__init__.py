@@ -415,7 +415,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     else:
         await Store(hass, 1, f"{DOMAIN}_indstillinger_vaerdier").async_remove()
     try:
-        for n in ("haendelser", "haendelser_ulaeselig", "overvaagning", "ai"):  # 1.1.11: historikken (som haendelser.fjern – kernen er død, så ingen skriver den igen)
+        for n in ("haendelser", "haendelser_ulaeselig", "overvaagning", "lader_fase", "ai"):  # 1.1.11: historikken (som haendelser.fjern – kernen er død, så ingen skriver den igen)
             await Store(hass, 1, f"{DOMAIN}_{n}").async_remove()
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Wattlas: historikken kunne ikke slettes")

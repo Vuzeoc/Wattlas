@@ -28,6 +28,7 @@ Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet
   - Dit fasevalg kommer tilbage straks ved planen, *Lad nu*, stik ud, *Slip laderen*, skygge og fjernelse. Laderen står på 0 A, og bilen skal være målt stillestående, før fasevalget skrives. Højst seks skrivninger i døgnet
   - Lader bilen stadig på tre faser efter skiftet, går laderen tilbage og skifter ikke mere i den ladning
   - Kræver Easee-integrationens sensor *Phase mode*. Prøvet mod en falsk Easee, ikke på en rigtig. Andre ladere skifter ikke
+  - Er Easees sensor *Current* slået til, ser Wattlas nu også, om bilen lader på én eller tre faser – også med kontakten slået fra, som med en OCPP-lader
 - **Ringen "Sparet i dag" på Live viser nu målet som en hel cirkel.** Før var en hel cirkel det dobbelte af målet, så 26 af 29 kr. kun fyldte lidt under halvdelen
 
 ## 1.1.14 – elbil: vælg selv afgangstid, og en lader, der holder op med at melde

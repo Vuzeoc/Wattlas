@@ -122,7 +122,10 @@ fra nettet, viger det for bilen.
   - Før hvert skift sættes laderen på 0 A, og bilen skal være målt stillestående, før fasevalget skrives. Efter skiftet står den på 0 A i et minut
   - Lader bilen stadig på flere faser efter skiftet til én, eller tager den ikke faserne igen efter skiftet tilbage, får laderen dit fasevalg, og der skiftes ikke
     mere i den ladning. Pladsen på faserne regnes hele tiden ud fra det, der er målt
-  - Wattlas husker dit eget fasevalg (*Auto* eller *3-faset*) over en genstart. Er dit valg *1-faset*, skifter Wattlas ikke. Stopper Home Assistant eller
+  - Svarer Easees sky med en fejl, regner Wattlas med, at skiftet kan være sket, og giver dit fasevalg tilbage. Fejler det også, prøves der igen efter
+    5 minutter, og efter tre fejl i træk en gang i timen
+  - Vælger du *Fra*, eller slår du skygge til, mens laderen står på én fase, sættes den først på 0 A, og fasevalget skrives, når bilen står stille
+  - Wattlas husker dit eget fasevalg (*Auto* eller *3-faset*) over en genstart, også efter et strømsvigt. Er dit valg *1-faset*, skifter Wattlas ikke. Stopper Home Assistant eller
     Wattlas, mens laderen står på én fase, bliver den stående på én fase og 0 A, til Wattlas kører igen – eller til du selv ændrer det i Easees app
   - Easee anbefaler mindst 7 A; Wattlas bruger laderens laveste strøm som altid. En Easee kan være op til ca. 5 minutter om at lade igen efter et skift
 - **Ladere, der kun stoppes med 0 A (Easee, OCPP):** efter prøven står laderen på 0 A med vilje, fordi ingen passer på faserne endnu. Gemmer du den, gives den fri,
