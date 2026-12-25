@@ -114,7 +114,7 @@ ud.tipramme = [(hd.match(/class="gw"/g) || []).length, hd.includes('touch-action
 ud.netdel = [(hd.match(/elnettet 0,2 kW<\/title>/g) || []).length, tekst(hd).includes('Elnettet dækker en del af huset (0,1 kWh kl.'), (tekst(plan(hvile)).match(/Elnettet dækker en del/g) || []).length];
 const dele = [...hd.matchAll(/y="([\d.]+)" width="[\d.]+" height="([\d.]+)" rx="2" fill="(#\w+)" opacity=".85"><title>[^<]*elnettet 0,2 kW<\/title>/g)].map(m => [+m[1], +m[2], m[3]]);
 // 1.1.13: elbilens plan – halvtime 1, 2 og 5 à 3600 W (mangler 4 kWh); batteriet forsyner huset i 5, og bilens køb er ikke husets del fra elnettet
-ud.svag = [-343, -4000].map(b => { const g = plan([...Array(4)].map(() => ({b, g: 1000 - b, pv: 0, l: 1000, soc: 50, buy: 2, sell: 0.5}))); return [(g.match(/opacity=".35"/g) || []).length, g.includes('svag = under 1 kW')]; });
+ud.svag = [-343, -4000].map(b => { const g = plan([...Array(4)].map(() => ({b, g: 1000 - b, pv: 0, l: 1000, soc: 50, buy: 2, sell: 0.5}))); return [(g.match(/opacity=".35"/g) || []).length, g.includes('lys = under 1 kW')]; });
 { const S = [...Array(8)].map((_, i) => ({b: i === 5 ? 1000 : 0, g: (i === 5 ? 0 : 1000) + ([1, 2, 5].includes(i) ? 3600 : 0), pv: 0, l: 1000, soc: 50, buy: 2, sell: 0.5})), t0 = Math.floor(Date.now() / 1800e3) * 1800e3;
   const hm = i => { const x = new Date(t0 + i * 1800e3); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
   const ev = (til, min, rest) => ({'select.wattlas_lader_tilstand': til, 'time.wattlas_lader_klar': '06:00:00', 'sensor.wattlas_lader': {state: 'venter', attributes: {rest_kwh: rest}},

@@ -57,7 +57,7 @@ står stille under salget). Deyes tællere for køb og salg følger de eksterne 
 | Deye via Solarman, Deye parallel (masterens CT'er), Deye via ESPHome, SunMate, Deyes hjemmemåler | de eksterne strømtænger ved netforbindelsen | summen af faserne |
 | Huawei, Huawei med EMMA | elmålerens udveksling pr. fase | summen af faserne |
 | Sofar, SolaX, Solis | elmålerens udveksling pr. fase | summen af faserne |
-| Growatt (GEN4) | ét skøn, `(2 × hus + net) / 3`, på alle tre | kanalens total |
+| Growatt (GEN4) | ét skøn, `(2 × hus + net) / 3`, på alle tre (en trefaset elbil ligeligt på tre) | kanalens total |
 | Growatt SPH | den værste fase, der kan opstå, på alle tre | kanalens total |
 | Growatt SPF | kun L1 (= nettet), L2 og L3 er 0 | kanalens total |
 | Sonnen | husets forbrug pr. fase, ikke nettet | kanalens total |
@@ -315,6 +315,12 @@ Sådan styres:
   huset på én fase og inverteren fordelt ligeligt på tre: `(2 × husforbrug + net) / 3`. Netladningen holdes derved under
   `3 × (fasegrænse × V − husforbrug)`. Det er forsigtigt (der lades mindre, end der måske er plads til), men aldrig for
   meget, så længe inverteren er symmetrisk trefaset.
+  Fra 1.1.16: har elbil-laderen selv målt, at bilen lader på tre faser (OCPP med strøm pr. fase eller Easees *Current*, højst 2 minutter
+  gammelt, og laderprøven har vist, at laderen sidder i husets måling), regnes bilen ligeligt på tre faser: `(2 × husforbrug + net − 2 × bil) / 3`. Bilen er højst det mindste af bilens måling, laderens
+  egen effekt og husets forbrug. Ellers som ovenfor.
+  Laderen melder typisk hvert minut. Falder husets forbrug, regnes faldet som bilen, der holder op, til laderen har meldt to nye tal.
+  Kendt begrænsning: når Wattlas selv styrer bilen, kan ordren gå op og ned, fordi laderens tal kommer efter husets måling. Det giver mindre
+  strøm, aldrig mere, og bilen lader omtrent som før 1.1.16.
 - **Kommando-tjek:** beder Wattlas om ladning, men batteriet aflader, lades der tydeligt fra nettet, uden at elmåleren
   viser køb (måler mangler eller sidder forkert), eller lades der mere fra nettet end bedt om (+25 % + 300 W – fx hvis
   loftet *VPP AC Charge Max Power 2* ikke virker på din model), bruges målingerne ikke efter 2 minutter i træk, og

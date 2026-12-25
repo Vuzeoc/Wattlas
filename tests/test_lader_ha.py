@@ -72,7 +72,7 @@ async def main():
         fysik.update(k)
         w = fysik['a'] * 230 * fysik['f'] if fysik['til'] and fysik['bil'] else 0
         S('sensor.lader_w', round(w), {'unit_of_measurement': 'W'})
-        S('sensor.lader_status', 'Faulted' if fysik.get('laderfejl') else 'charging' if w else 'connected' if fysik['bil'] else 'disconnected')
+        S('sensor.lader_status', fysik.get('status') or ('Faulted' if fysik.get('laderfejl') else 'charging' if w else 'connected' if fysik['bil'] else 'disconnected'))
         m = w if fysik['maal'] else 0
         S('sensor.wattlas_elbil_effekt', 'unavailable' if fysik.get('udfald') else fysik.get('haeng') or m)
         for i in (1, 2, 3):
@@ -558,6 +558,140 @@ async def main():
     s.soc = (50, s.soc[1] - 25.0); st = await trin(7)  # mål 80 %: skønnet (25 kWh, der skal 20) stopper som før
     assert not fysik['til'] and st.state == 'færdig' and st.attributes['skoen_faerdig'] is False, ('under 100 %: skønnet gælder som før', st)
     await trin(2, bil=False)
+    # 1.1.16 (natten 24/12): bilen holdt selv op kl. 04:45 (fuld), men skønnet manglede 1,9 kWh – Wattlas prøvede at starte hvert 5. min i seks timer, og
+    # da fristen passerede, kom bilens gamle procent (hængt siden 00:10) igen som ny: 17,7 kWh til en fuld bil
+    S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=12)).strftime('%H:%M:%S')); S('sensor.wattlas_lader_plan', 11000)
+    await saet('input_number', 'number.wattlas_lader_maal', value=100)
+    tændt = lambda: [k for k in kald if k[1] == 'turn_on']  # noqa: E731
+
+    async def bil_lader(soc=50):
+        S('binary_sensor.bil_stik', 'on'); S('sensor.bil_soc', soc)
+        await ny(**BIL); await til('fra'); await saet('input_number', 'number.wattlas_lader_ladet', value=0); await til('klar')
+        st = await trin(3)
+        assert fysik['til'], st
+        return hass.data[M.NOEGLE]
+
+    async def fuld():  # bilen holder selv op nær målet, og tager heller ikke strøm i forsøget efter pausen
+        st = await trin(25, f=0)
+        assert st.state == 'bilen tager ikke imod' and st.attributes['bil_fuld'] is False, ('første stop nær målet: én chance mere (en pause er ikke fuld)', st)
+        kald.clear(); st = await trin(200, f=0)
+        assert tændt() and st.attributes['bil_fuld'] is True and st.attributes['rest_kwh'] == 0 and st.attributes['plan_kwh'] == 0, ('andet forsøg uden strøm: fuld', st, kald[:5])
+        return st
+
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 30.0)  # skønnet: der mangler ca. 3,3 kWh til 100 % (margin 15 % × 60 = 9 kWh)
+    st = await trin(25, f=0)  # (Fable-review #1) bilen holder pause nær målet (laderens laststyring, solen, bilens app): lader igen efter pausen
+    kald.clear(); st = await trin(200, f=3)
+    assert fysik['til'] and st.attributes['bil_fuld'] is False and tændt(), ('en pause nær målet er ikke fuld', st)
+    await til('stop'); await trin(3); await til('klar'); st = await trin(25, f=0)  # tog strøm igen, så stoppede Wattlas den, og den sover nu
+    kald.clear(); st = await trin(200, f=0)
+    assert st.attributes['bil_fuld'] is False and tændt(), ('"nær målet" glemmes, når bilen har taget strøm igen', st)
+    st = await trin(200, f=3); assert fysik['til'], st  # (lader igen efter pausen)
+    s.soc = (50, float(hass.states.get('number.wattlas_lader_ladet').state) - 30.0)
+    st = await fuld()
+    kald.clear(); st = await trin(200, f=0)  # også efter pausen (30 min) og i en planlagt time
+    assert st.state == 'færdig' and not fysik['til'] and not tændt(), ('fuld: ingen nye forsøg', st, kald[:5])
+    s.frist = dt_util.now() - timedelta(seconds=1); st = await trin(3, f=0)  # fristen passerer
+    assert st.state == 'færdig' and st.attributes['bil_fuld'] is True and not tændt(), ('fuld efter fristen', st)
+    S('sensor.bil_soc', 90); st = await trin(3, f=0)
+    assert st.attributes['bil_fuld'] is True and st.state == 'færdig', ('ny procent nær målet: stadig fuld', st)
+    S('sensor.bil_soc', 70); st = await trin(40, f=3)
+    assert st.attributes['bil_fuld'] is False and fysik['til'], ('bilen melder selv langt under målet: lad igen', st)
+    s.soc = (70, float(hass.states.get('number.wattlas_lader_ladet').state) - 18.0); await fuld()  # holder op igen nær målet
+    await til('lad_nu'); st = await trin(40, f=3)
+    assert st.attributes['bil_fuld'] is False and fysik['til'], ('"Lad nu", og bilen tager strøm: ikke fuld længere', st)
+    s.soc = (70, float(hass.states.get('number.wattlas_lader_ladet').state) - 18.0); await til('klar'); await fuld()
+    st = await trin(2, bil=False)
+    assert st.attributes['bil_fuld'] is False, ('stikket ud: ikke fuld', st)
+    # (Fable-review #5/#6) ny frist, og Wattlas kan ikke se laderens stik: ikke fuld længere (bilen kan have været væk)
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 30.0); await fuld()
+    s.stik_kendt = False; s.frist = dt_util.now() - timedelta(seconds=1); st = await trin(2, f=0)
+    assert st.attributes['bil_fuld'] is False, ('ny frist uden kendt stik: ikke fuld', st)
+    await trin(2, bil=False)
+    # (Fable-review #8) uden bilens procent (en gæst, eller tallet mangler) regnes kWh-målet mod den opsatte bils batteri: aldrig fuld
+    S('sensor.bil_soc', 'unknown'); await ny(**BIL); await til('fra'); await saet('input_number', 'number.wattlas_lader_ladet', value=15)
+    await saet('input_number', 'number.wattlas_lader_kwh', value=20); await til('klar'); await trin(3)
+    st = await trin(25, f=0); kald.clear(); st = await trin(200, f=0)
+    assert tændt() and st.attributes['bil_fuld'] is False, ('uden procent: aldrig fuld', st)
+    await trin(2, bil=False)
+    # (Fable-audit #3) laderen siger selv, at den holder igen (SuspendedEVSE: laststyring, egen tidsplan): ikke bilen, aldrig fuld
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 30.0); fysik['status'] = 'SuspendedEVSE'
+    await trin(25, f=0); kald.clear(); st = await trin(400, f=0)
+    assert st.attributes['bil_fuld'] is False and tændt(), ('laderens egen pause: ikke fuld, prøv igen', st)
+    fysik['status'] = None; await trin(2, bil=False)
+    # (Fable-audit #5) et gammelt tal fra før starten er ikke "bilen tog strøm"
+    s = await bil_lader(); await til('stop'); await trin(35); s.soc = (50, s.soc[1] - 30.0)  # (hvilen efter stoppet er ovre)
+    s._ny_maaling = lambda nu: False; await til('klar'); st = await trin(3, f=3)  # laderen viser stadig det gamle tal
+    assert st.attributes['ordre_a'] and fysik['til'] and not s.tog, ('startet, men tallet er ikke målt efter ordren', st)
+    st = await trin(25, f=0); del s._ny_maaling
+    kald.clear(); st = await trin(200, f=0)
+    assert st.attributes['bil_fuld'] is False, ('gammelt tal ved starten: ikke "tog strøm", ikke fuld', st)
+    await trin(2, bil=False)
+    # (Fable-review #5) bilens eget stik ude (laderen viser det ikke): ikke fuld
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 30.0); await fuld()
+    S('binary_sensor.bil_stik', 'off'); st = await trin(2); S('binary_sensor.bil_stik', 'on'); st = await trin(2)
+    assert st.attributes['bil_fuld'] is False, ('bilens eget stik ude: ikke fuld', st)
+    await trin(2, bil=False)
+    # (Fable-review #4) et højere mål slipper "fuld", også når bilens procent er den samme
+    await saet('input_number', 'number.wattlas_lader_maal', value=85)
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 20.0); await fuld()  # skønnet 80 %, mål 85 %
+    await saet('input_number', 'number.wattlas_lader_maal', value=100); st = await trin(3, f=3)
+    assert st.attributes['bil_fuld'] is False and st.attributes['rest_kwh'] > 10, ('målet hævet: ikke fuld', st)
+    await trin(2, bil=False)
+    # (Fable-review #7) laderen afviser start efter start (24/12: bilen fuld, "ingen ny transaktion"): pause efter tre, ikke et forsøg hvert 5. min
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 30.0); st = await trin(25, f=0)  # stop nær målet
+    gl_lad, n = s.lader.lad, [0]
+
+    async def afvis(a, start):
+        if start:
+            n[0] += 1
+            raise HomeAssistantError('ingen ny transaktion')
+        await gl_lad(a, start)
+    s.lader.lad = afvis
+    st = await trin(240, f=0)
+    assert st.attributes['bil_fuld'] is True and st.state == 'færdig', ('pausen, så tre afviste starter: fuld', st)
+    s.lader.lad = gl_lad; await trin(2, bil=False)
+    await saet('input_number', 'number.wattlas_lader_maal', value=100)
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 5.0); st = await trin(25, f=0)  # langt fra målet, og laderen afviser
+    s.lader.lad, gl_lad, n[0] = afvis, s.lader.lad, 0
+    await trin(1080, f=0)  # 3 timer (før: et forsøg hvert 5. min = 31–36)
+    assert 3 <= n[0] <= 15, ('afviste starter på 3 timer: pause efter tre i træk', n[0])
+    s.lader.lad = gl_lad; await trin(2, bil=False)
+    # holder den op langt fra målet (egen tidsplan, pause): ikke fuld – prøv igen efter pausen som før
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 5.0)  # mangler ca. 28 kWh
+    st = await trin(25, f=0)
+    assert st.state == 'bilen tager ikke imod' and st.attributes['bil_fuld'] is False, st
+    kald.clear(); st = await trin(200, f=0)
+    assert tændt() and st.attributes['bil_fuld'] is False, ('langt fra målet: nyt forsøg efter pausen, aldrig fuld', st)
+    kald.clear(); st = await trin(200, f=0)
+    assert tændt() and st.attributes['bil_fuld'] is False, ('langt fra målet: stadig forsøg', st)
+    # tog bilen strøm, før Wattlas selv stoppede den, tæller det ikke: den holdt ikke selv op
+    s = await bil_lader(); s.soc = (50, s.soc[1] - 30.0)
+    await til('stop'); await trin(3); await til('klar'); st = await trin(60, f=0)
+    assert st.state == 'bilen tager ikke imod' and st.attributes['bil_fuld'] is False, ('stoppet af Wattlas, så ingen strøm: ikke fuld', st)
+    await trin(2, bil=False)
+    # har bilen aldrig taget strøm (sover), er den ikke fuld
+    S('binary_sensor.bil_stik', 'on'); S('sensor.bil_soc', 99)
+    await ny(**BIL); await til('fra'); await saet('input_number', 'number.wattlas_lader_ladet', value=0); await til('klar')
+    st = await trin(25, f=0)
+    assert st.state == 'bilen tager ikke imod' and st.attributes['bil_fuld'] is False, ('aldrig taget strøm: ikke fuld', st)
+    await trin(2, bil=False)
+    # en ny frist med bilen i laderen: bilens sidste procent og det ladede siden huskes (før: den gamle procent igen, det ladede væk)
+    s = await bil_lader(); await saet('input_number', 'number.wattlas_lader_ladet', value=25); r1 = (await trin(7)).attributes['rest_kwh']
+    assert 7.5 < r1 < 8.4, r1  # 50 → 100 % = 33,3 kWh, 25 ladet siden procenten
+    await til('stop'); await trin(2); s.frist = dt_util.now() - timedelta(seconds=1); await trin(2)
+    assert float(hass.states.get('number.wattlas_lader_ladet').state) == 0 and s.soc[0] == 50, ('fristen: det ladede nulstillet, procenten husket', s.soc)
+    await til('klar'); st = await trin(7)
+    assert abs(st.attributes['rest_kwh'] - r1) < 0.3, ('det ladede siden procenten huskes over fristen', r1, st.attributes['rest_kwh'])
+    st = await trin(2, bil=False); S('binary_sensor.bil_stik', 'on'); st = await trin(3, bil=True)
+    assert abs(st.attributes['rest_kwh'] - 50 / 100 * 60 / 0.9) < 0.2, ('stikket ud og i: procenten forfra', st)
+    # (Fable-review #6) kan Wattlas ikke se stikket, kan bilen have været væk: fristen begynder forfra som før
+    await saet('input_number', 'number.wattlas_lader_ladet', value=25); await trin(3); s.stik_kendt = False
+    await til('stop'); await trin(2); s.frist = dt_util.now() - timedelta(seconds=1); await trin(2)
+    await til('klar'); st = await trin(3)
+    assert abs(st.attributes['rest_kwh'] - 50 / 100 * 60 / 0.9) < 0.3, ('stikket ukendt: forfra ved fristen', st)
+    await trin(2, bil=False)
+    await saet('input_number', 'number.wattlas_lader_maal', value=80)
+    print('1.1.16: bilen holder selv op = fuld, procenten huskes over fristen: OK')
     # 18/12: laderens egen måling pr. fase. Husets faser er ens (som en inverter, der udligner), så skævheden ses aldrig – én fase målt af
     # laderen giver bilen hele sin egen strøm tilbage i pladsen; tre faser målt: som før
     S('time.wattlas_lader_klar', (dt_util.now() + timedelta(hours=12)).strftime('%H:%M:%S'))

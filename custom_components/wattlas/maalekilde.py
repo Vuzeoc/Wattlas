@@ -368,13 +368,45 @@ def solis(L: Laeser):
                      {"afvigelse_w": _r(afvig), "fase_afvigelse_w": _r(fase_afvig)}, spaerre=True)
 
 
+BIL3_S = 120  # (1.1.16) laderens melding om tre faser må højst være så gammel (laderen melder mindst hvert minut, mens den kører)
+
+
+def bil_trefaset_w(L: Laeser, load: float) -> float:
+    """(1.1.16) Elbilens effekt, når laderen selv har målt, at bilen lader på tre faser (lader._faser_maalt: laderens strøm pr. fase, frisk og i
+    overensstemmelse med dens effekt) – ellers 0. Højst den mindste af bilens måling, laderens egen effekt og husets forbrug: en hængende
+    værdi må ikke give plads, der ikke findes. Gammel, manglende eller én fase = 0 = den værste fase som før.
+    Laderen melder typisk hvert minut: holder bilen op, er dens tal gammelt, mens huset allerede viser faldet (Fable-review 1.1.16 #2). Derfor
+    trækkes et fald i husets forbrug, siden laderens tal sidst ændrede sig, fra – det kan være bilen. Fra tallet *før* det seneste: meldingen
+    kommer igen hvert minut med laderens sidste tal, og det kan være fra før bilen holdt op (Fable-audit 1.1.16 #2)."""
+    s = L.hass.states.get("sensor.wattlas_lader")
+    # (Fable-audit 1.1.16 #1) kun en lader, der er bevist inde i husets måling: ellers er bilen ikke med i Growatts forbrug og må ikke trækkes fra
+    if s is None or s.attributes.get("faser_maalt") != 3 or s.attributes.get("inde") is not True:
+        return 0.0
+    from homeassistant.util import dt as dt_util
+    tid = dt_util.parse_datetime(str(s.attributes.get("tid")))  # (laderens melding skrives med L.nu() – inddata.lader)
+    if tid is None or tid.tzinfo is None or not 0 <= (L.nu() - tid).total_seconds() <= BIL3_S:
+        return 0.0
+    bil, egen = L.st("sensor.wattlas_elbil_effekt"), s.attributes.get("effekt_w")
+    if not (er_tal(bil) and er_tal(egen) and math.isfinite(load)):
+        return 0.0
+    w = min(float(bil), float(egen), load)
+    h = L.hass.data.setdefault("wattlas_bil3", {})
+    if h.get("tal") != egen:
+        h.update(tal=egen, top=max(h.get("ny", load), load), ny=load)
+    h["top"], h["ny"] = max(h["top"], load), max(h["ny"], load)
+    w -= h["top"] - load
+    return w if math.isfinite(w) and w > 0 else 0.0
+
+
 def growatt(L: Laeser):
     """Growatt (W, køb og salg hver for sig; faserne kendes ikke – den samme skønnede strøm på alle tre): kommando-tjekket under VPP-ladning."""
     N, st, f, t = _navne(L, "sensor.min_growatt_")
     status = st("machine_status")
     imp, exp, load = f("total_import_power"), f("total_export_power"), f("total_load_power")
     chg, dis, pv = f("battery_charge_power"), f("battery_discharge_power"), f("pv_power_total")
-    fase = _r((2 * load + imp - exp) / 3)
+    # den værste fase: hele huset på én fase, inverteren ligeligt på tre. (1.1.16) En bil, laderen har målt på tre faser, ligger ligeligt på
+    # tre i stedet for på én (set hos en bruger: en bil på 10,7 kW gav et skøn på ca. 12 kW pr. fase, så batteriet ikke kunne lade samtidig ved 25 A)
+    fase = _r((2 * load + imp - exp - 2 * bil_trefaset_w(L, load)) / 3)
     m = {"load_w_totalpower": load, "grid_out_total_power": imp - exp, "battery_output_w_power": dis - chg, "battery_soc": st("battery_soc"),
          "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal", "Standby", *SPH_NORMAL) else status, "battery_temperature": "unavailable",
          "inverter_temperature": st("inverter_temperature"), "external_ct_w_l1": fase, "external_ct_w_l2": fase, "external_ct_w_l3": fase,

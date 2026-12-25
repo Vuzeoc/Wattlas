@@ -2,6 +2,23 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.16 – Growatt: husbatteriet kan lade fra nettet, mens en trefaset elbil lader · elbil: en bil, der selv holder op, er færdig
+- **Growatt: husbatteriet kan nu lade fra nettet samtidig med en elbil, der lader på tre faser.** Growatt melder ikke strømmen pr. fase, så Wattlas regner med den værste fase: hele husets forbrug på én fase. Elbilen tælles med i husets forbrug, så en bil på 10,7 kW gav et skøn på ca. 12 kW på én fase. Ved 25 A var der så ingen plads, og batteriet stod stille, til bilen var færdig (set hos en bruger)
+  - Har laderen selv målt, at bilen lader på tre faser, regnes bilen nu ligeligt på de tre faser. Resten af huset regnes stadig på én fase
+  - Kræver, at laderen er sat op i Wattlas, at laderprøven har vist, at den sidder i husets måling, og at den melder strøm pr. fase: OCPP med strøm på L1–L3 eller Easees sensor *Current*. Uden det, med én fase, eller når laderens melding er over 2 minutter gammel, er alt som før
+  - Der lades stadig kun det, fasegrænsen giver plads til: med en bil på 10,7 kW og 25 A er det ca. 2,5 kW til batteriet
+  - Holder bilen op, regnes et fald i husets forbrug som bilen, til laderen har meldt to nye tal (den melder typisk hvert minut, og første tal kan være fra før stoppet). Ellers kunne skønnet være for lavt i op til et minut
+  - Når Wattlas selv styrer bilen, kan ordren gå op og ned, fordi laderens tal kommer efter husets måling. Det giver mindre strøm, aldrig mere
+  - Prøvet i test, ikke på en rigtig Growatt
+- **Elbil: en bil, der selv holder op, når den er fuld, er færdig.** Set hos udvikleren natten til 24/12: bilen var fuld kl. 04:45, men Wattlas regner med 10 % tab fra laderen til batteriet, og skønnet manglede 1,9 kWh. Wattlas prøvede så at starte en ny ladning hvert 5. minut i seks timer, og laderen afviste hver gang
+  - Har bilen ladet, og holder den selv op, mens laderen giver strøm, og mangler Wattlas' skøn højst 15 % af bilens batteri, prøver Wattlas én gang mere efter en halv time (en pause fra laderen, solen eller bilens app ser ens ud). Siger laderens status *SuspendedEVSE* (laderen holder selv igen), tæller stoppet ikke. Tager bilen heller ikke strøm dér, er den færdig: ude af planen og startes ikke igen, før den tager strøm igen, stikket tages ud (laderens eller bilens eget), målet hæves, eller bilen selv melder en procent mere end 15 point under målet. *Lad nu* prøver stadig, og fanen Elbil siger det
+  - Holder bilen op længere fra målet, kan den vente på sin egen tidsplan. Så prøver Wattlas igen efter en halv time som før
+  - Kræver, at bilen og dens procent er kendt (*Konfigurer → Bilen*)
+- **Elbil: afviser laderen start efter start, holdes en pause på en halv time** efter tre afviste i træk, i stedet for et nyt forsøg hvert 5. minut. Det gælder også uden bil sat op. Er laderens integration helt nede, gælder beskeden om, at laderen ikke svarer, som før
+- **Elbil: bilens procent og det ladede glemmes ikke, når fristen passerer, mens bilen sidder i.** Før blev det ladede nulstillet, og bilens sidste procent blev brugt igen, som om den var ny. Bilens tal i Home Assistant havde hængt siden kl. 00:10 (27,5 %), så der pludselig manglede 17,7 kWh til en fuld bil, og planen lagde en ladning ind midt på dagen. Nu regner Wattlas videre fra bilens sidste procent og det, der er ladet siden, til bilen melder en ny procent eller stikket tages ud. Kan Wattlas ikke se laderens stik, begyndes der forfra som før, for bilen kan have været væk
+- Prøvet i test, ikke på en rigtig lader. "Færdig" og den huskede procent glemmes ved en genstart af Home Assistant (som før)
+- Plangrafens forklaring siger nu "lys = under 1 kW" (før "svag")
+
 ## 1.1.15 – elbil: rolig solladning over OCPP, en lader, der går tavs, og Easee på én fase i solen
 - README og FAQ: hvilke ladere Wattlas finder selv, at højvoltbatterier virker med Huawei, Growatt, SolaX, Sofar og Solis, at EMHASS-app'en kan erstattes af den lette hjerne, og hvilken Home Assistant-version der kræves. FAQ sagde fejlagtigt, at en ladestander kun kan tændes og slukkes. STYREKANALER: Growatt kun via solax_modbus, Modbus TCP via donglen og MOD TL3-HU (kræver VPP-protokol 2.05; prøvet i test mod en falsk MOD 15KTL3-HU, ikke på en rigtig)
 - **Solladning over OCPP går ikke længere op og ned.** En OCPP-lader melder sin effekt ca. hvert minut, og efter en genforbindelse nogle gange slet ikke. Husets måling viser derimod bilens strøm med det samme. Wattlas regnede med laderens gamle tal og kunne skifte frem og tilbage, fx mellem 13 og 7 A. Meldte laderen midt i, at bilen kom op i strøm, kunne ladningen også stoppe og begynde forfra 5 minutter efter

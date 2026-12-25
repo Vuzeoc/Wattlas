@@ -27,7 +27,9 @@ gamle, regner Wattlas det ladede med.
 
 **Bilen er hjemme:** har bilen sin placering i Home Assistant, bruges dens tal kun, når den er hjemme. Du kan rette bilen, stikket, placeringen og rækkevidden under
 *Konfigurer → Bilen*, uden at laderen skal prøves igen. Har bilen flere placeringer (fx rutens mål), gætter Wattlas ikke: vælg den rigtige dér.
-Melder bilen sig kort ud, eller mangler dens tal, regner Wattlas videre fra den seneste procent og det ladede. Først efter 3 minutter *ikke hjemme* eller med stikket ude slippes tallet.
+Melder bilen sig kort ud, eller mangler dens tal, regner Wattlas videre fra den seneste procent og det ladede. Først efter 3 minutter *ikke hjemme* eller med stikket ude slippes tallet. Det gælder også, når fristen passerer, mens bilen sidder i (fra 1.1.16).
+
+Har bilen ladet og holder selv op, mens laderen giver strøm, og mangler Wattlas' skøn højst 15 % af bilens batteri, prøver Wattlas én gang mere efter en halv time (siger laderen selv *SuspendedEVSE*, tæller stoppet ikke). Tager bilen heller ikke strøm dér, er den færdig (fra 1.1.16). Så startes den ikke igen og er ikke med i planen, før den tager strøm igen, stikket tages ud (laderens eller bilens eget), målet hæves, eller bilen selv melder en procent mere end 15 point under målet. *Lad nu* prøver altid. Afviser laderen tre starter i træk, holdes der også en pause på en halv time. Holder bilen op længere fra målet, venter den måske på sin egen tidsplan, og så prøver Wattlas igen efter en halv time som før.
 
 ## Plug-in-hybrid: strøm mod benzin
 En plug-in-hybrid behøver ikke være fuld – den kan køre på benzin. Derfor kan Wattlas lade den kun, når strømmen er billigst:
@@ -190,4 +192,4 @@ fra nettet, viger det for bilen.
 | *Venter: strømmen er dyrere end benzin* | bilen er sat op som plug-in-hybrid. Vil du lade alligevel, så vælg *Lad nu* |
 | *Venter: elprisen mangler* | se på prisen på fanen Priser. Vil du lade alligevel, så vælg *Lad nu* |
 | Bilens procent vises ikke | bilen skal være hjemme, med stikket i. Er placeringen forkert eller gammel, så ryd *Bilens placering* under *Konfigurer → Bilen* |
-| *Bilen tager ikke imod* | bilen er fuld eller venter på sin egen tidsplan. Wattlas prøver igen efter en halv time |
+| *Bilen tager ikke imod* | bilen er fuld eller venter på sin egen tidsplan. Wattlas prøver igen efter en halv time. Har bilen ladet og holdt selv op tæt på målet to gange, regnes den som færdig (fra 1.1.16) |

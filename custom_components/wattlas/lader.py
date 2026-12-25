@@ -31,6 +31,7 @@ TRIN_S = 10
 KALD_S = 20          # så længe må ét kald til laderen tage
 IKKE_LADER_S = 180   # tager bilen ikke imod i så lang tid, holdes pause (fuld, sover eller venter på sin egen tidsplan)
 PROEV_IGEN_S = 1800
+AFVIST_N = 3  # (1.1.16) starter i træk, laderen ikke tog imod, før der holdes pause som "bilen tager ikke imod"
 MAALER_S = 100       # så længe ventes der på en måling, der er nyere end ordren
 SVAR_S = 8           # bilens reaktionstid
 BIL_S = 30           # så længe skal strømmen have stået stille, før det tæller, hvad bilen tager
@@ -315,6 +316,11 @@ class Styring:
         self.stik_kendt = False  # Wattlas kan se, om stikket er ude: en kendt slags status, eller den har vist det mindst én gang (huskes i meldingen)
         self.gendan_s0 = None  # meldingen fra før starten (None = ikke læst endnu, False = fandtes ikke)
         self.i_gang = False  # Auto har startet bilen: den lader videre til målet (natten 18/12: tre stop på ny plan, nød-grænsen og fristen)
+        self.tog = False  # (1.1.16) bilen har taget strøm, siden Wattlas sidst gav den strøm (nulstilles, når Wattlas har sendt 0 A)
+        self.holdt_op: str | None = None  # (1.1.16) bilen holdt op i dette trin: "tog" (efter at have taget strøm), "intet" (tog ingen) eller "afvist" (laderen startede ikke)
+        self.naer = False  # (1.1.16) bilen holdt selv op nær målet én gang: får ét forsøg mere efter pausen, før den regnes som fuld (en pause er ikke fuld)
+        self.fuld: tuple | None = None  # (1.1.16) bilen holdt op nær målet to gange: færdig (bilens procent og målet dengang). Til den tager strøm igen, kobles fra, målet hæves eller den melder langt under målet
+        self.afvist = 0  # (1.1.16) starter i træk, laderen ikke tog imod (natten 24/12: 72 på seks timer). Efter AFVIST_N holdes pause som "bilen tager ikke imod"
         self.bil_maal: float | None = None  # målet i procent, når bilens procent kendes
         self.fase_e: str | None = None  # laderens egen strømmåling pr. fase (L1/L2/L3), fundet på laderens enhed
         self.hb: str | None | bool = None  # OCPP: laderens heartbeat-sensor (False = findes ikke)
@@ -544,7 +550,7 @@ class Styring:
         self.ude = None if hjem in ("home", "unknown", "unavailable") else monotonic() if self.ude is None else self.ude
         # bevisligt ude: stikket er taget ud, eller placeringen har sagt det i UDE_S
         if tilsluttet is False or stik not in ("on", "unknown", "unavailable") or self.ude is not None and monotonic() - self.ude >= UDE_S or not d.get("bil_kwh"):
-            self.soc = (None, 0.0)
+            self.soc, self.fuld, self.naer = (None, 0.0), None, False  # (1.1.16: også bilens eget stik og placeringen slipper "fuld")
             return None, None, None
         if tilsluttet and stik == "on" and hjem == "home" and v is not None and 0 <= v <= 100 and self.soc[0] != v:
             self.soc = (v, ladet)
@@ -668,6 +674,8 @@ class Styring:
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Wattlas: vagten mod en tavs elbil-lader")
         self.sidst_w = self.sidst_w if effekt is None else effekt
+        # (Fable-audit 1.1.16 #5) kun en måling efter ordren: et gammelt tal fra før starten er ikke "bilen tog strøm"
+        self.tog = bool(self.sendt) and (self.tog or (effekt is not None and effekt > logik.TOMGANG_W and self._ny_maaling(nu)))
         antal = 3 if int(self.d.get("faser") or 3) == 3 else 1
         egen_v = self._v("sensor.wattlas_elbil_effekt")  # None: målingen mangler (så tælles "uden for målingen" ikke)
         # laderens egen strøm ligger kun i husets måling, når prøven har vist det (husets forbrug fulgte laderen) – ellers 0 (og ingen start)
@@ -736,6 +744,15 @@ class Styring:
         kwh = self._v("number.wattlas_lader_kwh", 0.0)
         soc, rest, rest_sol = self._bil(tilsluttet, ladet)
         rest = max(0.0, kwh - ladet) if rest is None else rest
+        # (1.1.16) bilen holdt selv op nær målet (natten 24/12: fuld kl. 04:45, men skønnet manglede 1,9 kWh – så prøvede Wattlas at starte hvert 5. min
+        # i seks timer): færdig, til den tager strøm igen, kobles fra eller selv melder en ny procent langt under målet
+        if tilsluttet is False or (bool(self.sendt) and effekt is not None and effekt > logik.TOMGANG_W):
+            self.fuld, self.naer = None, False
+        if self.fuld is not None and self.bil_maal is not None and ((soc is not None and soc != self.fuld[0] and soc < self.bil_maal - 100 * SKOEN_EKSTRA)
+                                                                     or self.fuld[1] is None or self.bil_maal > self.fuld[1]):
+            self.fuld = None
+        if self.fuld is not None:
+            rest = rest_sol = 0.0
         # "100 % til næste tur" slår fra af sig selv: bilen er kørt (laderen eller bilens eget stik siger det), eller den er fuld
         stik_ud = bool(self.d.get("bil_stik")) and self.hass.states.is_state(self.d["bil_stik"], "off")
         if self.hass.states.is_state(indstilling.eid(self.hass, TUR), "on") and (tilsluttet is False or stik_ud or (soc is not None and soc >= 99)):
@@ -785,6 +802,16 @@ class Styring:
             ind.plads_a = None  # ingen måling af laderen, eller Wattlas er ikke klar: ingen start, og stop efter to minutter
         ordre, grund = logik.beslut(ind, self.husk)
         ordre, grund = self._undtagelser(nu, ordre, grund, effekt, egen_v, tilsluttet)
+        # (1.1.16) holdt bilen selv op efter at have taget strøm, og mangler skønnet højst det, skønnet kan tage fejl (SKOEN_EKSTRA af batteriet), får den
+        # ét forsøg mere efter pausen (en pause fra laderen, solen eller bilens app ligner fuld). Tager den heller ikke strøm dér, er den færdig.
+        # Stopper den langt fra målet, kan den holde pause (egen tidsplan): så prøves der igen som før
+        if self.holdt_op:
+            slags, self.holdt_op = self.holdt_op, None
+            if soc is not None and self.d.get("bil_kwh") and rest <= SKOEN_EKSTRA * float(self.d["bil_kwh"]):
+                if slags == "tog":
+                    self.naer = True
+                elif self.naer:
+                    self.fuld = (soc, self.bil_maal)
         # Auto har startet bilen (plan eller nød): den lader i ét stræk til målet. Slutter ved målet, et andet valg, stikket ud, prisreglen og når
         # bilen selv holder op – ikke ved en ny plan, nød-grænsen eller fristen. Fasevagt og plads gælder som altid (skruer ned/pauser)
         skygge = self.skygge = self.hass.states.is_state(indstilling.eid(self.hass, SKYGGE), "on")
@@ -818,7 +845,7 @@ class Styring:
         self._meld({"grund": grund, "ordre_a": ordre, "effekt_w": None if effekt is None else round(effekt), "plads_a": None if rum is None else round(rum, 1),
                     "tilsluttet": tilsluttet, "rest_kwh": round(rest, 1), "plan_kwh": round(plan_kwh, 1), "bil_soc": soc, "bil_km": self._v(self.d.get("bil_km") or "") if soc is not None else None, "klar": klar, "frist": False if uden_frist else self.frist and self.frist.isoformat(), "benzin": benzin.status(self.hass, self.d), "p_maks_w": round(maks * (bil_w or antal_e * volt)), "bil_w_pr_a": bil_w, "min_a": mini, "graense_a": graense, "w_pr_a": round(antal_e * volt), "noed": ind.noed and tilstand == "klar", "maks_kr": maks_kr,
                     "skygge": skygge, "fejl": self.fejl, "fast_a": fast, "hold_kan": self.hold_kan,
-                    "i_gang": self.i_gang, "ny_venter": self.ny_venter, "stik_kendt": self.stik_kendt, "plan": ind.plan, "skoen_faerdig": skoen, "faser_maalt": maalt, "gammel_maaling": gammel, "tavs": tavs, "ocpp": self.d["slags"] == "ocpp",
+                    "i_gang": self.i_gang, "ny_venter": self.ny_venter, "stik_kendt": self.stik_kendt, "plan": ind.plan, "skoen_faerdig": skoen, "bil_fuld": self.fuld is not None, "faser_maalt": maalt, "inde": bool(self.d.get("inde")), "gammel_maaling": gammel, "tavs": tavs, "ocpp": self.d["slags"] == "ocpp",
                     "faseskift_kan": isinstance(self.lader, Easee), "fase_en": self.fs.en, "fase_brugers": getattr(self.lader, "brugers", None)})
         # "Lad nu" gælder kun denne ladning: ellers lader bilen også næste gang med det samme, uanset prisen. Fuld = den har ladet og tager ikke
         # mere (målt – bilens egen procent kan være fra før turen). Sidst: kan valget ikke skrives, er ordre, vagt og reserve allerede udført
@@ -864,7 +891,7 @@ class Styring:
         else:  # (reparationen bliver stående: et højt husforbrug alene beviser ikke, at laderen er tilbage i målingen)
             self.udenfor = None
         if tilsluttet is False:
-            self.pause = None
+            self.pause, self.afvist = None, 0
         self.uden_effekt = (self.uden_effekt or nu) if effekt is None else None
         if effekt is None and self.sendt and ordre == 0 and nu - self.uden_effekt >= logik.VENT_DATA_S:  # ikke et kort udfald
             self.pause, self.pause_grund = nu, "effekten mangler"
@@ -872,6 +899,10 @@ class Styring:
             self.tom = nu if self.tom is None else self.tom
             if nu - self.tom >= IKKE_LADER_S:
                 self.pause, self.tom, self.pause_grund = nu, None, "bilen tager ikke imod"
+                # (Fable-audit 1.1.16 #3) siger laderen selv, at det er den, der holder igen (laststyring, egen tidsplan), er det ikke bilen
+                st = self.hass.states.get(self.d.get("status") or "")
+                evse = st is not None and st.state.strip().lower().replace(" ", "_") == "suspendedevse"
+                self.holdt_op = None if evse else "tog" if self.tog else "intet"
         else:
             self.tom = None
         if self.pause is not None:
@@ -982,7 +1013,7 @@ class Styring:
             return
         start = ordre > 0 and not self.sendt
         self.sendt_nu, self.sendt_tid = nu, dt_util.utcnow()
-        if await self._proev(self.lader.lad(ordre, start) if ordre else self.lader.stop()):
+        if ok := await self._proev(self.lader.lad(ordre, start) if ordre else self.lader.stop()):
             # (sidst_w: en ordre under en genforbindelse, hvor effekten ikke kan læses – ellers læres bilen af det gamle tal bagefter)
             self.haevet, self.ordre_w, self.foer_a = ordre > (self.sendt or 0), self.sidst_w, self.sendt or 0
             # (Fable-audit 1.1.13 #2) en sænkning: effekten før ordren huskes – bilen læres først, når den målte effekt er faldet
@@ -995,6 +1026,13 @@ class Styring:
             saenk = bool(self.sendt) and ordre < self.sendt
             self.skylder_stop = not (saenk and await self._proev(self.lader.stop()))
             self.sendt = 0
+        if start:
+            # (1.1.16) afviser laderen start efter start (natten 24/12: bilen var fuld, laderen ville ikke begynde en ny ladning), holdes pause som
+            # "bilen tager ikke imod" – ikke kun den korte hvile. Én afvisning kan være forbindelsen: først efter AFVIST_N i træk. Kun når laderen
+            # ellers svarer (kaldet før gik igennem, fx stoppet): er dens integration nede, fejler alt, og så gælder "svarer ikke" og ingen pause
+            self.afvist = 0 if ok else self.afvist + (self.fejl == 1)
+            if self.afvist >= AFVIST_N:
+                self.afvist, self.pause, self.pause_grund, self.holdt_op = 0, nu, "bilen tager ikke imod", "afvist"
 
     async def _proev(self, kald) -> bool:
         try:
@@ -1014,8 +1052,15 @@ class Styring:
         """Energi siden bilen blev tilsluttet, eller siden sidste "klar kl." (hjælperen, så den overlever en genstart)."""
         e = "number.wattlas_lader_ladet"
         ladet = self._v(e, 0.0)
-        if ny_periode or tilsluttet is False and self.tilsluttet_foer is not False:
-            self.rest, self.soc = 0.0, (None, 0.0)
+        ud = tilsluttet is False and self.tilsluttet_foer is not False
+        if ny_periode or ud:
+            # (1.1.16) en ny frist med bilen i laderen: bilens sidste procent og det ladede siden huskes. Før kom den sidste procent igen som ny, og
+            # det ladede var væk – med bilens tal hængende siden kl. 00:10 (24/12) manglede der pludselig 17,7 kWh til en fuld bil
+            # Kan Wattlas ikke se stikket, kan bilen have været væk: så begyndes der forfra som før
+            self.rest, self.soc = 0.0, (None, 0.0) if ud or self.soc[0] is None or not self.stik_kendt else (self.soc[0], self.soc[1] - ladet)
+            if not self.stik_kendt:
+                self.fuld, self.naer = None, False
+            self.afvist = 0
             self.bil_tager = None if tilsluttet is False else self.bil_tager
             if ladet:
                 await indstilling.saet(self.hass, e, 0)
@@ -1047,7 +1092,7 @@ class Styring:
 
     def _meld(self, d: dict) -> None:
         minut = int(monotonic() // 60)
-        if self.meldt != (noegle := (d["grund"], d["ordre_a"], d["tilsluttet"], d["bil_w_pr_a"], d.get("i_gang"), d.get("ny_venter"), d.get("fase_brugers"), minut)):
+        if self.meldt != (noegle := (d["grund"], d["ordre_a"], d["tilsluttet"], d["bil_w_pr_a"], d.get("i_gang"), d.get("ny_venter"), d.get("fase_brugers"), d.get("inde"), minut)):
             self.meldt = noegle
             self.hass.bus.async_fire("wattlas_lader", d)
 
