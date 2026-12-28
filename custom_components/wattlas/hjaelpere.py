@@ -138,6 +138,8 @@ ANDRE: tuple[Hjaelper, ...] = (
     Hjaelper("time", "wattlas_lader_klar_weekend", "Wattlas · elbil-lader klar kl. i weekenden", "mdi:clock-end", ny=True, standard=9),
     # 1.1.0: salg fra batteriet i styringen (eksperimentel, Deye via Solarman; 1.1.1 også ESPHome og SunMate – batterisalg.py); standard fra
     Hjaelper("switch", "wattlas_batterisalg", "Wattlas · må sælge fra batteriet (eksperimentel)", "mdi:battery-arrow-down-outline", ny=True),
+    # 1.1.17: solen sælges, mens prisen er høj, og fylder batteriet senere samme dag (tidligtsalg.py – Growatt, SolaX, Solis, Deye via Solarman); standard fra
+    Hjaelper("switch", "wattlas_tidligt_solsalg", "Wattlas · sælg solen først, når prisen er høj (eksperimentel)", "mdi:solar-power-variant", ny=True),
     Hjaelper("select", "wattlas_lader_tilstand", "Wattlas · elbil-lader", "mdi:ev-station", valg=("fra", "stop", "lad_nu", "klar", "sol")),
     # 1.1.2 (valgt 6/12): bilen og salget fra batteriet. "bil" (standard): lader bilen over 1 kW, holder salget pause · "vagt": salget
     # fortsætter, og laderens vagt "uden for målingen" venter imens (husets måling viser ca. 50 W under et salg) – batterisalg.py, lader.py
@@ -228,7 +230,9 @@ DRIFT: tuple[Hjaelper, ...] = (
     _t("wattlas_tarif_hentet", "Wattlas · nettariffer hentet", mx=40),
     # 1.1.0 batterisalg.py: Wattlas kan have sat salgsvalget (Export First) (slukkes først, når ud er bekræftet på målt effekt) og din egen arbejdstilstand
     Hjaelper("switch", "wattlas_batterisalg_aktiv", "Wattlas · sælger fra batteriet", "mdi:battery-arrow-down", ny=True),
+    Hjaelper("switch", "wattlas_tidligt_solsalg_aktiv", "Wattlas · sælger solen, batteriet venter", "mdi:solar-power-variant", ny=True),
     Hjaelper("text", "wattlas_batterisalg_brugerens", "Wattlas · din egen arbejdstilstand (husket)", max=40, ny=True),
+    Hjaelper("text", "wattlas_ladestroem_brugerens", "Wattlas · din egen ladestrøm (husket)", max=20, ny=True),  # 1.1.17 ladestroem.py
     # 1.1.9 (Deye-familien og SunMate): dine egne værdier i inverteren, husket ved overtagelsen og sat tilbage ved tilbageleveringen (noedstop_plan.ORDEN)
     Hjaelper("text", "wattlas_inverter_brugerens", "Wattlas · dine egne indstillinger i inverteren (husket)", max=255, ny=True),
 )
@@ -263,7 +267,8 @@ KANAL_HJAELPERE: dict[str, tuple[Hjaelper, ...]] = {
                       (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),),
                       (_salg("growatt", "Growatt"),  # 1.1.9: Wattlas slog din VPP Allow AC charging til (den var Disabled – inverteren husker
                        # den): sat tilbage til Disabled, når Wattlas slipper
-                       Hjaelper("switch", "wattlas_growatt_ac_sat", "Wattlas Growatt har slået VPP Allow AC charging til", ny=True))),
+                       Hjaelper("switch", "wattlas_growatt_ac_sat", "Wattlas Growatt har slået VPP Allow AC charging til", ny=True),
+                       Hjaelper("text", "wattlas_growatt_eget_loft", "Wattlas Growatt – dit eget loft for ladning fra nettet, kW (husket)", max=10, ny=True))),
     # 1.1.3 Growatt SPH (enfaset, GEN3): tidsvinduerne Battery/Grid First 1 – dine egne fem værdier huskes, skrivningerne tælles (flash)
     "growatt_sph": _kanal("sph", "SPH", (("styret", "har overtaget indstillingerne"), ("salg_stoppet", "har stoppet solsalget")),
                           (("egen_eksportgraense", "– din egen eksportgrænse (husket)", -100, 100, 0.1, "%"),

@@ -1224,6 +1224,7 @@ class EnergiAppCard extends HTMLElement {
             ${this.avanceret() ? num('number.wattlas_slid', 'Batterislid', 'kr./kWh', 0.01, 'Pris pr. afladet kWh – højere = færre små runder') : ''}
             ${tog('switch.emhass_fuld_opladning', 'Ugentlig fuldladning', 'Lad til 100 % mindst én gang om ugen (cellebalancering)')}
             ${this.st('switch.wattlas_batterisalg') && this.bsKan() && (this.avanceret() || this.st('switch.wattlas_batterisalg').state === 'on') ? tog('switch.wattlas_batterisalg', 'Må sælge fra batteriet (eksperimentel)', `Kun prøvet på én Deye via Solarman – de andre kanaler (Deye via ESPHome, SunMate, Growatt, SPH, SolaX, Sofar, Solis, Huawei) er ikke prøvet på en rigtig inverter – meld tilbage. Planen må sælge strøm fra batteriet, når salgsprisen efter tab og slid betaler sig – Wattlas sætter så inverteren i ${esc(this.bsNavn())} og tilbage bagefter. Dør Home Assistant midt i et salg, sælger Deye og SunMate videre – efter alt at dømme ned til programmets SOC, men det er ikke målt; i værste fald til inverterens egen Low Batt-grænse (sæt den først). De andre stopper selv efter deres nedtælling`) : ''}
+            ${this.harSol() && this.a('switch.wattlas_tidligt_solsalg', 'kan') && (this.avanceret() || this.st('switch.wattlas_tidligt_solsalg').state === 'on') ? tog('switch.wattlas_tidligt_solsalg', 'Sælg solen først, når prisen er høj (eksperimentel)', `Er salgsprisen højere nu end senere på dagen, sælges solen, og batteriet fyldes af solen senere samme dag – kun når prognosen giver mindst halvanden gang den sol, batteriet mangler. Kommer solen ikke, er batteriet mindre fyldt om aftenen. På Deye sænkes batteriets ladestrøm til 10 A imens; dør Home Assistant, bliver den stående, til den kører igen. Ikke prøvet på en rigtig inverter – meld tilbage${this.tidligtTxt()}`) : ''}
             ${(this.st('text.wattlas_elbil_entitet')?.state || '').startsWith('sensor.') && !(Date.now() - new Date(this.a('sensor.wattlas_lader', 'tid') || 0) < 6e5) && this.st('switch.wattlas_elbil_hold') ? tog('switch.wattlas_elbil_hold', 'Elbil: kun fra elnettet', `Husbatteriet aflader ikke, mens bilen lader – bilen får strøm fra nettet${this.harSol() ? ' og solen' : ''}, og huset køber fra nettet imens, også i dyre timer. Batteriet må stadig lades`) : ''}
             ${tog('switch.emhass_styring_aktiv', 'Wattlas styrer batteriet', 'Slå fra = inverteren kører selvforbrug med din reserve')}
             ${tog('switch.wattlas_skygge', 'Skygge (vis kun)', 'Wattlas planlægger og viser, hvad den ville gøre, men skriver intet til inverteren – til nye anlæg eller ved siden af din nuværende styring')}
@@ -1231,6 +1232,14 @@ class EnergiAppCard extends HTMLElement {
           ${this.card('Seneste tilsidesættelser', `<ul class="logl">${log}</ul>`, {icon: 'mdi:history'})}</div>
         ${this.hvadHvis()}
         <div class="grid g2">${this.forbruger()}${this.forbruger(2)}${this.forbruger(3)}${this.ferieStorm()}${this.varmtvand()}</div>`;
+    }
+
+    tidligtTxt() {  // de halve timer, planen vil sælge solen i, samlet i stræk
+      const tz = this._hass?.config?.time_zone, kl = t => new Date(t * 1000).toLocaleTimeString('da-DK', {hour: '2-digit', minute: '2-digit', timeZone: tz}).replace('.', ':');
+      if (this.st('switch.wattlas_tidligt_solsalg')?.state !== 'on') return '';
+      const st = []; (this.a('sensor.emhass_gemt_plan', 'tidligt_solsalg') || []).filter(t => (t + 1800) * 1000 > Date.now())
+        .forEach(t => { const l = st[st.length - 1]; if (l && l[1] === t) l[1] = t + 1800; else st.push([t, t + 1800]); });
+      return `. ${this.st('switch.wattlas_tidligt_solsalg_aktiv')?.state === 'on' ? 'Solen sælges nu, batteriet venter. ' : ''}Seneste plan: ${st.length ? 'kl. ' + st.map(([a, b]) => `${kl(a)}–${kl(b)}`).join(', ') : 'ikke lige nu'}`;
     }
 
     priserIdag(dag = 'raw_today') {

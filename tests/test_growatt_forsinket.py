@@ -66,15 +66,15 @@ async def vpp():
     V.log.clear()
     await KS.kanal(hass).stop_nu()
     assert not inv(V), 'ordren er nu den samme: ingen flere skrivninger'
-    # 2) styringen: gem (0 %), mens HA viser 0 %, men inverteren lader
+    # 2) styringen: gem (1 %), mens HA viser 1 %, men inverteren lader
     program(V, soc=80, net=True)
     for _ in range(2):
         await koer(hass, V, 60)
     assert V.reg['vpp_power'] > 0
-    gammel(V, vpp_power=0.0)
+    gammel(V, vpp_power=1.0, vpp_ac_charge_max_power_2=0.2)
     program(V, soc=80, power=0, net=False)
     await koer(hass, V, 60)
-    assert V.reg['vpp_power'] == 0 and V.batt <= 0, (V.reg, V.log)
+    assert (V.reg['vpp_power'], V.reg['vpp_ac_charge_max_power_2']) == (1, 0.2) and V.batt <= 20, (V.reg, V.log)
     V.log.clear()
     await koer(hass, V, 60)
     assert [x[1] for x in inv(V)] == ['vpp_time'], ('kun nedtællingen fornyes', V.log)

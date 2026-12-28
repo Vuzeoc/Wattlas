@@ -166,8 +166,9 @@ const ENDELSE = new URL(import.meta.url).search.toLowerCase().replace(/[^a-z0-9]
         billigTxt = `${n} ladehalvtime${n === 1 ? '' : 'r'} koster op til ${kr(dyrest)} – de ${n} billigste halvtime${n === 1 ? '' : 'r'} før næste forbrug koster op til ${kr(graense)}` + (billig && dyrest > graense + 0.005 ? ' (inden for 10 øre/5 % – fx pga. grænsen for køb fra nettet)' : '');
       }
       tjek.push([billig, 'Netopladningen ligger i de billigste timer', billigTxt]);
-      const solSalg = S.filter(s => s.salg && (s.soc || 0) < 97 && s.akt !== 'sollad' && s.akt !== 'bsalg');  // (planlagt salg fra batteriet er ikke solsalg)
-      if (sol) tjek.push([solSalg.length === 0, 'Solstrøm sælges først, når batteriet er fuldt', solSalg.length ? `${solSalg.length} halvtimer sælger, mens batteriet ikke lader` : 'intet salg før batteriet er fuldt']);
+      const valgt = this._hass.states['switch.wattlas_tidligt_solsalg']?.state === 'on' && this.a('switch.wattlas_tidligt_solsalg', 'kan') && this.a('sensor.emhass_gemt_plan', 'tidligt_solsalg') || [];  // (1.1.17: her venter batteriet med vilje)
+      const foerFuldt = S.filter(s => s.salg && (s.soc || 0) < 97 && s.akt !== 'sollad' && s.akt !== 'bsalg'), solSalg = foerFuldt.filter(s => !valgt.includes(new Date(s.t) / 1000)), venter = foerFuldt.length - solSalg.length;  // (planlagt salg fra batteriet er ikke solsalg)
+      if (sol) tjek.push([solSalg.length === 0, venter ? 'Solstrøm sælges først, når batteriet er fuldt – eller prisen er høj' : 'Solstrøm sælges først, når batteriet er fuldt', solSalg.length ? `${solSalg.length} halvtimer sælger, mens batteriet ikke lader` : venter ? `${venter} halvtimer venter batteriet, mens prisen er høj` : 'intet salg før batteriet er fuldt']);
       tjek.push([(alder ?? 99) < 12 && ['Optimal', 'Optimal (Incumbent)'].includes(status), 'Planen er frisk og beregnet', `${esc(status || '?')} · ${nf(alder, 0)} min gammel · ${esc(mode || '')}`]);
       const okN = tjek.filter(x => x[0]).length;
 

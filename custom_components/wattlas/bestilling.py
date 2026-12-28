@@ -633,6 +633,14 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
     persistent_notification.async_dismiss(hass, "emhass_planfejl")
     if not udeladt:  # alle fleksible forbrugere er med igen: beskeden passer ikke mere (audit 4/12 D3)
         persistent_notification.async_dismiss(hass, "wattlas_forbruger_udeladt")
+    from . import tidligtsalg
+    tidligt = {}
+    if L.st(tidligtsalg.INDSTILLING) == "on" and tidligtsalg.kan(hass):
+        try:
+            tidligt = {"tidligt_solsalg": tidligtsalg.halvtimer(ud, p["salg"]) if h["ok"] else []}  # (uden husprognose: ingen)
+        except Exception:  # noqa: BLE001 – planen må aldrig gå tabt for det
+            _LOGGER.exception("Wattlas: tidligt solsalg kunne ikke regnes")
+            tidligt = {"tidligt_solsalg": []}
     hass.bus.async_fire("emhass_plan_record", {
         "input": {"pv": p["pv"], "buy": p["koeb"], "sell": p["salg"], "soc_init": soc / 100, "charge_limit": cl, "discharge_limit": dl, "start_ts": start_ts},
         "output": ud,
@@ -640,7 +648,7 @@ async def planlaeg(hass: HomeAssistant, hvadhvis: Any = None) -> None:
                      "grid_charge": L.st("number.wattlas_netladestroem"), "minimum_soc": max(5, _n(L, "reserve", 15)), "capacity_wh": int(_n(L, "batteri_kwh", 0) * 1000),
                      "efficiency": 0.95, "grid_limit_w": _n(L, "maks_netimport_w", 0), "phase_estimate_limit_a": _n(L, "fase_graense_a", 0),
                      "version": "wattlas-0.1.0"},
-        "time": L.nu().isoformat(), **sk, **({"ladekurve": dk[ladekurve.FELT]} if dk else {})})
+        "time": L.nu().isoformat(), **sk, **tidligt, **({"ladekurve": dk[ladekurve.FELT]} if dk else {})})
     for _ in range(60):  # den gemte plan har taget den (og den er brugbar) – ellers en fejl, som scriptets wait_template
         if as_timestamp(L.st("sensor.emhass_gemt_plan"), 0) >= publiceret_fra and L.st("binary_sensor.emhass_plan_brugbar") == "on":
             return

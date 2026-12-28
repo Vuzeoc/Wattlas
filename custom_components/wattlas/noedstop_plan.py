@@ -124,7 +124,8 @@ def _kald(hass, handlinger: list, value=None, hvis: str | None = None) -> list:
 
 
 def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool = False, maks_w: float | None = None,
-         salg: tuple[str, str] | None = None, at: mellemled.Arbejdstilstand | None = None, bruger: dict | None = None) -> tuple[list, str, str]:
+         salg: tuple[str, str] | None = None, at: mellemled.Arbejdstilstand | None = None, bruger: dict | None = None,
+         lad: tuple[str, float] | None = None) -> tuple[list, str, str]:
     """Netladning fra (et led, der ikke står "fra" – også et utilgængeligt) og alle seks programmer på reserven og afladegrænsen.
     bruger (1.1.9, husket()): dine egne værdier i stedet – netladningens led, netladestrømmen, programmernes tal og solsalget, som de var ved
     overtagelsen. Et led, du selv havde tændt, slukkes ikke først, men tændes sidst (først når salget er ude).
@@ -154,6 +155,8 @@ def deye(hass, proxier: dict, reserve: float | None, aflad_w: float, storm: bool
             # (første gang også, når HA viser "fra": det kan den gøre i op til 5 min, mens inverteren lader (1.1.10) – men ikke over dit eget
             # ladevalg uden net, fx med generator)
             kald.append([*k, f"{{{{ {til} or states('{k[2]['entity_id']}') in ['off', 'Disabled'] }}}}"])
+    if lad:  # 1.1.17 (ladestroem.i_plan): batteriets ladestrøm er sænket, mens solen sælges – dit eget tal tilbage
+        kald.append(["number", "set_value", {"entity_id": lad[0], "value": lad[1]}, f"{{{{ states('{lad[0]}') | float(-1) != {lad[1]} }}}}", "{{ true }}"])
     soc, w = min_soc(reserve, storm), aflad(aflad_w)
     if maks_w is not None:
         w = min(w, int(maks_w))
@@ -295,11 +298,11 @@ def lav(hass: HomeAssistant, kanal: str | None, proxier: dict | None, forrige_af
     slip: list = []
     blind, vagt = "", None
     if kanal in DEYE and proxier and behov <= set(proxier):
-        from . import batterisalg
+        from . import batterisalg, ladestroem
         args = (hass, proxier, reserve, aflad_w, storm, maks, batterisalg.i_plan(hass), batterisalg.vagt_navne(hass))
-        inv, tjek, mild = deye(*args, b := husket(hass))
+        inv, tjek, mild = deye(*args, b := husket(hass), lad := ladestroem.i_plan(hass))
         if b is not None:  # (reguleringsvagten: Wattlas styrer stadig – selvforbrug som før, ikke dine værdier)
-            vagt = deye(*args)[0]
+            vagt = deye(*args, lad=lad)[0]
     else:  # (selvforbruget gennem mellemleddene med den huskede reserve og afladegrænse – lever integrationen, slipper kanalen så selv)
         inv = [["wattlas", "selvforbrug", {k: v for k, v in (("reserve_gemt", reserve), ("aflad_gemt", aflad_w)) if v}]]  # (fase 8: kontrol.py)
         tjek = mild = TJEK_MELLEMLED
@@ -359,5 +362,5 @@ def opret(hass: HomeAssistant) -> None:
     # varmtvandets værdier står i planen: straks, når det hæves/en boost startes (ikke først om et minut)
     # … og "har overtaget": stubben går efter planens, når resten er død – ellers op til et minut gammel efter en overtagelse (audit 3/12 A6)
     # … og batterisalget (1.1.0): tilstanden skal i planen, så snart Wattlas kan have sat salgsvalget (gemmes også før skrivningen)
-    async_track_state_change_event(hass, [*indstilling.med_gamle([OVERTAGET]), "switch.wattlas_batterisalg_aktiv", "text.wattlas_batterisalg_brugerens", BRUGERENS, VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
+    async_track_state_change_event(hass, [*indstilling.med_gamle([OVERTAGET]), "switch.wattlas_batterisalg_aktiv", "text.wattlas_batterisalg_brugerens", "text.wattlas_ladestroem_brugerens", BRUGERENS, VV_GEMT, VV_FOER, *(GAMMEL[e.split(".")[0]] + e[e.index("."):] for e in (VV_GEMT, VV_FOER)),
                                           "text.wattlas_varmtvand_entitet", "text.wattlas_varmtvand_boost"], g)

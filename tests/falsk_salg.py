@@ -71,7 +71,7 @@ class Verden:
                 if e.startswith('number.'):
                     a = {'min': -30000, 'max': PN if 'luna' in e else 30000, 'step': 1}
                 elif e.startswith('select.'):
-                    a = {'options': ['Disabled', 'Enabled Power Control', 'Enabled Battery Control', 'Enabled No Discharge', 'Self Use',
+                    a = {'options': ['Disabled', 'Enabled Power Control', 'Enabled Battery Control', 'Enabled No Discharge', 'Enabled Feedin Priority', 'Self Use',
                                      'Passive Mode', 'Battery Hold', 'Battery Charge', 'Allow', 'Disallow', '10 Minutes',
                                      'Return to Previous Mode', 'Force Standby', 'Enabled', 'On (Meter)']}
                 self.S(e, v, a)
@@ -101,6 +101,12 @@ class Verden:
             b = max(o[1][0], min(o[1][1], pv - hus))
             if b < 0 and f['som_eksport']:
                 b = max(-PN, b - (hus - pv))
+        elif o[0] == 'solud' and not f.get('ulydig'):  # solen ud: SolaX Feedin Priority (mangler huset strøm, dækker batteriet), Solis Battery Hold
+            b = 0.0 if pv >= hus or self.kanal == 'solis' else max(-3000.0, pv - hus)
+            if f.get('aflader'):  # (tolker ordren som noget andet)
+                b = -3000.0
+            if f.get('lukker'):  # (lukker ned for solen i stedet for at sende den ud)
+                pv = min(pv, hus)
         else:  # hold: aflader ikke
             b = max(0.0, pv - hus)
         if (soc >= 100 and b > 0) or (soc <= 5 and b < 0):
@@ -143,7 +149,7 @@ class Verden:
             elif valg == 'Enabled Power Control':
                 self.ordre = ('lad', w, t + sek, 0)
             else:
-                self.ordre = ('hold', 0, t + sek, 0)
+                self.ordre = ('solud' if valg == 'Enabled Feedin Priority' else 'hold', 0, t + sek, 0)
         elif e == f'button.{p}_passive_update_battery_charge_discharge':  # Sofar: de tre tal sendes (timeouten fornyes)
             lo, hi = float(r[f'number.{p}_passive_minimum_battery_power']), float(r[f'number.{p}_passive_maximum_battery_power'])
             self.sendt = (lo, hi)
@@ -154,7 +160,7 @@ class Verden:
         elif e == f'button.{p}_apply_remote_dispatch':  # Solis: tallene sendes (failsafe 5 min)
             valg, w, bund = r[f'select.{p}_dispatch_control_mode'], float(r[f'number.{p}_dispatch_power']), float(r[f'number.{p}_dispatch_soc_minimum'])
             til = t + 60 * float(r[f'number.{p}_dispatch_failsafe_interval'])
-            self.ordre = (('aflad', -w, til, bund) if w < 0 else ('lad', w, til, 0)) if valg == 'Battery Charge' else ('hold', 0, til, 0)
+            self.ordre = (('aflad', -w, til, bund) if w < 0 else ('lad', w, til, 0)) if valg == 'Battery Charge' else ('solud', 0, til, 0)
         elif e == f'button.{p}_disable_remote_dispatch':
             self.ordre = None
         self.vis(); self.fysik()

@@ -87,6 +87,14 @@ programmet stående: inverteren lader fra nettet i programmets tidsrum, også de
 fasegrænse. Sæt inverterens egen grænse for køb fra nettet, hvis din model har en, og slå netladningen fra i Deyes app, hvis HA er
 nede længe. Det samme gælder de to andre Deye-kanaler og SunMate.
 
+**Sælg solen først** (1.1.17, eksperimentel, standard fra, kun denne kanal). Deye har ingen "hold batteriet", så Wattlas sænker
+`number.min_inverter_battery_max_charging_current` til 10 A (ca. 500 W), mens solen sælges. Dit eget tal huskes, før der skrives, og sættes tilbage,
+når solen ikke sælges mere, når styringen slås fra, og ved nedlukning og genstart. Ændrer du selv tallet i Home Assistant imens, gælder dit. Ændrer du det i
+Deyes app lige før eller under et kort hold, kan det gamle blive skrevet tilbage: Solarman læser først indstillingerne efter op til 5 min. Højst ét hold pr. halve time
+og seks i døgnet. Kræver, at *solsalg* er slået til, mindst 1200 W soloverskud og et 48 V-batteri. Grænsen på seks tæller forfra, hvis Home Assistant genstarter, eller du slår indstillingen fra
+og til. Imens sættes programmets effekt til hele afladegrænsen i stedet for 0 W, så inverteren ikke lukker for solen. At resten af solen så sendes ud,
+og at 0 W ellers kunne lukke for den, er antaget, ikke målt.
+
 **Salg fra batteriet (eksperimentel, denne kanal og Deye via ESPHome).** Med *Må sælge fra batteriet* slået til skriver Wattlas også
 `select.min_inverter_work_mode`: *Export First* i de halve timer, planen sælger, og ellers din egen tilstand (husket før første skrivning).
 I Export First har det aktive program planens mål og effekt og de andre 0 W; tilstanden skrives altid før programmerne, når der stoppes, og
@@ -293,18 +301,30 @@ Forudsætninger:
   SOC og bruger de gamle, så længe de lever. Det samme gælder, hvis de styrende entiteter har fået et andet navn end dine sensorer, fx med et ekstra
   `inverter_` (1.1.11): du behøver ikke omdøbe dem. I 2026.12.01 laves VPP-entiteterne kun, når inverterens VPP-protokol er 2.05 eller nyere, og
   ifølge solax_modbus' kode findes *Grid Export Limit* ikke på sådan en inverter – så kan Wattlas ikke slå solsalget fra (ikke rettet endnu).
+  Flere brugere melder, at VPP-entiteterne står som *unknown* på en MOD 10KTL3-XH med 2026.12.02 (fejlen var åben hos solax_modbus 28/12 2026). Så
+  kan Wattlas ikke styre den. Med 2026.11.04 virker de hos en bruger med samme model.
 
 Sådan styres:
 - **Netladning** = Growatts VPP-fjernstyring (*VPP Remote Control*, *VPP Power* i %, *VPP Time*). Wattlas skriver en
   nedtælling på 10 minutter og fornyer den hvert minut – går Home Assistant ned, går inverteren selv tilbage til normal drift.
   *VPP AC Charge Max Power 2* sættes til den ønskede netladeeffekt som loft, og *VPP Power* rundes **ned** i trin på 5 %
   af din maks. ladeeffekt. Ingen af disse registre gemmes i inverterens hukommelse, så hyppige skrivninger slider ikke.
-  Står *VPP Allow AC charging* på *Disabled*, slår Wattlas den til ved første netladning og sætter den tilbage til *Disabled*, når Wattlas
+  Står *VPP Allow AC charging* på *Disabled*, slår Wattlas den til ved første netladning eller første hvil og sætter den tilbage til *Disabled*, når Wattlas
   holder op med at styre (også nødstoppet). Står den på *Enabled*, røres den ikke. Kan den ikke læses, lades der ikke fra nettet (1.1.9).
-- **Gem batteriet** = *VPP Power* 0 % (batteriet skal hverken lade eller aflade). En ejer af en MOD 10KTL3-XH oplyser, at den alligevel
-  aflader med ca. 370 W; det er ikke løst. Det stopper også solladning, så med
-  soloverskud (over 200 W) får inverteren lov at køre selv i stedet – overskuddet lades, intet aflades.
+- **Gem batteriet** (batteriet skal hverken lade eller aflade) = *VPP Power* 1 % med *VPP AC Charge Max Power 2* på 0,2 kW og *VPP Allow AC charging*
+  på *Enabled* (1.1.17). Før var det 0 %, men en ejer af en MOD 10KTL3-XH har målt, at inverteren så går i *Grid First*, aflader 370–430 W og
+  sælger det, også med eksportgrænsen på 0 %. De nye tal har en ejer af en MOD 8KTL3-XH med APX-batteri brugt i en uge: batteriet lå mellem −5 og
+  +15 W, og med sol ladede det ca. 185 W. Med 0,1 kW afladede det stadig 80 W. Gennem Wattlas er det **ikke prøvet** på en rigtig
+  Growatt, og om 0,2 kW er nok til et større batteri, vides ikke. Dit eget loft huskes, før det
+  ændres første gang, og sættes tilbage, når Wattlas slipper inverteren. Mens Wattlas styrer, bliver Wattlas' tal stående.
+  Går Home Assistant ned imens, slipper inverteren batteriet efter 10 minutter, men loftet og *VPP Allow AC charging* står, til Home Assistant kører igen.
+  Findes loftet ikke (trefaset GEN3), kan det eller *VPP Allow AC charging* ikke læses, eller tager inverteren ikke imod dem, bruges 0 % som før.
+- Hvilet stopper også solladning, så med soloverskud (over 200 W) får inverteren lov at køre selv i stedet – overskuddet lades, intet aflades.
+  Den hviler først igen, når overskuddet har været væk i 5 minutter (1.1.17), så skyer ikke skifter tilstanden hele tiden. Imens kan batteriet dække
+  huset. Mangler huset over 1000 W, eller er batteriet nede på programmets SOC (reserven eller planens mål), hviler batteriet med det samme.
   Growatt kan ikke begrænse afladningen til et bestemt antal W: et program med effekt over 0 W betyder fri afladning.
+- **Sælg solen først** (1.1.17, eksperimentel, standard fra) = samme hvil, mens der er soloverskud. En ejer af en MOD 10KTL3-XH har
+  målt, at solen sendes ud, når batteriet bremses (5 % gav 303 W til batteriet og ca. 3,4 kW til nettet). Gennem Wattlas er det ikke prøvet.
 - **Tidsprogrammer** findes ikke hos Growatt. Kanalen husker kernens seks programmer selv (som Huawei-kanalen).
 - **Solsalg fra** = *Grid Export Limit* sættes til 0 %, din egen grænse huskes og sættes tilbage. Virker kun, hvis
   eksportbegrænsning (*Limit Grid Export*) allerede er slået til med måleren – ellers rører Wattlas den ikke.
@@ -413,6 +433,8 @@ Sådan styres:
   Registrene gemmes ikke i inverterens hukommelse, så hyppige skrivninger slider ikke.
 - **Gem batteriet** = *Enabled No Discharge*. solax_modbus lader med vilje batteriet aflade ca. 150 W i den tilstand. Bruges
   kun uden soloverskud (under 200 W) – med overskud kører inverteren selv, så solen kan lade.
+- **Sælg solen først** (1.1.17, eksperimentel, standard fra) = *Enabled Feedin Priority*: solen sendes ud, og batteriet lades ikke. Giver solen
+  mindre, end huset bruger, dækker batteriet resten, til Wattlas skifter (højst et minut). *Duration* sættes til 20 s som ved salg. Læst i solax_modbus' kode, ikke målt.
 - **Fri** = fjernstyringen *Disabled* (kun Wattlas' egen – har du selv slået den til, røres den ikke).
 - **Solsalg fra** = *Export Control User Limit* 0 W; din egen grænse huskes og sættes tilbage.
 - **Højvoltbatteri:** fast beregningsspænding 50 V som Huawei-kanalen.
@@ -474,6 +496,7 @@ Sådan styres (*Remote Dispatch*: registrene ligger kun i inverterens arbejdshuk
 *Dispatch Failsafe Interval*, som kanalen sætter til 5 minutter):
 - **Netladning** = *Battery Charge* med positiv effekt og netladning *Allow*.
 - **Gem batteriet** = *Battery Hold* (hverken ladning eller afladning). Kun uden soloverskud – ellers egen drift.
+- **Sælg solen først** (1.1.17, eksperimentel, standard fra) = *Battery Hold*, mens der er soloverskud. At solen så sendes ud, er antaget, ikke målt.
 - **Fri** = *Disable Remote Dispatch* (kun Wattlas' egen).
 - Start: *Prepare Remote Dispatch*, 2 sekunder, så *Apply Remote Dispatch*. *Apply* fornyes hvert minut, *Prepare*
   hvert 10. minut, ved Home Assistant-start og når målingerne modsiger ordren (inverteren er genstartet). Går Home Assistant ned, udløber kommandoen, og Solis kører sin egen tilstand.

@@ -349,6 +349,12 @@ async def laering_i_reguleringen():
         assert (await R.koer(hass, {'drift_ok': False})).startswith('Ingen brugbar tidsplan') and kald == [1], kald
         K.laer = lambda h, L: 1 / 0
         assert (await R.koer(hass, {'drift_ok': False})).startswith('Ingen brugbar tidsplan'), 'en fejl i læringen stopper ikke reguleringen'
+        from custom_components.wattlas import tidligtsalg as TS  # (1.1.17: det samme for tidligt solsalg)
+        afgoer, TS.afgoer = TS.afgoer, lambda h, v: kald.append(2) or 1 / 0
+        try:
+            assert (await R.koer(hass, {'drift_ok': False})).startswith('Ingen brugbar tidsplan') and kald[-1] == 2, kald
+        finally:
+            TS.afgoer = afgoer
     finally:
         K.laer, R.indstilling.saet, R.kontrol.kald = gl
     await hass.async_stop(force=True)

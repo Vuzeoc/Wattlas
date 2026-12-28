@@ -170,7 +170,8 @@ def _givet_tilbage(hass: HomeAssistant) -> bool:
     (arbejdstilstanden er brugerens igen, bekræftet på målt effekt; 1.1.0) – og har ikke programmerne på 0 W for en anden Export First (A3 5/12:
     "har overtaget" står så, og oprydningen giver dem selvforbrugets værdier, når tilstanden er ude – også efter en genstart)."""
     from .batterisalg import fremmed_aktiv, saelger
-    return (_netladning_tilbage(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping and not saelger(hass)
+    from .ladestroem import tilbage
+    return (tilbage(hass) and _netladning_tilbage(hass) and not koerer(hass, "emhass_selvforbrug") and not hass.is_stopping and not saelger(hass)
             and not fremmed_aktiv(hass))
 
 
@@ -322,11 +323,15 @@ async def selvforbrug(hass: HomeAssistant, reserve_gemt: Any = None, aflad_gemt:
     """emhass_selvforbrug (single): netladningen fra, og alle seks programmer på reserven (og afladegrænsen) – så kører inverteren selv.
     1.1.0: Wattlas' eget salg fra batteriet stoppes først – også i skygge (det eneste, der så skrives); står inverteren i brugerens egen
     Export First, skrives programmerne sikre (0 W), ikke reserven og afladegrænsen."""
-    from . import batterisalg
+    from . import batterisalg, ladestroem, tidligtsalg
+    if _on(hass, tidligtsalg.AKTIV):  # 1.1.17: solen sælges ikke mere (kortet læser flaget; reguleringen kører måske ikke igen)
+        await indstilling.saet(hass, tidligtsalg.AKTIV, False)
     skygge = _skygge(hass)
     if skygge and not batterisalg.saelger(hass):
+        await ladestroem.saet(hass, False)  # (som salget: også i skygge)
         return
     await kald(hass, "emhass_netopladning_fra")  # (S7 5/12: altid sikkert, og før salget stoppes)
+    await ladestroem.saet(hass, False)  # 1.1.17: Deyes ladestrøm, hvis Wattlas har sænket den
     if not await batterisalg.ud(hass, batterisalg.TJEK_S):
         return  # (står inverteren stadig i Export First, må reserven og afladegrænsen ikke i programmerne – de er sat sikre)
     if skygge:
@@ -696,7 +701,11 @@ def opret(hass: HomeAssistant) -> Callable[[], None]:
         for t in hoved:
             t.cancel()
         await asyncio.gather(stop(hass, *SCRIPTS), skygge.stop(), ryd.stop(), return_exceptions=True)
-        from . import batterisalg
+        from . import batterisalg, ladestroem
+        try:  # 1.1.17: Deyes ladestrøm tilbage (bedste forsøg – efter start prøves igen)
+            await asyncio.wait_for(ladestroem.saet(hass, False), 10)
+        except TimeoutError:
+            _LOGGER.warning("Wattlas: batteriets ladestrøm kunne ikke sættes tilbage før nedlukningen")
         try:  # 1.1.0: salget stoppes før genstarten (tilstanden; programmerne og bekræftelsen efter start)
             await asyncio.wait_for(batterisalg.ud(hass, nedlukning=True), 10)
         except Exception as e:  # noqa: BLE001 (inverterens integration kan selv være ved at lukke – efter start prøves igen)

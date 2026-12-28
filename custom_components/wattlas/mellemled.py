@@ -175,6 +175,23 @@ def work_mode(data: dict) -> Arbejdstilstand | None:
     return a._replace(**{k: installer._erstat(getattr(a, k), kanal[1], p) for k in ("entitet", "batt", "net", "stop", "salgsloft")})
 
 
+# 1.1.17 tidligt solsalg: batteriets højeste ladestrøm (sænkes, mens solen sælges – ladestroem.py). Kun hvor inverterens entitet er kendt fra en rigtig
+# Deye; ESPHome, parallel og SunMate er ikke med
+LADESTROEM = {"deye_solarman": "number.min_inverter_battery_max_charging_current"}
+
+
+def ladestroem(data: dict) -> str | None:
+    """Entiteten med brugerens navn – eller None: kanalen kan ikke."""
+    try:
+        from . import installer
+    except ImportError:
+        import installer
+    kanal = installer.KANALER.get(data.get("kanal"))
+    if kanal is None or (e := LADESTROEM.get(kanal[0])) is None:
+        return None
+    return installer._erstat(e, kanal[1], data.get("prefix") or kanal[1])
+
+
 def for_opsaetning(data: dict) -> dict | None:
     """Skabelonerne med brugerens navne (opsætningens kanal, prefix og ekstra prefixer) – som installeren skriver dem i kanalfilerne."""
     return _med_navne(data, skabeloner)

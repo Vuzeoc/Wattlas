@@ -56,6 +56,7 @@ HELE = "="  # (erstatningernes nøgle for hele navne – aldrig en pladsholder)
 GROWATT_GEN3 = {f"sensor.min_growatt_{gl}": ny for gl, ny in (
     ("total_load_power", "total_house_load"), ("total_import_power", "ac_power_to_user_total"), ("total_export_power", "ac_power_to_grid_total"))}
 GROWATT_LOFT = "number.min_growatt_vpp_ac_charge_max_power_2"
+GROWATT_HVIL = 1  # % VPP Power, mens batteriet hviler (kanalstyring.Growatt) – en ladning er altid mindst 5 %
 
 
 def _growatt_vpp(hass, erst: dict) -> dict:
@@ -411,7 +412,7 @@ def growatt(L: Laeser):
          "battery_voltage": 50, "inverter_status": "Normal" if status in ("Normal", "Standby", *SPH_NORMAL) else status, "battery_temperature": "unavailable",
          "inverter_temperature": st("inverter_temperature"), "external_ct_w_l1": fase, "external_ct_w_l2": fase, "external_ct_w_l3": fase,
          **{f"grid_current_v_l{i}": st(f"grid_voltage_l{i}") for i in (1, 2, 3)}}
-    lader = _husk(L, "switch.wattlas_growatt_vpp_styret") == "on" and tal(L.st(N("number.min_growatt_vpp_power")), 0) > 0
+    lader = _husk(L, "switch.wattlas_growatt_vpp_styret") == "on" and tal(L.st(N("number.min_growatt_vpp_power")), 0) > GROWATT_HVIL
     bedt = tal(_husk(L, "number.wattlas_growatt_netladestroem"), 0) * 50
     balance_ok = not (lader and _kommandofejl(chg, dis, pv, load, imp, bedt))
     return _en_kilde(L, N, t, "Growatt", "sensor.min_growatt_machine_status", kanaldata.KILDER["growatt"], m, balance_ok, spaerre=True)

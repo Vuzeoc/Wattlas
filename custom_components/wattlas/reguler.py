@@ -286,6 +286,11 @@ async def koer(hass, vente: dict | None = None) -> str | None:
         await indstilling.saet(hass, "switch.emhass_plan_gyldig", False)
         await kontrol.kald(hass, "emhass_selvforbrug")
         raise
+    from . import ladestroem, tidligtsalg
+    try:  # 1.1.17: skal solen sælges, mens batteriet venter? (kanalens styring gør det; en fejl må aldrig stoppe reguleringen – flaget udløber)
+        await tidligtsalg.afgoer(hass, v)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Wattlas: tidligt solsalg kunne ikke afgøres")
     if v is None:
         return "betingelse"
     try:  # 1.1.5: batteriets ladekurve læres af målingen (læser kun, skriver intet til udstyret – en fejl må aldrig stoppe reguleringen)
@@ -349,7 +354,7 @@ async def koer(hass, vente: dict | None = None) -> str | None:
     kap = _kap(maal, False)
     if p_batt > 150 and v["p_net"] is not None and abs(v["p_net"]) <= 50:
         effekt = cap
-    elif kap >= 100 or soc <= kap or (soc >= 99 and p_batt <= 150):
+    elif kap >= 100 or soc <= kap or (soc >= 99 and p_batt <= 150) or (tidligtsalg.aktiv(hass) and ladestroem.entitet(hass)):
         effekt = cap  # batteriet kan ikke aflade under kapaciteten alligevel; 0 W her får Deye til at lukke for solen
     else:
         effekt = min(cap, max(0, math.floor(p_batt / 100) / 1 * 100))

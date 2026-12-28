@@ -26,6 +26,7 @@ class L_(yaml.SafeLoader):
 L_.add_multi_constructor('!', lambda loader, s, n: None)
 dom = KS._dom
 GL = {'switch': 'input_boolean', 'number': 'input_number', 'text': 'input_text', 'date': 'input_datetime'}  # (integrationens domæne → det gamle)
+# (VPP Power 1 er med vilje ikke i listen: "netladning fra" lader Growatts hvil blive, YAML'en kendte det ikke – test_growatt_hvil.skift)
 NUM = ('0', '5', '10', '40', '100', '600', '2.5', '8000', '-5', 'x', 'unknown', 'unavailable')
 SENS = ('-1', '0', '10', '15', '50', '79', '80', '100', '150', '199', '200', '3000', 'x', 'unknown', 'unavailable')
 SPF_VALG = ('Utility first', 'Solar/Battery/Utility', 'Solar only', 'Solar and utility simultaneously', 'unknown')
@@ -130,7 +131,7 @@ async def kanal(mappe, runder):
             return  # (som HA: en entitetstjeneste springer en utilgængelig entitet over)
         if call.service == 'set_value' and s is not None and 'min' in s.attributes and not s.attributes['min'] <= float(call.data['value']) <= s.attributes['max']:
             raise ValueError('uden for min/maks')  # (som HA's number.set_value – før entiteten kaldes)
-        if e in huk or e.startswith('number.wattlas_maks_'):  # hukommelsen og grænserne: som integrationens indstillinger
+        if e in huk or e.startswith('number.wattlas_maks_') or e == 'switch.wattlas_growatt_ac_sat':  # hukommelsen og grænserne: som integrationens indstillinger
             v = {'turn_on': 'on', 'turn_off': 'off'}.get(call.service)
             S(e, v if v else str(float(call.data['value'])), (hass.states.get(e).attributes if hass.states.get(e) else {}))
             return
@@ -277,11 +278,14 @@ async def kanal(mappe, runder):
             S('sensor.emhass_maalekilde', 'Deye', maalekilde)
             if mappe == 'growatt':  # (1.1.9: "Wattlas slog AC charging til" fandtes ikke i YAML'en – fra i begge; selve flaget: test_growatt_119)
                 S('switch.wattlas_growatt_ac_sat', 'off')
+                S('text.wattlas_growatt_eget_loft', '')  # (1.1.17: dit eget loft huskes – test_growatt_hvil)
             await hass.async_block_till_done()
 
         async def koer(hvad):
             await gendan(); kald.clear()
             hass.data.pop('wattlas_ordrer', None)  # (1.1.11: Growatt husker sin egen ordre i 10 min – runderne her er uafhængige; se test_growatt_forsinket)
+            hass.data.pop('wattlas_growatt_hvil_fejl', None)
+            hass.data.pop('wattlas_growatt_sol', None)  # (1.1.17: dødzonen – se test_growatt_hvil)
             await hvad()
             await hass.async_block_till_done()
             return list(kald), se(), {e: hass.states.get(huk[e]).state for e in huk}, {e: hass.states.get(e).state for e in huk}
@@ -335,6 +339,21 @@ async def kanal(mappe, runder):
                 if mappe == 'growatt' and y[0] and y[0][-1] == ('select', 'select_option', 'select.min_growatt_vpp_remote_control', 'Enabled') and p[0][-1:] == [tid10]:
                     # bevidst forskel (1.1.11): tiden skrives igen, lige efter fjernstyringen er slået til. YAML'en ventede til næste minut
                     p = (p[0][:-1], *p[1:]); n['growatt_tid_igen'] = n.get('growatt_tid_igen', 0) + 1
+                hv = {'number.min_growatt_vpp_power': 1.0, 'number.min_growatt_vpp_ac_charge_max_power_2': .2, 'select.min_growatt_vpp_allow_ac_charging': 'Enabled'}
+                if mappe == 'growatt' and any(x[2:] in (('number.min_growatt_vpp_power', 1.0), ('number.min_growatt_vpp_ac_charge_max_power_2', .2)) for x in p[0]):
+                    # bevidst forskel (1.1.17): hvil = 1 % med et loft på 0,2 kW og lov til at lade fra nettet. YAML'en satte 0 %, og så aflader
+                    # inverteren. Tager den ikke imod loftet eller loven, holdes der med 0 % som før. Alt andet (nedtællingen, fjernstyringen, flagene) er ens – og kun, hvor YAML'en også hviler
+                    uden = lambda k: [x for x in k if x[2] not in hv]  # noqa: E731
+                    pw = [x[3] for x in y[0] if x[2] == 'number.min_growatt_vpp_power'] or [float(tilst['number.min_growatt_vpp_power'])]
+                    assert pw == [0] and uden(y[0]) == uden(p[0]) and all(
+                        x[3] == (hv[x[2]] if svarer[0] or x[2] != 'number.min_growatt_vpp_power' else 0) for x in p[0] if x[2] in hv), (runde, y[0], p[0], tilst)
+                    if svarer[0]:
+                        assert {k: v if isinstance(v, str) else float(p[1][k]) for k, v in hv.items()} | {'x': p[1]['select.min_growatt_vpp_allow_ac_charging']} \
+                            == {**hv, 'x': 'Enabled'}, (runde, p[1])
+                    assert {k: v for k, v in y[1].items() if k not in hv} == {k: v for k, v in p[1].items() if k not in hv}, (runde, y[1], p[1])
+                    assert y[2] == p[3], (runde, y[2], p[3])
+                    n['growatt_hvil'] = n.get('growatt_hvil', 0) + 1; n['kald'] += 1; n['ens'] += 1; n['gem'] += 1
+                    continue
                 # hukommelsen: YAML'ens hjælpere (y[2]) skal ende som Python's (p[3])
                 assert (y[0], y[1], y[2]) == (p[0], p[1], p[3]),(mappe, runde, aid_, nu.hour, {'yaml': y[:3], 'python': (p[0], p[1], p[3])}, tilst, attr, yhuk, faelles)
                 n['kald'] += bool(p[0]); n['ens'] += 1

@@ -35,6 +35,9 @@ def maaling(L: Laeser) -> tuple[int, float] | None:
     sw, a = L._s("switch.wattlas_netladning"), L._s("number.wattlas_netladestroem")
     if sw is None or a is None or sw.state != "on" or not er_tal(a.state):
         return None
+    from . import ladestroem
+    if ladestroem.husket(L.hass) is not None:  # 1.1.17: ladestrømmen er (eller var lige) sænket af Wattlas – det er ikke batteriets grænse
+        return None
     # (1.1.10: HA viser en ældre læsning – inverteren fik en anden ordre. 1 A: to invertere i parallel får halvdelen hver, rundet ned)
     if modsagt(L.hass, sw.entity_id, "on") or all(modsagt(L.hass, a.entity_id, float(a.state) + x) for x in (0, 1)):
         return None

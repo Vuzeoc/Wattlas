@@ -127,6 +127,18 @@ def _pv_ok(krav: tuple, valgfri: str | None = None):
     return beregn, krav + ((valgfri,) if valgfri else ())
 
 
+def _egen_ladestroem(e: str):
+    """1.1.17: mens Wattlas har sænket ladestrømmen (tidligt solsalg), er grænsen stadig din egen – ellers regnede planen med 10 A."""
+    husket = "text.wattlas_ladestroem_brugerens"  # (= ladestroem.BRUGERENS: filens top læses uden Home Assistant)
+    b, k = _sum((e,))
+
+    def beregn(L, N):
+        from .ladestroem import LAV_A
+        v, a, ok = b(L, N)
+        return (_tal(L.st(husket)) if v == LAV_A and _er_tal(L, husket) else v), a, ok
+    return beregn, k + (husket,)
+
+
 def _solarman(slave: bool):
     """Deye via Solarman (og to i parallel: slaven lægges til; tidsprogram og forbindelse kræver begge)."""
     s = (lambda e: (f"{e.split('.')[0]}.{S}_{e.split('.', 1)[1][len(M) + 1:]}",)) if slave else (lambda e: ())
@@ -140,7 +152,8 @@ def _solarman(slave: bool):
         b, k_ = _sum((sen(k),) + s(sen(k)))
         return (lambda L, N: (_tal(L.st(N(sen(k)))), {}, b(L, N)[2])), k_
     return {
-        "wattlas_maks_ladestroem": _sum((n("battery_max_charging_current"),) + s(n("battery_max_charging_current"))),
+        "wattlas_maks_ladestroem": (_sum((n("battery_max_charging_current"),) + s(n("battery_max_charging_current"))) if slave
+                                    else _egen_ladestroem(n("battery_max_charging_current"))),
         "wattlas_maks_afladestroem": _sum((n("battery_max_discharging_current"),) + s(n("battery_max_discharging_current"))),
         "wattlas_tidsprogram_aktiv": _tidsprogram_valg(f"select.{M}_time_of_use", *s(f"select.{M}_time_of_use")),
         "wattlas_i_dag_produktion": _sum((sen("today_production"),) + s(sen("today_production")), (sen("microinverter_energy_today"),), 2),

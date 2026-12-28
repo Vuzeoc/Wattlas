@@ -2,6 +2,23 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.17 – sælg solen først, når prisen er høj (eksperimentel) · Growatt: batteriet hviler uden at aflade
+- **Ny mulighed: sælg solen først, når prisen er høj.** Er salgsprisen højere om morgenen end midt på dagen, sælges morgensolen, og batteriet fyldes af solen senere samme dag. Før ladede inverteren altid batteriet først, også når planen hellere ville sælge
+  - Slået fra som standard. Findes under *Styring → Indstillinger til optimeringen* med *Avanceret* slået til
+  - Growatt (GEN4/VPP), SolaX, Solis og Deye via Solarman. De tre første går selv tilbage til normal drift, hvis Home Assistant går ned
+  - Deye kan ikke det. Der sænker Wattlas batteriets højeste ladestrøm til 10 A, mens solen sælges, og sætter dit eget tal tilbage bagefter. Dør Home Assistant imens, lader batteriet kun med ca. 500 W, til Home Assistant kører igen
+  - Deye via ESPHome, to Deye i parallel og SunMate er ikke med
+  - Kun når salget giver mindst 10 øre mere pr. kWh, og prognosen giver mindst halvanden gang den sol, batteriet mangler. Kommer solen alligevel ikke, er batteriet mindre fyldt om aftenen
+  - Wattlas måler, om batteriet faktisk står stille. Gør det ikke det, eller falder solen, får batteriet solen igen
+  - Giver mest med meget sol, og når der ikke sælges fra batteriet. Om vinteren er der næsten intet at hente
+  - Prøvet i test mod falske invertere, ikke på en rigtig
+- **Growatt (GEN4/VPP): batteriet hviler nu med *VPP Power* 1 % i stedet for 0 %.** Set hos en bruger med en MOD 10KTL3-XH: ved 0 % går inverteren i *Grid First*, aflader 400–430 W og sælger det
+  - Wattlas sætter samtidig loftet for ladning fra nettet (*VPP AC Charge Max Power 2*) til 0,2 kW og *VPP Allow AC charging* til. Dine egne indstillinger af begge huskes og sættes tilbage, når Wattlas slipper – loftet også efter en ladning fra nettet, hvor det før blev stående på Wattlas' tal
+  - Tager inverteren ikke imod loftet eller tilladelsen, hviler batteriet med 0 % som før
+  - Tallene kommer fra en ejer af en MOD 8KTL3-XH, der har målt dem i en uge. De er ikke prøvet gennem Wattlas på en rigtig Growatt. Et større batteri kan kræve et andet loft
+  - En trefaset GEN3 uden loftet hviler med 0 % som før
+- **Growatt (GEN4/VPP og trefaset GEN3): skyer skifter ikke længere tilstanden hele tiden.** Hos samme bruger skiftede inverteren 5–6 gange på 13 minutter. Med soloverskud slippes batteriet stadig med det samme, men det hviler først igen, når overskuddet har været væk i 5 minutter. Imens kan batteriet dække huset. Mangler huset over 1000 W, eller er batteriet nede på reserven eller planens mål, hviler det med det samme. Prøvet i test mod en falsk inverter, ikke på en rigtig
+
 ## 1.1.16 – Growatt: husbatteriet kan lade fra nettet, mens en trefaset elbil lader · elbil: en bil, der selv holder op, er færdig
 - **Growatt: husbatteriet kan nu lade fra nettet samtidig med en elbil, der lader på tre faser.** Growatt melder ikke strømmen pr. fase, så Wattlas regner med den værste fase: hele husets forbrug på én fase. Elbilen tælles med i husets forbrug, så en bil på 10,7 kW gav et skøn på ca. 12 kW på én fase. Ved 25 A var der så ingen plads, og batteriet stod stille, til bilen var færdig (set hos en bruger)
   - Har laderen selv målt, at bilen lader på tre faser, regnes bilen nu ligeligt på de tre faser. Resten af huset regnes stadig på én fase

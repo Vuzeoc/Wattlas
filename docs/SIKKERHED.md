@@ -56,6 +56,11 @@ reglerne hos dit netselskab. Er du i tvivl om dine grænser, så spørg din elin
 over hovedsikringen (3 × `number.wattlas_sikring_a` × 230 V; 0 = ikke sat = intet tjek), får du reparationen *Inverterens salgsloft er over
 hovedsikringen* med forslaget til et lavere tal. Wattlas ændrer ikke inverterens indstilling. Andre kanaler: intet kendt navn – intet tjek.
 
+**Restrisiko ved *Sælg solen først* på Deye (1.1.17):** dør Home Assistant helt, mens solen sælges, bliver batteriets ladestrøm stående på 10 A.
+Batteriet lader så kun med ca. 500 W, også af solen, til Home Assistant kører igen. Det kan stadig aflade til huset. Kører Home Assistant, men
+Wattlas kan ikke indlæses, sætter nødstoppet dit eget tal tilbage. Er Home Assistant nede længe, eller fjerner du Wattlas, mens solen sælges, så tjek *battery max charging current* i inverterens app.
+Det er kun prøvet mod en falsk Deye.
+
 **Restrisiko ved salg fra batteriet:** dør Home Assistant helt midt i et salg, kan ingen sætte arbejdstilstanden tilbage. Deye sælger så
 videre med programmets effekt – efter alt at dømme ned til programmets SOC (planens mål, mindst din reserve), men **det er ikke målt**.
 I værste fald fortsætter den ned til inverterens egen bundgrænse (Deye: *Battery → Low Batt*) – **sæt Low Batt til det laveste, du kan

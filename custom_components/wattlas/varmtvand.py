@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .batterisalg import saelger
 from .noedstop_plan import noedstop_aktiv
-from . import fasevagt, indstilling
+from . import fasevagt, indstilling, tidligtsalg
 from .prognoser import billig
 from .strompris import Laeser, tal
 from .udloesere import efter_start
@@ -70,7 +70,7 @@ def sol_spor(hass: HomeAssistant, *_a) -> None:
     ukendt måling (lytter på nettets måling – ikke kun ved kørslerne)."""
     L = Laeser(hass)
     sol, net = tal(L.st(SOL_W), 1500), tal(L.st(NET))
-    if sol > 0 and net is not None and net < -sol and not saelger(hass):  # (1.1.0: salg fra batteriet er ikke soloverskud)
+    if sol > 0 and net is not None and net < -sol and not saelger(hass) and not tidligtsalg.aktiv(hass):  # (1.1.0: salg fra batteriet er ikke soloverskud)
         hass.data.setdefault(SOL_START, dt_util.now().timestamp())
     else:
         hass.data.pop(SOL_START, None)
@@ -101,7 +101,7 @@ def krav(L: Laeser, net: float) -> bool:
     if b in _DEL and billig(L, _DEL[b]):
         return True
     sol = tal(L.st(SOL_W), 1500)
-    if sol > 0 and net < -sol and not saelger(L.hass) and _sol_ok(L):  # (1.1.0: eksport under salg fra batteriet er ikke sol)
+    if sol > 0 and net < -sol and not saelger(L.hass) and not tidligtsalg.aktiv(L.hass) and _sol_ok(L):  # (1.1.0: eksport under salg er ikke sol; 1.1.17: solen sælges dyrt nu)
         return True
     graense, pris = tal(L.st(PRIS_UNDER), 0), tal(L.st(KOEBSPRIS))
     if graense > 0 and pris is not None and pris <= graense:

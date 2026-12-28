@@ -30,7 +30,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.helpers.typing import ConfigType
 
 from . import ai_overvaagning, anlaegstjek, benzin, diagnose, drift, emhass, forbrugere, fravaer, haendelser, inddata, indstilling, installer, lader, noedstop_plan, okonomi, overvaagning, sensor, statusbeskeder, tariffer, tjenester, vagt, varmtvand
-from . import batterisalg, kanal_sensorer, kanalstyring, kontrol, mellemled, mellemled_entitet
+from . import batterisalg, kanal_sensorer, kanalstyring, kontrol, ladestroem, mellemled, mellemled_entitet
 from .hjaelpere import nyt
 from .strompris import Laeser
 from .config_flow import VERSION, laeg_paa_plads, pris_kilde, priser_fejl
@@ -334,6 +334,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     kontrol.opret(hass)  # kernens styring: hovedafbryder, start, genoptag, selvforbrug, oprydning, skygge-skift (fase 8; før scripts og automationer)
     drift.opret(hass)  # regulering hvert 30. s, genberegning, genoptagelse, solsalg, tilsidesættelsens udløb (fase 6; før automationer)
     noedstop_plan.opret(hass)  # nødstoppets plan hos stubben hvert minut (fase 8; før YAML-nødstoppet)
+    ladestroem.opret(hass)  # 1.1.17: Deyes ladestrøm tilbage, når solen ikke sælges mere (også efter en genstart)
     batterisalg.opret(hass)  # 1.1.0: solgte Wattlas fra batteriet før genstarten, sættes tilstanden tilbage efter start, før der sælges igen
     kanalstyring.opret(hass)  # styrekanalerne uden tidsprogrammer i inverteren (fase 7; før kanalens automationer)
     return True
@@ -594,10 +595,10 @@ async def _giv_tilbage(hass: HomeAssistant) -> bool:
     # (kontrol.koerer: Python-kørslen – eller det gamle YAML-script, mens det findes)
     # (A7 5/12: også – højst LOFT_S – mens salget fra batteriet ikke er bekræftet ude: måleprøven gav ca. 74 s, oprydningen prøver hvert minut)
     while (kontrol.koerer(hass, "emhass_selvforbrug") or (overtaget() and tid.monotonic() - t0 < VENT_S)
-           or batterisalg.saelger(hass)) and tid.monotonic() - t0 < LOFT_S:
+           or batterisalg.saelger(hass) or not ladestroem.tilbage(hass)) and tid.monotonic() - t0 < LOFT_S:
         await asyncio.sleep(1)
     # stadig "overtaget": inverteren svarede ikke (fx offline), så den står i det sidste program
-    selvforbrug = not overtaget()
+    selvforbrug = not overtaget() and ladestroem.tilbage(hass)
     if selvforbrug and k is not None:  # "har overtaget" er her kun hukommelsen: vent på kanalens egen tilbagelevering (fx SPF: flere ordrer)
         while not _tilbage(hass, k, tjek) and tid.monotonic() - t0 < LOFT_S:
             await asyncio.sleep(1)

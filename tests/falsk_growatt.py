@@ -4,13 +4,15 @@
 # ud; et vindue gælder kun, mens inverterens EGET ur er mellem start og slut; negativ VPP Power aflader, VPP Time tæller ned.
 # Den måler selv sin effekt og kan: vende fortegn (vend), svare langsomt (svartid), miste hukommelsen (glem()), sige ok uden at udføre (doev),
 # gå forkert (ur_s). 1.1.11 GEN4-kanalen: gen3=True = trefaset GEN3 med VPP (solax_modbus' GEN3-navne, intet "VPP AC Charge Max Power 2"), pn =
-# mærkeeffekten, streng=True = fjernstyringen starter først, når VPP Time skrives, MENS VPP Remote Control står på Enabled (den forsigtige antagelse).
+# mærkeeffekten, nul_w = det, en GEN4 aflader ved VPP Power 0 % (1.1.17: 370–430 W hos en ejer af en MOD 10KTL3-XH), hvil_kw = det loft, 1 % kræver for at
+# holde batteriet stille (0,2 kW målt af en anden ejer, MOD 8KTL3-XH + APX), streng=True = fjernstyringen starter først, når VPP Time skrives, MENS VPP Remote Control står på Enabled (den forsigtige antagelse).
 import asyncio
 import types
 from datetime import datetime, timedelta
 
 from tvillingtest import ny_hass
 from homeassistant import config_entries
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -26,7 +28,7 @@ class Verden:
         self.hass, self.kanal, self.log = hass, kanal, []
         self.p = SPH_P if kanal == 'growatt_sph' else GW_P
         self.nu = datetime(2030, 1, 15, 22, 0, 10, tzinfo=dt_util.get_default_time_zone())
-        self.f = dict(soc=60.0, hus=500.0, pv=0.0, doev=False, vend=False, svartid=0.0, ur_s=0, frys=False, gen3=False, streng=False, pn=PN)
+        self.f = dict(soc=60.0, hus=500.0, pv=0.0, doev=False, vend=False, svartid=0.0, ur_s=0, frys=False, gen3=False, streng=False, pn=PN, nul_w=400.0, hvil_kw=0.2)
         self.f.update(f)
         self.reg = {}
         self.batt = self.net = self.ud = 0.0  # sandheden: batt + = ladning; net + = køb; ud = inverterens AC (+ = ud af inverteren)
@@ -103,8 +105,24 @@ class Verden:
             b = self.reg['vpp_power'] / 100 * f['pn']
             if b > 0 and self.reg['vpp_allow_ac_charging'] != 'Enabled':
                 b = min(b, max(0.0, pv - hus))
+            hviler = 0 <= self.reg['vpp_power'] < 5
+            if hviler and not f['gen3']:  # (målt af ejere: 0 % aflader og sælger; 1 % holder kun med lov til at lade fra nettet og loft nok)
+                if self.reg['vpp_power'] == 0:
+                    b = -f['nul_w']
+                elif self.reg['vpp_allow_ac_charging'] == 'Enabled' and self.reg['vpp_ac_charge_max_power_2'] >= f['hvil_kw']:
+                    b = min(185.0, max(10.0, pv - hus))
+                    if self.reg['vpp_ac_charge_max_power_2'] > 1:  # (uden et lavt loft lader den fra nettet: bess-manager#887)
+                        b = max(b, 330.0)
+                else:
+                    b = -80.0
             if b < 0 and soc <= 10:
                 b = 0.0
+            if hviler and f.get('ulydig'):  # (solen lader alligevel)
+                b = max(0.0, pv - hus)
+            if hviler and f.get('aflader'):  # (tolker ordren som noget andet)
+                b = -3000.0
+            if hviler and f.get('lukker'):  # (lukker ned for solen i stedet for at sende den ud)
+                pv = min(pv, hus)
         else:  # selvforbrug
             b = max(-3000.0, min(3000.0, pv - hus)) if (pv >= hus or soc > 10) else 0.0
         if soc >= 100 and b > 0:
@@ -189,6 +207,8 @@ async def ny(kanal, **f):
         navn = e.split('.', 1)[1].removeprefix(f'{V.p}_')
         V.log.append((call.service, navn, v))
         await asyncio.sleep(V.f['svartid'])
+        if navn in V.f.get('fejler', ()):  # (… og dette melder fejl)
+            raise HomeAssistantError(f'{navn} afvist')
         if navn in V.f.get('afvis', ()):  # (dette register tager ikke imod – solax_modbus melder ingen fejl)
             return
         if navn not in V.reg:

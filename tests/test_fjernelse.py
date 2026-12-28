@@ -388,7 +388,7 @@ async def growatt(svarer=True, slip=None):
     hass.states.async_set(f'sensor.{p}_battery_soc', '50')
     await inverter(hass, [FValg(f'select.{p}_vpp_remote_control', 'Disabled', ['Disabled', 'Enabled']), FTal(f'number.{p}_vpp_power', 0),
                           FTal(f'number.{p}_grid_export_limit', 80), FValg(f'select.{p}_limit_grid_export', 'Enabled', ['Disabled', 'Enabled']),
-                          FTal(f'number.{p}_vpp_ac_charge_max_power_2', 0, 30), FValg(f'select.{p}_vpp_allow_ac_charging', 'Disabled', ['Disabled', 'Enabled']),
+                          FTal(f'number.{p}_vpp_ac_charge_max_power_2', 3, 30), FValg(f'select.{p}_vpp_allow_ac_charging', 'Disabled', ['Disabled', 'Enabled']),
                           FTal(f'number.{p}_vpp_time', 0)])
     entry = await opsaet(hass, 'growatt', f'sensor.{p}_battery_soc')
     K, KO = sys.modules['custom_components.wattlas.kerne'], sys.modules['custom_components.wattlas.kontrol']
@@ -400,6 +400,7 @@ async def growatt(svarer=True, slip=None):
     await asyncio.sleep(0.2); await hass.async_block_till_done()
     assert st(hass, f'select.{p}_vpp_remote_control') == 'Enabled' and st(hass, f'number.{p}_grid_export_limit') == '0.0', \
         (st(hass, f'select.{p}_vpp_remote_control'), st(hass, f'number.{p}_grid_export_limit'))
+    assert float(st(hass, f'number.{p}_vpp_ac_charge_max_power_2')) == 0.2, 'hvilet (1.1.17)'
     k = KS.kanal(hass)
     assert not K._tilbage(hass, k, '{{ true }}'), 'et af kanalens flag står (fx Huaweis salgsloft, der ikke kan læses tilbage): ikke givet tilbage'
     INV.svarer = svarer
@@ -418,6 +419,7 @@ async def growatt(svarer=True, slip=None):
     if svarer:
         assert st(hass, f'select.{p}_vpp_remote_control') == 'Disabled', 'Wattlas\' fjernstyring skal være slået fra på inverteren'
         assert st(hass, f'number.{p}_grid_export_limit') == '80.0', 'din egen eksportgrænse skal tilbage'
+        assert float(st(hass, f'number.{p}_vpp_ac_charge_max_power_2')) == 3, 'dit eget loft for ladning fra nettet skal tilbage'
         assert issue(hass) == 'fjernet', issue(hass)
         print('Growatt: VPP slået fra og eksportgrænsen tilbage på inverteren, beskeden "fjernet": OK')
     else:

@@ -24,6 +24,9 @@ class Kontakt(Indstilling, SwitchEntity):
             from .batterisalg import navne
             a = navne(self.hass)  # (1.1.1: salgsvalget er kanalens – "Export First" på Solarman, "Selling first" på ESPHome, "0" på SunMate)
             return {"arbejdstilstand": a.entitet if a else None, "salgsvalg": a.salg if a else None}
+        if self.entity_id == "switch.wattlas_tidligt_solsalg":  # 1.1.17: kortet viser den kun på en kanal, der kan
+            from .tidligtsalg import kan
+            return {"kan": kan(self.hass)}
         return None
 
     async def async_added_to_hass(self) -> None:
