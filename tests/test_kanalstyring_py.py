@@ -339,10 +339,17 @@ async def kanal(mappe, runder):
                 if mappe == 'growatt' and y[0] and y[0][-1] == ('select', 'select_option', 'select.min_growatt_vpp_remote_control', 'Enabled') and p[0][-1:] == [tid10]:
                     # bevidst forskel (1.1.11): tiden skrives igen, lige efter fjernstyringen er slået til. YAML'en ventede til næste minut
                     p = (p[0][:-1], *p[1:]); n['growatt_tid_igen'] = n.get('growatt_tid_igen', 0) + 1
+                af = [('select', 'select_option', 'select.min_growatt_vpp_remote_control', 'Disabled'), ('number', 'set_value', 'number.min_growatt_vpp_power', 0.0)]
+                if mappe == 'growatt' and p[0][:2] == af and y[0][:2] == af[::-1]:
+                    # bevidst forskel (1.1.18): fjernstyringen slås fra, før VPP Power sættes til 0 (0 % med fjernstyringen til er Grid First)
+                    p = (y[0][:2] + p[0][2:], *p[1:]); n['growatt_fra_foerst'] = n.get('growatt_fra_foerst', 0) + 1
+                pw0 = ('number', 'set_value', 'number.min_growatt_vpp_power', 0.0)
+                if mappe == 'growatt' and p[0][:1] == [pw0] and (*pw0[:3], 1.0) in p[0] and float(tilst['number.min_growatt_vpp_power']) < 0:
+                    p = (p[0][1:], *p[1:]); n['growatt_salg_stop'] = n.get('growatt_salg_stop', 0) + 1  # bevidst forskel (1.1.18): et salg stoppes, før loftet skrives
                 hv = {'number.min_growatt_vpp_power': 1.0, 'number.min_growatt_vpp_ac_charge_max_power_2': .2, 'select.min_growatt_vpp_allow_ac_charging': 'Enabled'}
                 if mappe == 'growatt' and any(x[2:] in (('number.min_growatt_vpp_power', 1.0), ('number.min_growatt_vpp_ac_charge_max_power_2', .2)) for x in p[0]):
                     # bevidst forskel (1.1.17): hvil = 1 % med et loft på 0,2 kW og lov til at lade fra nettet. YAML'en satte 0 %, og så aflader
-                    # inverteren. Tager den ikke imod loftet eller loven, holdes der med 0 % som før. Alt andet (nedtællingen, fjernstyringen, flagene) er ens – og kun, hvor YAML'en også hviler
+                    # inverteren. Fejler skrivningen af loftet eller loven, holdes der med 0 % som før. Alt andet (nedtællingen, fjernstyringen, flagene) er ens – og kun, hvor YAML'en også hviler
                     uden = lambda k: [x for x in k if x[2] not in hv]  # noqa: E731
                     pw = [x[3] for x in y[0] if x[2] == 'number.min_growatt_vpp_power'] or [float(tilst['number.min_growatt_vpp_power'])]
                     assert pw == [0] and uden(y[0]) == uden(p[0]) and all(

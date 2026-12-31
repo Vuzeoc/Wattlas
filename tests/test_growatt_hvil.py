@@ -2,11 +2,12 @@
 # fra nettet på 0,2 kW holdt batteriet mellem −5 og +15 W i en uge (målt af en ejer af en MOD 8KTL3-XH med APX, 0xAHA/Growatt_ModbusTCP#504).
 # Og dødzonen: skyer må ikke skifte mellem hvil og fri hvert minut. Kør: python tests/test_growatt_hvil.py
 import asyncio
+import types
 
 from homeassistant.util import dt as dt_util
 
 from falsk_growatt import GW_P, koer, ny, program
-from custom_components.wattlas import kanalstyring as KS, maalekilde as MK
+from custom_components.wattlas import kanalstyring as KS, maalekilde as MK, mellemled_entitet as ME
 from custom_components.wattlas.strompris import Laeser
 
 AC, LOFT, P = 'vpp_allow_ac_charging', 'vpp_ac_charge_max_power_2', 'vpp_power'
@@ -78,21 +79,93 @@ async def holdet():
     assert V.reg[LOFT] == 3.0 and V.st(EGET) == '', (V.reg, V.st(EGET))
 
 
+async def loft_laeses_nul():
+    """1.1.18, målt hos ejeren 28.–30/12: loftet læses tilbage som 0 kW. Hvilet blev ét minut med 1 % og ti minutter med 0 % (Grid First: aflader
+    350–580 W og sælger) i ring, 69 skift på 19 timer. Nu bliver det på 1 %, hele tiden."""
+    hass, V = await hviler(loft_nul=True)
+    ME.dt_util = types.SimpleNamespace(**{**vars(dt_util), 'utcnow': lambda t0=V.nu, r=dt_util.utcnow: r() + (V.nu - t0)})  # (ordrerne glemmes efter 10 min på samme ur)
+    for i in range(45):
+        await koer(hass, V, 60)
+        assert (V.reg[P], V.reg['vpp_remote_control'], V.reg['vpp_time']) == (1, 'Enabled', 10) and V.batt >= 0, (i, V.reg, V.batt)
+    skrevet = [x for x in inv(V) if x[0] in (P, AC, 'vpp_remote_control')]
+    assert sorted(n for n, _ in skrevet) == sorted((P, AC, 'vpp_remote_control')), ('hver én gang på 45 minutter', skrevet)
+    loft = [x for x in inv(V) if x[0] == LOFT]
+    assert set(loft) == {(LOFT, 0.2)} and len(loft) >= 44, ('sendes igen, hver gang inverteren viser noget andet', len(loft))
+    # HA viser et gammelt 0,2, men Wattlas' seneste ordre var en ladnings loft: det sendes, før der hviles
+    hass.data['wattlas_ordrer'][f'number.{GW_P}_{LOFT}'] = (3.0, [], ME.dt_util.utcnow().timestamp())
+    V.S(f'number.{GW_P}_{LOFT}', 0.2); V.log.clear(); await koer(hass, V)
+    assert (LOFT, 0.2) in inv(V), inv(V)
+    # og efter en ladning: tilbage til 1 %, ikke gennem en time med 0 %
+    V.S('number.wattlas_growatt_netladestroem', 60.0); program(V, soc=80, net=True); V.S('switch.wattlas_growatt_netladning', 'on')
+    await koer(hass, V, 60)
+    assert V.reg[P] == 50, V.reg
+    program(V, soc=60, net=False); V.S('switch.wattlas_growatt_netladning', 'off')
+    for i in range(15):
+        await koer(hass, V, 60)
+        assert V.reg[P] == 1, (i, V.reg)
+    ME.dt_util = dt_util
+
+
+async def smaat():
+    """(audit) Et salg stoppes, før loftet skrives. Viser inverteren Allow AC charging som Disabled, skrives den højst hvert 10. minut under en
+    ladning (den gemmes i inverteren)."""
+    hass, V = await hviler()
+    await koer(hass, V)
+    V.reg[P] = -50.0; V.reg[LOFT] = 3.0; V.vis(); V.log.clear(); await koer(hass, V)
+    navne = inv(V)
+    assert navne[0] == (P, 0) and (LOFT, 0.2) in navne and V.reg[P] == 1, navne
+    hass, V = await hviler(afvis=(AC,), soc=40.0)
+    V.S('number.wattlas_growatt_netladestroem', 60.0); program(V, soc=80, net=True); V.S('switch.wattlas_growatt_netladning', 'on'); V.log.clear()
+    for _ in range(8):
+        await koer(hass, V, 60)
+    assert V.reg[P] == 50 and sum(x[0] == AC for x in inv(V)) <= 1, inv(V)
+
+
+async def slip_raekkefoelge():
+    """Fra hvil/ladning til egen drift: fjernstyringen slås fra FØR VPP Power sættes til 0 – ellers er inverteren kort i Grid First med 0 %. Tager
+    den ikke imod "fra" (fejl), stoppes ladningen alligevel."""
+    hass, V = await hviler()
+    await koer(hass, V)
+    V.log.clear(); program(V, soc=30, power=6000); await koer(hass, V)
+    par = [x for x in inv(V) if x[0] in (P, 'vpp_remote_control')]
+    assert par[0] == ('vpp_remote_control', 'Disabled') and par[-1] == (P, 0) and V.tilstand() == 'selv', par
+    hass, V = await hviler()
+    await koer(hass, V)
+    V.reg[P] = 50.0; V.vis(); V.f['fejler'] = ('vpp_remote_control',)
+    program(V, soc=30, power=6000); await koer(hass, V)
+    assert V.reg[P] == 0 and V.st('switch.wattlas_growatt_vpp_styret') == 'on', ('stoppet, og der prøves igen', V.reg)
+    V.f['fejler'] = (); await koer(hass, V)
+    assert V.reg['vpp_remote_control'] == 'Disabled' and V.st('switch.wattlas_growatt_vpp_styret') == 'off', V.reg
+
+
+async def afbrudt_slip():
+    """(review) En ny kørsel, der vil hvile, afbryder slippet, mens "fra" skrives: den gamle må ikke skrive VPP Power 0 oven i."""
+    for vent in (0.01, 0.07):
+        hass, V = await hviler()
+        await koer(hass, V, 60)
+        V.f['svartid'] = 0.05
+        program(V, soc=30, power=6000); await asyncio.sleep(vent)
+        program(V, soc=60, power=0); await asyncio.sleep(1.5); await hass.async_block_till_done()
+        assert (V.reg[P], V.reg['vpp_remote_control']) == (1, 'Enabled'), (vent, V.reg)
+
+
 async def tager_ikke_imod():
-    """Tager inverteren ikke imod loftet eller Allow AC charging (stille eller med en fejl): 0 % som før 1.1.17 – aldrig 1 % uden dem, holdet og
-    nedtællingen går ikke tabt, og der skrives ikke hvert minut i et hvil på mange timer."""
+    """Fejler skrivningen af loftet eller Allow AC charging: 0 % som før 1.1.17, og et nyt forsøg efter 10 min. Siges der stille nej, bliver det på
+    1 % (1.1.18) – ingen skift. Allow AC charging gemmes i inverteren og skrives højst hvert 10. minut; loftet gemmes ikke."""
     for navn in (AC, LOFT):
         for hvordan in ('afvis', 'fejler'):
             hass, V = await hviler(**{hvordan: (navn,)})
             for _ in range(9):
                 await koer(hass, V, 60)
             n = lambda: len([x for x in inv(V) if x[0] == navn])  # noqa: E731
-            assert (V.reg[P], V.reg['vpp_time'], V.reg['vpp_remote_control'], V.tilstand()) == (0, 10, 'Enabled', 'vpp'), (navn, hvordan, V.reg)
-            assert n() == 1 and (P, 1) not in inv(V), (navn, hvordan, inv(V))
+            stille = hvordan == 'afvis'
+            assert (V.reg[P], V.reg['vpp_time'], V.reg['vpp_remote_control'], V.tilstand()) == (stille, 10, 'Enabled', 'vpp'), (navn, hvordan, V.reg)
+            assert (n() == 1 or (stille and navn == LOFT)) and (P, 0 if stille else 1) not in inv(V), (navn, hvordan, inv(V))
+            foer = n()
             hass.data['wattlas_ordrer'].clear(); V.frem(120)  # (ordren er blevet gammel: et nyt forsøg)
             V.f[hvordan] = ()
             await koer(hass, V)
-            assert n() == 2 and V.reg[P] == 1 and (V.reg[LOFT], V.reg[AC]) == (0.2, 'Enabled'), (navn, hvordan, V.reg, inv(V))
+            assert n() == foer + 1 and V.reg[P] == 1 and (V.reg[LOFT], V.reg[AC]) == (0.2, 'Enabled'), (navn, hvordan, V.reg, inv(V))
             V.S('switch.emhass_har_overtaget', 'off'); await hass.async_block_till_done(); await koer(hass, V)
             assert (V.reg[LOFT], V.reg[AC]) == (3.0, 'Disabled'), (navn, hvordan, V.reg)
 
@@ -255,7 +328,7 @@ async def slipper():
 
 
 async def main():
-    for f in (reserven, slipper, holdet, tager_ikke_imod, fri_og_noedstop, ellers_nul, skift, maalingen, doedzonen):
+    for f in (loft_laeses_nul, smaat, slip_raekkefoelge, afbrudt_slip, reserven, slipper, holdet, tager_ikke_imod, fri_og_noedstop, ellers_nul, skift, maalingen, doedzonen):
         await f()
         print(f.__name__, 'ok')
 

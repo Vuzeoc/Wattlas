@@ -392,13 +392,16 @@ class Growatt(_Eksport):
         await self.kald("select", "select_option", self.AC, {"option": "Enabled"})
 
     async def _hvil(self) -> bool:
-        """Loftet og lov til at lade fra nettet, før batteriet hviler med 1 %. Sand først, når HA viser begge: uden dem er 1 % en ladning fra nettet
-        eller en afladning – så holdes der med 0 % som før 1.1.17. Tager inverteren ikke imod, prøves der hvert 10. minut (FORSINKET_S)."""
+        """Loftet og lov til at lade fra nettet, før batteriet hviler med 1 %. Falsk (hold med 0 %): loftet findes ikke, eller en skrivning fejlede
+        (prøves igen efter FORSINKET_S). 1.1.18: det, HA viser bagefter, afgør det ikke. Hos en ejer læses loftet tilbage som 0, og så skiftede
+        hvilet mellem 1 % og 0 % hvert 11. minut. Uden loftet er 1 % en lille ladning (målt 115–330 W) eller afladning (80 W, i korte minutter op til 500 W) – 0 % var 350–580 W."""
         nu, fejl = self.L.nu().timestamp(), f"{DOMAIN}_growatt_hvil_fejl"
         if self.uden_loft() or not er_tal(self.i(self.LOFT)) or 0 <= nu - self.hass.data.get(fejl, 0) < FORSINKET_S:
             return False
         try:
-            if not _ens(self.sidst(self.LOFT), self.HVIL_KW) or self.anden(self.LOFT, self.HVIL_KW):
+            if tal(self.i(self.POWER), 0) < 0:  # et salg stoppes, før loftet skrives
+                await self.kald("number", "set_value", self.POWER, {"value": 0})
+            if not _ens(self.i(self.LOFT), self.HVIL_KW) or self.anden(self.LOFT, self.HVIL_KW):  # (gemmes ikke i inverteren: må skrives hvert minut)
                 await self._loft(self.HVIL_KW)
             if self.i(self.AC) != "Enabled" and self.sidst(self.AC) != "Enabled":
                 await self._ac_til()
@@ -406,7 +409,7 @@ class Growatt(_Eksport):
             self.hass.data[fejl] = nu
             _LOGGER.warning("Wattlas: batteriet hviler med VPP Power 0 %% – loftet eller Allow AC charging kunne ikke sættes: %s", e)
             return False
-        return _ens(self.i(self.LOFT), self.HVIL_KW) and self.i(self.AC) == "Enabled"
+        return True
 
     async def styr(self, start: bool = False) -> None:
         b = self.beslut()
@@ -423,7 +426,7 @@ class Growatt(_Eksport):
             if tilstand == "lad":
                 if not self.uden_loft() and (abs(tal(self.i(self.LOFT), -1) - kw) >= 0.05 or self.anden(self.LOFT, kw)):
                     await self._loft(kw)
-                if ac != "Enabled":  # (gemmes i inverteren – kun ved skift)
+                if ac != "Enabled" and self.sidst(self.AC) != "Enabled":  # (gemmes i inverteren – kun ved skift, og højst hvert 10. minut)
                     await self._ac_til()
             ny = self.HVIL if hvil else 0 if tilstand == "gem" else procent  # (salg: negativ)
             if tal(self.i(self.POWER), -999) != ny or self.anden(self.POWER, ny):
@@ -437,8 +440,15 @@ class Growatt(_Eksport):
                 await self.kald(*tid)  # 1.1.11: nogle starter først på en tid skrevet, mens fjernstyringen er slået til – ellers først næste minut
             return
         if self.til("vpp_styret"):  # kun Wattlas' egen fjernstyring slås fra – har du selv slået den til, røres den ikke
+            fejl = None
+            try:
+                await self.kald("select", "select_option", self.FJERN, {"option": "Disabled"})
+            except Exception as e:  # noqa: BLE001 – (ikke "finally": afbrydes kørslen af en nyere, må den gamle ikke skrive 0 oven i)
+                fejl = e
+            # 1.1.18: bagefter – 0 % med fjernstyringen til er Grid First, som aflader. Også når "fra" fejlede: så stopper en ladning
             await self.kald("number", "set_value", self.POWER, {"value": 0}, fortsaet=True)
-            await self.kald("select", "select_option", self.FJERN, {"option": "Disabled"})
+            if fejl:
+                raise fejl
             await self.saet("vpp_styret", False)
         if not styrer and self.til("salg_stoppet"):  # et stoppet solsalg må ikke blive stående: din egen eksportgrænse tilbage
             await self.kald("switch", "turn_on", "switch.wattlas_solsalg", fortsaet=True, inverter=False)

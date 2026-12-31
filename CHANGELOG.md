@@ -2,6 +2,19 @@
 
 Wattlas er i **alpha**: den kører dagligt hos udvikleren, men er ikke afprøvet i mange huse endnu.
 
+## 1.1.18 – Growatt: hvilet skifter ikke længere frem og tilbage · elbil: laderen siger "sat i", men bilen er kørt
+- **Growatt (GEN4/VPP): batteriet bliver i hvil på 1 %.** Målt hos en ejer af en MOD 10KTL3-XH med 1.1.17: ét minut med *VPP Power* 1 % og ti minutter med 0 % i ring, 69 skift på 19 timer. Ved 0 % aflader inverteren 350–580 W, og noget af det bliver solgt
+  - Årsag: Wattlas sætter loftet *VPP AC Charge Max Power 2* til 0,2 kW, men inverteren viser det som 0 bagefter. Wattlas troede så, at loftet ikke var taget imod, og gik tilbage til 0 %. Nu afgør det, der vises, ikke hvilet. 0 % bruges kun, når skrivningen fejler, eller når loftet eller *VPP Allow AC charging* ikke findes eller ikke kan læses
+  - Viser inverteren noget andet end 0,2 kW, sendes loftet igen hvert minut. Det gemmes ikke i inverterens hukommelse
+  - Går Wattlas fra hvil til inverterens egen drift, slås fjernstyringen nu fra, før *VPP Power* sættes til 0. Før var inverteren kort på 0 % med fjernstyringen til. Nødstoppet sætter stadig 0 først, så en ladning stoppes, også hvis resten fejler
+  - Om 0,2 kW er nok til et batteri på 20 kWh, vides ikke endnu. Samme ejer så 0–500 W afladning i de korte minutter på 1 %. Virker loftet slet ikke, kan batteriet i stedet lade lidt fra nettet (andre har målt 115–330 W)
+  - Prøvet i test mod en falsk inverter, der viser loftet som 0, ikke på en rigtig
+- **Elbil: Wattlas opdager nu, at bilen er kørt, også når laderen ikke gør.** Set hos udvikleren 28/12: bilen kørte kl. 06:05, men laderen blev ved med at melde *Finishing*. Wattlas regnede så med en tom bil, der manglede 61 kWh, og prøvede at starte den igen og igen til kl. 13:20
+  - Siger bilens eget stik, at den er taget ud, er bilen kørt hjemmefra, og har laderen ikke meldt noget nyt i 5 minutter før det, regnes bilen som kørt: ude af planen og ingen startforsøg. Holder bilen hjemme, gælder laderen som før. Blev bilen sat i mere end en halv time fra laderen, sidder den nok i et andet stik, og så gælder laderen også
+  - Det slutter, når laderen melder noget nyt (også efter en genindlæsning) eller giver strøm, eller når bilen er sat i hjemme igen. Vælger du *Lad nu*, prøves der altid
+  - Kræver, at bilens stik og placering er valgt i opsætningen, og at bilen har siddet i laderen, siden Home Assistant sidst startede. Ellers er alt som før
+  - Prøvet i test, ikke på en rigtig lader
+
 ## 1.1.17 – sælg solen først, når prisen er høj (eksperimentel) · Growatt: batteriet hviler uden at aflade
 - **Ny mulighed: sælg solen først, når prisen er høj.** Er salgsprisen højere om morgenen end midt på dagen, sælges morgensolen, og batteriet fyldes af solen senere samme dag. Før ladede inverteren altid batteriet først, også når planen hellere ville sælge
   - Slået fra som standard. Findes under *Styring → Indstillinger til optimeringen* med *Avanceret* slået til

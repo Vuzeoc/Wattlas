@@ -831,6 +831,72 @@ async def main():
         assert s.soc == foer, 'uret begynder forfra'
         assert (await trin(14)).attributes['bil_soc'] is None and s.soc[0] is None, ('ude: bilens tal bruges ikke', ude)
 
+    # 1.1.18: bilen er kørt, men laderen melder stadig, at den sidder i (28/12: "Finishing" i otte timer – 61 kWh i planen og starter hvert 5. min)
+    ST = {**HJ, 'bil_stik': 'binary_sensor.kabel'}
+    assert M.VAEK_S == 300; M.VAEK_S = 0
+    async def sat_i(**k):
+        S('binary_sensor.kabel', 'on'); S('device_tracker.bil', 'home'); S('sensor.bil_soc', 100); S('sensor.wattlas_lader_plan', 0)
+        await ny(**ST); await til('klar'); st = await trin(2, status='Finishing', **k)
+        assert st.attributes['tilsluttet'] is True and st.attributes['bil_soc'] == 100, st
+    async def koert():
+        await sat_i(); S('binary_sensor.kabel', 'off'); S('sensor.wattlas_lader_plan', 11000); S('device_tracker.bil', 'not_home'); st = await trin(2)
+        assert st.attributes['tilsluttet'] is False and not fysik['til'] and st.state == 'frakoblet', ('kørt: laderen hænger', st)
+    await sat_i(); S('sensor.bil_soc', 50); S('binary_sensor.kabel', 'off'); S('sensor.wattlas_lader_plan', 11000)
+    st = await trin(40); assert st.attributes['tilsluttet'] is True and fysik['til'], ('hjemme: et falsk "ude" fra bilen må ikke lade den stå uden strøm', st)
+    await koert(); kald.clear()
+    for kabel, hjem in (('off', 'not_home'), ('off', 'home'), ('on', 'Arbejde'), ('unavailable', 'not_home'), ('off', 'unavailable')):
+        S('binary_sensor.kabel', kabel); S('device_tracker.bil', hjem); st = await trin(40)
+        assert st.attributes['tilsluttet'] is False and not any(k[1] == 'turn_on' for k in kald), ('væk hele turen', kabel, hjem, st)
+    S('sensor.bil_soc', 5); S('device_tracker.bil', 'home'); S('binary_sensor.kabel', 'on'); st = await trin(40)
+    assert st.attributes['tilsluttet'] is True and fysik['til'] and st.attributes['bil_soc'] == 5, ('hjemme og sat i igen: lader, også når laderen intet nyt har meldt', st)
+    for hjem in ('unavailable', 'unknown'):  # placeringen mangler: hellere en bil for meget i planen end en, der ikke lades
+        await koert(); S('device_tracker.bil', hjem); S('binary_sensor.kabel', 'on'); assert (await trin(2)).attributes['tilsluttet'] is True, hjem
+    await koert(); st = await trin(40, status='Preparing')
+    assert st.attributes['tilsluttet'] is True and fysik['til'], ('laderen melder noget nyt: en gæst, der lader', st)
+    await koert(); await til('lad_nu'); st = await trin(40)
+    assert fysik['til'] and st.attributes['tilsluttet'] is True, ('Lad nu er brugerens eget valg', st)
+    await sat_i(); await til('lad_nu'); S('sensor.bil_soc', 60); await trin(40); assert fysik['til']
+    S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'not_home'); st = await trin(3)
+    assert st.attributes['tilsluttet'] is True and fysik['til'], ('laderen giver strøm: en bil sidder i', st)
+    await sat_i(); S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'unavailable'); assert (await trin(3)).attributes['tilsluttet'] is True, 'placeringen mangler'
+    await sat_i(); S('binary_sensor.kabel', 'unavailable'); S('device_tracker.bil', 'not_home')
+    assert (await trin(3)).attributes['tilsluttet'] is True, 'et udfald i bilens data er ikke en bil, der er kørt'
+    # en gæst i laderen, mens din egen bil tages ud et andet sted, eller kun står hjemme
+    for kabel, hjem in (('on', 'Arbejde'), ('off', 'home'), ('on', 'unavailable')):
+        S('binary_sensor.kabel', kabel); S('device_tracker.bil', hjem); await ny(**ST); await til('klar'); await trin(2, status='Finishing')
+        S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'not_home')
+        assert (await trin(3)).attributes['tilsluttet'] is True, ('gæsten bliver', kabel, hjem)
+    S('binary_sensor.kabel', 'on'); await ny(**{**ST, 'bil_hjem': None}); await til('klar'); await trin(2, status='Finishing')
+    S('binary_sensor.kabel', 'off'); assert (await trin(3)).attributes['tilsluttet'] is True, 'uden bilens placering: som før'
+    await sat_i(); await til('lad_nu'); await trin(2); await til('lad_nu'); S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'not_home'); fysik['til'] = False; st = await trin(2, bil=False)
+    assert st.attributes['tilsluttet'] is False and hass.states.get('select.wattlas_lader_tilstand').state == 'klar', ('kørt under Lad nu: tilbage til Auto', st)
+    # laderen meldte noget nyt lige før, bilen sagde "ude" (en gæst sat i, mens bilens tal var forsinket): laderen gælder
+    M.VAEK_S = 300; await sat_i(); S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'not_home')
+    assert (await trin(3)).attributes['tilsluttet'] is True
+    M.VAEK_S = 0
+    # laderen giver strøm, uden at dens status skifter: der sidder en bil i, også når den bliver færdig
+    await koert(); S('sensor.wattlas_lader_plan', 0); fysik['til'] = True; st = await trin()
+    assert st.attributes['tilsluttet'] is True and st.attributes['effekt_w'] > 1000, st
+    fysik['til'] = False; assert (await trin(3)).attributes['tilsluttet'] is True, 'gæsten er kun færdig'
+    # bilens tal hænger: laderen meldte "fri", mens bilen stadig sagde "sat i" – så er det en gæst, der sidder i nu
+    await sat_i(); assert (await trin(2, status='Available')).attributes['tilsluttet'] is False
+    S('sensor.wattlas_lader_plan', 11000); await trin(2, status='Finishing')
+    S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'not_home'); st = await trin(40)
+    assert st.attributes['tilsluttet'] is True and any(k[1] == 'turn_on' for k in kald), ('gæsten lades', st)
+    # din egen bil blev sat i længe før laderen fik en bil: den lader et andet sted hjemme, og en anden bil sidder i laderen
+    for samtidig in (1e-9, 1800):
+        M.SAMTIDIG_S = samtidig; S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'home'); S('sensor.bil_soc', 50); S('sensor.wattlas_lader_plan', 0)
+        await ny(**ST); await til('klar'); await trin(2, status='Available'); S('binary_sensor.kabel', 'on'); await trin(2, status='Preparing'); await trin(2, status='Finishing')
+        S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'not_home'); st = await trin(3)
+        assert st.attributes['tilsluttet'] is (samtidig < 1), (samtidig, st)
+    # meldes laderen fri bagefter, er bilen ikke længere "kørt" – laderens stik er kendt nu
+    s = hass.data[M.NOEGLE]; assert s.vaek; s.stik_kendt = False; await trin(2, status='Available'); assert s.vaek is None and s.stik_kendt is True
+    # en lader, hvis "fri" Wattlas ikke kender: at bilen er kørt, gør ikke laderens stik kendt
+    fysik['status'] = 'Finishing'; await sat_i(); hass.data[M.NOEGLE].stik_kendt = False; S('binary_sensor.kabel', 'off'); S('device_tracker.bil', 'not_home'); st = await trin(2)
+    assert st.attributes['tilsluttet'] is False and hass.data[M.NOEGLE].stik_kendt is False, 'stikket er kendt fra laderen, ikke fra bilen'
+    fysik['status'] = None; S('device_tracker.bil', 'home'); S('sensor.bil_soc', 50); S('binary_sensor.kabel', 'on'); S('sensor.wattlas_lader_plan', 0)
+    print('Bilen kørt, mens laderen hænger på "sat i": OK')
+
     # laderen melder selv en fejl: den startes ikke, det siges, og det ladede huskes
     await ny(); await til('lad_nu'); await trin(20); ladet = float(hass.states.get('number.wattlas_lader_ladet').state)
     assert fysik['til'] and ladet > 0

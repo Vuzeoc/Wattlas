@@ -314,11 +314,14 @@ Sådan styres:
 - **Gem batteriet** (batteriet skal hverken lade eller aflade) = *VPP Power* 1 % med *VPP AC Charge Max Power 2* på 0,2 kW og *VPP Allow AC charging*
   på *Enabled* (1.1.17). Før var det 0 %, men en ejer af en MOD 10KTL3-XH har målt, at inverteren så går i *Grid First*, aflader 370–430 W og
   sælger det, også med eksportgrænsen på 0 %. De nye tal har en ejer af en MOD 8KTL3-XH med APX-batteri brugt i en uge: batteriet lå mellem −5 og
-  +15 W, og med sol ladede det ca. 185 W. Med 0,1 kW afladede det stadig 80 W. Gennem Wattlas er det **ikke prøvet** på en rigtig
-  Growatt, og om 0,2 kW er nok til et større batteri, vides ikke. Dit eget loft huskes, før det
-  ændres første gang, og sættes tilbage, når Wattlas slipper inverteren. Mens Wattlas styrer, bliver Wattlas' tal stående.
+  +15 W, og med sol ladede det ca. 185 W. Med 0,1 kW afladede det stadig 80 W. Gennem Wattlas er det kun set i korte minutter på en MOD 10KTL3-XH
+  med ca. 20 kWh batteri: 0–500 W afladning. Om 0,2 kW er nok til så stort et batteri, vides ikke. Dit eget loft huskes, før det
+  ændres første gang, og sættes tilbage, når Wattlas slipper inverteren. Viser inverteren loftet som 0, før Wattlas ændrer det, kender Wattlas ikke dit rigtige tal: så husker den 0, og du skal
+  selv sætte loftet bagefter. Mens Wattlas styrer, bliver Wattlas' tal stående.
   Går Home Assistant ned imens, slipper inverteren batteriet efter 10 minutter, men loftet og *VPP Allow AC charging* står, til Home Assistant kører igen.
-  Findes loftet ikke (trefaset GEN3), kan det eller *VPP Allow AC charging* ikke læses, eller tager inverteren ikke imod dem, bruges 0 % som før.
+  Findes loftet ikke (trefaset GEN3), kan det eller *VPP Allow AC charging* ikke læses, eller fejler skrivningen, bruges 0 % som før. Hos en ejer
+  af en MOD 10KTL3-XH vises loftet som 0 kW, lige efter det er sat. Fra 1.1.18 bliver Wattlas på 1 % alligevel og sender loftet igen hvert minut
+  (det gemmes ikke i inverteren). Før skiftede hvilet mellem 1 % og 0 % hvert 11. minut.
 - Hvilet stopper også solladning, så med soloverskud (over 200 W) får inverteren lov at køre selv i stedet – overskuddet lades, intet aflades.
   Den hviler først igen, når overskuddet har været væk i 5 minutter (1.1.17), så skyer ikke skifter tilstanden hele tiden. Imens kan batteriet dække
   huset. Mangler huset over 1000 W, eller er batteriet nede på programmets SOC (reserven eller planens mål), hviler batteriet med det samme.

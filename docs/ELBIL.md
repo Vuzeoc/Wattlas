@@ -175,6 +175,11 @@ fra nettet, viger det for bilen.
   (det kræver bilens stik under *Konfigurer → Bilen*). Du får besked igen, når den svarer. Vagten ændrer ikke ladningen.
   For OCPP genindlæser Wattlas selv laderens integration, højst én gang i timen og 3 gange i døgnet, og aldrig i skygge eller på *Fra*. Det kan slås fra på fanen Elbil
   (*Genindlæs laderen, når den er tavs*). Beskeden kommer, når en genindlæsning ikke har hjulpet i 15 minutter.
+- **Laderen siger "sat i", men bilen er kørt** (fra 1.1.18). Siger bilens eget stik, at den er taget ud, er bilen kørt hjemmefra, og har laderen ikke meldt noget nyt i 5 minutter
+  før det, regner Wattlas bilen som kørt: den er ude af planen, og laderen startes ikke. Det slutter, når laderen melder noget nyt eller giver strøm, eller når bilen er sat i hjemme igen. En
+  genindlæsning af laderen tæller som noget nyt, og det samme gør et udfald i bilens placering, mens den sidder i et andet sted. Sættes en gæsts bil i, uden at laderen melder noget, kan Wattlas
+  ikke se den: vælg *Lad nu*. Lader din egen bil i et andet stik hjemme, mens en anden bil sidder i laderen, kan Wattlas kun kende forskel, når den har set bilen blive sat i laderen, og
+  der er mere end en halv time imellem. Det kræver bilens stik og placering under *Konfigurer → Bilen*, og at bilen har siddet i laderen, siden Home Assistant sidst startede.
 - I skygge vises kun, hvad Wattlas ville gøre – laderen får intet, heller ikke når Home Assistant lukker.
 - Deaktiveres eller fjernes Wattlas, mens Wattlas styrer laderen, stoppes den, og din egen strøm sættes tilbage.
 - Wattlas erstatter ikke sikringer, HPFI eller laderens egne værn. Spørg din elinstallatør, hvis du er i tvivl.

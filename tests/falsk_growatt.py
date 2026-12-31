@@ -106,12 +106,13 @@ class Verden:
             if b > 0 and self.reg['vpp_allow_ac_charging'] != 'Enabled':
                 b = min(b, max(0.0, pv - hus))
             hviler = 0 <= self.reg['vpp_power'] < 5
+            loft = self.reg.get('vpp_ac_charge_max_power_2', 0) or (self.loft_sand if f.get('loft_nul') else 0)
             if hviler and not f['gen3']:  # (målt af ejere: 0 % aflader og sælger; 1 % holder kun med lov til at lade fra nettet og loft nok)
                 if self.reg['vpp_power'] == 0:
                     b = -f['nul_w']
-                elif self.reg['vpp_allow_ac_charging'] == 'Enabled' and self.reg['vpp_ac_charge_max_power_2'] >= f['hvil_kw']:
+                elif self.reg['vpp_allow_ac_charging'] == 'Enabled' and loft >= f['hvil_kw']:
                     b = min(185.0, max(10.0, pv - hus))
-                    if self.reg['vpp_ac_charge_max_power_2'] > 1:  # (uden et lavt loft lader den fra nettet: bess-manager#887)
+                    if loft > 1:  # (uden et lavt loft lader den fra nettet: bess-manager#887)
                         b = max(b, 330.0)
                 else:
                     b = -80.0
@@ -152,8 +153,13 @@ class Verden:
         self.S('sensor.emhass_m_grid_out_total_power', round(imp - exp)); self.S('sensor.emhass_m_battery_output_w_power', round(-b))
         self.S('sensor.emhass_solproduktion_samlet', pv); self.S('sensor.emhass_m_battery_soc', round(f['soc'], 1))
 
+    loft_sand = 0.0
+
     def frem(self, s):
         self.nu += timedelta(seconds=s)
+        if s and self.f.get('loft_nul') and 'vpp_ac_charge_max_power_2' in self.reg:  # 1.1.18: loftet læses tilbage som 0 (målt hos en ejer af en MOD 10KTL3-XH)
+            self.loft_sand = self.reg['vpp_ac_charge_max_power_2'] or self.loft_sand  # (at det virker alligevel, er antaget)
+            self.reg['vpp_ac_charge_max_power_2'] = 0.0; self.vis()
         self.fysik(s)
 
 

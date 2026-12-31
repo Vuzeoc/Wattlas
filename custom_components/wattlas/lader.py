@@ -65,6 +65,8 @@ HVILER = {"available", "preparing", "finishing"}
 FEJL = {"faulted", "error", "fault"}  # laderen melder selv en fejl (OCPP: Faulted, Wallbox: Error, Peblar: fault)
 BENZIN_GRUND, PRIS_GRUND = "benzin er billigst", "elprisen mangler"
 UDE_S = 180          # så længe skal bilens placering sige "ikke hjemme", før den tror på det (et hop i GPS'en nulstiller ellers det ladede)
+VAEK_S = 300         # (1.1.18) så længe skal laderen have tiet, da bilen blev taget ud, før Wattlas tror mere på bilen end på laderen
+SAMTIDIG_S = 1800     # (1.1.18) så langt må bilens eget "sat i" og laderens være fra hinanden (bilens tal er ofte forsinket), ellers sidder bilen et andet sted
 BENZIN, KOEB, SALG = "number.wattlas_lader_benzinpris", "sensor.emhass_ui_koebspris", "sensor.emhass_ui_salgspris"
 BIL_W = "number.wattlas_lader_bil_w_pr_a"
 NOEGLE = f"{DOMAIN}_lader"  # hass.data: den kørende styring
@@ -293,6 +295,10 @@ class Styring:
         self.af: list = []
         self.soc: tuple = (None, 0.0)  # bilens seneste procent og det, der var ladet, da den kom
         self.ude: float | None = None  # siden hvornår bilens placering har sagt "ikke hjemme"
+        self.sat_i = None  # (1.1.18) laderens status (hvornår den kom), da din egen bil sidst sad i laderen hjemme
+        self.fri_stik = None  # … og bilens eget stik (hvornår det skiftede), mens laderen var fri: står det stadig på "sat i", er bilens tal gamle
+        self.fri = None  # … og hvornår laderen sidst var fri (None = ikke set, siden Home Assistant startede)
+        self.vaek = None  # … og da bilen selv sagde "taget ud", uden at laderen meldte noget: bilen er kørt, til laderen melder nyt, eller bilen er hjemme igen
         self.priser: dict = {}  # den seneste kendte pris og hvornår
         self.pause_grund = ""
         self.lukket = False
@@ -397,11 +403,34 @@ class Styring:
         s = self.hass.states.get(e)
         if s is None or s.state in ("unknown", "unavailable", ""):
             return None
-        if e.startswith("binary_sensor."):
-            return s.state == "on"
         if self._blink():
             return self.tilsluttet_foer  # (None efter en genstart: ukendt)
-        return s.state.strip().lower().replace(" ", "_") not in FRI
+        ja = s.state == "on" if e.startswith("binary_sensor.") else s.state.strip().lower().replace(" ", "_") not in FRI
+        if not ja:
+            self.sat_i, self.vaek, self.fri = None, None, dt_util.utcnow()
+            self.fri_stik = getattr(self.hass.states.get(self.d.get("bil_stik") or ""), "last_changed", None)
+        return ja and not self._koert(s)
+
+    def _koert(self, s) -> bool:
+        """(1.1.18) Laderen siger "sat i", men din bil er kørt. Set 28/12: laderen blev på "Finishing" i otte timer, efter at bilen var taget ud, så
+        planen regnede med en tom bil, og Wattlas prøvede at starte den igen og igen. Kun med bilens eget stik (bil_stik), og kun når bilen sad i
+        her, og laderen har tiet siden: melder den noget nyt, kan det være en anden bil. I tvivl gælder laderen – en bil må ikke stå uden strøm.
+        shortcut: huskes ikke over en genstart (så gælder laderen igen); gem den i meldingen som stik_kendt, hvis det bliver et problem."""
+        stik = self.hass.states.get(self.d.get("bil_stik") or "")
+        if stik is None:
+            return False
+        hjem = getattr(self.hass.states.get(self.d.get("bil_hjem") or ""), "state", "unknown")
+        if stik.state == "on" and hjem in ("home", "unknown", "unavailable"):
+            if hjem == "home" and stik.last_changed != self.fri_stik and (  # (uden placering kan stikket sidde på arbejdet; hjemme kan det sidde i et andet stik)
+                    self.sat_i or self.fri is None or abs((stik.last_changed - self.fri).total_seconds()) < SAMTIDIG_S):
+                self.sat_i = s.last_changed
+            self.vaek = None
+        elif (stik.state == "off" and hjem not in ("home", "unknown", "unavailable") and self.sat_i == s.last_changed and (stik.last_changed - s.last_changed).total_seconds() >= VAEK_S
+                and (w := self._effekt()) is not None and w <= logik.TOMGANG_W):
+            self.vaek = s.last_changed
+        elif self.vaek and (self._effekt() or 0) > logik.TOMGANG_W:
+            self.sat_i = self.vaek = None  # laderen giver strøm: der sidder en bil i
+        return self.vaek == s.last_changed
 
     def _faser_maalt(self, effekt) -> int | None:
         """Antal faser, laderen selv måler strøm på (over 1 A), mens bilen lader. None = laderen melder ikke pr. fase, eller målingen er gammel.
@@ -666,6 +695,8 @@ class Styring:
             self.ny_venter = self.ny_venter or (self.i_gang and s0.attributes.get("ny_venter") is True)  # (Fable-review 1.1.13 #8)
             self.gendan = self.gendan and (sel is None or sel.state in ("unknown", "unavailable"))  # (valget er ikke gendannet endnu)
             self.tilstand, self.har_ladet = tilstand, False
+            if tilstand == "lad_nu":
+                self.sat_i = self.vaek = None  # brugerens eget valg: laderens ord gælder (en gæst)
         effekt, tilsluttet = self._effekt(), self._tilsluttet()
         tavs = None
         try:  # vagten mod en tavs lader melder kun: en fejl i den må aldrig standse ordren, strømvagten eller Stop nedenfor
@@ -719,7 +750,7 @@ class Styring:
         timer, klar, ny_periode = self._timer()
         # (1.1.14) uden afgangstid: ingen nødladning, og det ladede nulstilles kun, når stikket tages ud. Er det aldrig set (ingen status, eller en
         # tekst, Wattlas måske ikke kender), hvert døgn som før – ellers lader bilen kun én gang. OCPP, Easee og en binary_sensor er kendte
-        self.stik_kendt = self.stik_kendt or tilsluttet is False or bool(e := self.d.get("status")) and (self.d["slags"] != "entiteter" or e.startswith("binary_sensor."))
+        self.stik_kendt = self.stik_kendt or (tilsluttet is False and self.vaek is None) or bool(e := self.d.get("status")) and (self.d["slags"] != "entiteter" or e.startswith("binary_sensor."))
         if uden_frist := self.hass.states.is_state(AFGANG, "off"):
             timer, klar, ny_periode = math.inf, "", ny_periode and not self.stik_kendt
             self.ny_venter = self.ny_venter and not self.stik_kendt  # (slået fra midt i en ladning, efter at fristen passerede)
